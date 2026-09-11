@@ -50,8 +50,8 @@ grep -Fx 'LAWVM_CI_TIMING_JSONL=.tmp/ci-test.jsonl' "$capture_path"
 grep -Fx 'LAWVM_CI_TIMING_HISTORY_JSONL=.tmp/ci-history.jsonl' "$capture_path"
 grep -Fx 'LAWVM_CI_TIMING_RUN_ID=forwarding-test' "$capture_path"
 grep -Fx 'LAWVM_PYTEST_WORKERS=3' "$capture_path"
-grep -Fx 'LAWVM_CI_MEMCAP=16G' "$capture_path"
-grep -Fx 'LAWVM_CI_SYSTEMD_SCOPE=16G' "$capture_path"
+grep -Fx 'LAWVM_CI_MEMCAP=32G' "$capture_path"
+grep -Fx 'LAWVM_CI_SYSTEMD_SCOPE=32G' "$capture_path"
 if grep -q 'UNRELATED_CI_SENTINEL' "$capture_path"; then
     echo "unrelated environment leaked into ci.sh scope" >&2
     exit 1

@@ -934,8 +934,8 @@ def test_test_shard_memcap_respects_outer_aggregate_scope(
 ) -> None:
     module = _load_test_shard_module()
 
-    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
-    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "32G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "32G")
 
     command = ["uv", "run", "python", "-m", "pytest"]
     assert module._memcap_wrap_cmd(command) is command
@@ -946,10 +946,28 @@ def test_test_shard_memcap_rejects_over_aggregate_limit(
 ) -> None:
     module = _load_test_shard_module()
 
-    monkeypatch.setenv("LAWVM_CI_MEMCAP", "17G")
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "33G")
 
     with pytest.raises(RuntimeError, match="LAWVM_CI_RESOURCE_CAP_INVALID"):
         module._memcap_wrap_cmd(["true"])
+
+
+def test_test_shard_memcap_defaults_uncapped_direct_run_to_eight_gib(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.delenv("LAWVM_CI_MEMCAP", raising=False)
+    monkeypatch.delenv("LAWVM_CI_SYSTEMD_SCOPE", raising=False)
+    monkeypatch.setattr(module.shutil, "which", lambda _name: "/usr/bin/systemd-run")
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stderr=b""),
+    )
+
+    wrapped = module._memcap_wrap_cmd(["true"])
+    assert "MemoryMax=8G" in wrapped
 
 
 def test_test_shard_memcap_wraps_a_direct_shard_with_systemd(
@@ -973,12 +991,14 @@ def test_test_shard_memcap_wraps_a_direct_shard_with_systemd(
     assert wrapped[-1] == "true"
 
 
-def test_canonical_ci_declares_one_sixteen_gib_aggregate_scope() -> None:
+def test_canonical_ci_declares_one_thirty_two_gib_aggregate_scope() -> None:
     script = (Path(__file__).resolve().parents[1] / "scripts/ci.sh").read_text(
         encoding="utf-8"
     )
 
-    assert 'CI_MEMCAP="${LAWVM_CI_AGGREGATE_MEMCAP:-${LAWVM_CI_MEMCAP:-16G}}"' in script
+    assert 'CI_MEMCAP="${LAWVM_CI_AGGREGATE_MEMCAP:-${LAWVM_CI_MEMCAP:-32G}}"' in script
+    assert "aggregate cap must be 1G..32G" in script
+    assert 'memory_high="28G"' in script
     assert '--property="MemoryMax=${CI_MEMCAP}"' in script
     assert '--property="MemoryHigh=${memory_high}"' in script
     assert '--property="MemorySwapMax=2G"' in script
@@ -1466,6 +1486,7 @@ def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
 
     monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
     monkeypatch.setenv("LAWVM_CI_MEMCAP", "2G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "2G")
     history_path = tmp_path / "history.jsonl"
     _write_shard_history(
         module,
@@ -1575,6 +1596,7 @@ def test_parallel_shard_batch_sets_per_child_worker_cap(
     monkeypatch.delenv("LAWVM_PYTEST_WORKERS", raising=False)
     monkeypatch.setenv("LAWVM_CI_AVAILABLE_CORES", "16")
     monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
     history_path = tmp_path / "history.jsonl"
     gib = 1024**3
     _write_shard_history(

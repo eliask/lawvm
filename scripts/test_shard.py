@@ -65,7 +65,12 @@ FAIL_FAST_SHARDS: tuple[str, ...] = (
     "core_discipline_gates",
     "core_ir_contracts",
 )
-_VALID_CI_MEMCAPS = frozenset(f"{gib}G" for gib in range(1, 17))
+# Owner, 2026-09-11: 32G is the aggregate ceiling for the sum of packed
+# shards on this ~96G host, leaving headroom for other work.  It is not a
+# per-shard budget.  Direct shard runs default to 8G when no cap is set.
+_VALID_CI_MEMCAPS = frozenset(f"{gib}G" for gib in range(1, 33))
+DEFAULT_CI_AGGREGATE_MEMCAP = "32G"
+DEFAULT_DIRECT_SHARD_MEMCAP = "8G"
 # Keep one GiB outside measured shard RSS for pytest/uv/systemd bookkeeping and
 # short-lived allocation spikes.  This is an aggregate scheduling headroom,
 # not a per-shard memory limit.
@@ -5067,6 +5072,24 @@ def filter_filenames_by_pytest_selectors(filenames: list[str], pytest_args: list
     return selected, unknown
 
 
+def _ensure_aggregate_memcap_scope() -> None:
+    """Re-exec under one aggregate systemd cap so packed shards share MemoryMax.
+
+    ``scripts/ci.sh`` already owns that scope.  A direct ``run-batch`` must
+    not let each child open a full-cap sibling scope.
+    """
+
+    memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip() or DEFAULT_CI_AGGREGATE_MEMCAP
+    if os.environ.get("LAWVM_CI_SYSTEMD_SCOPE") == memcap:
+        return
+    os.environ["LAWVM_CI_MEMCAP"] = memcap
+    wrapped = _memcap_wrap_cmd([sys.executable, *sys.argv])
+    env = os.environ.copy()
+    env["LAWVM_CI_SYSTEMD_SCOPE"] = memcap
+    env["LAWVM_CI_MEMCAP"] = memcap
+    os.execvpe(wrapped[0], wrapped, env)
+
+
 def _memcap_wrap_cmd(cmd: list[str]) -> list[str]:
     """Return cmd wrapped in a systemd memory-capped scope, or cmd unchanged.
 
@@ -5079,14 +5102,16 @@ def _memcap_wrap_cmd(cmd: list[str]) -> list[str]:
     """
     memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip()
     if not memcap:
-        return cmd
+        if os.environ.get("LAWVM_CI_SYSTEMD_SCOPE", "").strip():
+            return cmd
+        memcap = DEFAULT_DIRECT_SHARD_MEMCAP
     # Keep direct shard invocation within the same aggregate ceiling as the
     # canonical ``scripts/ci.sh`` entrypoint.  A direct shard is allowed to
-    # choose a lower cap, but must never turn the helper into an uncapped or
-    # 24/32 GiB escape hatch.
+    # choose a lower cap, but must never turn the helper into an uncapped
+    # escape hatch above the 32G aggregate.
     if memcap not in _VALID_CI_MEMCAPS:
         raise RuntimeError(
-            "LAWVM_CI_RESOURCE_CAP_INVALID: aggregate cap must be 1G..16G "
+            "LAWVM_CI_RESOURCE_CAP_INVALID: aggregate cap must be 1G..32G "
             f"(got {memcap})"
         )
     if os.environ.get("LAWVM_CI_SYSTEMD_SCOPE") == memcap:
@@ -5130,7 +5155,7 @@ def _report_memcap_oom(shard: str, exit_code: int) -> None:
         f"!!! SHARD KILLED: shard={shard!r} exit={signal_name}"
         f" — likely cgroup OOM under LAWVM_CI_MEMCAP={memcap}\n"
         f"!!! To inspect:  journalctl --user | grep -i oom\n"
-        f"!!! Maximum aggregate cap: export LAWVM_CI_MEMCAP=16G  (current: {memcap})\n"
+        f"!!! Maximum aggregate cap: export LAWVM_CI_MEMCAP=32G  (current: {memcap})\n"
         f"!!! To disable:   unset LAWVM_CI_MEMCAP\n",
         flush=True,
     )
@@ -5567,6 +5592,8 @@ def run_shard_batch(
 
     if max_parallel > 1 and not os.environ.get("LAWVM_CI_MEMCAP", "").strip():
         raise ValueError("max_parallel > 1 requires LAWVM_CI_MEMCAP")
+    if max_parallel > 1:
+        _ensure_aggregate_memcap_scope()
     batches = parallel_shard_batches(shards, max_parallel=max_parallel)
     canonical_ordinals = {
         shard: ordinal

@@ -25,11 +25,12 @@ cd "$(git rev-parse --show-toplevel)"
 # budget, and it makes an xdist worker's OOM look like an unexplained test
 # failure.
 #
-# A lower cap is allowed for local diagnosis; a value above 16 GiB is rejected
-# so this entrypoint can never silently become the 24/32 GiB uncapped lane that
-# previously caused machine-wide pressure.  Use the explicit marker only when
-# an outer systemd scope already owns this exact cap.
-CI_MEMCAP="${LAWVM_CI_AGGREGATE_MEMCAP:-${LAWVM_CI_MEMCAP:-16G}}"
+# A lower cap is allowed for local diagnosis; a value above 32 GiB is rejected.
+# 32G is the aggregate ceiling for the *sum* of packed shards (owner,
+# 2026-09-11), not a per-shard budget, on a ~96G host with other work.
+# Use the explicit marker only when an outer systemd scope already owns
+# this exact cap.
+CI_MEMCAP="${LAWVM_CI_AGGREGATE_MEMCAP:-${LAWVM_CI_MEMCAP:-32G}}"
 # Canonical gate packs independent shards under the aggregate cap.  Direct
 # ci_sharded.sh stays serial unless this variable is set.  Override with
 # LAWVM_CI_PARALLEL_SHARDS=1 to force serial.
@@ -37,8 +38,8 @@ if [[ -z "${LAWVM_CI_PARALLEL_SHARDS:-}" ]]; then
     LAWVM_CI_PARALLEL_SHARDS=4
     export LAWVM_CI_PARALLEL_SHARDS
 fi
-if [[ ! "$CI_MEMCAP" =~ ^([1-9]|1[0-6])G$ ]]; then
-    echo "LAWVM_CI_RESOURCE_CAP_INVALID: aggregate cap must be 1G..16G (got $CI_MEMCAP)" >&2
+if [[ ! "$CI_MEMCAP" =~ ^([1-9]|[12][0-9]|3[0-2])G$ ]]; then
+    echo "LAWVM_CI_RESOURCE_CAP_INVALID: aggregate cap must be 1G..32G (got $CI_MEMCAP)" >&2
     exit 2
 fi
 
@@ -60,11 +61,14 @@ if [[ "${LAWVM_CI_SYSTEMD_SCOPE:-}" != "$CI_MEMCAP" ]]; then
         echo "LAWVM_CI_RESOURCE_SCOPE_UNAVAILABLE: no usable systemd user scope for aggregate ${CI_MEMCAP} CI cap; refusing uncapped execution" >&2
         exit 78
     fi
-    memory_high="14G"
-    if [[ "$CI_MEMCAP" != "16G" ]]; then
-        # systemd rejects MemoryHigh > MemoryMax.  A diagnostic lower-cap run
-        # therefore uses the same value for both properties.
-        memory_high="$CI_MEMCAP"
+    # systemd rejects MemoryHigh > MemoryMax.  On the default 32G aggregate
+    # leave 4G of High headroom so reclaim can start before OOM; the old 16G
+    # diagnostic cap keeps its 14G High.  Any other cap uses High=Max.
+    memory_high="$CI_MEMCAP"
+    if [[ "$CI_MEMCAP" == "32G" ]]; then
+        memory_high="28G"
+    elif [[ "$CI_MEMCAP" == "16G" ]]; then
+        memory_high="14G"
     fi
     ci_path="${PATH:-/usr/local/bin:/usr/bin:/bin}"
     forwarded_env=(
