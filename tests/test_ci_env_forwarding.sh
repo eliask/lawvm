@@ -58,6 +58,14 @@ if grep -q 'UNRELATED_CI_SENTINEL' "$capture_path"; then
 fi
 
 echo "ci.sh forwards LAWVM_CI_* and LAWVM_PYTEST_* variables"
+
+default_capture="$test_root/default.env"
+env \
+    "PATH=$fake_bin:${PATH}" \
+    "LAWVM_CI_ENV_CAPTURE=$default_capture" \
+    bash "$repo_root/scripts/ci.sh" --shard norway
+grep -Fx 'LAWVM_CI_PARALLEL_SHARDS=4' "$default_capture"
+echo "ci.sh defaults LAWVM_CI_PARALLEL_SHARDS=4 when unset"
 }
 
 forwarding_contract

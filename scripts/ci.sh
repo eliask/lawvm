@@ -30,6 +30,13 @@ cd "$(git rev-parse --show-toplevel)"
 # previously caused machine-wide pressure.  Use the explicit marker only when
 # an outer systemd scope already owns this exact cap.
 CI_MEMCAP="${LAWVM_CI_AGGREGATE_MEMCAP:-${LAWVM_CI_MEMCAP:-16G}}"
+# Canonical gate packs independent shards under the aggregate cap.  Direct
+# ci_sharded.sh stays serial unless this variable is set.  Override with
+# LAWVM_CI_PARALLEL_SHARDS=1 to force serial.
+if [[ -z "${LAWVM_CI_PARALLEL_SHARDS:-}" ]]; then
+    LAWVM_CI_PARALLEL_SHARDS=4
+    export LAWVM_CI_PARALLEL_SHARDS
+fi
 if [[ ! "$CI_MEMCAP" =~ ^([1-9]|1[0-6])G$ ]]; then
     echo "LAWVM_CI_RESOURCE_CAP_INVALID: aggregate cap must be 1G..16G (got $CI_MEMCAP)" >&2
     exit 2

@@ -491,6 +491,30 @@ def test_test_shard_ingest_fast_path_group_is_bounded_and_sufficient() -> None:
     )
 
 
+def test_test_shard_core_timeline_fast_path_group_is_core_plus_properties() -> None:
+    """``core_timeline`` is the inner loop for timeline/output/occurrence
+    iteration.  ``--affected src/lawvm/core/`` still maps to ``all``.
+    """
+    module = _load_test_shard_module()
+
+    assert module.expand_shard_names(["core_timeline"]) == [
+        "core_discipline_gates",
+        "core_ir_contracts",
+        "core_tree_apply",
+        "core_compile_projection",
+        "core_materialization_invariants",
+        "core_replay_timeline",
+        "core_surface_semantic",
+        "producer_closed_owners",
+        "properties_timeline",
+    ]
+    assert module.affected_shards(["src/lawvm/core/timeline_results.py"]) == ["all"]
+    timeline_shards = set(module.expand_shard_names(["core_timeline"]))
+    assert timeline_shards <= set(module.expand_shard_names(["core", "properties_timeline"]))
+    assert "uk" not in timeline_shards
+    assert "finland_sources" not in timeline_shards
+
+
 def test_test_shard_group_plan_is_jsonable() -> None:
     module = _load_test_shard_module()
 
@@ -1261,6 +1285,91 @@ def _write_shard_history(
                 disposition=disposition,
             )
             handle.write(json.dumps(record) + "\n")
+
+
+def test_order_shards_for_execution_puts_fail_fast_ratchets_first() -> None:
+    module = _load_test_shard_module()
+
+    assert module.order_shards_for_execution(
+        ["uk", "core_ir_contracts", "estonia_sources", "core_discipline_gates"]
+    ) == [
+        "core_discipline_gates",
+        "core_ir_contracts",
+        "uk",
+        "estonia_sources",
+    ]
+    assert module.FAIL_FAST_RATCHET_FILES == (
+        "tests/test_quoted_annotation_policy_ratchet.py",
+        "tests/test_core_typing_budget_ratchet.py",
+        "tests/test_core_dict_get_guess_ratchet.py",
+        "tests/test_naming_hygiene_ratchet.py",
+        "tests/test_module_role_consistency.py",
+    )
+    for relative in module.FAIL_FAST_RATCHET_FILES:
+        assert (Path(__file__).resolve().parents[1] / relative).is_file()
+
+
+def test_parallel_shard_batches_serial_puts_fail_fast_shards_first() -> None:
+    module = _load_test_shard_module()
+
+    assert module.parallel_shard_batches(
+        ["uk", "core_discipline_gates", "eu"],
+        max_parallel=1,
+    ) == (("core_discipline_gates",), ("uk",), ("eu",))
+
+
+def test_parallel_shard_batches_fail_fast_occupy_their_own_leading_batch(
+    tmp_path: Path,
+) -> None:
+    module = _load_test_shard_module()
+    history = tmp_path / "history.jsonl"
+    gib = 1024**3
+    _write_shard_history(
+        module,
+        history,
+        [
+            ("uk", 200.0, 6 * gib),
+            ("core_discipline_gates", 50.0, 2 * gib),
+            ("core_ir_contracts", 40.0, 2 * gib),
+        ],
+    )
+
+    batches = module.parallel_shard_batches(
+        ["uk", "core_discipline_gates", "core_ir_contracts"],
+        max_parallel=2,
+        history_path=history,
+        memory_cap_bytes=16 * gib,
+    )
+
+    assert batches[0] == ("core_discipline_gates", "core_ir_contracts")
+    assert batches[1] == ("uk",)
+
+
+def test_parallel_shard_batches_packs_more_than_two_when_budget_allows(
+    tmp_path: Path,
+) -> None:
+    module = _load_test_shard_module()
+    history = tmp_path / "history.jsonl"
+    gib = 1024**3
+    _write_shard_history(
+        module,
+        history,
+        [
+            ("norway", 100.0, 3 * gib),
+            ("sweden_fetch", 90.0, 3 * gib),
+            ("sweden_misc", 20.0, 2 * gib),
+            ("eu", 10.0, 2 * gib),
+        ],
+    )
+
+    batches = module.parallel_shard_batches(
+        ["norway", "sweden_fetch", "sweden_misc", "eu"],
+        max_parallel=4,
+        history_path=history,
+        memory_cap_bytes=16 * gib,
+    )
+
+    assert batches == (("norway", "sweden_fetch", "sweden_misc", "eu"),)
 
 
 def test_parallel_shard_batches_pair_heavy_with_light_from_history(tmp_path: Path) -> None:

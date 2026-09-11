@@ -43,6 +43,22 @@ _SHARD_PYTEST_WORKER_DEFAULTS: dict[str, str] = {
     "finland_sources": "8",
     "tools_cli_debug": "8",
 }
+# Whole-graph AST/inventory ratchets that fail in seconds and must run
+# before the frontend marathon.  Keep this list cheap: no corpus replay.
+FAIL_FAST_RATCHET_FILES: tuple[str, ...] = (
+    "tests/test_quoted_annotation_policy_ratchet.py",
+    "tests/test_core_typing_budget_ratchet.py",
+    "tests/test_core_dict_get_guess_ratchet.py",
+    "tests/test_naming_hygiene_ratchet.py",
+    "tests/test_module_role_consistency.py",
+)
+# Concrete shards that still own those ratchets plus neighbouring
+# whole-graph gates.  Execution order puts these first so a remaining
+# ratchet still dies before uk/finland_sources.
+FAIL_FAST_SHARDS: tuple[str, ...] = (
+    "core_discipline_gates",
+    "core_ir_contracts",
+)
 _VALID_CI_MEMCAPS = frozenset(f"{gib}G" for gib in range(1, 17))
 # Keep one GiB outside measured shard RSS for pytest/uv/systemd bookkeeping and
 # short-lived allocation spikes.  This is an aggregate scheduling headroom,
@@ -3088,6 +3104,21 @@ SHARD_GROUPS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
         "tools_runtime_io",
     ),
+    # Inner loop for timeline/output/occurrence iteration.  ``--affected
+    # src/lawvm/core/`` still maps to ``all``; use this group instead of
+    # waiting on every frontend shard.  Full ``./scripts/ci.sh`` remains
+    # the pre-push authority.
+    "core_timeline": (
+        "core_discipline_gates",
+        "core_ir_contracts",
+        "core_tree_apply",
+        "core_compile_projection",
+        "core_materialization_invariants",
+        "core_replay_timeline",
+        "core_surface_semantic",
+        "producer_closed_owners",
+        "properties_timeline",
+    ),
 }
 
 SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -5264,6 +5295,70 @@ class ParallelShardResult:
         )
 
 
+def order_shards_for_execution(shards: list[str]) -> list[str]:
+    """Put fail-fast ratchet shards first; keep remaining relative order."""
+
+    if not shards:
+        raise ValueError("at least one shard is required")
+    if len(shards) != len(set(shards)):
+        raise ValueError("parallel shard batches must not contain duplicates")
+    fail_fast = [shard for shard in FAIL_FAST_SHARDS if shard in shards]
+    rest = [shard for shard in shards if shard not in FAIL_FAST_SHARDS]
+    return fail_fast + rest
+
+
+def _pack_shard_batches(
+    shards: list[str],
+    *,
+    max_parallel: int,
+    estimates: dict[str, ShardHistoryEstimate],
+    canonical_index: dict[str, int],
+    pair_budget: int,
+) -> list[tuple[str, ...]]:
+    """Fill batches up to max_parallel and the RSS budget (LPT + light fit)."""
+
+    def measured_elapsed(shard: str) -> float:
+        elapsed = estimates[shard].elapsed_seconds_p95
+        return elapsed if elapsed is not None else 0.0
+
+    remaining = sorted(
+        shards,
+        key=lambda shard: (-measured_elapsed(shard), canonical_index[shard]),
+    )
+    batches: list[tuple[str, ...]] = []
+    while remaining:
+        heavy = remaining.pop(0)
+        heavy_rss = estimates[heavy].peak_rss_bytes_p95
+        if heavy_rss is None:
+            raise ValueError(f"shard {heavy!r} has no peak-RSS history for batching")
+        batch = [heavy]
+        rss_sum = heavy_rss
+        while len(batch) < max_parallel and remaining:
+            candidate_order = sorted(
+                remaining,
+                key=lambda shard: (measured_elapsed(shard), canonical_index[shard]),
+            )
+            partner = next(
+                (
+                    shard
+                    for shard in candidate_order
+                    if rss_sum + (estimates[shard].peak_rss_bytes_p95 or 0)
+                    <= pair_budget
+                ),
+                None,
+            )
+            if partner is None:
+                break
+            remaining.remove(partner)
+            partner_rss = estimates[partner].peak_rss_bytes_p95
+            if partner_rss is None:
+                raise ValueError(f"shard {partner!r} has no peak-RSS history for batching")
+            batch.append(partner)
+            rss_sum += partner_rss
+        batches.append(tuple(sorted(batch, key=canonical_index.__getitem__)))
+    return batches
+
+
 def parallel_shard_batches(
     shards: list[str],
     *,
@@ -5279,10 +5374,11 @@ def parallel_shard_batches(
     expanded to the current explicit assignment table, including ``misc``;
     this mirrors ``run_shard all`` while still allowing bounded concurrency.
 
-    Two-way scheduling is admitted only when every selected shard has a valid
-    p95 RSS observation and the aggregate cap leaves the explicit headroom.
-    Missing observations, a missing cap, or an unavailable history file fail
-    closed to serial batches and identify the affected shard(s) on stderr.
+    Up to ``max_parallel`` shards share a batch when every selected shard has
+    a valid p95 RSS observation and the aggregate cap leaves the explicit
+    headroom.  Missing observations, a missing cap, or an unavailable history
+    file fail closed to serial batches and identify the affected shard(s) on
+    stderr.  Fail-fast ratchet shards always occupy the first batches.
     """
 
     if type(max_parallel) is not int or max_parallel < 1:
@@ -5304,7 +5400,7 @@ def parallel_shard_batches(
         raise ValueError(
             "unknown concrete shard(s): " + ", ".join(unknown)
         )
-    serial = tuple((shard,) for shard in expanded)
+    serial = tuple((shard,) for shard in order_shards_for_execution(expanded))
     if max_parallel == 1:
         return serial
     if type(headroom_bytes) is not int or headroom_bytes < 0:
@@ -5367,44 +5463,25 @@ def parallel_shard_batches(
         )
         return serial
 
-    canonical_index = {shard: index for index, shard in enumerate(expanded)}
-
-    def elapsed_key(shard: str) -> tuple[float, int]:
-        elapsed = estimates[shard].elapsed_seconds_p95
-        return (-(elapsed if elapsed is not None else 0.0), canonical_index[shard])
-
-    remaining = sorted(expanded, key=elapsed_key)
+    ordered = order_shards_for_execution(expanded)
+    canonical_index = {shard: index for index, shard in enumerate(ordered)}
     pair_budget = memory_cap_bytes - headroom_bytes
-    batches: list[tuple[str, ...]] = []
-    while remaining:
-        heavy = remaining.pop(0)
-        heavy_rss = estimates[heavy].peak_rss_bytes_p95
-        if heavy_rss is None:
-            raise ValueError(f"shard {heavy!r} has no peak-RSS history for batching")
-        candidate_order = sorted(
-            remaining,
-            key=lambda shard: (
-                estimates[shard].elapsed_seconds_p95
-                if estimates[shard].elapsed_seconds_p95 is not None
-                else 0.0,
-                canonical_index[shard],
-            ),
-        )
-        partner = next(
-            (
-                shard
-                for shard in candidate_order
-                if heavy_rss + (estimates[shard].peak_rss_bytes_p95 or 0) <= pair_budget
-            ),
-            None,
-        )
-        if partner is None:
-            batches.append((heavy,))
-            continue
-        remaining.remove(partner)
-        pair = tuple(sorted((heavy, partner), key=canonical_index.__getitem__))
-        batches.append(pair)
-    return tuple(batches)
+    fail_fast = [shard for shard in ordered if shard in FAIL_FAST_SHARDS]
+    rest = [shard for shard in ordered if shard not in FAIL_FAST_SHARDS]
+    packed = _pack_shard_batches(
+        fail_fast,
+        max_parallel=max_parallel,
+        estimates=estimates,
+        canonical_index=canonical_index,
+        pair_budget=pair_budget,
+    ) + _pack_shard_batches(
+        rest,
+        max_parallel=max_parallel,
+        estimates=estimates,
+        canonical_index=canonical_index,
+        pair_budget=pair_budget,
+    )
+    return tuple(packed)
 
 
 def run_shard_batch(
@@ -5863,6 +5940,15 @@ def main(argv: list[str] | None = None) -> int:
     affected_parser.add_argument("paths", nargs="*")
     expand_parser = subparsers.add_parser("expand")
     expand_parser.add_argument("shards", nargs="+")
+    order_parser = subparsers.add_parser(
+        "order-execution",
+        help="print concrete shards with fail-fast ratchet shards first",
+    )
+    order_parser.add_argument("shards", nargs="+")
+    fail_fast_parser = subparsers.add_parser(
+        "fail-fast-files",
+        help="print cheap whole-graph ratchet files for the pre-shard stage",
+    )
     collection_manifest_parser = subparsers.add_parser(
         "collection-manifest",
         help=(
@@ -5929,6 +6015,17 @@ def main(argv: list[str] | None = None) -> int:
         return print_affected(args.paths, json_output=args.json_output)
     if args.command == "expand":
         return print_expanded(args.shards)
+    if args.command == "order-execution":
+        expanded = expand_shard_names(args.shards)
+        if expanded == ["all"]:
+            expanded = sorted(shard_assignments())
+        for shard in order_shards_for_execution(expanded):
+            print(shard)
+        return 0
+    if args.command == "fail-fast-files":
+        for path in FAIL_FAST_RATCHET_FILES:
+            print(path)
+        return 0
     if args.command == "collection-manifest":
         return collection_manifest_command(
             args.path,

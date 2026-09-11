@@ -69,6 +69,9 @@ def test_sharded_ci_supports_affected_path_selection() -> None:
     assert "LAWVM_CI_AFFECTED_PATHS" in script
     assert "PYTEST_SELECTORS" in script
     assert 'run "$shard" -- "${PYTEST_SELECTORS[@]}"' in script
+    assert "fail-fast static ratchets" in script
+    assert "fail-fast-files" in script
+    assert "order-execution" in script
 
 
 def test_release_archive_script_emits_verification_sidecars() -> None:

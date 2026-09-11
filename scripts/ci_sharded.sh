@@ -158,7 +158,8 @@ fi
 SHARDS="${SHARDS//,/ }"
 if [[ -n "$SHARDS" ]]; then
     mapfile -t EXPANDED_SHARDS < <(./scripts/test_shard.sh expand $SHARDS)
-    SHARDS="${EXPANDED_SHARDS[*]}"
+    mapfile -t ORDERED_SHARDS < <(./scripts/test_shard.sh order-execution "${EXPANDED_SHARDS[@]}")
+    SHARDS="${ORDERED_SHARDS[*]}"
 else
     SHARDS=""
 fi
@@ -256,6 +257,15 @@ uv run pytest \
     exit 1
 }
 echo "PASS: PY-001 whole-graph curtain"
+
+echo ""
+echo "=== [4c/6] fail-fast static ratchets ==="
+mapfile -t FAIL_FAST_FILES < <(./scripts/test_shard.sh fail-fast-files)
+uv run pytest -n 0 --tb=line "${FAIL_FAST_FILES[@]}" -q || {
+    echo "FAIL: fail-fast static ratchet red."
+    exit 1
+}
+echo "PASS: fail-fast static ratchets"
 
 echo ""
 echo "=== [5/6] bounded pytest shards ==="
