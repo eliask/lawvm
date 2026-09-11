@@ -19,8 +19,8 @@ import json as _checker_json
 from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
 
 
-TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v6"
-TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v6"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v7"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v7"
 
 _VALUE_MAP_SCHEMA = "timeline.value_map_root.internal.v1"
 _VALUE_MAP_PROFILE = "timeline.value_map.canonical_address_final_version_commitments.v1"
@@ -6523,7 +6523,31 @@ _CONTRIBUTION_ZERO_OUTPUT_SPECIES = frozenset({"benign", "exclusion", "unresolve
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = "timeline.committed_contribution_zero_output_receipt.internal.v1"
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = "timeline.contribution_zero_output_receipts.internal.v1"
 _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = (
-    "timeline.checked_transition_history_input.frozen.v1"
+    "timeline.checked_transition_history_input.frozen.v2"
+)
+_CONTRIBUTION_OCCURRENCE_SCHEMA = "timeline.contribution_occurrence.internal.v1"
+_CONTRIBUTION_CANDIDATE_VERSION_SCHEMA = (
+    "timeline.committed_contribution_candidate_version.internal.v1"
+)
+_COMMITTED_CONTRIBUTION_SOURCE_KINDS = frozenset({"replace_successor_input"})
+_COMMITTED_TERMINAL_FROZEN_FIELDS = frozenset(
+    {
+        "contribution_occurrence_root",
+        "profile_id",
+        "source_terminal_kind",
+        "compiled_occurrence_root",
+        "plan_value_root",
+        "plan_member_ref",
+        "checked_transition_outcome_root",
+        "affecting_work_id",
+        "affected_work_id",
+        "resolved_target_path",
+        "transition_instant",
+        "state_revision",
+        "source_member_order",
+        "landed_section",
+        "candidate_version_root",
+    }
 )
 # Closed kind→species partition mirrored from timeline_results (independent
 # reconstruction; the verifier does not import the producer module).
@@ -6547,6 +6571,216 @@ _CONTRIBUTION_ZERO_OUTPUT_UNRESOLVED_KINDS = frozenset(
         "w2b_included_occurrence_without_produced_plan",
     }
 )
+
+
+def _reconstruct_frozen_target_path(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> list[Primitive]:
+    """Admit one frozen canonical path without importing LegalAddress."""
+
+    path_rows = _list(value, path=path, code=code)
+    if not path_rows:
+        _fail(code, path, "resolved_target_path must be a non-empty exact path")
+    resolved: list[Primitive] = []
+    for index, step_value in enumerate(path_rows):
+        step_path = f"{path}[{index}]"
+        step = _list(step_value, path=step_path, code=code)
+        if len(step) != 2:
+            _fail(
+                code,
+                step_path,
+                "resolved_target_path step must be an exact (kind, label) pair",
+            )
+        resolved.append(
+            [
+                _text(step[0], path=f"{step_path}[0]", code=code),
+                _text(step[1], path=f"{step_path}[1]", code=code),
+            ]
+        )
+    return resolved
+
+
+def _reconstruct_committed_contribution_candidate(
+    terminal: dict[str, Primitive],
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> tuple[str, str, dict[str, Primitive]]:
+    """Reconstruct CORE-2/3/4 from one frozen committed-terminal listing."""
+
+    profile_id = _text(terminal["profile_id"], path=f"{path}.profile_id", code=code)
+    source_terminal_kind = _closed_text(
+        terminal["source_terminal_kind"],
+        allowed=_COMMITTED_CONTRIBUTION_SOURCE_KINDS,
+        path=f"{path}.source_terminal_kind",
+        code=code,
+    )
+    compiled_occurrence_root = _root(
+        terminal["compiled_occurrence_root"],
+        path=f"{path}.compiled_occurrence_root",
+        code=code,
+    )
+    plan_value_root = _root(
+        terminal["plan_value_root"],
+        path=f"{path}.plan_value_root",
+        code=code,
+    )
+    plan_member_ref = _root(
+        terminal["plan_member_ref"],
+        path=f"{path}.plan_member_ref",
+        code=code,
+    )
+    checked_transition_outcome_root = _root(
+        terminal["checked_transition_outcome_root"],
+        path=f"{path}.checked_transition_outcome_root",
+        code=code,
+    )
+    affecting_work_id = _text(
+        terminal["affecting_work_id"],
+        path=f"{path}.affecting_work_id",
+        code=code,
+    )
+    affected_work_id = _text(
+        terminal["affected_work_id"],
+        path=f"{path}.affected_work_id",
+        code=code,
+    )
+    resolved_target_path = _reconstruct_frozen_target_path(
+        terminal["resolved_target_path"],
+        path=f"{path}.resolved_target_path",
+        code=code,
+    )
+    transition_instant = _text(
+        terminal["transition_instant"],
+        path=f"{path}.transition_instant",
+        code=code,
+    )
+    state_revision = _integer(
+        terminal["state_revision"],
+        path=f"{path}.state_revision",
+        code=code,
+    )
+    source_member_order = _integer(
+        terminal["source_member_order"],
+        path=f"{path}.source_member_order",
+        code=code,
+    )
+    landed_section = terminal["landed_section"]
+    content_root = _content_digest_from_detached(
+        landed_section,
+        path=f"{path}.landed_section",
+    )
+    expected_occurrence_root = _identity_hash(
+        {
+            "schema": _CONTRIBUTION_OCCURRENCE_SCHEMA,
+            "profile_id": profile_id,
+            "source_terminal_kind": source_terminal_kind,
+            "compiled_occurrence_root": compiled_occurrence_root,
+            "plan_value_root": plan_value_root,
+            "plan_member_ref": plan_member_ref,
+            "checked_transition_outcome_root": checked_transition_outcome_root,
+            "affecting_work_id": affecting_work_id,
+            "affected_work_id": affected_work_id,
+            "resolved_target_path": resolved_target_path,
+            "transition_instant": transition_instant,
+            "state_revision": state_revision,
+            "source_member_order": source_member_order,
+        }
+    )
+    carried_occurrence_root = _root(
+        terminal["contribution_occurrence_root"],
+        path=f"{path}.contribution_occurrence_root",
+        code=code,
+    )
+    if carried_occurrence_root != expected_occurrence_root:
+        _fail(
+            code,
+            f"{path}.contribution_occurrence_root",
+            "committed-terminal occurrence root does not independently recompute",
+        )
+    producer_root = _identity_hash(
+        {
+            "schema": _CONTRIBUTION_PRODUCER_SCHEMA,
+            "contribution_occurrence_root": expected_occurrence_root,
+        }
+    )
+    origin_preimage: dict[str, Primitive] = {
+        "codec": _CONTRIBUTION_WRITE_ORIGIN_CODEC,
+        "kind": "committed_contribution",
+        "compiled_occurrence_root": compiled_occurrence_root,
+        "plan_value_root": plan_value_root,
+        "plan_member_ref": plan_member_ref,
+        "checked_transition_outcome_root": checked_transition_outcome_root,
+        "affecting_work_id": affecting_work_id,
+        "affected_work_id": affected_work_id,
+        "resolved_target_path": resolved_target_path,
+        "transition_instant": transition_instant,
+        "state_revision": state_revision,
+        "contribution_producer_root": producer_root,
+    }
+    origin_root = _identity_hash(origin_preimage)
+    expected_origin: dict[str, Primitive] = {
+        "kind": "committed_contribution",
+        "codec": _CONTRIBUTION_WRITE_ORIGIN_CODEC,
+        "compiled_occurrence_root": compiled_occurrence_root,
+        "plan_value_root": plan_value_root,
+        "plan_member_ref": plan_member_ref,
+        "checked_transition_outcome_root": checked_transition_outcome_root,
+        "affecting_work_id": affecting_work_id,
+        "affected_work_id": affected_work_id,
+        "resolved_target_path": resolved_target_path,
+        "transition_instant": transition_instant,
+        "state_revision": state_revision,
+        "contribution_producer_root": producer_root,
+        "origin_root": origin_root,
+    }
+    expected_candidate_version_root = _identity_hash(
+        {
+            "schema": _CONTRIBUTION_CANDIDATE_VERSION_SCHEMA,
+            "effective": transition_instant,
+            "enacted": "",
+            "expires": "",
+            "variant_kind": _CONTRIBUTION_INTRINSIC_VARIANT_KIND,
+            "content_hash": content_root,
+            "operation_sequence": source_member_order,
+            "applicability_count": 0,
+            "source": None,
+            "snapshot_ownership": _CONTRIBUTION_INTRINSIC_SNAPSHOT_OWNERSHIP,
+            "replay_origin_root": origin_root,
+        }
+    )
+    carried_candidate_version_root = _root(
+        terminal["candidate_version_root"],
+        path=f"{path}.candidate_version_root",
+        code=code,
+    )
+    if carried_candidate_version_root != expected_candidate_version_root:
+        _fail(
+            code,
+            f"{path}.candidate_version_root",
+            "committed-terminal candidate root does not independently recompute",
+        )
+    expected_version: dict[str, Primitive] = {
+        "schema": _INTRINSIC_VERSION_SCHEMA,
+        "effective": transition_instant,
+        "enacted": "",
+        "expires": "",
+        "variant_kind": _CONTRIBUTION_INTRINSIC_VARIANT_KIND,
+        "applicability": [],
+        "content_root": content_root,
+        "content": landed_section,
+        "source": None,
+        "snapshot_ownership": _CONTRIBUTION_INTRINSIC_SNAPSHOT_OWNERSHIP,
+        "replay_origin": expected_origin,
+    }
+    return (
+        expected_occurrence_root,
+        producer_root,
+        expected_version,
+    )
 
 
 def _contribution_zero_output_species_for_kind(
@@ -6574,8 +6808,9 @@ def _contribution_zero_output_receipt_relations(
     account: dict[str, Primitive],
     *,
     producers: tuple[_ProducerFact, ...],
+    produced_outputs: Primitive,
 ) -> None:
-    """Reconstruct W1-4 receipts from the frozen Core-neutral account listing."""
+    """Reconstruct W1-4 receipts and CORE-4 candidates from frozen terminals."""
 
     code = TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
     path = "account.contribution_zero_output_receipts"
@@ -6607,6 +6842,7 @@ def _contribution_zero_output_receipt_relations(
                 "schema",
                 "history_input_account_root",
                 "contribution_occurrence_roots",
+                "committed_terminals",
                 "zero_output_terminals",
             }
         ),
@@ -6648,6 +6884,111 @@ def _contribution_zero_output_receipt_relations(
             code,
             f"{history_path}.contribution_occurrence_roots",
             "history-input contribution occurrence roots do not join declared producers",
+        )
+    committed_path = f"{history_path}.committed_terminals"
+    committed_terminals = _list(
+        history["committed_terminals"],
+        path=committed_path,
+        code=code,
+    )
+    if len(committed_terminals) != len(occurrence_roots):
+        _fail(
+            code,
+            committed_path,
+            "committed terminals do not join contribution occurrence roots",
+        )
+    ledger = _mapping(
+        produced_outputs,
+        path="account.produced_outputs",
+        fields=frozenset(
+            {"schema", "population_root", "rows", "output_occurrence_terminals"}
+        ),
+        code=code,
+    )
+    version_by_producer: dict[str, dict[str, Primitive]] = {}
+    for index, raw in enumerate(
+        _list(ledger["rows"], path="account.produced_outputs.rows", code=code)
+    ):
+        if not _is_exact_mapping(raw):
+            _fail(code, committed_path, "produced row must be an object")
+        output_role = _text(
+            raw["output_role"],
+            path=f"account.produced_outputs.rows[{index}].output_role",
+            code=code,
+        )
+        if output_role != "committed_contribution_primary":
+            continue
+        producer_root = _root(
+            raw["producer_root"],
+            path=f"account.produced_outputs.rows[{index}].producer_root",
+            code=code,
+        )
+        if producer_root in version_by_producer:
+            _fail(
+                code,
+                f"account.produced_outputs.rows[{index}].producer_root",
+                "committed-contribution producer landed more than one primary version",
+            )
+        version_by_producer[producer_root] = _intrinsic_version(
+            raw["final_version"],
+            path=f"account.produced_outputs.rows[{index}].final_version",
+            require_contribution_origin=True,
+        )
+    joined_producer_roots: set[str] = set()
+    for index, terminal_value in enumerate(committed_terminals):
+        terminal_path = f"{committed_path}[{index}]"
+        terminal = _mapping(
+            terminal_value,
+            path=terminal_path,
+            fields=_COMMITTED_TERMINAL_FROZEN_FIELDS,
+            code=code,
+        )
+        occurrence_root, producer_root, expected_version = (
+            _reconstruct_committed_contribution_candidate(
+                terminal,
+                path=terminal_path,
+                code=code,
+            )
+        )
+        if occurrence_root != occurrence_roots[index]:
+            _fail(
+                code,
+                f"{terminal_path}.contribution_occurrence_root",
+                "committed terminal does not join contribution_occurrence_roots",
+            )
+        producer = contribution_producers.get(producer_root)
+        if producer is None or producer.primary_fact_root != occurrence_root:
+            _fail(
+                code,
+                terminal_path,
+                "committed terminal does not join its declared producer",
+            )
+        if producer_root not in version_by_producer:
+            _fail(
+                code,
+                terminal_path,
+                "committed terminal has no produced contribution version",
+            )
+        produced_version = version_by_producer[producer_root]
+        if _canonical_bytes(produced_version) != _canonical_bytes(expected_version):
+            _fail(
+                code,
+                "account.produced_outputs.rows.final_version",
+                "committed-contribution version does not reconstruct from the "
+                "frozen committed terminal",
+            )
+        joined_producer_roots.add(producer_root)
+    if joined_producer_roots != set(contribution_producers):
+        _fail(
+            code,
+            committed_path,
+            "committed terminals and declared contribution producers are not bijective",
+        )
+    if set(version_by_producer) != joined_producer_roots:
+        _fail(
+            code,
+            committed_path,
+            "produced contribution versions and committed terminals are not bijective",
         )
     relation = _mapping(
         account["contribution_zero_output_receipts"],
@@ -6952,6 +7293,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
     _contribution_zero_output_receipt_relations(
         account_mapping,
         producers=producers,
+        produced_outputs=decoded_sections["produced_outputs"],
     )
     production_join_verification = _production_joins(
         decoded_sections["production_joins"],

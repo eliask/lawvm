@@ -2515,7 +2515,36 @@ def test_frozen_contribution_checker_refuses_root_coherent_malformed_versions(
     )
 
 
-def test_frozen_contribution_checker_agrees_when_detached_content_matches() -> None:
+def test_frozen_account_lists_committed_terminal_facts_for_candidate_reconstruction() -> None:
+    terminal, _producer, candidate, _address, workspace = _contribution_land_fixture()
+    _land_contribution_primary(workspace, _producer, candidate, _address)
+    product = workspace.finish().frozen_product
+    account = json.loads(product.output_account.canonical_preimage)
+    history = account["checked_transition_history_input"]
+    assert history["schema"] == "timeline.checked_transition_history_input.frozen.v2"
+    assert history["contribution_occurrence_roots"] == [
+        terminal.contribution_occurrence_root
+    ]
+    assert len(history["committed_terminals"]) == 1
+    row = history["committed_terminals"][0]
+    assert row["contribution_occurrence_root"] == terminal.contribution_occurrence_root
+    assert row["compiled_occurrence_root"] == terminal.compiled_occurrence_root
+    assert row["transition_instant"] == terminal.transition_instant
+    assert row["source_member_order"] == terminal.source_member_order
+    assert row["landed_section"] == terminal.landed_section.to_ir_node().to_jsonable_dict()
+    assert row["candidate_version_root"] == candidate.candidate_version_root
+    origin = candidate.candidate.replay_origin
+    assert type(origin) is CommittedContributionWriteOrigin
+    serving = json.loads(product.serving_value_map_projection)
+    produced = serving["timelines"][0]["versions"][0]
+    assert produced["replay_origin"]["origin_root"] == origin.origin_root
+    assert produced["content"] == row["landed_section"]
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_frozen_contribution_checker_refuses_hash_coherent_content_swap() -> None:
     product = _contribution_frozen_product()
     replacement_text = "matching-contribution"
     replacement_digest = hashlib.sha256(
@@ -2533,8 +2562,43 @@ def test_frozen_contribution_checker_agrees_when_detached_content_matches() -> N
         version["content_root"] = replacement_digest
 
     forged = _mutated_contribution_frozen_product(product, mutate=mutate)
-    assert type(verify_timeline_frozen_output(forged)) is (
-        TimelineOutputVerificationAgreement
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+
+
+def test_frozen_contribution_checker_refuses_hash_coherent_origin_swap() -> None:
+    product = _contribution_frozen_product()
+    forged_occurrence = _root("forged-compiled-occurrence")
+
+    def mutate(version: dict[str, Any]) -> None:
+        origin = version["replay_origin"]
+        assert type(origin) is dict
+        origin["compiled_occurrence_root"] = forged_occurrence
+        origin["origin_root"] = timeline_identity_hash(
+            {
+                "codec": origin["codec"],
+                "kind": origin["kind"],
+                "compiled_occurrence_root": origin["compiled_occurrence_root"],
+                "plan_value_root": origin["plan_value_root"],
+                "plan_member_ref": origin["plan_member_ref"],
+                "checked_transition_outcome_root": origin[
+                    "checked_transition_outcome_root"
+                ],
+                "affecting_work_id": origin["affecting_work_id"],
+                "affected_work_id": origin["affected_work_id"],
+                "resolved_target_path": origin["resolved_target_path"],
+                "transition_instant": origin["transition_instant"],
+                "state_revision": origin["state_revision"],
+                "contribution_producer_root": origin["contribution_producer_root"],
+            }
+        )
+
+    forged = _mutated_contribution_frozen_product(product, mutate=mutate)
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
     )
 
 

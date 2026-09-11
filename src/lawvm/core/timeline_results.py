@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
 from lawvm.core.ir import (
     TIMELINE_SNAPSHOT_OWNERSHIP_VALUES,
+    COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC,
     CommittedContributionWriteOrigin,
     IRNode,
     IRStatute,
@@ -4206,7 +4207,7 @@ _TIMELINE_CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = (
     "timeline.contribution_zero_output_receipts.internal.v1"
 )
 _TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = (
-    "timeline.checked_transition_history_input.frozen.v1"
+    "timeline.checked_transition_history_input.frozen.v2"
 )
 _TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA = (
     "timeline.required_effect_influence_account_classification.internal.v1"
@@ -8428,8 +8429,21 @@ def contribution_checked_transition_history_input_projection(
         [tuple[TimelineHistoryInputTerminal, ...]],
         tuple[TimelineCommittedContributionZeroOutputReceipt, ...],
     ] = contribution_zero_output_receipts_from_terminals,
+    _producer_schema: str = _COMMITTED_CONTRIBUTION_VERSION_PRODUCER_SCHEMA,
+    _candidate_schema: str = _TIMELINE_COMMITTED_CONTRIBUTION_CANDIDATE_VERSION_SCHEMA,
+    _origin_codec: str = COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _project_path: Callable[[tuple[tuple[str, str], ...]], list[list[str]]] = _path_wire,
+    _variant_kind: str = _CONTRIBUTION_VARIANT_KIND,
+    _snapshot_ownership: str = _CONTRIBUTION_SNAPSHOT_OWNERSHIP,
 ) -> dict[str, JsonValue]:
-    """Freeze the CORE-1 account's W1-4 denominator as an exogenous listing."""
+    """Freeze CORE-1 committed-terminal facts and the W1-4 zero-output listing.
+
+    The committed-terminal rows are exogenous CORE-1 facts.  The independent
+    frozen checker reconstructs CORE-3 origin fields, every ``ProvisionVersion``
+    field, and the CORE-4 candidate root from those rows without calling
+    producer constructors.
+    """
 
     if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
         raise TypeError(
@@ -8437,10 +8451,76 @@ def contribution_checked_transition_history_input_projection(
             "TimelineCheckedTransitionHistoryInputAccount"
         )
     receipts = _receipts(_zero_output(account))
+    committed_terminals: list[dict[str, JsonValue]] = []
+    for terminal in (*account.member_terminals, *account.account_residual_terminals):
+        if type(terminal) is not TimelineCommittedVersionInput:
+            continue
+        resolved_target_path = _project_path(terminal.resolved_target_path)
+        producer_root = _identity_hash(
+            {
+                "schema": _producer_schema,
+                "contribution_occurrence_root": terminal.contribution_occurrence_root,
+            }
+        )
+        origin_root = _identity_hash(
+            {
+                "codec": _origin_codec,
+                "kind": "committed_contribution",
+                "compiled_occurrence_root": terminal.compiled_occurrence_root,
+                "plan_value_root": terminal.plan_value_root,
+                "plan_member_ref": terminal.plan_member_ref,
+                "checked_transition_outcome_root": (
+                    terminal.checked_transition_outcome_root
+                ),
+                "affecting_work_id": terminal.affecting_work_id,
+                "affected_work_id": terminal.affected_work_id,
+                "resolved_target_path": resolved_target_path,
+                "transition_instant": terminal.transition_instant,
+                "state_revision": terminal.state_revision,
+                "contribution_producer_root": producer_root,
+            }
+        )
+        candidate_version_root = _identity_hash(
+            {
+                "schema": _candidate_schema,
+                "effective": terminal.transition_instant,
+                "enacted": "",
+                "expires": "",
+                "variant_kind": _variant_kind,
+                "content_hash": terminal.candidate_facts.content_hash,
+                "operation_sequence": terminal.source_member_order,
+                "applicability_count": 0,
+                "source": None,
+                "snapshot_ownership": _snapshot_ownership,
+                "replay_origin_root": origin_root,
+            }
+        )
+        committed_terminals.append(
+            {
+                "contribution_occurrence_root": terminal.contribution_occurrence_root,
+                "profile_id": terminal.profile_id,
+                "source_terminal_kind": terminal.source_terminal_kind.value,
+                "compiled_occurrence_root": terminal.compiled_occurrence_root,
+                "plan_value_root": terminal.plan_value_root,
+                "plan_member_ref": terminal.plan_member_ref,
+                "checked_transition_outcome_root": (
+                    terminal.checked_transition_outcome_root
+                ),
+                "affecting_work_id": terminal.affecting_work_id,
+                "affected_work_id": terminal.affected_work_id,
+                "resolved_target_path": resolved_target_path,
+                "transition_instant": terminal.transition_instant,
+                "state_revision": terminal.state_revision,
+                "source_member_order": terminal.source_member_order,
+                "landed_section": terminal.landed_section.to_ir_node().to_jsonable_dict(),
+                "candidate_version_root": candidate_version_root,
+            }
+        )
     return {
         "schema": _schema,
         "history_input_account_root": account.history_input_account_root,
         "contribution_occurrence_roots": list(account.contribution_occurrence_roots),
+        "committed_terminals": committed_terminals,
         "zero_output_terminals": [
             {
                 "terminal_root": receipt.terminal_root,
