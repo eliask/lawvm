@@ -523,8 +523,9 @@ module roles/import cone
 profile assignment
 exception register
 reflection/untyped/failure/ambient hard-zero scans
-PY-001 PEP-563 whole-graph curtain (always-on in `ci_sharded.sh` step 4b;
-  must not be skipped by `--affected`)
+PY-001 PEP-563 whole-graph curtain (always-on in `ci_sharded.sh` with the
+  fail-fast AST ratchets, before naming inventory and ty; must not be
+  skipped by `--affected`)
 shard ownership
 naming and notes/spec registration
 collection manifest

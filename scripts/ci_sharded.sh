@@ -228,6 +228,19 @@ uv run pytest -n 0 --tb=line "${FAIL_FAST_AST_FILES[@]}" -q || {
 echo "PASS: fail-fast AST ratchets"
 
 echo ""
+echo "=== [4b/6] whole-graph PY-001 (PEP 563 curtain) ==="
+# Always-on whole-graph curtain: --affected must not skip PEP-563 reintroduction
+# (regression class after the 2026-08-20 PEP-649 adopt commit).  Run with the
+# cheap AST ratchets so a PEP-563 hit dies before naming inventory and ty.
+uv run pytest -n 0 --tb=line \
+    tests/test_frozen_slots_discipline.py::test_repo_does_not_use_pep563_future_annotations_on_the_python314_floor \
+    -q || {
+    echo "FAIL: PY-001 PEP-563 whole-graph curtain red."
+    exit 1
+}
+echo "PASS: PY-001 whole-graph curtain"
+
+echo ""
 echo "=== [4d/6] fail-fast inventory ratchets ==="
 mapfile -t FAIL_FAST_INVENTORY_FILES < <(./scripts/test_shard.sh fail-fast-files inventory)
 uv run pytest -n 0 --tb=line "${FAIL_FAST_INVENTORY_FILES[@]}" -q || {
@@ -263,18 +276,6 @@ echo "=== [4/6] boundary guards ==="
     exit 1
 }
 echo "PASS: boundary"
-
-echo ""
-echo "=== [4b/6] whole-graph PY-001 (PEP 563 curtain) ==="
-# Always-on whole-graph curtain: --affected must not skip PEP-563 reintroduction
-# (regression class after the 2026-08-20 PEP-649 adopt commit).
-uv run pytest \
-    tests/test_frozen_slots_discipline.py::test_repo_does_not_use_pep563_future_annotations_on_the_python314_floor \
-    -q --tb=line || {
-    echo "FAIL: PY-001 PEP-563 whole-graph curtain red."
-    exit 1
-}
-echo "PASS: PY-001 whole-graph curtain"
 
 echo ""
 echo "=== [5/6] bounded pytest shards ==="

@@ -74,10 +74,11 @@ def test_sharded_ci_supports_affected_path_selection() -> None:
     assert "fail-fast-files" in script
     assert "order-execution" in script
     ast_at = script.index("fail-fast AST ratchets")
+    py001_at = script.index("=== [4b/6] whole-graph PY-001 (PEP 563 curtain) ===")
     inventory_at = script.index("fail-fast inventory ratchets")
     ty_at = script.index("=== [2/6] ty check ===")
     ruff_at = script.index("=== [1/6] ruff check ===")
-    assert ruff_at < ast_at < inventory_at < ty_at
+    assert ruff_at < ast_at < py001_at < inventory_at < ty_at
 
 
 def test_release_archive_script_emits_verification_sidecars() -> None:
