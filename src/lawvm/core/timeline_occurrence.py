@@ -9245,6 +9245,14 @@ def _freeze_timeline_output_product(
         "residual_commitments": residuals_primitive,
         "coverage": coverage_primitive,
     }
+    if declared_population.committed_contribution:
+        from lawvm.core.timeline_results import (
+            contribution_version_index_projection,
+        )
+
+        account_preimage["contribution_version_index"] = (
+            contribution_version_index_projection(produced_population.rows)
+        )
     account_preimage_bytes = _canonical_bytes(account_preimage)
     output_account_root = _account_root(account_preimage_bytes)
     inventory = TimelineOutputRootInventory(

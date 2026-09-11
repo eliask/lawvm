@@ -6327,6 +6327,124 @@ def _extract_product(
     )
 
 
+def _contribution_version_index_relations(
+    account: dict[str, Primitive],
+    *,
+    producers: tuple[_ProducerFact, ...],
+    produced: tuple[_ProducedFact, ...],
+    placements: tuple[_PlacementFact, ...],
+    produced_outputs: Primitive,
+) -> None:
+    """Reconstruct W1-3 contribution index joins from frozen produced/placement facts."""
+
+    code = TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
+    path = "account.contribution_version_index"
+    contribution_producers = {
+        producer.producer_root: producer
+        for producer in producers
+        if producer.variant == "committed_contribution"
+    }
+    has_index = "contribution_version_index" in account
+    if bool(contribution_producers) != has_index:
+        _fail(
+            code,
+            path,
+            "contribution partition requires exactly its frozen version index",
+        )
+    if not contribution_producers:
+        return
+    relation = _mapping(
+        account["contribution_version_index"],
+        path=path,
+        fields=frozenset({"schema", "index_items"}),
+        code=code,
+    )
+    if relation["schema"] != "timeline.contribution_version_index.internal.v1":
+        _fail(code, path, "contribution version-index schema is incorrect")
+    ledger = _mapping(
+        produced_outputs,
+        path="account.produced_outputs",
+        fields=frozenset(
+            {"schema", "population_root", "rows", "output_occurrence_terminals"}
+        ),
+        code=code,
+    )
+    version_by_output: dict[str, dict[str, Primitive]] = {}
+    for raw in _list(ledger["rows"], path="account.produced_outputs.rows", code=code):
+        if not _is_exact_mapping(raw):
+            _fail(code, path, "produced row must be an object")
+        output_role = _text(raw["output_role"], path=path, code=code)
+        if output_role != "committed_contribution_primary":
+            continue
+        output_id = _text(raw["output_occurrence_id"], path=path, code=code)
+        version_by_output[output_id] = _intrinsic_version(
+            raw["final_version"],
+            path=path,
+            require_contribution_origin=True,
+        )
+    expected_index: list[Primitive] = []
+    for coordinate, fact in enumerate(sorted(produced, key=lambda item: item.row_root)):
+        if fact.producer_root not in contribution_producers:
+            continue
+        if fact.output_role != "committed_contribution_primary":
+            _fail(
+                code,
+                path,
+                "contribution producer must land only committed_contribution_primary",
+            )
+        matching = [
+            placement
+            for placement in placements
+            if placement.output_occurrence_id == fact.output_occurrence_id
+        ]
+        if (
+            len(matching) != 1
+            or matching[0].address_preimage != fact.address_preimage
+            or matching[0].final_version_commitment != fact.final_version_commitment
+        ):
+            _fail(code, path, "contribution index requires one exact final placement")
+        if fact.output_occurrence_id not in version_by_output:
+            _fail(code, path, "contribution index lacks its produced final version")
+        version = version_by_output[fact.output_occurrence_id]
+        origin = version["replay_origin"]
+        if not _is_exact_mapping(origin):
+            _fail(code, path, "contribution index requires a contribution origin")
+        origin = _mapping(origin, path=path, code=code)
+        if origin.get("kind") != "committed_contribution":
+            _fail(code, path, "contribution index origin kind is incorrect")
+        if origin["contribution_producer_root"] != fact.producer_root:
+            _fail(code, path, "contribution index origin producer does not match")
+        address = _decode(fact.address_preimage, path=path)
+        address = _mapping(address, path=path, code=code)
+        if address["path"] != origin["resolved_target_path"]:
+            _fail(code, path, "contribution index address must match origin target")
+        item: dict[str, Primitive] = {
+            "schema": "timeline.committed_contribution_version_index_item.internal.v1",
+            "origin_root": origin["origin_root"],
+            "producer_root": fact.producer_root,
+            "output_key_root": fact.output_occurrence_id,
+            "address_path": address["path"],
+            "population_coordinate": coordinate,
+            "version_root": fact.final_version_commitment,
+            "snapshot_ownership": "complete_subtree",
+            "placement_row_root": fact.row_root,
+        }
+        item["item_root"] = _identity_hash(item)
+        expected_index.append(item)
+    if len(expected_index) != len(contribution_producers):
+        _fail(
+            code,
+            path,
+            "contribution producers and index items are not bijective",
+        )
+    if _canonical_bytes(relation["index_items"]) != _canonical_bytes(expected_index):
+        _fail(
+            code,
+            path,
+            "contribution index joins do not independently reconstruct",
+        )
+
+
 def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
     expected_inventory = (
         (
@@ -6416,6 +6534,12 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
                 "residual_commitments",
                 "coverage",
             }
+        )
+        | (
+            frozenset({"contribution_version_index"})
+            if type(account_preimage) is dict
+            and "contribution_version_index" in account_preimage
+            else frozenset()
         ),
     )
     if (
@@ -6487,6 +6611,13 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
     produced, terminal_values = _produced_outputs(
         decoded_sections["produced_outputs"],
         producers=producers,
+    )
+    _contribution_version_index_relations(
+        account_mapping,
+        producers=producers,
+        produced=produced,
+        placements=placements,
+        produced_outputs=decoded_sections["produced_outputs"],
     )
     production_join_verification = _production_joins(
         decoded_sections["production_joins"],

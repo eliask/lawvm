@@ -77,12 +77,14 @@ from lawvm.core.timeline_results import (
     TimelineCommittedContributionOriginDerivation,
     TimelineCommittedContributionPrimaryOutputDerivation,
     TimelineCommittedContributionProducerDerivation,
+    TimelineCommittedContributionVersionIndexItem,
     TimelineCommittedVersionInput,
     TimelineCompleteHistoryInputAgreement,
     TimelineCompleteHistoryInputDisagreement,
     TimelineCompleteHistoryInputDisagreementCode,
     TimelineContributionCandidateFacts,
     TimelineContributionSourceRepresentation,
+    contribution_index_items,
     TimelineHistoryInputSourceTerminalKind,
     TimelineHistoryInputTerminal,
     TimelineInfluenceActivation,
@@ -2240,6 +2242,30 @@ def _mutated_contribution_frozen_product(
     terminal["output_occurrence_id"] = output_id
     terminal["version_commitment"] = final_commitment
 
+    if "contribution_version_index" in account:
+        origin = final_version.get("replay_origin")
+        if (
+            isinstance(origin, dict)
+            and origin.get("kind") == "committed_contribution"
+            and "origin_root" in origin
+        ):
+            index_item = {
+                "schema": "timeline.committed_contribution_version_index_item.internal.v1",
+                "origin_root": origin["origin_root"],
+                "producer_root": row["producer_root"],
+                "output_key_root": output_id,
+                "address_path": row["address"]["path"],
+                "population_coordinate": 0,
+                "version_root": final_commitment,
+                "snapshot_ownership": "complete_subtree",
+                "placement_row_root": row_root,
+            }
+            index_item["item_root"] = _hash_root(index_item)
+            account["contribution_version_index"] = {
+                "schema": "timeline.contribution_version_index.internal.v1",
+                "index_items": [index_item],
+            }
+
     join = next(
         item
         for item in account["production_joins"]["joins"]
@@ -2437,6 +2463,140 @@ def test_w1_2_refuses_second_output_from_same_producer() -> None:
             version=second_version,
             producer=producer,
         )
+
+
+def test_w1_3_finish_freezes_contribution_version_index() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    workspace.land_committed_contribution_primary(
+        address=address,
+        version=candidate.candidate,
+        producer=producer,
+    )
+    bundle = workspace.finish()
+    account = json.loads(bundle.frozen_product.output_account.canonical_preimage)
+    assert "contribution_version_index" in account
+    items = contribution_index_items(bundle.produced_version_population.rows)
+    assert len(items) == 1
+    assert type(items[0]) is TimelineCommittedContributionVersionIndexItem
+    projected = account["contribution_version_index"]["index_items"][0]
+    assert projected["item_root"] == items[0].item_root
+    assert projected["origin_root"] == items[0].origin_root
+    assert projected["producer_root"] == producer.producer_root
+    assert projected["placement_row_root"] == items[0].placement_row_root
+    assert projected["snapshot_ownership"] == "complete_subtree"
+    verification = verify_timeline_frozen_output(bundle.frozen_product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+
+
+def test_w1_3_frozen_checker_refuses_stale_index_origin_root() -> None:
+    product = _contribution_frozen_product()
+    account = json.loads(product.output_account.canonical_preimage)
+    item = account["contribution_version_index"]["index_items"][0]
+    item["origin_root"] = _root("foreign-origin")
+    item["item_root"] = _hash_root(
+        {
+            "schema": item["schema"],
+            "origin_root": item["origin_root"],
+            "producer_root": item["producer_root"],
+            "output_key_root": item["output_key_root"],
+            "address_path": item["address_path"],
+            "population_coordinate": item["population_coordinate"],
+            "version_root": item["version_root"],
+            "snapshot_ownership": item["snapshot_ownership"],
+            "placement_row_root": item["placement_row_root"],
+        }
+    )
+    section_names = (
+        "declared_population",
+        "production_joins",
+        "produced_outputs",
+        "transformations",
+        "writer_coordinate_receipts",
+        "reconciliation_receipts",
+        "standalone_planning_inputs",
+        "standalone_event_terminals",
+        "residual_commitments",
+        "coverage",
+    )
+    account_preimage = _canonical_bytes(account)
+    forged_account = _raw_carrier(
+        TimelineFrozenOutputAccount,
+        **{name: _canonical_bytes(account[name]) for name in section_names},
+        canonical_preimage=account_preimage,
+    )
+    old_inventory = product.root_inventory
+    forged_inventory = _raw_carrier(
+        TimelineOutputRootInventory,
+        value_map=old_inventory.value_map,
+        occurrence_mapping=old_inventory.occurrence_mapping,
+        output_account=_raw_carrier(
+            TimelineOutputRootInventoryEntry,
+            domain=old_inventory.output_account.domain,
+            schema=old_inventory.output_account.schema,
+            profile=old_inventory.output_account.profile,
+            canonical_preimage=account_preimage,
+            baseline_root=_hash_root(account),
+        ),
+    )
+    forged = _raw_carrier(
+        TimelineFrozenOutputProduct,
+        serving_value_map_projection=product.serving_value_map_projection,
+        placement_relation_projection=product.placement_relation_projection,
+        output_account=forged_account,
+        root_inventory=forged_inventory,
+    )
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+
+
+def test_w1_3_frozen_checker_refuses_missing_index_for_contribution() -> None:
+    product = _contribution_frozen_product()
+    account = json.loads(product.output_account.canonical_preimage)
+    del account["contribution_version_index"]
+    section_names = (
+        "declared_population",
+        "production_joins",
+        "produced_outputs",
+        "transformations",
+        "writer_coordinate_receipts",
+        "reconciliation_receipts",
+        "standalone_planning_inputs",
+        "standalone_event_terminals",
+        "residual_commitments",
+        "coverage",
+    )
+    account_preimage = _canonical_bytes(account)
+    forged_account = _raw_carrier(
+        TimelineFrozenOutputAccount,
+        **{name: _canonical_bytes(account[name]) for name in section_names},
+        canonical_preimage=account_preimage,
+    )
+    old_inventory = product.root_inventory
+    forged = _raw_carrier(
+        TimelineFrozenOutputProduct,
+        serving_value_map_projection=product.serving_value_map_projection,
+        placement_relation_projection=product.placement_relation_projection,
+        output_account=forged_account,
+        root_inventory=_raw_carrier(
+            TimelineOutputRootInventory,
+            value_map=old_inventory.value_map,
+            occurrence_mapping=old_inventory.occurrence_mapping,
+            output_account=_raw_carrier(
+                TimelineOutputRootInventoryEntry,
+                domain=old_inventory.output_account.domain,
+                schema=old_inventory.output_account.schema,
+                profile=old_inventory.output_account.profile,
+                canonical_preimage=account_preimage,
+                baseline_root=_hash_root(account),
+            ),
+        ),
+    )
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
 
 
 def _contribution_candidate_version() -> tuple[str, ProvisionVersion, LegalAddress]:

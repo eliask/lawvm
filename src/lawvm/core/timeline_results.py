@@ -4144,6 +4144,7 @@ from lawvm.core.timeline_occurrence import (  # noqa: E402
     TimelineCommittedContributionPrimaryOutputSubject,
     TimelineProducedVersionOutputRole,
     TimelineProducedVersionOutputSubject,
+    TimelineProducedVersionRow,
 )
 
 TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA = (
@@ -4190,6 +4191,12 @@ _TIMELINE_COMMITTED_CONTRIBUTION_CANDIDATE_VERSION_SCHEMA = (
 )
 _TIMELINE_COMMITTED_CONTRIBUTION_PRIMARY_OUTPUT_DERIVATION_SCHEMA = (
     "timeline.committed_contribution_primary_output_derivation.internal.v1"
+)
+_TIMELINE_COMMITTED_CONTRIBUTION_VERSION_INDEX_ITEM_SCHEMA = (
+    "timeline.committed_contribution_version_index_item.internal.v1"
+)
+_TIMELINE_CONTRIBUTION_VERSION_INDEX_SCHEMA = (
+    "timeline.contribution_version_index.internal.v1"
 )
 _TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA = (
     "timeline.required_effect_influence_account_classification.internal.v1"
@@ -8040,6 +8047,143 @@ def derive_committed_contribution_primary_output(
         output_subject=subject,
         output_key=output_key,
     )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCommittedContributionVersionIndexItem:
+    """One contribution final occurrence joined into the frozen version index.
+
+    Private finish/frozen relation only.  It does not publish a serving map,
+    activate PIT, or qualify a default compile route.
+    """
+
+    origin_root: str
+    producer_root: str
+    output_key_root: str
+    address: LegalAddress
+    population_coordinate: int
+    version_root: str
+    snapshot_ownership: str
+    placement_row_root: str
+    item_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_COMMITTED_CONTRIBUTION_VERSION_INDEX_ITEM_SCHEMA,
+        _ownership: str = _CONTRIBUTION_SNAPSHOT_OWNERSHIP,
+    ) -> None:
+        name = "TimelineCommittedContributionVersionIndexItem"
+        for field_name, value in (
+            ("origin_root", self.origin_root),
+            ("producer_root", self.producer_root),
+            ("output_key_root", self.output_key_root),
+            ("version_root", self.version_root),
+            ("placement_row_root", self.placement_row_root),
+        ):
+            _require_root(value, f"{name}.{field_name}")
+        if type(self.address) is not LegalAddress:
+            raise TypeError(f"{name}.address must be an exact LegalAddress")
+        if type(self.population_coordinate) is not int or self.population_coordinate < 0:
+            raise ValueError(f"{name}.population_coordinate must be a non-negative int")
+        if self.snapshot_ownership != _ownership:
+            raise ValueError(f"{name}.snapshot_ownership must be complete_subtree")
+        object.__setattr__(
+            self,
+            "item_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "origin_root": self.origin_root,
+                    "producer_root": self.producer_root,
+                    "output_key_root": self.output_key_root,
+                    "address_path": [
+                        [kind, label] for kind, label in self.address.path
+                    ],
+                    "population_coordinate": self.population_coordinate,
+                    "version_root": self.version_root,
+                    "snapshot_ownership": self.snapshot_ownership,
+                    "placement_row_root": self.placement_row_root,
+                }
+            ),
+        )
+
+
+def contribution_index_items(
+    rows: tuple[TimelineProducedVersionRow, ...],
+) -> tuple[TimelineCommittedContributionVersionIndexItem, ...]:
+    """Derive the frozen contribution index from produced primary rows."""
+
+    items: list[TimelineCommittedContributionVersionIndexItem] = []
+    for row in rows:
+        if (
+            row.output_role
+            is not TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+        ):
+            continue
+        origin = row.final_version.replay_origin
+        if type(origin) is not CommittedContributionWriteOrigin:
+            raise TypeError(
+                "contribution index requires an exact CommittedContributionWriteOrigin"
+            )
+        items.append(
+            TimelineCommittedContributionVersionIndexItem(
+                origin_root=origin.origin_root,
+                producer_root=row.producer.producer_root,
+                output_key_root=row.output_key.key_root,
+                address=row.address,
+                population_coordinate=row.population_coordinate,
+                version_root=row.output_key.final_version_root,
+                snapshot_ownership=row.final_version.snapshot_ownership,
+                placement_row_root=row.row_root,
+            )
+        )
+    return tuple(items)
+
+
+def contribution_index_projection(
+    items: tuple[TimelineCommittedContributionVersionIndexItem, ...],
+    _schema: str = _TIMELINE_COMMITTED_CONTRIBUTION_VERSION_INDEX_ITEM_SCHEMA,
+) -> list[JsonValue]:
+    """Project contribution index items into frozen JSON primitives."""
+
+    return [
+        {
+            "schema": _schema,
+            "origin_root": item.origin_root,
+            "producer_root": item.producer_root,
+            "output_key_root": item.output_key_root,
+            "address_path": [[kind, label] for kind, label in item.address.path],
+            "population_coordinate": item.population_coordinate,
+            "version_root": item.version_root,
+            "snapshot_ownership": item.snapshot_ownership,
+            "placement_row_root": item.placement_row_root,
+            "item_root": item.item_root,
+        }
+        for item in items
+    ]
+
+
+def contribution_version_index_projection(
+    rows: tuple[TimelineProducedVersionRow, ...],
+    _index_schema: str = _TIMELINE_CONTRIBUTION_VERSION_INDEX_SCHEMA,
+    _project_items: Callable[
+        [tuple[TimelineCommittedContributionVersionIndexItem, ...]], list[JsonValue]
+    ] = contribution_index_projection,
+) -> dict[str, JsonValue]:
+    """Freeze the private contribution version-index account section."""
+
+    return {
+        "schema": _index_schema,
+        "index_items": _project_items(contribution_index_items(rows)),
+    }
 
 
 # --- PIT-1 pure relation: known/unknown activation ---------------------------
