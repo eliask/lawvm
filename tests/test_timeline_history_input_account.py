@@ -177,6 +177,7 @@ def _committed(**overrides: object) -> TimelineCommittedVersionInput:
     values.update(overrides)
     return TimelineCommittedVersionInput(**values)
 
+
 def _benign(**overrides: object) -> TimelineBenignNoWriteInput:
     values: dict[str, object] = {
         "profile_id": _PROFILE,
@@ -200,6 +201,7 @@ def _benign(**overrides: object) -> TimelineBenignNoWriteInput:
     values.update(overrides)
     return TimelineBenignNoWriteInput(**values)
 
+
 def _exclusion(**overrides: object) -> TimelineProvedExclusionInput:
     values: dict[str, object] = {
         "profile_id": _PROFILE,
@@ -214,6 +216,7 @@ def _exclusion(**overrides: object) -> TimelineProvedExclusionInput:
     }
     values.update(overrides)
     return TimelineProvedExclusionInput(**values)
+
 
 _WITH_OCCURRENCE = (
     _K.REPLACE_ATTEMPT_REJECTED,
@@ -266,13 +269,9 @@ def _unresolved(
         "affecting_work_id": _AFFECTING,
         "compiled_occurrence_root": _root(f"occ-{tag}") if with_occurrence else None,
         "plan_member_ref": _root(f"member-{tag}") if kind in _WITH_PLAN else None,
-        "checked_transition_outcome_root": (
-            _root(f"outcome-{tag}") if kind in _WITH_PLAN else None
-        ),
+        "checked_transition_outcome_root": (_root(f"outcome-{tag}") if kind in _WITH_PLAN else None),
         "outer_result_reason": (
-            "closed_input_unavailable"
-            if kind is _K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN
-            else None
+            "closed_input_unavailable" if kind is _K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN else None
         ),
         "upstream_unresolved_root": _root(f"unresolved-{tag}"),
         "scope": (
@@ -280,15 +279,12 @@ def _unresolved(
             if with_occurrence
             else UnknownInfluenceScope()
         ),
-        "activation": (
-            KnownEffectiveInstant(value=_INSTANT)
-            if kind in _WITH_PLAN
-            else UnknownEffectiveInstant()
-        ),
+        "activation": (KnownEffectiveInstant(value=_INSTANT) if kind in _WITH_PLAN else UnknownEffectiveInstant()),
         "reason_codes": (kind.value,),
     }
     values.update(overrides or {})
     return TimelineRequiredEffectUnresolvedInput(**values)
+
 
 def _roots(**overrides: object) -> TimelineCheckedTransitionSourceAccountRoots:
     values: dict[str, object] = {
@@ -302,6 +298,7 @@ def _roots(**overrides: object) -> TimelineCheckedTransitionSourceAccountRoots:
     values.update(overrides)
     return TimelineCheckedTransitionSourceAccountRoots(**values)
 
+
 def _account(
     members: tuple[TimelineHistoryInputTerminal, ...] | None = None,
     residuals: tuple[TimelineHistoryInputTerminal, ...] | None = None,
@@ -310,18 +307,13 @@ def _account(
         profile_id=_PROFILE,
         affecting_work_id=_AFFECTING,
         affected_work_id=_AFFECTED,
-        member_terminals=(
-            members
-            if members is not None
-            else (_committed(), _benign(), _exclusion(), _unresolved())
-        ),
+        member_terminals=(members if members is not None else (_committed(), _benign(), _exclusion(), _unresolved())),
         account_residual_terminals=(
-            residuals
-            if residuals is not None
-            else (_unresolved(_K.W2A_UPSTREAM_RESIDUAL, tag="r"),)
+            residuals if residuals is not None else (_unresolved(_K.W2A_UPSTREAM_RESIDUAL, tag="r"),)
         ),
         source_account_roots=_roots(),
     )
+
 
 # --- terminal carriers: rejection/freedom pairs -------------------------------
 
@@ -335,9 +327,7 @@ def test_committed_terminal_derives_identity_facts_and_roots() -> None:
     assert facts.effective == _INSTANT
     assert facts.enacted == "" and facts.expires == ""
     assert facts.variant_kind == "permanent"
-    assert facts.source_representation is (
-        TimelineContributionSourceRepresentation.ABSENT_OPERATION_SOURCE
-    )
+    assert facts.source_representation is (TimelineContributionSourceRepresentation.ABSENT_OPERATION_SOURCE)
     assert facts.operation_sequence == 0
     assert facts.applicability_count == 0
     assert facts.snapshot_ownership == "complete_subtree"
@@ -413,9 +403,7 @@ def test_benign_and_exclusion_terminals_are_zero_output_and_derive_roots() -> No
     assert type(benign) is TimelineBenignNoWriteInput
     assert type(exclusion) is TimelineProvedExclusionInput
     assert benign.terminal_root != exclusion.terminal_root
-    assert _exclusion(source_terminal_kind=_K.EXCLUDED_HISTORY_DOMAIN).terminal_root != (
-        exclusion.terminal_root
-    )
+    assert _exclusion(source_terminal_kind=_K.EXCLUDED_HISTORY_DOMAIN).terminal_root != (exclusion.terminal_root)
     for carrier in (benign, exclusion):
         assert carrier.authorizes_mutation is False
         assert carrier.replay_authorized is False
@@ -459,7 +447,10 @@ def test_unresolved_terminal_presence_follows_the_kind(
         (_K.W2A_NON_POSITIVE_MEMBER, {"compiled_occurrence_root": _root("x")}),
         (_K.REPLACE_ATTEMPT_REJECTED, {"plan_member_ref": None}),
         (_K.UNAVAILABLE_FIXED_DATE_FACT, {"plan_member_ref": _root("m")}),
-        (_K.W2A_NON_POSITIVE_MEMBER, {"scope": ExactInfluenceScope(write_region=(("section", "1"),), dependency_paths=())}),
+        (
+            _K.W2A_NON_POSITIVE_MEMBER,
+            {"scope": ExactInfluenceScope(write_region=(("section", "1"),), dependency_paths=())},
+        ),
         (_K.UNAVAILABLE_FIXED_DATE_FACT, {"activation": KnownEffectiveInstant(value=_INSTANT)}),
         (_K.REPLACE_ATTEMPT_WITHHELD, {"activation": UnknownEffectiveInstant()}),
         (_K.REPLACE_ATTEMPT_WITHHELD, {"scope": UnknownInfluenceScope()}),
@@ -554,9 +545,7 @@ def test_account_root_is_order_independent_and_constructor_requires_canonical_or
     forward = _account(members, residuals)
     backward = _account(tuple(reversed(members)), tuple(reversed(residuals)))
     assert forward.history_input_account_root == backward.history_input_account_root
-    assert forward.influence_account.influence_account_root == (
-        backward.influence_account.influence_account_root
-    )
+    assert forward.influence_account.influence_account_root == (backward.influence_account.influence_account_root)
     assert forward.member_terminals == backward.member_terminals
     canonical = forward.member_terminals
     with pytest.raises(ValueError, match="canonical order"):
@@ -678,9 +667,7 @@ def _reseal_account_after_member_mutation(
     members = account.member_terminals
     residuals = account.account_residual_terminals
     contribution_roots = tuple(
-        terminal.contribution_occurrence_root
-        for terminal in members
-        if type(terminal) is TimelineCommittedVersionInput
+        terminal.contribution_occurrence_root for terminal in members if type(terminal) is TimelineCommittedVersionInput
     )
     influences = tuple(
         sorted(
@@ -733,17 +720,11 @@ def _reseal_account_after_member_mutation(
                 "affected_work_id": resealed.affected_work_id,
                 "member_terminal_count": resealed.member_terminal_count,
                 "account_residual_terminal_count": resealed.account_residual_terminal_count,
-                "committed_version_terminal_count": (
-                    resealed.committed_version_terminal_count
-                ),
+                "committed_version_terminal_count": (resealed.committed_version_terminal_count),
                 "benign_no_write_terminal_count": resealed.benign_no_write_terminal_count,
                 "proved_exclusion_terminal_count": resealed.proved_exclusion_terminal_count,
-                "unresolved_required_effect_terminal_count": (
-                    resealed.unresolved_required_effect_terminal_count
-                ),
-                "invalid_or_unreadable_terminal_count": (
-                    resealed.invalid_or_unreadable_terminal_count
-                ),
+                "unresolved_required_effect_terminal_count": (resealed.unresolved_required_effect_terminal_count),
+                "invalid_or_unreadable_terminal_count": (resealed.invalid_or_unreadable_terminal_count),
                 "member_terminal_population_root": member_root,
                 "account_residual_terminal_population_root": residual_root,
                 "contribution_occurrence_roots": list(contribution_roots),
@@ -757,9 +738,7 @@ def _reseal_account_after_member_mutation(
 
 def test_core_checker_rejects_a_false_nested_influence_count_at_the_public_receiver() -> None:
     account = _account()
-    assert type(check_timeline_complete_history_input_account(account)) is (
-        TimelineCompleteHistoryInputAgreement
-    )
+    assert type(check_timeline_complete_history_input_account(account)) is (TimelineCompleteHistoryInputAgreement)
     influence_account = copy.copy(account.influence_account)
     object.__setattr__(influence_account, "influence_count", 999)
     corrupted = _tampered(account, "influence_account", influence_account)
@@ -771,9 +750,7 @@ def test_core_checker_rejects_a_false_nested_influence_count_at_the_public_recei
 
 def test_core_checker_rejects_a_wrong_present_field_species_at_the_public_receiver() -> None:
     account = _account()
-    assert type(check_timeline_complete_history_input_account(account)) is (
-        TimelineCompleteHistoryInputAgreement
-    )
+    assert type(check_timeline_complete_history_input_account(account)) is (TimelineCompleteHistoryInputAgreement)
     corrupted = _tampered(account, "influence_account", object())
     result = check_timeline_complete_history_input_account(corrupted)
     assert type(result) is TimelineCompleteHistoryInputDisagreement
@@ -783,9 +760,7 @@ def test_core_checker_rejects_a_wrong_present_field_species_at_the_public_receiv
 
 def test_core_checker_rejects_a_coherently_rooted_wrong_landed_target() -> None:
     account = _account()
-    assert type(check_timeline_complete_history_input_account(account)) is (
-        TimelineCompleteHistoryInputAgreement
-    )
+    assert type(check_timeline_complete_history_input_account(account)) is (TimelineCompleteHistoryInputAgreement)
     index = _committed_index(account)
     terminal = account.member_terminals[index]
     assert type(terminal) is TimelineCommittedVersionInput
@@ -813,9 +788,7 @@ def test_core_checker_rejects_a_coherently_rooted_wrong_landed_target() -> None:
 
 def test_core_checker_rejects_a_coherently_rooted_invalid_calendar_date() -> None:
     account = _account()
-    assert type(check_timeline_complete_history_input_account(account)) is (
-        TimelineCompleteHistoryInputAgreement
-    )
+    assert type(check_timeline_complete_history_input_account(account)) is (TimelineCompleteHistoryInputAgreement)
     index = _committed_index(account)
     terminal = account.member_terminals[index]
     assert type(terminal) is TimelineCommittedVersionInput
@@ -932,8 +905,7 @@ def test_shared_unresolved_kind_grammar_is_exhaustive_and_live_at_receiver() -> 
                     "scope",
                     (
                         UnknownInfluenceScope()
-                        if shape.scope
-                        is timeline_results._TimelineUnresolvedScopeShape.EXACT
+                        if shape.scope is timeline_results._TimelineUnresolvedScopeShape.EXACT
                         else ExactInfluenceScope(
                             write_region=(("section", "9"),),
                             dependency_paths=(),
@@ -944,8 +916,7 @@ def test_shared_unresolved_kind_grammar_is_exhaustive_and_live_at_receiver() -> 
                     "activation",
                     (
                         UnknownEffectiveInstant()
-                        if shape.activation
-                        is timeline_results._TimelineUnresolvedActivationShape.KNOWN
+                        if shape.activation is timeline_results._TimelineUnresolvedActivationShape.KNOWN
                         else KnownEffectiveInstant(value=_INSTANT)
                     ),
                 ),
@@ -983,27 +954,20 @@ def test_constructor_and_receiver_consume_every_shared_unresolved_shape_axis() -
     constructor = next(
         item
         for node in tree.body
-        if isinstance(node, ast.ClassDef)
-        and node.name == "TimelineRequiredEffectUnresolvedInput"
+        if isinstance(node, ast.ClassDef) and node.name == "TimelineRequiredEffectUnresolvedInput"
         for item in node.body
         if isinstance(item, ast.FunctionDef) and item.name == "__post_init__"
     )
     receiver = next(
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == "_check_unresolved_shape"
+        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_check_unresolved_shape"
     )
-    declared_axes = set(
-        timeline_results._TimelineUnresolvedKindConstraintShape.__slots__
-    ) - {"source_terminal_kind"}
+    declared_axes = set(timeline_results._TimelineUnresolvedKindConstraintShape.__slots__) - {"source_terminal_kind"}
 
     def consumed_shape_axes(node: ast.AST) -> set[str]:
         return {
             child.attr
             for child in ast.walk(node)
-            if isinstance(child, ast.Attribute)
-            and isinstance(child.value, ast.Name)
-            and child.value.id == "shape"
+            if isinstance(child, ast.Attribute) and isinstance(child.value, ast.Name) and child.value.id == "shape"
         }
 
     assert consumed_shape_axes(constructor) == declared_axes
@@ -1011,10 +975,7 @@ def test_constructor_and_receiver_consume_every_shared_unresolved_shape_axis() -
     for node in (constructor, receiver):
         assert not any(
             isinstance(child, ast.Compare)
-            and any(
-                isinstance(part, ast.Name) and part.id == "kind"
-                for part in ast.walk(child)
-            )
+            and any(isinstance(part, ast.Name) and part.id == "kind" for part in ast.walk(child))
             for child in ast.walk(node)
         )
 
@@ -1135,9 +1096,7 @@ def test_core_public_and_terminal_helper_reject_foreign_species() -> None:
         timeline_results._check_terminal_closed_grammar(
             object(),  # ty: ignore[invalid-argument-type]
             "account.member_terminals[0]",
-            _terminal_types=frozenset(
-                (*timeline_results._HISTORY_INPUT_TERMINAL_TYPES, object)
-            ),
+            _terminal_types=frozenset((*timeline_results._HISTORY_INPUT_TERMINAL_TYPES, object)),
         )
 
 
@@ -1160,9 +1119,7 @@ def test_core_checker_identity_recomputation_catches_a_rerooted_forge() -> None:
     assert result.code is TimelineCompleteHistoryInputDisagreementCode.IDENTITY
     timeline_results._check_complete_history_input_account_or_raise(
         corrupted,
-        _recompute_contribution_occurrence_root=(
-            lambda terminal: terminal.contribution_occurrence_root
-        ),
+        _recompute_contribution_occurrence_root=(lambda terminal: terminal.contribution_occurrence_root),
     )
 
 
@@ -1284,14 +1241,10 @@ def test_core_checker_guard_removal_meta(
             "committed_version_terminal_count": corrupted.committed_version_terminal_count,
             "benign_no_write_terminal_count": corrupted.benign_no_write_terminal_count,
             "proved_exclusion_terminal_count": corrupted.proved_exclusion_terminal_count,
-            "unresolved_required_effect_terminal_count": (
-                corrupted.unresolved_required_effect_terminal_count
-            ),
+            "unresolved_required_effect_terminal_count": (corrupted.unresolved_required_effect_terminal_count),
             "invalid_or_unreadable_terminal_count": corrupted.invalid_or_unreadable_terminal_count,
             "member_terminal_population_root": corrupted.member_terminal_population_root,
-            "account_residual_terminal_population_root": (
-                corrupted.account_residual_terminal_population_root
-            ),
+            "account_residual_terminal_population_root": (corrupted.account_residual_terminal_population_root),
             "contribution_occurrence_roots": list(corrupted.contribution_occurrence_roots),
             "influence_account_root": corrupted.influence_account.influence_account_root,
             "source_account_roots_root": corrupted.source_account_roots.roots_root,
@@ -1311,9 +1264,7 @@ def test_core_checker_guard_removal_meta(
     # helpers are captured at definition time, so a call-time rebinding
     # cannot remove the guard.
     monkeypatch.setattr(timeline_results, helper, neutralized)
-    assert type(check_timeline_complete_history_input_account(corrupted)) is (
-        TimelineCompleteHistoryInputDisagreement
-    )
+    assert type(check_timeline_complete_history_input_account(corrupted)) is (TimelineCompleteHistoryInputDisagreement)
     monkeypatch.undo()
     # Only an explicit substitution at the private checker cut removes the
     # guard.  The public CORE-1 entry point exposes no checker-replacement
@@ -1432,7 +1383,9 @@ def test_known_instant_activates_on_and_after_and_unknown_activates_every_query(
     assert classify(influence=known, query=_query("2026-01-25")) is inactive
     assert classify(influence=known, query=_query("2026-01-26")) is active
     assert classify(influence=known, query=_query("2026-01-27")) is active
-    assert classify(influence=known, query=_query("2026-01-27", query_type=TimelineInfluenceQueryType.IN_FORCE)) is active
+    assert (
+        classify(influence=known, query=_query("2026-01-27", query_type=TimelineInfluenceQueryType.IN_FORCE)) is active
+    )
     assert classify(influence=unknown, query=_query("1900-01-01")) is active
 
 
@@ -1574,10 +1527,7 @@ def test_core3_projects_exactly_the_specified_origin_fields() -> None:
     assert origin.compiled_occurrence_root == terminal.compiled_occurrence_root
     assert origin.plan_value_root == terminal.plan_value_root
     assert origin.plan_member_ref == terminal.plan_member_ref
-    assert (
-        origin.checked_transition_outcome_root
-        == terminal.checked_transition_outcome_root
-    )
+    assert origin.checked_transition_outcome_root == terminal.checked_transition_outcome_root
     assert origin.affecting_work_id == terminal.affecting_work_id
     assert origin.affected_work_id == terminal.affected_work_id
     assert origin.resolved_target_path == terminal.resolved_target_path
@@ -1648,14 +1598,10 @@ def test_core3_origin_root_commits_to_every_semantic_field() -> None:
             "compiled_occurrence_root": baseline.compiled_occurrence_root,
             "plan_value_root": baseline.plan_value_root,
             "plan_member_ref": baseline.plan_member_ref,
-            "checked_transition_outcome_root": (
-                baseline.checked_transition_outcome_root
-            ),
+            "checked_transition_outcome_root": (baseline.checked_transition_outcome_root),
             "affecting_work_id": baseline.affecting_work_id,
             "affected_work_id": baseline.affected_work_id,
-            "resolved_target_path": [
-                [kind, label] for kind, label in baseline.resolved_target_path
-            ],
+            "resolved_target_path": [[kind, label] for kind, label in baseline.resolved_target_path],
             "transition_instant": baseline.transition_instant,
             "state_revision": baseline.state_revision,
             "contribution_producer_root": baseline.contribution_producer_root,
@@ -1716,9 +1662,7 @@ def test_core3_refuses_a_non_committed_terminal(
 
 @pytest.mark.parametrize("producer", [object(), None, "producer"])
 def test_core3_refuses_a_non_producer_derivation(producer: object) -> None:
-    with pytest.raises(
-        TypeError, match="exact TimelineCommittedContributionProducerDerivation"
-    ):
+    with pytest.raises(TypeError, match="exact TimelineCommittedContributionProducerDerivation"):
         derive_committed_contribution_write_origin(
             _committed(),
             producer,  # ty: ignore[invalid-argument-type]
@@ -1838,10 +1782,7 @@ def test_core4_carries_no_execution_or_operation_surface() -> None:
 
 def test_core4_candidate_version_root_commits_to_every_semantic_field() -> None:
     baseline = _candidate_derivation().candidate
-    assert (
-        _candidate_derivation().candidate_version_root
-        == _candidate_derivation().candidate_version_root
-    )
+    assert _candidate_derivation().candidate_version_root == _candidate_derivation().candidate_version_root
 
     for field_name, replacement in (
         ("effective", "2026-02-01"),
@@ -1852,20 +1793,18 @@ def test_core4_candidate_version_root_commits_to_every_semantic_field() -> None:
         ("snapshot_ownership", "unresolved"),
     ):
         altered = dataclasses.replace(baseline, **{field_name: replacement})
-        assert (
-            timeline_results._contribution_candidate_version_root(altered)
-            != timeline_results._contribution_candidate_version_root(baseline)
-        ), field_name
+        assert timeline_results._contribution_candidate_version_root(
+            altered
+        ) != timeline_results._contribution_candidate_version_root(baseline), field_name
 
     other_content = dataclasses.replace(
         baseline,
         content=_section("3", "other"),
         content_hash=irnode_content_hash(_section("3", "other")),
     )
-    assert (
-        timeline_results._contribution_candidate_version_root(other_content)
-        != timeline_results._contribution_candidate_version_root(baseline)
-    )
+    assert timeline_results._contribution_candidate_version_root(
+        other_content
+    ) != timeline_results._contribution_candidate_version_root(baseline)
 
     baseline_origin = baseline.replay_origin
     assert isinstance(baseline_origin, CommittedContributionWriteOrigin)
@@ -1874,10 +1813,9 @@ def test_core4_candidate_version_root_commits_to_every_semantic_field() -> None:
         affecting_work_id="2026/999",
     )
     with_origin = dataclasses.replace(baseline, replay_origin=other_origin)
-    assert (
-        timeline_results._contribution_candidate_version_root(with_origin)
-        != timeline_results._contribution_candidate_version_root(baseline)
-    )
+    assert timeline_results._contribution_candidate_version_root(
+        with_origin
+    ) != timeline_results._contribution_candidate_version_root(baseline)
 
     with_source = dataclasses.replace(
         baseline,
@@ -2008,24 +1946,16 @@ def test_w1_1_projects_one_qualified_primary_output_row() -> None:
 
     assert type(derivation) is TimelineCommittedContributionPrimaryOutputDerivation
     assert derivation.producer_root == producer.producer.producer_root
-    assert derivation.candidate_version_root == _provision_version_root(
-        candidate.candidate
-    )
+    assert derivation.candidate_version_root == _provision_version_root(candidate.candidate)
     assert derivation.address.path == terminal.resolved_target_path
     subject = derivation.output_subject
     assert type(subject) is TimelineCommittedContributionPrimaryOutputSubject
     assert subject.address == derivation.address
-    assert (
-        subject.contribution_occurrence_root
-        == producer.producer.contribution_occurrence_root
-    )
+    assert subject.contribution_occurrence_root == producer.producer.contribution_occurrence_root
     assert subject.candidate_version_root == derivation.candidate_version_root
     assert subject.identity_root.startswith("sha256:")
     output_key = derivation.output_key
-    assert (
-        output_key.output_role
-        is TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
-    )
+    assert output_key.output_role is TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
     assert output_key.producer_root == derivation.producer_root
     assert output_key.output_subject_identity_root == subject.identity_root
     assert output_key.address == derivation.address
@@ -2041,10 +1971,7 @@ def test_w1_1_subject_and_output_key_bind_occurrence_and_candidate() -> None:
         plan_member_ref=_root("member-other"),
     )
     rows = [_primary_output_derivation(terminal) for terminal in (first, second)]
-    assert (
-        rows[0].output_subject.identity_root
-        != rows[1].output_subject.identity_root
-    )
+    assert rows[0].output_subject.identity_root != rows[1].output_subject.identity_root
     assert rows[0].output_key.key_root != rows[1].output_key.key_root
     assert first.landed_section.to_ir_node() == second.landed_section.to_ir_node()
 
@@ -2134,9 +2061,7 @@ def _contribution_land_fixture(
         terminal = committed[0]
     producer_derivation = derive_committed_contribution_version_producer(terminal)
     origin = derive_committed_contribution_write_origin(terminal, producer_derivation)
-    candidate = derive_committed_contribution_candidate(
-        terminal, producer_derivation, origin
-    )
+    candidate = derive_committed_contribution_candidate(terminal, producer_derivation, origin)
     address = LegalAddress(path=terminal.resolved_target_path)
     workspace = TimelineMapWorkspace(input_account_root=terminal.terminal_root)
     workspace.declare_producer_population(
@@ -2201,10 +2126,7 @@ def test_w1_2_lands_once_and_independent_checker_agrees() -> None:
     verification = verify_timeline_frozen_output(bundle.frozen_product)
     assert type(verification) is TimelineOutputVerificationAgreement
     row = bundle.produced_version_population.rows[0]
-    assert (
-        row.output_role
-        is TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
-    )
+    assert row.output_role is TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
     assert row.output_subject.identity_root == qualified.output_subject.identity_root
     assert row.output_key.key_root == qualified.output_key.key_root
 
@@ -2255,9 +2177,7 @@ def _mutated_contribution_frozen_product(
     row = produced["rows"][0]
     if mutate_address is not None:
         mutate_address(row["address"])
-        serving["timelines"][0]["address"] = json.loads(
-            _canonical_bytes(row["address"])
-        )
+        serving["timelines"][0]["address"] = json.loads(_canonical_bytes(row["address"]))
     row["final_version"] = json.loads(_canonical_bytes(final_version))
     row["initial_version_commitment"] = final_commitment
     row["final_version_commitment"] = final_commitment
@@ -2272,9 +2192,7 @@ def _mutated_contribution_frozen_product(
             "output_role": row["output_role"],
             "address": row["address"],
             "intrinsic_facts": {
-                "contribution_occurrence_root": (
-                    producer_member["contribution_occurrence_root"]
-                ),
+                "contribution_occurrence_root": (producer_member["contribution_occurrence_root"]),
                 "candidate_version_root": final_commitment,
             },
         }
@@ -2329,11 +2247,7 @@ def _mutated_contribution_frozen_product(
 
     if "contribution_version_index" in account:
         origin = final_version.get("replay_origin")
-        if (
-            isinstance(origin, dict)
-            and origin.get("kind") == "committed_contribution"
-            and "origin_root" in origin
-        ):
+        if isinstance(origin, dict) and origin.get("kind") == "committed_contribution" and "origin_root" in origin:
             index_item = {
                 "schema": "timeline.committed_contribution_version_index_item.internal.v1",
                 "origin_root": origin["origin_root"],
@@ -2351,20 +2265,14 @@ def _mutated_contribution_frozen_product(
                 "index_items": [index_item],
             }
 
-    join = next(
-        item
-        for item in account["production_joins"]["joins"]
-        if item["producer_root"] == row["producer_root"]
-    )
+    join = next(item for item in account["production_joins"]["joins"] if item["producer_root"] == row["producer_root"])
     join["produced_rows"] = [{"row_identity": row_identity, "row_root": row_root}]
     _recompute_production_join_roots(account)
 
     value_preimage = json.loads(product.root_inventory.value_map.canonical_preimage)
     value_preimage["timelines"][0]["final_version_commitments"] = [final_commitment]
     value_root = _hash_root(value_preimage)
-    occurrence_preimage = json.loads(
-        product.root_inventory.occurrence_mapping.canonical_preimage
-    )
+    occurrence_preimage = json.loads(product.root_inventory.occurrence_mapping.canonical_preimage)
     placement = occurrence_preimage["placements"][0]
     placement["output_occurrence_id"] = output_id
     placement["final_version_commitment"] = final_commitment
@@ -2532,17 +2440,13 @@ def test_frozen_account_lists_committed_terminal_facts_for_candidate_reconstruct
     assert history["schema"] == "timeline.checked_transition_history_input.frozen.v4"
     assert history["benign_terminals"] == []
     assert history["exclusion_terminals"] == []
-    assert history["history_input_account_root"] == (
-        _positive_account(terminal).history_input_account_root
-    )
+    assert history["history_input_account_root"] == (_positive_account(terminal).history_input_account_root)
     assert history["profile_id"] == terminal.profile_id
     assert history["affecting_work_id"] == terminal.affecting_work_id
     assert history["affected_work_id"] == terminal.affected_work_id
     assert history["member_terminal_roots"] == [terminal.terminal_root]
     assert history["account_residual_terminal_roots"] == []
-    assert history["contribution_occurrence_roots"] == [
-        terminal.contribution_occurrence_root
-    ]
+    assert history["contribution_occurrence_roots"] == [terminal.contribution_occurrence_root]
     assert len(history["committed_terminals"]) == 1
     row = history["committed_terminals"][0]
     assert row["contribution_occurrence_root"] == terminal.contribution_occurrence_root
@@ -2560,17 +2464,13 @@ def test_frozen_account_lists_committed_terminal_facts_for_candidate_reconstruct
     produced = serving["timelines"][0]["versions"][0]
     assert produced["replay_origin"]["origin_root"] == origin.origin_root
     assert produced["content"] == row["landed_section"]
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
 
 
 def test_frozen_contribution_checker_refuses_hash_coherent_content_swap() -> None:
     product = _contribution_frozen_product()
     replacement_text = "matching-contribution"
-    replacement_digest = hashlib.sha256(
-        replacement_text.encode("utf-8")
-    ).hexdigest()
+    replacement_digest = hashlib.sha256(replacement_text.encode("utf-8")).hexdigest()
 
     def mutate(version: dict[str, Any]) -> None:
         version["content"] = {
@@ -2596,9 +2496,7 @@ def _forged_committed_listing_matching_version_product(
 ) -> TimelineFrozenOutputProduct:
     """Forge the committed-terminal listing together with a matching version."""
 
-    replacement_digest = hashlib.sha256(
-        replacement_text.encode("utf-8")
-    ).hexdigest()
+    replacement_digest = hashlib.sha256(replacement_text.encode("utf-8")).hexdigest()
 
     def mutate(version: dict[str, Any]) -> None:
         version["content"] = {
@@ -2651,9 +2549,7 @@ def test_frozen_checker_refuses_forged_listing_with_matching_produced_version() 
     """Listing+version pairs must be the reconstruction of frozen CORE-1 facts."""
 
     product = _contribution_frozen_product()
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
     forged = _forged_committed_listing_matching_version_product(product)
     disagreement = _assert_disagreement(
         verify_timeline_frozen_output(forged),
@@ -2754,9 +2650,7 @@ def test_frozen_checker_refuses_hash_coherent_landed_section_root_swap() -> None
     """landed_section_root must reconstruct from the frozen landed IR JSON."""
 
     product = _contribution_frozen_product()
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
     forged = _forged_hash_coherent_landed_section_root_product(product)
     disagreement = _assert_disagreement(
         verify_timeline_frozen_output(forged),
@@ -2812,15 +2706,9 @@ def _recompute_frozen_history_input_account_root(history: dict[str, Any]) -> str
             "member_terminal_count": len(member_roots),
             "account_residual_terminal_count": len(residual_roots),
             "committed_version_terminal_count": len(committed),
-            "benign_no_write_terminal_count": sum(
-                1 for stub in stubs if stub["species"] == "benign"
-            ),
-            "proved_exclusion_terminal_count": sum(
-                1 for stub in stubs if stub["species"] == "exclusion"
-            ),
-            "unresolved_required_effect_terminal_count": sum(
-                1 for stub in stubs if stub["species"] == "unresolved"
-            ),
+            "benign_no_write_terminal_count": sum(1 for stub in stubs if stub["species"] == "benign"),
+            "proved_exclusion_terminal_count": sum(1 for stub in stubs if stub["species"] == "exclusion"),
+            "unresolved_required_effect_terminal_count": sum(1 for stub in stubs if stub["species"] == "unresolved"),
             "invalid_or_unreadable_terminal_count": 0,
             "member_terminal_population_root": member_population_root,
             "account_residual_terminal_population_root": residual_population_root,
@@ -2886,15 +2774,11 @@ def _forged_hash_coherent_zero_output_terminal_root_product(
     residual_roots = history["account_residual_terminal_roots"]
     assert type(member_roots) is list
     assert type(residual_roots) is list
-    history["member_terminal_roots"] = [
-        forged_root if root == honest_root else root for root in member_roots
-    ]
+    history["member_terminal_roots"] = [forged_root if root == honest_root else root for root in member_roots]
     history["account_residual_terminal_roots"] = [
         forged_root if root == honest_root else root for root in residual_roots
     ]
-    history["history_input_account_root"] = (
-        _recompute_frozen_history_input_account_root(history)
-    )
+    history["history_input_account_root"] = _recompute_frozen_history_input_account_root(history)
     return _forge_contribution_account_product(product, account)
 
 
@@ -2905,9 +2789,7 @@ def test_frozen_checker_refuses_hash_coherent_zero_output_terminal_root_swap(
     """Benign/exclusion terminal_root must reconstruct from frozen CORE-1 fields."""
 
     product = _zero_output_frozen_product()
-    assert type(verify_timeline_frozen_output(product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
     forged = _forged_hash_coherent_zero_output_terminal_root_product(
         product,
         species=species,
@@ -2917,6 +2799,68 @@ def test_frozen_checker_refuses_hash_coherent_zero_output_terminal_root_swap(
         TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
     )
     assert disagreement.path.endswith(".terminal_root")
+
+
+def test_frozen_checker_refuses_same_species_exclusion_kind_swap() -> None:
+    """Stub/receipt exclusion kind must join the reconstructed CORE-1 terminal.
+
+    Same-species substitution (excluded_applicability → excluded_history_domain)
+    with preserved terminal_root, staged populations, and account root is a
+    false agreement unless this join holds. Astra Checkpoint-2 witness.
+    """
+
+    product = _zero_output_frozen_product()
+    assert type(verify_timeline_frozen_output(product)) is TimelineOutputVerificationAgreement
+    account = json.loads(product.output_account.canonical_preimage)
+    history = account["checked_transition_history_input"]
+    assert type(history) is dict
+    stubs = history["zero_output_terminals"]
+    assert type(stubs) is list
+    section = account["contribution_zero_output_receipts"]
+    assert type(section) is dict
+    terminals = section["terminals"]
+    receipts = section["receipts"]
+    assert type(terminals) is list
+    assert type(receipts) is list
+    swapped = "excluded_history_domain"
+    honest_root: str | None = None
+    for stub in stubs:
+        assert type(stub) is dict
+        if stub["species"] != "exclusion":
+            continue
+        assert stub["source_terminal_kind"] == "excluded_applicability"
+        honest_root = stub["terminal_root"]
+        assert type(honest_root) is str
+        stub["source_terminal_kind"] = swapped
+        break
+    else:
+        raise AssertionError("expected an exclusion zero-output terminal")
+    assert honest_root is not None
+    for row in terminals:
+        assert type(row) is dict
+        if row["terminal_root"] != honest_root:
+            continue
+        row["source_terminal_kind"] = swapped
+    for receipt in receipts:
+        assert type(receipt) is dict
+        if receipt["terminal_root"] != honest_root:
+            continue
+        receipt["source_terminal_kind"] = swapped
+        receipt["receipt_root"] = timeline_identity_hash(
+            {
+                "schema": receipt["schema"],
+                "terminal_root": receipt["terminal_root"],
+                "source_terminal_kind": receipt["source_terminal_kind"],
+                "species": receipt["species"],
+                "influence_count": receipt["influence_count"],
+            }
+        )
+    forged = _forge_contribution_account_product(product, account)
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+    )
+    assert disagreement.path.endswith(".source_terminal_kind")
 
 
 def test_frozen_contribution_checker_refuses_hash_coherent_origin_swap() -> None:
@@ -2934,9 +2878,7 @@ def test_frozen_contribution_checker_refuses_hash_coherent_origin_swap() -> None
                 "compiled_occurrence_root": origin["compiled_occurrence_root"],
                 "plan_value_root": origin["plan_value_root"],
                 "plan_member_ref": origin["plan_member_ref"],
-                "checked_transition_outcome_root": origin[
-                    "checked_transition_outcome_root"
-                ],
+                "checked_transition_outcome_root": origin["checked_transition_outcome_root"],
                 "affecting_work_id": origin["affecting_work_id"],
                 "affected_work_id": origin["affected_work_id"],
                 "resolved_target_path": origin["resolved_target_path"],
@@ -3316,9 +3258,7 @@ def test_w1_4_finish_freezes_zero_output_receipts() -> None:
     _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
         history_account=_zero_output_account()
     )
-    zero_terminals = contribution_zero_output_terminals_from_account(
-        _zero_output_account()
-    )
+    zero_terminals = contribution_zero_output_terminals_from_account(_zero_output_account())
     _land_contribution_primary(workspace, producer, candidate, address)
     alone = _contribution_frozen_product()
     alone_account = json.loads(alone.output_account.canonical_preimage)
@@ -3335,9 +3275,7 @@ def test_w1_4_finish_freezes_zero_output_receipts() -> None:
         "exclusion",
         "unresolved",
     }
-    assert [row["receipt_root"] for row in section["receipts"]] == [
-        receipt.receipt_root for receipt in receipts
-    ]
+    assert [row["receipt_root"] for row in section["receipts"]] == [receipt.receipt_root for receipt in receipts]
     assert type(receipts[0]) is TimelineCommittedContributionZeroOutputReceipt
     history = account["checked_transition_history_input"]
     assert history["zero_output_terminals"] == section["terminals"]
@@ -3378,9 +3316,7 @@ def test_w1_4_finish_freezes_zero_output_receipts() -> None:
             "source_member_order": exclusion.source_member_order,
         }
     ]
-    unresolved_stubs = [
-        stub for stub in history["zero_output_terminals"] if stub["species"] == "unresolved"
-    ]
+    unresolved_stubs = [stub for stub in history["zero_output_terminals"] if stub["species"] == "unresolved"]
     assert unresolved_stubs
     for stub in unresolved_stubs:
         assert set(stub) == {"terminal_root", "source_terminal_kind", "species"}
@@ -3388,10 +3324,7 @@ def test_w1_4_finish_freezes_zero_output_receipts() -> None:
     assert alone_account["checked_transition_history_input"]["zero_output_terminals"] == []
     assert alone_account["checked_transition_history_input"]["benign_terminals"] == []
     assert alone_account["checked_transition_history_input"]["exclusion_terminals"] == []
-    assert (
-        alone.output_account.canonical_preimage
-        != bundle.frozen_product.output_account.canonical_preimage
-    )
+    assert alone.output_account.canonical_preimage != bundle.frozen_product.output_account.canonical_preimage
     verification = verify_timeline_frozen_output(bundle.frozen_product)
     assert type(verification) is TimelineOutputVerificationAgreement
     empty_verification = verify_timeline_frozen_output(alone)
@@ -3423,9 +3356,7 @@ def test_w1_4_frozen_checker_refuses_wipe_both_when_account_lists_rows() -> None
     _land_contribution_primary(workspace, producer, candidate, address)
     product = workspace.finish().frozen_product
     account = json.loads(product.output_account.canonical_preimage)
-    history_terminals = account["checked_transition_history_input"][
-        "zero_output_terminals"
-    ]
+    history_terminals = account["checked_transition_history_input"]["zero_output_terminals"]
     assert {row["species"] for row in history_terminals} == {
         "benign",
         "exclusion",
@@ -3477,35 +3408,27 @@ def test_w1_4_frozen_checker_refuses_missing_history_input_for_contribution() ->
 
 
 def test_w1_4_finish_refuses_undeclared_history_account() -> None:
-    _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
-        declare_history=False
-    )
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture(declare_history=False)
     _land_contribution_primary(workspace, producer, candidate, address)
     with pytest.raises(ValueError, match="Core-neutral history-input account"):
         workspace.finish()
 
 
 def test_w1_4_declare_refuses_terminal_tuple() -> None:
-    _terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture(
-        declare_history=False
-    )
+    _terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture(declare_history=False)
     with pytest.raises(TypeError, match="Core-neutral"):
         workspace.declare_contribution_zero_output_terminals((_committed(),))  # ty: ignore[invalid-argument-type]
 
 
 def test_w1_4_declare_refuses_occurrence_root_mismatch() -> None:
-    _terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture(
-        declare_history=False
-    )
+    _terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture(declare_history=False)
     foreign = _committed(transition_instant="2026-02-01")
     with pytest.raises(ValueError, match="occurrence roots"):
         workspace.declare_contribution_zero_output_terminals(_positive_account(foreign))
 
 
 def test_w1_4_declare_refuses_core1_disagreement() -> None:
-    terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture(
-        declare_history=False
-    )
+    terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture(declare_history=False)
     corrupted = _tampered(
         _positive_account(terminal),
         "committed_version_terminal_count",
@@ -3517,12 +3440,7 @@ def test_w1_4_declare_refuses_core1_disagreement() -> None:
 
 def test_w1_4_receipt_refuses_species_that_does_not_join_kind() -> None:
     benign = _benign()
-    assert (
-        contribution_zero_output_species_for_source_terminal_kind(
-            benign.source_terminal_kind
-        )
-        == "benign"
-    )
+    assert contribution_zero_output_species_for_source_terminal_kind(benign.source_terminal_kind) == "benign"
     with pytest.raises(ValueError, match="must join source_terminal_kind"):
         TimelineCommittedContributionZeroOutputReceipt(
             terminal_root=benign.terminal_root,
@@ -3542,9 +3460,7 @@ def test_w1_4_frozen_checker_refuses_species_kind_swap() -> None:
     product = workspace.finish().frozen_product
     account = json.loads(product.output_account.canonical_preimage)
     section = account["contribution_zero_output_receipts"]
-    history_terminals = account["checked_transition_history_input"][
-        "zero_output_terminals"
-    ]
+    history_terminals = account["checked_transition_history_input"]["zero_output_terminals"]
     for index, terminal in enumerate(section["terminals"]):
         if terminal["species"] != "benign":
             continue
@@ -3565,9 +3481,7 @@ def test_w1_4_frozen_checker_refuses_species_kind_swap() -> None:
         break
     else:
         raise AssertionError("expected a benign zero-output terminal")
-    section["influence_count"] = sum(
-        receipt["influence_count"] for receipt in section["receipts"]
-    )
+    section["influence_count"] = sum(receipt["influence_count"] for receipt in section["receipts"])
     forged = _forge_contribution_account_product(product, account)
     _assert_disagreement(
         verify_timeline_frozen_output(forged),
@@ -3579,9 +3493,7 @@ def _contribution_candidate_version() -> tuple[str, ProvisionVersion, LegalAddre
     terminal = _committed()
     producer_derivation = derive_committed_contribution_version_producer(terminal)
     origin = derive_committed_contribution_write_origin(terminal, producer_derivation)
-    candidate = derive_committed_contribution_candidate(
-        terminal, producer_derivation, origin
-    )
+    candidate = derive_committed_contribution_candidate(terminal, producer_derivation, origin)
     address = LegalAddress(path=terminal.resolved_target_path)
     return terminal.terminal_root, candidate.candidate, address
 
@@ -3805,9 +3717,7 @@ def test_operation_landings_refuse_contribution_origin(land_method: str) -> None
             occurrence_coordinate=0,
             candidate_occurrence_root=operation_producer.candidate_occurrence_root,
             operation_occurrence_root=operation_producer.operation_occurrence_root,
-            execution_terminal_receipt_root=(
-                operation_producer.execution_terminal_receipt_root
-            ),
+            execution_terminal_receipt_root=(operation_producer.execution_terminal_receipt_root),
         )
 
 
@@ -3853,10 +3763,7 @@ def test_provision_version_admits_both_exact_origin_species() -> None:
         type(ProvisionVersion(effective="2026-01-01", replay_origin=committed).replay_origin)
         is CommittedContributionWriteOrigin
     )
-    assert (
-        type(ProvisionVersion(effective="2026-01-01", replay_origin=operation).replay_origin)
-        is ProvisionWriteOrigin
-    )
+    assert type(ProvisionVersion(effective="2026-01-01", replay_origin=operation).replay_origin) is ProvisionWriteOrigin
     assert ProvisionVersion(effective="2026-01-01", replay_origin=None).replay_origin is None
 
 
@@ -4055,9 +3962,7 @@ def test_absence_write_binding_refuses_committed_contribution_origin() -> None:
 # --- origin-union consumer dispositions (carry vs refuse) --------------------
 
 
-def _contribution_consumer_origin(
-    *, affecting_work_id: str = "2026/87"
-) -> CommittedContributionWriteOrigin:
+def _contribution_consumer_origin(*, affecting_work_id: str = "2026/87") -> CommittedContributionWriteOrigin:
     return _origin_derivation(_committed(affecting_work_id=affecting_work_id)).origin
 
 
@@ -4072,8 +3977,7 @@ def _contribution_consumer_version(
         effective="2026-01-01",
         content=content,
         content_hash=irnode_content_hash(content),
-        replay_origin=origin
-        or _contribution_consumer_origin(affecting_work_id=affecting_work_id),
+        replay_origin=origin or _contribution_consumer_origin(affecting_work_id=affecting_work_id),
         snapshot_ownership="complete_subtree",
         operation_sequence=operation_sequence,
     )
@@ -4447,9 +4351,7 @@ def test_contribution_and_operation_sharing_a_work_use_one_grouping_key() -> Non
         source=OperationSource(statute_id="2026/87"),
     )
     assert version_source_grouping_key(operation) == "2026/87"
-    assert version_source_grouping_key(contribution) == version_source_grouping_key(
-        operation
-    )
+    assert version_source_grouping_key(contribution) == version_source_grouping_key(operation)
 
     # Equal helper keys are not the proposition that matters.  Assert the
     # BEHAVIOUR: sharing one affecting work means one rank group, so the
@@ -4591,6 +4493,5 @@ def test_no_version_level_source_grouping_is_re_derived_inline() -> None:
         "version-level source grouping must call "
         "lawvm.core.ir::version_source_grouping_key, not read "
         ".source.statute_id directly; a contribution carries source=None and "
-        "would collapse into the empty-source group. Offending sites: "
-        + ", ".join(sorted(set(offenders)))
+        "would collapse into the empty-source group. Offending sites: " + ", ".join(sorted(set(offenders)))
     )

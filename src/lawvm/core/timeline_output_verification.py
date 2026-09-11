@@ -46,9 +46,7 @@ _OPERATION_PRODUCER_SCHEMA = "timeline.operation_version_producer.internal.v3"
 _EVENT_PRODUCER_SCHEMA = "timeline.temporal_event_version_producer.internal.v3"
 _MIGRATION_PRODUCER_SCHEMA = "timeline.migration_version_producer.internal.v1"
 _CONTRIBUTION_PRODUCER_SCHEMA = "timeline.committed_contribution_version_producer.internal.v1"
-_CONTRIBUTION_WRITE_ORIGIN_CODEC = (
-    "lawvm.timeline.committed_contribution_write_origin.internal.v1"
-)
+_CONTRIBUTION_WRITE_ORIGIN_CODEC = "lawvm.timeline.committed_contribution_write_origin.internal.v1"
 _CONTRIBUTION_REPLAY_ORIGIN_FIELDS = frozenset(
     {
         "kind",
@@ -642,10 +640,7 @@ def _optional_root(
 
 def _content_digest(value: Primitive, *, path: str) -> str:
     digest = _text(value, path=path)
-    if digest and (
-        len(digest) != 64
-        or any(character not in _ROOT_HEX for character in digest)
-    ):
+    if digest and (len(digest) != 64 or any(character not in _ROOT_HEX for character in digest)):
         _fail(
             TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
             path,
@@ -730,9 +725,7 @@ def _detached_ir_tree(value: Primitive, *, path: str) -> dict[str, Primitive]:
         "attrs": node["attrs"],
         "children": [],
     }
-    stack: list[tuple[dict[str, Primitive], dict[str, Primitive], str]] = [
-        (node, rebuilt, path)
-    ]
+    stack: list[tuple[dict[str, Primitive], dict[str, Primitive], str]] = [(node, rebuilt, path)]
     while stack:
         source, target, current_path = stack.pop()
         children = _list(source["children"], path=f"{current_path}.children")
@@ -1309,9 +1302,7 @@ def _intrinsic_version(
                 "compiled_occurrence_root": compiled_occurrence_root,
                 "plan_value_root": plan_value_root,
                 "plan_member_ref": plan_member_ref,
-                "checked_transition_outcome_root": (
-                    checked_transition_outcome_root
-                ),
+                "checked_transition_outcome_root": (checked_transition_outcome_root),
                 "affecting_work_id": affecting_work_id,
                 "affected_work_id": affected_work_id,
                 "resolved_target_path": resolved_target_path,
@@ -1968,9 +1959,7 @@ _ROLE_SUBJECT_VARIANT = {
     "renumber_destination": "TimelineRenumberDestinationOutputSubject",
     "ancestor_derived_descendant": ("TimelineAncestorDerivedDescendantOutputSubject"),
     "temporal_event_output": "TimelineTemporalEventOutputSubject",
-    "committed_contribution_primary": (
-        "TimelineCommittedContributionPrimaryOutputSubject"
-    ),
+    "committed_contribution_primary": ("TimelineCommittedContributionPrimaryOutputSubject"),
 }
 
 
@@ -2189,8 +2178,7 @@ def _produced_outputs(
             _fail(
                 TimelineOutputVerificationDisagreementCode.OUTPUT_SUBJECT,
                 f"{path}.output_subject",
-                "committed-contribution candidate_version_root does not match "
-                "final_version_commitment",
+                "committed-contribution candidate_version_root does not match final_version_commitment",
             )
         expected_subject_root = _identity_hash(
             {
@@ -2215,9 +2203,7 @@ def _produced_outputs(
             produced["final_version"],
             path=f"{path}.final_version",
             address=address,
-            require_contribution_origin=(
-                output_role == "committed_contribution_primary"
-            ),
+            require_contribution_origin=(output_role == "committed_contribution_primary"),
         )
         if _identity_hash(final_version) != final_commitment:
             _fail(
@@ -6473,9 +6459,7 @@ def _contribution_version_index_relations(
     code = TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
     path = "account.contribution_version_index"
     contribution_producers = {
-        producer.producer_root: producer
-        for producer in producers
-        if producer.variant == "committed_contribution"
+        producer.producer_root: producer for producer in producers if producer.variant == "committed_contribution"
     }
     has_index = "contribution_version_index" in account
     if bool(contribution_producers) != has_index:
@@ -6497,9 +6481,7 @@ def _contribution_version_index_relations(
     ledger = _mapping(
         produced_outputs,
         path="account.produced_outputs",
-        fields=frozenset(
-            {"schema", "population_root", "rows", "output_occurrence_terminals"}
-        ),
+        fields=frozenset({"schema", "population_root", "rows", "output_occurrence_terminals"}),
         code=code,
     )
     version_by_output: dict[str, dict[str, Primitive]] = {}
@@ -6526,9 +6508,7 @@ def _contribution_version_index_relations(
                 "contribution producer must land only committed_contribution_primary",
             )
         matching = [
-            placement
-            for placement in placements
-            if placement.output_occurrence_id == fact.output_occurrence_id
+            placement for placement in placements if placement.output_occurrence_id == fact.output_occurrence_id
         ]
         if (
             len(matching) != 1
@@ -6581,29 +6561,15 @@ def _contribution_version_index_relations(
 _CONTRIBUTION_ZERO_OUTPUT_SPECIES = frozenset({"benign", "exclusion", "unresolved"})
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = "timeline.committed_contribution_zero_output_receipt.internal.v1"
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = "timeline.contribution_zero_output_receipts.internal.v1"
-_CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = (
-    "timeline.checked_transition_history_input.frozen.v4"
-)
+_CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = "timeline.checked_transition_history_input.frozen.v4"
 _CONTRIBUTION_OCCURRENCE_SCHEMA = "timeline.contribution_occurrence.internal.v1"
-_CONTRIBUTION_CANDIDATE_VERSION_SCHEMA = (
-    "timeline.committed_contribution_candidate_version.internal.v1"
-)
-_CONTRIBUTION_CANDIDATE_FACTS_SCHEMA = (
-    "timeline.contribution_candidate_facts.internal.v1"
-)
-_HISTORY_INPUT_ACCOUNT_SCHEMA = (
-    "timeline.checked_transition_history_input_account.internal.v1"
-)
+_CONTRIBUTION_CANDIDATE_VERSION_SCHEMA = "timeline.committed_contribution_candidate_version.internal.v1"
+_CONTRIBUTION_CANDIDATE_FACTS_SCHEMA = "timeline.contribution_candidate_facts.internal.v1"
+_HISTORY_INPUT_ACCOUNT_SCHEMA = "timeline.checked_transition_history_input_account.internal.v1"
 _HISTORY_INPUT_TERMINAL_SCHEMA = "timeline.history_input_terminal.internal.v1"
-_HISTORY_INPUT_POPULATION_SCHEMA = (
-    "timeline.history_input_terminal_population.internal.v1"
-)
-_SOURCE_ACCOUNT_ROOTS_SCHEMA = (
-    "timeline.checked_transition_source_account_roots.internal.v1"
-)
-_INFLUENCE_ACCOUNT_SCHEMA = (
-    "timeline.required_effect_influence_account.internal.v1"
-)
+_HISTORY_INPUT_POPULATION_SCHEMA = "timeline.history_input_terminal_population.internal.v1"
+_SOURCE_ACCOUNT_ROOTS_SCHEMA = "timeline.checked_transition_source_account_roots.internal.v1"
+_INFLUENCE_ACCOUNT_SCHEMA = "timeline.required_effect_influence_account.internal.v1"
 _CONTRIBUTION_SOURCE_REPRESENTATION = "absent_operation_source"
 _COMMITTED_CONTRIBUTION_SOURCE_KINDS = frozenset({"replace_successor_input"})
 _HISTORY_INPUT_RESIDUAL_KINDS = frozenset(
@@ -7275,21 +7241,15 @@ def _contribution_zero_output_receipt_relations(
     path = "account.contribution_zero_output_receipts"
     history_path = "account.checked_transition_history_input"
     contribution_producers = {
-        producer.producer_root: producer
-        for producer in producers
-        if producer.variant == "committed_contribution"
+        producer.producer_root: producer for producer in producers if producer.variant == "committed_contribution"
     }
     has_section = "contribution_zero_output_receipts" in account
     has_history = "checked_transition_history_input" in account
-    if (
-        bool(contribution_producers) != has_section
-        or bool(contribution_producers) != has_history
-    ):
+    if bool(contribution_producers) != has_section or bool(contribution_producers) != has_history:
         _fail(
             code,
             path,
-            "contribution partition requires exactly its frozen history-input "
-            "account and zero-output receipts",
+            "contribution partition requires exactly its frozen history-input account and zero-output receipts",
         )
     if not contribution_producers:
         return
@@ -7420,13 +7380,8 @@ def _contribution_zero_output_receipt_relations(
             )
         )
     ]
-    producer_roots = sorted(
-        producer.primary_fact_root for producer in contribution_producers.values()
-    )
-    if (
-        sorted(occurrence_roots) != producer_roots
-        or len(occurrence_roots) != len(set(occurrence_roots))
-    ):
+    producer_roots = sorted(producer.primary_fact_root for producer in contribution_producers.values())
+    if sorted(occurrence_roots) != producer_roots or len(occurrence_roots) != len(set(occurrence_roots)):
         _fail(
             code,
             f"{history_path}.contribution_occurrence_roots",
@@ -7447,15 +7402,11 @@ def _contribution_zero_output_receipt_relations(
     ledger = _mapping(
         produced_outputs,
         path="account.produced_outputs",
-        fields=frozenset(
-            {"schema", "population_root", "rows", "output_occurrence_terminals"}
-        ),
+        fields=frozenset({"schema", "population_root", "rows", "output_occurrence_terminals"}),
         code=code,
     )
     version_by_producer: dict[str, dict[str, Primitive]] = {}
-    for index, raw in enumerate(
-        _list(ledger["rows"], path="account.produced_outputs.rows", code=code)
-    ):
+    for index, raw in enumerate(_list(ledger["rows"], path="account.produced_outputs.rows", code=code)):
         if not _is_exact_mapping(raw):
             _fail(code, committed_path, "produced row must be an object")
         output_role = _text(
@@ -7497,12 +7448,10 @@ def _contribution_zero_output_receipt_relations(
             fields=_COMMITTED_TERMINAL_FROZEN_FIELDS,
             code=code,
         )
-        occurrence_root, producer_root, expected_version, terminal_root = (
-            _reconstruct_committed_contribution_candidate(
-                terminal,
-                path=terminal_path,
-                code=code,
-            )
+        occurrence_root, producer_root, expected_version, terminal_root = _reconstruct_committed_contribution_candidate(
+            terminal,
+            path=terminal_path,
+            code=code,
         )
         terminal_profile_id = _text(
             terminal["profile_id"],
@@ -7565,8 +7514,7 @@ def _contribution_zero_output_receipt_relations(
             _fail(
                 code,
                 "account.produced_outputs.rows.final_version",
-                "committed-contribution version does not reconstruct from the "
-                "frozen committed terminal",
+                "committed-contribution version does not reconstruct from the frozen committed terminal",
             )
         if terminal_root in reconstructed_committed_roots:
             _fail(
@@ -7588,11 +7536,9 @@ def _contribution_zero_output_receipt_relations(
             committed_path,
             "produced contribution versions and committed terminals are not bijective",
         )
-    reconstructed_benign_roots: set[str] = set()
+    reconstructed_benign_roots: dict[str, str] = {}
     benign_path = f"{history_path}.benign_terminals"
-    for index, terminal_value in enumerate(
-        _list(history["benign_terminals"], path=benign_path, code=code)
-    ):
+    for index, terminal_value in enumerate(_list(history["benign_terminals"], path=benign_path, code=code)):
         terminal_path = f"{benign_path}[{index}]"
         terminal = _mapping(
             terminal_value,
@@ -7650,12 +7596,15 @@ def _contribution_zero_output_receipt_relations(
                 terminal_path,
                 "benign terminal roots must be unique",
             )
-        reconstructed_benign_roots.add(terminal_root)
-    reconstructed_exclusion_roots: set[str] = set()
+        reconstructed_benign_roots[terminal_root] = _closed_text(
+            terminal["source_terminal_kind"],
+            allowed=_CONTRIBUTION_ZERO_OUTPUT_BENIGN_KINDS,
+            path=f"{terminal_path}.source_terminal_kind",
+            code=code,
+        )
+    reconstructed_exclusion_roots: dict[str, str] = {}
     exclusion_path = f"{history_path}.exclusion_terminals"
-    for index, terminal_value in enumerate(
-        _list(history["exclusion_terminals"], path=exclusion_path, code=code)
-    ):
+    for index, terminal_value in enumerate(_list(history["exclusion_terminals"], path=exclusion_path, code=code)):
         terminal_path = f"{exclusion_path}[{index}]"
         terminal = _mapping(
             terminal_value,
@@ -7713,8 +7662,13 @@ def _contribution_zero_output_receipt_relations(
                 terminal_path,
                 "exclusion terminal roots must be unique",
             )
-        reconstructed_exclusion_roots.add(terminal_root)
-    if reconstructed_benign_roots & reconstructed_exclusion_roots:
+        reconstructed_exclusion_roots[terminal_root] = _closed_text(
+            terminal["source_terminal_kind"],
+            allowed=_CONTRIBUTION_ZERO_OUTPUT_EXCLUSION_KINDS,
+            path=f"{terminal_path}.source_terminal_kind",
+            code=code,
+        )
+    if set(reconstructed_benign_roots) & set(reconstructed_exclusion_roots):
         _fail(
             TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
             benign_path,
@@ -7790,22 +7744,36 @@ def _contribution_zero_output_receipt_relations(
                 "zero-output species does not join source_terminal_kind",
             )
         if species == "benign":
-            if terminal_root not in reconstructed_benign_roots:
+            reconstructed_kind = reconstructed_benign_roots.get(terminal_root)
+            if reconstructed_kind is None:
                 _fail(
                     TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
                     f"{terminal_path}.terminal_root",
                     "benign terminal root does not reconstruct from frozen CORE-1 fields",
                 )
-            reconstructed_benign_roots.remove(terminal_root)
+            if reconstructed_kind != kind:
+                _fail(
+                    TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                    f"{terminal_path}.source_terminal_kind",
+                    "benign stub kind does not join reconstructed CORE-1 terminal",
+                )
+            del reconstructed_benign_roots[terminal_root]
             benign_count += 1
         elif species == "exclusion":
-            if terminal_root not in reconstructed_exclusion_roots:
+            reconstructed_kind = reconstructed_exclusion_roots.get(terminal_root)
+            if reconstructed_kind is None:
                 _fail(
                     TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
                     f"{terminal_path}.terminal_root",
                     "exclusion terminal root does not reconstruct from frozen CORE-1 fields",
                 )
-            reconstructed_exclusion_roots.remove(terminal_root)
+            if reconstructed_kind != kind:
+                _fail(
+                    TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                    f"{terminal_path}.source_terminal_kind",
+                    "exclusion stub kind does not join reconstructed CORE-1 terminal",
+                )
+            del reconstructed_exclusion_roots[terminal_root]
             exclusion_count += 1
         else:
             unresolved_count += 1
@@ -7960,8 +7928,7 @@ def _contribution_zero_output_receipt_relations(
         _fail(
             code,
             f"{history_path}.history_input_account_root",
-            "history-input account root does not independently recompute from the "
-            "frozen listing",
+            "history-input account root does not independently recompute from the frozen listing",
         )
 
 
@@ -8057,20 +8024,17 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         )
         | (
             frozenset({"contribution_version_index"})
-            if type(account_preimage) is dict
-            and "contribution_version_index" in account_preimage
+            if type(account_preimage) is dict and "contribution_version_index" in account_preimage
             else frozenset()
         )
         | (
             frozenset({"contribution_zero_output_receipts"})
-            if type(account_preimage) is dict
-            and "contribution_zero_output_receipts" in account_preimage
+            if type(account_preimage) is dict and "contribution_zero_output_receipts" in account_preimage
             else frozenset()
         )
         | (
             frozenset({"checked_transition_history_input"})
-            if type(account_preimage) is dict
-            and "checked_transition_history_input" in account_preimage
+            if type(account_preimage) is dict and "checked_transition_history_input" in account_preimage
             else frozenset()
         ),
     )
