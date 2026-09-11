@@ -1298,12 +1298,18 @@ def test_order_shards_for_execution_puts_fail_fast_ratchets_first() -> None:
         "uk",
         "estonia_sources",
     ]
-    assert module.FAIL_FAST_RATCHET_FILES == (
+    assert module.FAIL_FAST_AST_RATCHET_FILES == (
         "tests/test_quoted_annotation_policy_ratchet.py",
         "tests/test_core_typing_budget_ratchet.py",
         "tests/test_core_dict_get_guess_ratchet.py",
+    )
+    assert module.FAIL_FAST_INVENTORY_RATCHET_FILES == (
         "tests/test_naming_hygiene_ratchet.py",
         "tests/test_module_role_consistency.py",
+    )
+    assert module.FAIL_FAST_RATCHET_FILES == (
+        *module.FAIL_FAST_AST_RATCHET_FILES,
+        *module.FAIL_FAST_INVENTORY_RATCHET_FILES,
     )
     for relative in module.FAIL_FAST_RATCHET_FILES:
         assert (Path(__file__).resolve().parents[1] / relative).is_file()

@@ -45,12 +45,18 @@ _SHARD_PYTEST_WORKER_DEFAULTS: dict[str, str] = {
 }
 # Whole-graph AST/inventory ratchets that fail in seconds and must run
 # before the frontend marathon.  Keep this list cheap: no corpus replay.
-FAIL_FAST_RATCHET_FILES: tuple[str, ...] = (
+FAIL_FAST_AST_RATCHET_FILES: tuple[str, ...] = (
     "tests/test_quoted_annotation_policy_ratchet.py",
     "tests/test_core_typing_budget_ratchet.py",
     "tests/test_core_dict_get_guess_ratchet.py",
+)
+FAIL_FAST_INVENTORY_RATCHET_FILES: tuple[str, ...] = (
     "tests/test_naming_hygiene_ratchet.py",
     "tests/test_module_role_consistency.py",
+)
+FAIL_FAST_RATCHET_FILES: tuple[str, ...] = (
+    *FAIL_FAST_AST_RATCHET_FILES,
+    *FAIL_FAST_INVENTORY_RATCHET_FILES,
 )
 # Concrete shards that still own those ratchets plus neighbouring
 # whole-graph gates.  Execution order puts these first so a remaining
@@ -6018,6 +6024,12 @@ def main(argv: list[str] | None = None) -> int:
         "fail-fast-files",
         help="print cheap whole-graph ratchet files for the pre-shard stage",
     )
+    fail_fast_parser.add_argument(
+        "group",
+        nargs="?",
+        choices=("all", "ast", "inventory"),
+        default="all",
+    )
     collection_manifest_parser = subparsers.add_parser(
         "collection-manifest",
         help=(
@@ -6092,7 +6104,12 @@ def main(argv: list[str] | None = None) -> int:
             print(shard)
         return 0
     if args.command == "fail-fast-files":
-        for path in FAIL_FAST_RATCHET_FILES:
+        groups = {
+            "all": FAIL_FAST_RATCHET_FILES,
+            "ast": FAIL_FAST_AST_RATCHET_FILES,
+            "inventory": FAIL_FAST_INVENTORY_RATCHET_FILES,
+        }
+        for path in groups[args.group]:
             print(path)
         return 0
     if args.command == "collection-manifest":

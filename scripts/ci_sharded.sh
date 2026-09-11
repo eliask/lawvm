@@ -259,13 +259,22 @@ uv run pytest \
 echo "PASS: PY-001 whole-graph curtain"
 
 echo ""
-echo "=== [4c/6] fail-fast static ratchets ==="
-mapfile -t FAIL_FAST_FILES < <(./scripts/test_shard.sh fail-fast-files)
-uv run pytest -n 0 --tb=line "${FAIL_FAST_FILES[@]}" -q || {
-    echo "FAIL: fail-fast static ratchet red."
+echo "=== [4c/6] fail-fast AST ratchets ==="
+mapfile -t FAIL_FAST_AST_FILES < <(./scripts/test_shard.sh fail-fast-files ast)
+uv run pytest -n 0 --tb=line "${FAIL_FAST_AST_FILES[@]}" -q || {
+    echo "FAIL: fail-fast AST ratchet red."
     exit 1
 }
-echo "PASS: fail-fast static ratchets"
+echo "PASS: fail-fast AST ratchets"
+
+echo ""
+echo "=== [4d/6] fail-fast inventory ratchets ==="
+mapfile -t FAIL_FAST_INVENTORY_FILES < <(./scripts/test_shard.sh fail-fast-files inventory)
+uv run pytest -n 0 --tb=line "${FAIL_FAST_INVENTORY_FILES[@]}" -q || {
+    echo "FAIL: fail-fast inventory ratchet red."
+    exit 1
+}
+echo "PASS: fail-fast inventory ratchets"
 
 echo ""
 echo "=== [5/6] bounded pytest shards ==="
