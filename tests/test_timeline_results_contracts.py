@@ -282,12 +282,20 @@ def test_complete_history_input_account_is_always_live_and_projects_legacy_byte_
     assert not complete_account.contribution_policy.policy_id.startswith("lawvm.")
 
 
-def test_contribution_policy_admits_only_the_registered_empty_policy() -> None:
-    from lawvm.core.timeline_results import TimelineContributionPolicy
+def test_contribution_policy_admits_only_registered_policies() -> None:
+    from lawvm.core.timeline_results import (
+        TimelineContributionPolicy,
+        _TIMELINE_CONTRIBUTION_POLICY_CHECKED,
+        _TIMELINE_CONTRIBUTION_POLICY_EMPTY,
+    )
 
-    policy = TimelineContributionPolicy()
-    assert policy.policy_id == "timeline.contribution_policy.internal.v0_empty"
-    assert policy.policy_root.startswith("sha256:")
+    empty = TimelineContributionPolicy()
+    assert empty.policy_id == _TIMELINE_CONTRIBUTION_POLICY_EMPTY
+    assert empty.policy_root.startswith("sha256:")
+
+    checked = TimelineContributionPolicy(policy_id=_TIMELINE_CONTRIBUTION_POLICY_CHECKED)
+    assert checked.policy_id == _TIMELINE_CONTRIBUTION_POLICY_CHECKED
+    assert checked.policy_root != empty.policy_root
 
     with pytest.raises(ValueError, match="not a registered"):
         TimelineContributionPolicy(policy_id="timeline.contribution_policy.internal.enabling")
@@ -297,6 +305,7 @@ def test_complete_history_input_account_rejects_nonempty_contribution_claim() ->
     from lawvm.core.timeline_results import (
         TimelineCompleteHistoryInputAccount,
         TimelineContributionPolicy,
+        _contribution_input_population_root,
         _ordered_temporal_event_population_root,
     )
 
@@ -304,13 +313,106 @@ def test_complete_history_input_account_rejects_nonempty_contribution_claim() ->
     result = compile_timelines_ex(base, [])
     legacy_account = result.input_account
     assert legacy_account is not None
-    with pytest.raises(ValueError, match="proved-empty complete-history contribution population"):
+    owned = ("sha256:" + ("a" * 64),)
+    with pytest.raises(ValueError, match="proved-empty"):
         TimelineCompleteHistoryInputAccount(
             legacy_input_account=legacy_account,
             contribution_policy=TimelineContributionPolicy(),
             ordered_temporal_event_root=_ordered_temporal_event_population_root(()),
             contribution_count=1,
+            contribution_occurrence_roots=owned,
+            contribution_population_root=_contribution_input_population_root(owned),
         )
+
+
+def test_checked_contribution_policy_refuses_unaccounted_and_miscounted_population() -> None:
+    """STOP Finding 5: invented roots/counts cannot acquire admission."""
+
+    from lawvm.core.timeline_results import (
+        TimelineCompleteHistoryInputAccount,
+        TimelineContributionPolicy,
+        _TIMELINE_CONTRIBUTION_POLICY_CHECKED,
+        _contribution_input_population_root,
+        _ordered_temporal_event_population_root,
+    )
+
+    base = _statute()
+    result = compile_timelines_ex(base, [])
+    legacy_account = result.input_account
+    assert legacy_account is not None
+    ordered_root = _ordered_temporal_event_population_root(())
+    invented = "sha256:" + ("c" * 64)
+    owned = ("sha256:" + ("d" * 64),)
+
+    with pytest.raises(ValueError, match="owned contribution occurrence-root cardinality"):
+        TimelineCompleteHistoryInputAccount(
+            legacy_input_account=legacy_account,
+            contribution_policy=TimelineContributionPolicy(policy_id=_TIMELINE_CONTRIBUTION_POLICY_CHECKED),
+            ordered_temporal_event_root=ordered_root,
+            contribution_count=999,
+            contribution_occurrence_roots=(),
+            contribution_population_root=invented,
+        )
+
+    with pytest.raises(ValueError, match="does not recompute"):
+        TimelineCompleteHistoryInputAccount(
+            legacy_input_account=legacy_account,
+            contribution_policy=TimelineContributionPolicy(policy_id=_TIMELINE_CONTRIBUTION_POLICY_CHECKED),
+            ordered_temporal_event_root=ordered_root,
+            contribution_count=1,
+            contribution_occurrence_roots=owned,
+            contribution_population_root=invented,
+        )
+
+    with pytest.raises(ValueError, match="owned contribution occurrence-root cardinality"):
+        TimelineCompleteHistoryInputAccount(
+            legacy_input_account=legacy_account,
+            contribution_policy=TimelineContributionPolicy(policy_id=_TIMELINE_CONTRIBUTION_POLICY_CHECKED),
+            ordered_temporal_event_root=ordered_root,
+            contribution_count=1,
+            contribution_occurrence_roots=owned + owned,
+            contribution_population_root=_contribution_input_population_root(owned + owned),
+        )
+
+
+def test_checked_contribution_policy_admits_owned_recomputed_population() -> None:
+    from lawvm.core.timeline_results import (
+        TimelineCompleteHistoryInputAccount,
+        _TIMELINE_CONTRIBUTION_POLICY_CHECKED,
+        _TIMELINE_CONTRIBUTION_POLICY_EMPTY,
+        _contribution_input_population_root,
+        _ordered_temporal_event_population_root,
+    )
+
+    base = _statute()
+    result = compile_timelines_ex(base, [])
+    legacy_account = result.input_account
+    assert legacy_account is not None
+    ordered_root = _ordered_temporal_event_population_root(())
+    owned = (
+        "sha256:" + ("e" * 64),
+        "sha256:" + ("f" * 64),
+    )
+
+    account = TimelineCompleteHistoryInputAccount.from_legacy_with_checked_contribution_population(
+        legacy_account,
+        ordered_temporal_event_root=ordered_root,
+        contribution_occurrence_roots=owned,
+    )
+    assert account.contribution_policy.policy_id == _TIMELINE_CONTRIBUTION_POLICY_CHECKED
+    assert account.contribution_count == 2
+    assert account.contribution_occurrence_roots == owned
+    assert account.contribution_population_root == _contribution_input_population_root(owned)
+    assert account.legacy_input_account is legacy_account
+
+    empty = TimelineCompleteHistoryInputAccount.from_legacy(
+        legacy_account,
+        ordered_temporal_event_root=ordered_root,
+    )
+    assert empty.contribution_policy.policy_id == _TIMELINE_CONTRIBUTION_POLICY_EMPTY
+    assert empty.contribution_count == 0
+    assert empty.contribution_occurrence_roots == ()
+    assert empty.account_root != account.account_root
 
 
 def test_complete_history_input_account_from_legacy_has_no_caller_selectable_policy() -> None:
@@ -325,6 +427,9 @@ def test_complete_history_input_account_from_legacy_has_no_caller_selectable_pol
 
     signature = inspect.signature(TimelineCompleteHistoryInputAccount.from_legacy)
     assert "contribution_policy" not in signature.parameters
+    checked = inspect.signature(TimelineCompleteHistoryInputAccount.from_legacy_with_checked_contribution_population)
+    assert "contribution_policy" not in checked.parameters
+    assert "contribution_occurrence_roots" in checked.parameters
 
 
 def test_timeline_base_seed_account_binds_dates_and_base_forest() -> None:
@@ -1838,6 +1943,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_compute_row_root",
             "_contribution_occurrence_root",
             "_contribution_candidate_version_root",
+            "_contribution_input_population_root",
             "_decode_timeline_canonical_preimage",
             "_detach_timeline_serving_map",
             "_enrichment_changed_fields",

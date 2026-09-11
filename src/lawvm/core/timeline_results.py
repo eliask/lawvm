@@ -124,13 +124,26 @@ _TIMELINE_ISSUE_CANDIDATE_REPLAY_ORIGIN_SCHEMA = (
 _TIMELINE_ISSUE_CANDIDATE_STATE_SCHEMA = (
     "timeline.issue_candidate_state.internal.v1"
 )
-# The complete-history policy admits exactly one closed, proved-empty policy
-# identity. Any additional policy must be added to this registry together
-# with its own validation; the set must never silently widen to admit a policy
-# that enables an unaccounted contribution population. This is an internal
-# discriminator, not a public or consumer-visible serialized schema id.
+# Complete-history contribution policies. v0_empty admits only the proved-empty
+# population. v1_checked_population admits a population only when the account
+# carries the owned occurrence roots and recomputes count/root from them; it
+# never grants replay, compile, or serving authority. Any additional policy
+# must be added to this registry together with its own validation. This is an
+# internal discriminator, not a public or consumer-visible serialized schema id.
+_TIMELINE_CONTRIBUTION_POLICY_EMPTY = (
+    "timeline.contribution_policy.internal.v0_empty"
+)
+_TIMELINE_CONTRIBUTION_POLICY_CHECKED = (
+    "timeline.contribution_policy.internal.v1_checked_population"
+)
 _TIMELINE_CONTRIBUTION_POLICY_IDS = frozenset(
-    {"timeline.contribution_policy.internal.v0_empty"}
+    {
+        _TIMELINE_CONTRIBUTION_POLICY_EMPTY,
+        _TIMELINE_CONTRIBUTION_POLICY_CHECKED,
+    }
+)
+_TIMELINE_CONTRIBUTION_INPUT_POPULATION_SCHEMA = (
+    "timeline.input.contributions.internal.v1"
 )
 _TIMELINE_ABSENCE_COMPILE_TOKEN = object()
 _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
@@ -662,9 +675,29 @@ class TimelineCompilationInputAccount:
         }
 
 
-_EMPTY_CONTRIBUTION_POPULATION_ROOT = timeline_identity_hash(
-    {"schema": "timeline.input.contributions.internal.v1", "rows": []}
-)
+def _contribution_input_population_root(
+    occurrence_roots: tuple[str, ...],
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _schema: str = _TIMELINE_CONTRIBUTION_INPUT_POPULATION_SCHEMA,
+) -> str:
+    """Commit one ordered contribution-occurrence population.
+
+    The complete-history account must carry these roots and recompute this
+    digest; a caller-invented population root alone is not admission.
+    """
+
+    return _identity_hash(
+        {
+            "schema": _schema,
+            "rows": [
+                {"contribution_occurrence_root": root}
+                for root in occurrence_roots
+            ],
+        }
+    )
+
+
+_EMPTY_CONTRIBUTION_POPULATION_ROOT = _contribution_input_population_root(())
 
 
 def _timeline_contribution_policy_root(
@@ -679,10 +712,10 @@ def _timeline_contribution_policy_root(
 class TimelineContributionPolicy:
     """Minimal frozen policy identity for the committed-contribution population.
 
-    The complete-history account currently has one registered policy: the
-    proved-empty contribution policy. The policy has a root so the account
-    commits which policy was applied, but it has no permission or capability
-    field and cannot enable a nonempty contribution population. The registry
+    The complete-history account registers two policies: the proved-empty
+    contribution policy and the checked owned-population policy. The policy
+    has a root so the account commits which policy was applied, but it has no
+    permission or capability field. The registry
     ``_TIMELINE_CONTRIBUTION_POLICY_IDS`` is the admission boundary; this
     carrier alone never grants admission.
 
@@ -694,7 +727,7 @@ class TimelineContributionPolicy:
     public schema id and no public ``to_wire()`` projection.
     """
 
-    policy_id: str = "timeline.contribution_policy.internal.v0_empty"
+    policy_id: str = _TIMELINE_CONTRIBUTION_POLICY_EMPTY
     schema: str = TIMELINE_CONTRIBUTION_POLICY_SCHEMA
 
     def __post_init__(
@@ -753,11 +786,16 @@ class TimelineCompleteHistoryInputAccount:
     returned timelines, including the committed-contribution population and
     the policy in force. It retains the exact incumbent
     :class:`TimelineCompilationInputAccount` as a named, byte-identical
-    legacy compatibility projection in ``legacy_input_account``. The current
-    policy admits no nonempty contribution at any call site:
-    ``contribution_count`` is zero and ``contribution_population_root`` is the
-    domain-separated empty root, enforced by construction rather than
-    convention.
+    legacy compatibility projection in ``legacy_input_account``.
+
+    Under the proved-empty policy, ``contribution_count`` is zero, the owned
+    occurrence-root tuple is empty, and ``contribution_population_root`` is the
+    domain-separated empty root. Under the checked-population policy, a
+    population is admitted only when the account carries the owned occurrence
+    roots and recomputes both count and population root from that tuple; a
+    caller-invented root or miscounted cardinality is refused.
+    ``from_legacy`` still instantiates the proved-empty policy, so the default
+    compile route stays contribution-free.
 
     The account is constructed on every ``compile_timelines_ex`` call. It is
     internal and is not serialized or persisted; it is never substituted for
@@ -765,13 +803,13 @@ class TimelineCompleteHistoryInputAccount:
     ``account_root`` uses a distinct hash domain from
     ``TimelineCompilationInputAccount.account_root``. It has no
     ``replay_authorized`` or permission field and no public ``to_wire()``
-    projection. The zero-population invariant enforced in ``__post_init__``
-    is the only contribution-population claim this carrier establishes.
+    projection.
     """
 
     legacy_input_account: TimelineCompilationInputAccount
     contribution_policy: TimelineContributionPolicy
     ordered_temporal_event_root: str
+    contribution_occurrence_roots: tuple[str, ...] = ()
     contribution_population_root: str = _EMPTY_CONTRIBUTION_POPULATION_ROOT
     contribution_count: int = 0
     schema: str = TIMELINE_COMPLETE_HISTORY_INPUT_ACCOUNT_SCHEMA
@@ -785,6 +823,11 @@ class TimelineCompleteHistoryInputAccount:
         ),
         _contribution_policy_type: type[TimelineContributionPolicy] = (
             TimelineContributionPolicy
+        ),
+        _empty_policy: str = _TIMELINE_CONTRIBUTION_POLICY_EMPTY,
+        _checked_policy: str = _TIMELINE_CONTRIBUTION_POLICY_CHECKED,
+        _population_root: Callable[[tuple[str, ...]], str] = (
+            _contribution_input_population_root
         ),
     ) -> None:
         _require_text(
@@ -821,14 +864,45 @@ class TimelineCompleteHistoryInputAccount:
                 "TimelineCompleteHistoryInputAccount.contribution_count must "
                 "be a non-negative int"
             )
-        if (
-            self.contribution_count != 0
-            or self.contribution_population_root != _EMPTY_CONTRIBUTION_POPULATION_ROOT
-        ):
+        if type(self.contribution_occurrence_roots) is not tuple:
+            raise TypeError(
+                "TimelineCompleteHistoryInputAccount.contribution_occurrence_roots "
+                "must be an exact tuple"
+            )
+        for index, occurrence_root in enumerate(self.contribution_occurrence_roots):
+            _require_root(
+                occurrence_root,
+                "TimelineCompleteHistoryInputAccount."
+                f"contribution_occurrence_roots[{index}]",
+            )
+        if len(self.contribution_occurrence_roots) != self.contribution_count:
             raise ValueError(
-                "TimelineCompleteHistoryInputAccount admits only the "
-                "proved-empty complete-history contribution population; a nonempty "
-                "population is not admitted by the current policy"
+                "TimelineCompleteHistoryInputAccount.contribution_count must "
+                "equal the owned contribution occurrence-root cardinality"
+            )
+        expected_population_root = _population_root(
+            self.contribution_occurrence_roots
+        )
+        if self.contribution_population_root != expected_population_root:
+            raise ValueError(
+                "TimelineCompleteHistoryInputAccount.contribution_population_root "
+                "does not recompute from the owned contribution occurrence roots"
+            )
+        policy_id = self.contribution_policy.policy_id
+        if policy_id == _empty_policy:
+            if self.contribution_count != 0:
+                raise ValueError(
+                    "TimelineCompleteHistoryInputAccount under the proved-empty "
+                    "policy admits only the empty contribution population"
+                )
+        elif policy_id == _checked_policy:
+            # Owned-root reconstruction above is the sole nonempty admission
+            # check; empty and nonempty checked populations are both valid.
+            pass
+        else:
+            raise ValueError(
+                "TimelineCompleteHistoryInputAccount.contribution_policy is not "
+                "a registered complete-history contribution policy"
             )
 
     @classmethod
@@ -867,12 +941,64 @@ class TimelineCompleteHistoryInputAccount:
             ordered_temporal_event_root=ordered_temporal_event_root,
         )
 
+    @classmethod
+    def from_legacy_with_checked_contribution_population(
+        cls,
+        legacy_input_account: TimelineCompilationInputAccount,
+        *,
+        ordered_temporal_event_root: str,
+        contribution_occurrence_roots: tuple[str, ...],
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _contribution_policy_type: type[TimelineContributionPolicy] = (
+            TimelineContributionPolicy
+        ),
+        _checked_policy: str = _TIMELINE_CONTRIBUTION_POLICY_CHECKED,
+        _population_root: Callable[[tuple[str, ...]], str] = (
+            _contribution_input_population_root
+        ),
+    ) -> TimelineCompleteHistoryInputAccount:
+        """Private checked-population composition over owned occurrence roots.
+
+        This does not alter ``from_legacy`` or the default compile route. The
+        checked policy is selected internally; callers supply only the owned
+        contribution occurrence roots. Count and population root are derived
+        from that tuple and refuse any invented substitute.
+        """
+
+        _require_root(
+            ordered_temporal_event_root,
+            "TimelineCompleteHistoryInputAccount."
+            "from_legacy_with_checked_contribution_population "
+            "ordered_temporal_event_root",
+        )
+        if type(contribution_occurrence_roots) is not tuple:
+            raise TypeError(
+                "contribution_occurrence_roots must be an exact tuple"
+            )
+        for index, occurrence_root in enumerate(contribution_occurrence_roots):
+            _require_root(
+                occurrence_root,
+                f"contribution_occurrence_roots[{index}]",
+            )
+        return cls(
+            legacy_input_account=legacy_input_account,
+            contribution_policy=_contribution_policy_type(
+                policy_id=_checked_policy
+            ),
+            ordered_temporal_event_root=ordered_temporal_event_root,
+            contribution_occurrence_roots=contribution_occurrence_roots,
+            contribution_count=len(contribution_occurrence_roots),
+            contribution_population_root=_population_root(
+                contribution_occurrence_roots
+            ),
+        )
+
     @property
     def complete(self) -> bool:
         """Whether the compatibility projection has no projection residuals.
 
-        The contribution population is declared empty by construction, not
-        merely observed empty.
+        Contribution-population emptiness is enforced by the registered policy
+        and owned-root reconstruction, not by this property.
         """
 
         return self.legacy_input_account.complete
