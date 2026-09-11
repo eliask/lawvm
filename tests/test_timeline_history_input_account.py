@@ -44,6 +44,7 @@ from lawvm.core.timeline_materialization import collect_tombstones
 from lawvm.core.timeline_occurrence import (
     BaseVersionProducer,
     CommittedContributionVersionProducer,
+    OutputKey,
     TimelineCommittedContributionPrimaryOutputSubject,
     TimelineDeclaredProducerPopulation,
     TimelineFrozenOutputAccount,
@@ -2007,7 +2008,9 @@ def test_w1_1_projects_one_qualified_primary_output_row() -> None:
 
     assert type(derivation) is TimelineCommittedContributionPrimaryOutputDerivation
     assert derivation.producer_root == producer.producer.producer_root
-    assert derivation.candidate_version_root == candidate.candidate_version_root
+    assert derivation.candidate_version_root == _provision_version_root(
+        candidate.candidate
+    )
     assert derivation.address.path == terminal.resolved_target_path
     subject = derivation.output_subject
     assert type(subject) is TimelineCommittedContributionPrimaryOutputSubject
@@ -2016,7 +2019,7 @@ def test_w1_1_projects_one_qualified_primary_output_row() -> None:
         subject.contribution_occurrence_root
         == producer.producer.contribution_occurrence_root
     )
-    assert subject.candidate_version_root == candidate.candidate_version_root
+    assert subject.candidate_version_root == derivation.candidate_version_root
     assert subject.identity_root.startswith("sha256:")
     output_key = derivation.output_key
     assert (
@@ -2156,15 +2159,40 @@ def _contribution_land_fixture(
     )
 
 
-def test_w1_2_lands_once_and_independent_checker_agrees() -> None:
-    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+def _qualified_contribution_primary(
+    producer: CommittedContributionVersionProducer,
+    candidate: TimelineCommittedContributionCandidateDerivation,
+    address: LegalAddress | None = None,
+) -> TimelineCommittedContributionPrimaryOutputDerivation:
+    return derive_committed_contribution_primary_output(
+        producer=producer,
+        candidate_derivation=candidate,
+        address=address,
+    )
+
+
+def _land_contribution_primary(
+    workspace: TimelineMapWorkspace,
+    producer: CommittedContributionVersionProducer,
+    candidate: TimelineCommittedContributionCandidateDerivation,
+    address: LegalAddress,
+) -> TimelineCommittedContributionPrimaryOutputDerivation:
+    qualified = _qualified_contribution_primary(producer, candidate, address)
     workspace.land_committed_contribution_primary(
+        qualified_output=qualified,
         address=address,
         version=candidate.candidate,
         producer=producer,
     )
+    return qualified
+
+
+def test_w1_2_lands_once_and_independent_checker_agrees() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    qualified = _land_contribution_primary(workspace, producer, candidate, address)
     with pytest.raises(TimelineOutputKeyCollisionError):
         workspace.land_committed_contribution_primary(
+            qualified_output=qualified,
             address=address,
             version=candidate.candidate,
             producer=producer,
@@ -2177,15 +2205,27 @@ def test_w1_2_lands_once_and_independent_checker_agrees() -> None:
         row.output_role
         is TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
     )
+    assert row.output_subject.identity_root == qualified.output_subject.identity_root
+    assert row.output_key.key_root == qualified.output_key.key_root
+
+
+def test_w1_2_refuses_a_non_qualified_row() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    with pytest.raises(
+        TypeError,
+        match="exact TimelineCommittedContributionPrimaryOutputDerivation",
+    ):
+        workspace.land_committed_contribution_primary(
+            qualified_output=object(),  # ty: ignore[invalid-argument-type]
+            address=address,
+            version=candidate.candidate,
+            producer=producer,
+        )
 
 
 def _contribution_frozen_product() -> TimelineFrozenOutputProduct:
     _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
-    workspace.land_committed_contribution_primary(
-        address=address,
-        version=candidate.candidate,
-        producer=producer,
-    )
+    _land_contribution_primary(workspace, producer, candidate, address)
     return workspace.finish().frozen_product
 
 
@@ -2519,29 +2559,164 @@ def test_frozen_contribution_checker_refuses_content_bytes_without_matching_dige
 
 
 def test_w1_2_refuses_wrong_address() -> None:
-    _terminal, producer, candidate, _address, workspace = _contribution_land_fixture()
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    qualified = _qualified_contribution_primary(producer, candidate, address)
     wrong_address = LegalAddress(path=(("section", "999"),))
-    with pytest.raises(ValueError, match="origin.resolved_target_path"):
+    with pytest.raises(ValueError, match="address mismatch"):
         workspace.land_committed_contribution_primary(
+            qualified_output=qualified,
             address=wrong_address,
             version=candidate.candidate,
             producer=producer,
         )
 
 
-def test_w1_2_refuses_second_output_from_same_producer() -> None:
-    terminal, producer, candidate, address, workspace = _contribution_land_fixture()
-    workspace.land_committed_contribution_primary(
-        address=address,
-        version=candidate.candidate,
-        producer=producer,
+def test_w1_2_refuses_address_that_does_not_join_origin() -> None:
+    _terminal, producer, candidate, _address, workspace = _contribution_land_fixture()
+    wrong_address = LegalAddress(path=(("section", "999"),))
+    version_root = _provision_version_root(candidate.candidate)
+    subject = TimelineCommittedContributionPrimaryOutputSubject(
+        address=wrong_address,
+        contribution_occurrence_root=producer.contribution_occurrence_root,
+        candidate_version_root=version_root,
     )
+    output_key = OutputKey(
+        producer_root=producer.producer_root,
+        output_role=TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY,
+        output_subject_identity_root=subject.identity_root,
+        address=wrong_address,
+        final_version_root=version_root,
+    )
+    qualified = TimelineCommittedContributionPrimaryOutputDerivation(
+        producer_root=producer.producer_root,
+        candidate_version_root=version_root,
+        address=wrong_address,
+        output_subject=subject,
+        output_key=output_key,
+    )
+    with pytest.raises(ValueError, match="origin.resolved_target_path"):
+        workspace.land_committed_contribution_primary(
+            qualified_output=qualified,
+            address=wrong_address,
+            version=candidate.candidate,
+            producer=producer,
+        )
+
+
+def test_w1_2_refuses_mismatched_candidate() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    qualified = _qualified_contribution_primary(producer, candidate, address)
+    other_version = dataclasses.replace(
+        candidate.candidate,
+        effective="2027-01-01",
+    )
+    with pytest.raises(ValueError, match="candidate mismatch"):
+        workspace.land_committed_contribution_primary(
+            qualified_output=qualified,
+            address=address,
+            version=other_version,
+            producer=producer,
+        )
+
+
+def test_w1_2_refuses_mismatched_producer() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    qualified = _qualified_contribution_primary(producer, candidate, address)
+    other = _committed(
+        input_unit_ref=_root("occ-foreign"),
+        compiled_occurrence_root=_root("occ-foreign"),
+        plan_member_ref=_root("member-foreign"),
+    )
+    foreign_producer = derive_committed_contribution_version_producer(other).producer
+    with pytest.raises(ValueError, match="producer root mismatch"):
+        workspace.land_committed_contribution_primary(
+            qualified_output=qualified,
+            address=address,
+            version=candidate.candidate,
+            producer=foreign_producer,
+        )
+
+
+def test_w1_2_refuses_mismatched_subject() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    honest = _qualified_contribution_primary(producer, candidate, address)
+    wrong_address = LegalAddress(path=(("section", "999"),))
+    subject = TimelineCommittedContributionPrimaryOutputSubject(
+        address=wrong_address,
+        contribution_occurrence_root=producer.contribution_occurrence_root,
+        candidate_version_root=honest.candidate_version_root,
+    )
+    output_key = OutputKey(
+        producer_root=producer.producer_root,
+        output_role=TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY,
+        output_subject_identity_root=subject.identity_root,
+        address=address,
+        final_version_root=honest.candidate_version_root,
+    )
+    qualified = TimelineCommittedContributionPrimaryOutputDerivation(
+        producer_root=producer.producer_root,
+        candidate_version_root=honest.candidate_version_root,
+        address=address,
+        output_subject=subject,
+        output_key=output_key,
+    )
+    with pytest.raises(ValueError, match="subject mismatch"):
+        workspace.land_committed_contribution_primary(
+            qualified_output=qualified,
+            address=address,
+            version=candidate.candidate,
+            producer=producer,
+        )
+
+
+def test_w1_2_refuses_mismatched_key() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    honest = _qualified_contribution_primary(producer, candidate, address)
+    wrong_address = LegalAddress(path=(("section", "999"),))
+    output_key = OutputKey(
+        producer_root=producer.producer_root,
+        output_role=TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY,
+        output_subject_identity_root=honest.output_subject.identity_root,
+        address=wrong_address,
+        final_version_root=honest.candidate_version_root,
+    )
+    qualified = TimelineCommittedContributionPrimaryOutputDerivation(
+        producer_root=producer.producer_root,
+        candidate_version_root=honest.candidate_version_root,
+        address=address,
+        output_subject=honest.output_subject,
+        output_key=output_key,
+    )
+    with pytest.raises(ValueError, match="key mismatch"):
+        workspace.land_committed_contribution_primary(
+            qualified_output=qualified,
+            address=address,
+            version=candidate.candidate,
+            producer=producer,
+        )
+
+
+def test_w1_2_refuses_second_output_from_same_producer() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    _land_contribution_primary(workspace, producer, candidate, address)
     second_version = dataclasses.replace(
         candidate.candidate,
         effective="2027-01-01",
     )
+    second_candidate = TimelineCommittedContributionCandidateDerivation(
+        terminal_root=candidate.terminal_root,
+        producer_root=candidate.producer_root,
+        origin_root=candidate.origin_root,
+        candidate=second_version,
+    )
+    second_qualified = derive_committed_contribution_primary_output(
+        producer=producer,
+        candidate_derivation=second_candidate,
+        address=address,
+    )
     with pytest.raises(ValueError, match="exactly one primary output"):
         workspace.land_committed_contribution_primary(
+            qualified_output=second_qualified,
             address=address,
             version=second_version,
             producer=producer,
@@ -2550,11 +2725,7 @@ def test_w1_2_refuses_second_output_from_same_producer() -> None:
 
 def test_w1_3_finish_freezes_contribution_version_index() -> None:
     _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
-    workspace.land_committed_contribution_primary(
-        address=address,
-        version=candidate.candidate,
-        producer=producer,
-    )
+    _land_contribution_primary(workspace, producer, candidate, address)
     bundle = workspace.finish()
     account = json.loads(bundle.frozen_product.output_account.canonical_preimage)
     assert "contribution_version_index" in account
@@ -2733,11 +2904,7 @@ def test_w1_4_finish_freezes_zero_output_receipts() -> None:
     zero_terminals = contribution_zero_output_terminals_from_account(
         _zero_output_account()
     )
-    workspace.land_committed_contribution_primary(
-        address=address,
-        version=candidate.candidate,
-        producer=producer,
-    )
+    _land_contribution_primary(workspace, producer, candidate, address)
     alone = _contribution_frozen_product()
     alone_account = json.loads(alone.output_account.canonical_preimage)
     bundle = workspace.finish()
@@ -2776,11 +2943,7 @@ def test_w1_4_frozen_checker_refuses_dropped_receipts() -> None:
     _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
         history_account=_zero_output_account()
     )
-    workspace.land_committed_contribution_primary(
-        address=address,
-        version=candidate.candidate,
-        producer=producer,
-    )
+    _land_contribution_primary(workspace, producer, candidate, address)
     product = workspace.finish().frozen_product
     account = json.loads(product.output_account.canonical_preimage)
     account["contribution_zero_output_receipts"]["receipts"] = []
@@ -2798,11 +2961,7 @@ def test_w1_4_frozen_checker_refuses_wipe_both_when_account_lists_rows() -> None
     _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
         history_account=_zero_output_account()
     )
-    workspace.land_committed_contribution_primary(
-        address=address,
-        version=candidate.candidate,
-        producer=producer,
-    )
+    _land_contribution_primary(workspace, producer, candidate, address)
     product = workspace.finish().frozen_product
     account = json.loads(product.output_account.canonical_preimage)
     history_terminals = account["checked_transition_history_input"][
@@ -2859,11 +3018,7 @@ def test_w1_4_finish_refuses_undeclared_history_account() -> None:
     _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
         declare_history=False
     )
-    workspace.land_committed_contribution_primary(
-        address=address,
-        version=candidate.candidate,
-        producer=producer,
-    )
+    _land_contribution_primary(workspace, producer, candidate, address)
     with pytest.raises(ValueError, match="Core-neutral history-input account"):
         workspace.finish()
 
@@ -2921,11 +3076,7 @@ def test_w1_4_frozen_checker_refuses_species_kind_swap() -> None:
     _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
         history_account=_zero_output_account()
     )
-    workspace.land_committed_contribution_primary(
-        address=address,
-        version=candidate.candidate,
-        producer=producer,
-    )
+    _land_contribution_primary(workspace, producer, candidate, address)
     product = workspace.finish().frozen_product
     account = json.loads(product.output_account.canonical_preimage)
     section = account["contribution_zero_output_receipts"]
@@ -3138,11 +3289,7 @@ def test_enrich_landed_version_refuses_contribution_before_version() -> None:
             committed_contribution=(producer,),
         )
     )
-    workspace.land_committed_contribution_primary(
-        address=address,
-        version=candidate.candidate,
-        producer=producer,
-    )
+    _land_contribution_primary(workspace, producer, candidate, address)
     with pytest.raises(TypeError, match=_ALIEN_WRITER_REFUSAL):
         workspace.enrich_landed_version(
             address=address,
@@ -3203,10 +3350,12 @@ def test_operation_landings_refuse_contribution_origin(land_method: str) -> None
 
 
 def test_contribution_primary_refuses_operation_origin() -> None:
-    _terminal, producer, _candidate, address, workspace = _contribution_land_fixture()
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    qualified = _qualified_contribution_primary(producer, candidate, address)
     operation_version = _operation_consumer_version()
     with pytest.raises(TypeError, match="CommittedContributionWriteOrigin"):
         workspace.land_committed_contribution_primary(
+            qualified_output=qualified,
             address=address,
             version=operation_version,
             producer=producer,

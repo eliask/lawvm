@@ -5821,13 +5821,16 @@ class TestDeclaredProducerPopulation:
             ),
             "land_committed_contribution_primary": (
                 lambda: workspace.land_committed_contribution_primary(
+                    qualified_output=cast(Any, None),
                     address=address,
                     version=version,
                     producer=contribution_producer,
                 )
             ),
             "declare_contribution_zero_output_terminals": (
-                lambda: workspace.declare_contribution_zero_output_terminals(())
+                lambda: workspace.declare_contribution_zero_output_terminals(
+                    cast(Any, None)
+                )
             ),
             "enrich_landed_version": lambda: workspace.enrich_landed_version(
                 address=address,

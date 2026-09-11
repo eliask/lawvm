@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineIssueSemanticDetail
     from lawvm.core.timeline_results import (
         TimelineCheckedTransitionHistoryInputAccount,
+        TimelineCommittedContributionPrimaryOutputDerivation,
         TimelineCommittedContributionZeroOutputReceipt,
     )
 
@@ -11814,12 +11815,10 @@ class TimelineMapWorkspace:
     def land_committed_contribution_primary(
         self,
         *,
+        qualified_output: TimelineCommittedContributionPrimaryOutputDerivation,
         address: LegalAddress,
         version: ProvisionVersion,
         producer: CommittedContributionVersionProducer,
-        _build_subject: Callable[..., TimelineProducedVersionOutputSubject] = (
-            _closed_output_subject_for_producer
-        ),
         _row_root: Callable[..., str] = _compute_row_root,
         _prepare_landing: Callable[..., _PreparedMapVersionLanding] = (
             _prepare_map_version_landing
@@ -11830,15 +11829,46 @@ class TimelineMapWorkspace:
         _version_root: Callable[[ProvisionVersion], str] = (
             _provision_version_root
         ),
+        _same_address: Callable[[LegalAddress, LegalAddress], bool] = (
+            _same_identity_address
+        ),
+        _same_subject: Callable[
+            [
+                TimelineProducedVersionOutputSubject,
+                TimelineProducedVersionOutputSubject,
+            ],
+            bool,
+        ] = _same_output_subject_identity,
+        _same_key: Callable[[OutputKey, OutputKey], bool] = (
+            _same_output_key_identity
+        ),
         _contribution_producer_type: type[CommittedContributionVersionProducer] = (
             CommittedContributionVersionProducer
         ),
         _contribution_origin_type: type[CommittedContributionWriteOrigin] = (
             CommittedContributionWriteOrigin
         ),
+        _contribution_subject_type: type[
+            TimelineCommittedContributionPrimaryOutputSubject
+        ] = TimelineCommittedContributionPrimaryOutputSubject,
+        _role: TimelineProducedVersionOutputRole = (
+            TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+        ),
     ) -> None:
+        from lawvm.core.timeline_results import (
+            TimelineCommittedContributionPrimaryOutputDerivation,
+        )
+
         state = self._writable_state()
         require_exact_legal_address_projection(address)
+        if (
+            type(qualified_output)
+            is not TimelineCommittedContributionPrimaryOutputDerivation
+        ):
+            raise TypeError(
+                "land_committed_contribution_primary requires an exact "
+                "TimelineCommittedContributionPrimaryOutputDerivation"
+            )
         if type(producer) is not _contribution_producer_type:
             raise TypeError(
                 "land_committed_contribution_primary requires an exact "
@@ -11850,10 +11880,18 @@ class TimelineMapWorkspace:
                 "CommittedContributionWriteOrigin"
             )
         origin = version.replay_origin
+        if producer.producer_root != qualified_output.producer_root:
+            raise ValueError(
+                "qualified contribution primary output producer root mismatch"
+            )
         if origin.contribution_producer_root != producer.producer_root:
             raise ValueError(
                 "committed-contribution origin producer root does not match "
                 "the declared contribution producer"
+            )
+        if not _same_address(qualified_output.address, address):
+            raise ValueError(
+                "qualified contribution primary output address mismatch"
             )
         if address.path != origin.resolved_target_path:
             raise ValueError(
@@ -11869,31 +11907,60 @@ class TimelineMapWorkspace:
                 "committed-contribution landing requires "
                 "snapshot_ownership complete_subtree"
             )
+        version_root = _version_root(version)
+        if qualified_output.candidate_version_root != version_root:
+            raise ValueError(
+                "qualified contribution primary output candidate mismatch"
+            )
+        subject = qualified_output.output_subject
+        if type(subject) is not _contribution_subject_type:
+            raise TypeError(
+                "qualified contribution primary output subject must be an exact "
+                "TimelineCommittedContributionPrimaryOutputSubject"
+            )
+        if (
+            not _same_address(subject.address, address)
+            or subject.candidate_version_root != version_root
+            or subject.contribution_occurrence_root
+            != producer.contribution_occurrence_root
+        ):
+            raise ValueError(
+                "qualified contribution primary output subject mismatch"
+            )
+        output_key = qualified_output.output_key
+        if (
+            output_key.producer_root != producer.producer_root
+            or output_key.output_role is not _role
+            or output_key.output_subject_identity_root != subject.identity_root
+            or not _same_address(output_key.address, address)
+            or output_key.final_version_root != version_root
+        ):
+            raise ValueError(
+                "qualified contribution primary output key mismatch"
+            )
         join_index = self._declared_join_index_for_producer(
             producer,
             state=state,
         )
         prior_slots = self._aligned_prior_slots(state, address)
         occurrence_handle = self._fresh_landing_handle(state, version)
-        subject = _build_subject(
-            output_role=(
-                TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
-            ),
-            address=address,
-            producer=producer,
-            candidate_version_root=_version_root(version),
-        )
         draft = _TimelineProducedRowDraft(
             producer=producer,
-            output_role=(
-                TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
-            ),
+            output_role=_role,
             output_subject=subject,
             address=address,
             initial_version=version,
             final_version=version,
             occurrence_handle=occurrence_handle,
         )
+        if not _same_subject(draft.output_subject, subject):
+            raise ValueError(
+                "qualified contribution primary output subject mismatch"
+            )
+        if not _same_key(draft.output_key, output_key):
+            raise ValueError(
+                "qualified contribution primary output key mismatch"
+            )
         output_key_root = draft.output_key.key_root
         if output_key_root in state.draft_by_output_key_root:
             raise TimelineOutputKeyCollisionError(

@@ -4139,6 +4139,7 @@ class TimelineCompilationResult:
 from lawvm.core.timeline_occurrence import (  # noqa: E402
     _COMMITTED_CONTRIBUTION_VERSION_PRODUCER_SCHEMA,
     _closed_output_subject_for_producer,
+    _provision_version_root,
     CommittedContributionVersionProducer,
     OutputKey,
     TimelineCommittedContributionPrimaryOutputSubject,
@@ -7936,8 +7937,9 @@ class TimelineCommittedContributionPrimaryOutputDerivation:
     """One private candidate-to-primary-subject derivation (W1-1), undeclared.
 
     ``output_subject`` and ``output_key`` bind the already derived producer and
-    §5.2 candidate to one exact checked target address.  Nothing is written to
-    any workspace.  ``derivation_root`` is derived.
+    §5.2 candidate to one exact checked target address and the workspace
+    version identity.  Nothing is written to any workspace.
+    ``derivation_root`` is derived.
     """
 
     producer_root: str
@@ -8024,6 +8026,9 @@ def derive_committed_contribution_primary_output(
     _candidate_version_root: Callable[[ProvisionVersion], str] = (
         _contribution_candidate_version_root
     ),
+    _output_version_root: Callable[[ProvisionVersion], str] = (
+        _provision_version_root
+    ),
     _require_address: Callable[[LegalAddress], LegalAddress] = (
         require_exact_legal_address_projection
     ),
@@ -8031,7 +8036,9 @@ def derive_committed_contribution_primary_output(
     """W1-1: derive one contribution-primary subject and ``OutputKey``.
 
     The relation reads the already derived producer and exact CORE-4 candidate.
-    It performs no workspace write and exposes no constructor substitution.
+    Subject and ``OutputKey`` use the workspace version identity after the
+    CORE-4 candidate root recomputes.  It performs no workspace write and
+    exposes no constructor substitution.
     """
 
     if type(producer) is not _producer_type:
@@ -8058,9 +8065,10 @@ def derive_committed_contribution_primary_output(
     if address is not None and address.path != replay_origin.resolved_target_path:
         raise ValueError("W1-1 address must bind the checked target path")
     version = candidate_derivation.candidate
-    version_root = _candidate_version_root(version)
-    if version_root != candidate_derivation.candidate_version_root:
+    core4_root = _candidate_version_root(version)
+    if core4_root != candidate_derivation.candidate_version_root:
         raise ValueError("W1-1 candidate version root does not recompute")
+    version_root = _output_version_root(version)
     subject_candidate = _build_subject(
         output_role=_role,
         address=target_address,
