@@ -5826,6 +5826,9 @@ class TestDeclaredProducerPopulation:
                     producer=contribution_producer,
                 )
             ),
+            "declare_contribution_zero_output_terminals": (
+                lambda: workspace.declare_contribution_zero_output_terminals(())
+            ),
             "enrich_landed_version": lambda: workspace.enrich_landed_version(
                 address=address,
                 occurrence_handle=0,
