@@ -75,6 +75,10 @@ DEFAULT_DIRECT_SHARD_MEMCAP = "8G"
 # short-lived allocation spikes.  This is an aggregate scheduling headroom,
 # not a per-shard memory limit.
 PARALLEL_SHARD_HEADROOM_BYTES = 1 * 1024**3
+# Packing-only stand-in when a shard has no p95 RSS yet.  Measured p95 on
+# 2026-09-11 is below 7 GiB for every shard; 8 GiB refuses to treat an
+# unmeasured shard as light.
+MISSING_SHARD_RSS_BYTES = 8 * 1024**3
 _CGROUP_ROOT = Path("/sys/fs/cgroup")
 
 
@@ -741,8 +745,9 @@ def shard_history_estimates(
     """Extract per-shard p95 timing/RSS observations from JSONL history.
 
     Malformed or foreign records are observations without scheduling authority;
-    they are ignored here and therefore leave that shard missing, which makes
-    the scheduler fall back to serial execution.
+    they are ignored here and therefore leave that shard missing.  Packing
+    then uses ``MISSING_SHARD_RSS_BYTES`` instead of treating the shard as
+    zero-cost.
     """
 
     elapsed_by_shard: dict[str, list[float]] = {shard: [] for shard in shards}
@@ -5397,15 +5402,24 @@ def order_shards_for_execution(shards: list[str]) -> list[str]:
     return fail_fast + rest
 
 
+def pack_rss_bytes(estimate: ShardHistoryEstimate) -> int:
+    """Return the RSS figure used to pack ``estimate`` into a batch."""
+
+    rss = estimate.peak_rss_bytes_p95
+    if rss is None:
+        return MISSING_SHARD_RSS_BYTES
+    return rss
+
+
 def _pack_shard_batches(
     shards: list[str],
     *,
     max_parallel: int,
     estimates: dict[str, ShardHistoryEstimate],
     canonical_index: dict[str, int],
-    pair_budget: int,
+    rss_budget: int,
 ) -> list[tuple[str, ...]]:
-    """Fill batches up to max_parallel and the RSS budget (LPT + light fit)."""
+    """Fill each wave with the longest shards that still fit RSS and width."""
 
     def measured_elapsed(shard: str) -> float:
         elapsed = estimates[shard].elapsed_seconds_p95
@@ -5417,34 +5431,21 @@ def _pack_shard_batches(
     )
     batches: list[tuple[str, ...]] = []
     while remaining:
-        heavy = remaining.pop(0)
-        heavy_rss = estimates[heavy].peak_rss_bytes_p95
-        if heavy_rss is None:
-            raise ValueError(f"shard {heavy!r} has no peak-RSS history for batching")
-        batch = [heavy]
-        rss_sum = heavy_rss
-        while len(batch) < max_parallel and remaining:
-            candidate_order = sorted(
-                remaining,
-                key=lambda shard: (measured_elapsed(shard), canonical_index[shard]),
-            )
-            partner = next(
-                (
-                    shard
-                    for shard in candidate_order
-                    if rss_sum + (estimates[shard].peak_rss_bytes_p95 or 0)
-                    <= pair_budget
-                ),
-                None,
-            )
-            if partner is None:
-                break
-            remaining.remove(partner)
-            partner_rss = estimates[partner].peak_rss_bytes_p95
-            if partner_rss is None:
-                raise ValueError(f"shard {partner!r} has no peak-RSS history for batching")
-            batch.append(partner)
-            rss_sum += partner_rss
+        batch: list[str] = []
+        rss_sum = 0
+        deferred: list[str] = []
+        for shard in remaining:
+            shard_rss = pack_rss_bytes(estimates[shard])
+            if not batch:
+                batch.append(shard)
+                rss_sum = shard_rss
+                continue
+            if len(batch) < max_parallel and rss_sum + shard_rss <= rss_budget:
+                batch.append(shard)
+                rss_sum += shard_rss
+                continue
+            deferred.append(shard)
+        remaining = deferred
         batches.append(tuple(sorted(batch, key=canonical_index.__getitem__)))
     return batches
 
@@ -5464,11 +5465,14 @@ def parallel_shard_batches(
     expanded to the current explicit assignment table, including ``misc``;
     this mirrors ``run_shard all`` while still allowing bounded concurrency.
 
-    Up to ``max_parallel`` shards share a batch when every selected shard has
-    a valid p95 RSS observation and the aggregate cap leaves the explicit
-    headroom.  Missing observations, a missing cap, or an unavailable history
-    file fail closed to serial batches and identify the affected shard(s) on
-    stderr.  Fail-fast ratchet shards always occupy the first batches.
+    Up to ``max_parallel`` shards share a wave when the aggregate cap leaves
+    the explicit headroom.  Each wave takes the longest remaining shards that
+    still fit width and RSS so long jobs overlap instead of running in
+    successive heavy-plus-light pairs.  Missing p95 RSS uses
+    ``MISSING_SHARD_RSS_BYTES`` and is reported on stderr; a missing or
+    invalid cap still falls back to serial batches.  Fail-fast ratchet shards
+    still lead serial order and in-batch reporting; they do not occupy an
+    exclusive prefix wave.
     """
 
     if type(max_parallel) is not int or max_parallel < 1:
@@ -5525,12 +5529,12 @@ def parallel_shard_batches(
     ]
     if missing_rss:
         print(
-            "LAWVM_CI_PARALLEL_SHARDS_FALLBACK_SERIAL: missing p95 RSS history "
-            f"for {', '.join(missing_rss)}",
+            "LAWVM_CI_PARALLEL_SHARDS_MISSING_RSS: using "
+            f"{MISSING_SHARD_RSS_BYTES} conservative bytes for "
+            f"{', '.join(missing_rss)}",
             file=sys.stderr,
             flush=True,
         )
-        return serial
 
     if memory_cap_bytes is None:
         memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip()
@@ -5555,21 +5559,12 @@ def parallel_shard_batches(
 
     ordered = order_shards_for_execution(expanded)
     canonical_index = {shard: index for index, shard in enumerate(ordered)}
-    pair_budget = memory_cap_bytes - headroom_bytes
-    fail_fast = [shard for shard in ordered if shard in FAIL_FAST_SHARDS]
-    rest = [shard for shard in ordered if shard not in FAIL_FAST_SHARDS]
     packed = _pack_shard_batches(
-        fail_fast,
+        ordered,
         max_parallel=max_parallel,
         estimates=estimates,
         canonical_index=canonical_index,
-        pair_budget=pair_budget,
-    ) + _pack_shard_batches(
-        rest,
-        max_parallel=max_parallel,
-        estimates=estimates,
-        canonical_index=canonical_index,
-        pair_budget=pair_budget,
+        rss_budget=memory_cap_bytes - headroom_bytes,
     )
     return tuple(packed)
 

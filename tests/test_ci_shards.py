@@ -1344,7 +1344,7 @@ def test_parallel_shard_batches_serial_puts_fail_fast_shards_first() -> None:
     ) == (("core_discipline_gates",), ("uk",), ("eu",))
 
 
-def test_parallel_shard_batches_fail_fast_occupy_their_own_leading_batch(
+def test_parallel_shard_batches_overlap_longest_with_fail_fast_when_rss_fits(
     tmp_path: Path,
 ) -> None:
     module = _load_test_shard_module()
@@ -1367,8 +1367,10 @@ def test_parallel_shard_batches_fail_fast_occupy_their_own_leading_batch(
         memory_cap_bytes=16 * gib,
     )
 
-    assert batches[0] == ("core_discipline_gates", "core_ir_contracts")
-    assert batches[1] == ("uk",)
+    assert batches == (
+        ("core_discipline_gates", "uk"),
+        ("core_ir_contracts",),
+    )
 
 
 def test_parallel_shard_batches_packs_more_than_two_when_budget_allows(
@@ -1398,7 +1400,9 @@ def test_parallel_shard_batches_packs_more_than_two_when_budget_allows(
     assert batches == (("norway", "sweden_fetch", "sweden_misc", "eu"),)
 
 
-def test_parallel_shard_batches_pair_heavy_with_light_from_history(tmp_path: Path) -> None:
+def test_parallel_shard_batches_overlap_longest_shards_in_one_wave(
+    tmp_path: Path,
+) -> None:
     module = _load_test_shard_module()
     history = tmp_path / "history.jsonl"
     gib = 1024**3
@@ -1420,7 +1424,46 @@ def test_parallel_shard_batches_pair_heavy_with_light_from_history(tmp_path: Pat
         memory_cap_bytes=16 * gib,
     )
 
-    assert batches == (("norway", "eu"), ("sweden_fetch", "sweden_misc"))
+    assert batches == (("norway", "sweden_fetch"), ("sweden_misc", "eu"))
+
+
+def test_parallel_shard_batches_overlap_four_heavies_under_sixteen_gib(
+    tmp_path: Path,
+) -> None:
+    module = _load_test_shard_module()
+    history = tmp_path / "history.jsonl"
+    gib = 1024**3
+    _write_shard_history(
+        module,
+        history,
+        [
+            ("tools_ctsf_gate", 1528.0, int(4.64 * gib)),
+            ("finland_sources", 1222.0, int(4.14 * gib)),
+            ("finland_replay_products_core", 1044.0, int(2.14 * gib)),
+            ("core_discipline_gates", 709.0, int(2.01 * gib)),
+        ],
+    )
+
+    batches = module.parallel_shard_batches(
+        [
+            "tools_ctsf_gate",
+            "finland_sources",
+            "finland_replay_products_core",
+            "core_discipline_gates",
+        ],
+        max_parallel=4,
+        history_path=history,
+        memory_cap_bytes=16 * gib,
+    )
+
+    assert batches == (
+        (
+            "core_discipline_gates",
+            "tools_ctsf_gate",
+            "finland_sources",
+            "finland_replay_products_core",
+        ),
+    )
 
 
 def test_parallel_shard_batches_enforces_aggregate_headroom(tmp_path: Path) -> None:
@@ -1441,7 +1484,7 @@ def test_parallel_shard_batches_enforces_aggregate_headroom(tmp_path: Path) -> N
     ) == (("norway",), ("sweden_fetch",))
 
 
-def test_parallel_shard_batches_falls_back_to_serial_for_missing_rss(
+def test_parallel_shard_batches_uses_conservative_rss_when_history_missing(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1454,8 +1497,43 @@ def test_parallel_shard_batches_falls_back_to_serial_for_missing_rss(
         max_parallel=2,
         history_path=history,
         memory_cap_bytes=16 * 1024**3,
-    ) == (("norway",), ("sweden_fetch",))
-    assert "sweden_fetch" in capsys.readouterr().err
+    ) == (("norway", "sweden_fetch"),)
+    captured = capsys.readouterr().err
+    assert "LAWVM_CI_PARALLEL_SHARDS_MISSING_RSS" in captured
+    assert "sweden_fetch" in captured
+
+
+def test_parallel_shard_batches_missing_rss_still_respects_budget(
+    tmp_path: Path,
+) -> None:
+    module = _load_test_shard_module()
+    history = tmp_path / "history.jsonl"
+    history.write_text("", encoding="utf-8")
+    gib = 1024**3
+
+    assert module.parallel_shard_batches(
+        ["sweden_fetch", "eu"],
+        max_parallel=2,
+        history_path=history,
+        memory_cap_bytes=16 * gib,
+    ) == (("sweden_fetch",), ("eu",))
+    assert module.MISSING_SHARD_RSS_BYTES == 8 * gib
+
+
+def test_pack_rss_bytes_uses_measured_or_conservative_default() -> None:
+    module = _load_test_shard_module()
+    measured = module.ShardHistoryEstimate(
+        shard="uk",
+        elapsed_seconds_p95=1.0,
+        peak_rss_bytes_p95=100,
+    )
+    missing = module.ShardHistoryEstimate(
+        shard="eu",
+        elapsed_seconds_p95=None,
+        peak_rss_bytes_p95=None,
+    )
+    assert module.pack_rss_bytes(measured) == 100
+    assert module.pack_rss_bytes(missing) == module.MISSING_SHARD_RSS_BYTES
 
 
 def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
