@@ -10212,7 +10212,7 @@ class _TimelineMapWorkspaceState:
         next_handle: int,
         handle_by_version_id: dict[int, tuple[int, ...]],
         declared_producers: TimelineDeclaredProducerPopulation | None,
-        contribution_history_input_account: (
+        contribution_history_input_account: (  # pep649-forward-ref: TYPE_CHECKING import cycle with timeline_results
             "TimelineCheckedTransitionHistoryInputAccount | None"
         ),
         standalone_event_input_binding: tuple[
@@ -10455,7 +10455,7 @@ class TimelineMapWorkspace:
 
     def declare_contribution_zero_output_terminals(
         self,
-        account: "TimelineCheckedTransitionHistoryInputAccount",
+        account: "TimelineCheckedTransitionHistoryInputAccount",  # pep649-forward-ref: TYPE_CHECKING import cycle with timeline_results
     ) -> None:
         """Join W1-4 zero-output rows to one already-accepted CORE-1 account.
 
