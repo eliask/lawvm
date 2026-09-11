@@ -219,6 +219,24 @@ uv run ruff check "${STATIC_CHECK_PATHS[@]}" --no-fix 2>&1 || {
 echo "PASS: ruff"
 
 echo ""
+echo "=== [4c/6] fail-fast AST ratchets ==="
+mapfile -t FAIL_FAST_AST_FILES < <(./scripts/test_shard.sh fail-fast-files ast)
+uv run pytest -n 0 --tb=line "${FAIL_FAST_AST_FILES[@]}" -q || {
+    echo "FAIL: fail-fast AST ratchet red."
+    exit 1
+}
+echo "PASS: fail-fast AST ratchets"
+
+echo ""
+echo "=== [4d/6] fail-fast inventory ratchets ==="
+mapfile -t FAIL_FAST_INVENTORY_FILES < <(./scripts/test_shard.sh fail-fast-files inventory)
+uv run pytest -n 0 --tb=line "${FAIL_FAST_INVENTORY_FILES[@]}" -q || {
+    echo "FAIL: fail-fast inventory ratchet red."
+    exit 1
+}
+echo "PASS: fail-fast inventory ratchets"
+
+echo ""
 echo "=== [2/6] ty check ==="
 # The PDF ingestion lane is an optional runtime extra, but its guarded imports
 # are still part of the statically checked source tree.  Resolve that declared
@@ -257,24 +275,6 @@ uv run pytest \
     exit 1
 }
 echo "PASS: PY-001 whole-graph curtain"
-
-echo ""
-echo "=== [4c/6] fail-fast AST ratchets ==="
-mapfile -t FAIL_FAST_AST_FILES < <(./scripts/test_shard.sh fail-fast-files ast)
-uv run pytest -n 0 --tb=line "${FAIL_FAST_AST_FILES[@]}" -q || {
-    echo "FAIL: fail-fast AST ratchet red."
-    exit 1
-}
-echo "PASS: fail-fast AST ratchets"
-
-echo ""
-echo "=== [4d/6] fail-fast inventory ratchets ==="
-mapfile -t FAIL_FAST_INVENTORY_FILES < <(./scripts/test_shard.sh fail-fast-files inventory)
-uv run pytest -n 0 --tb=line "${FAIL_FAST_INVENTORY_FILES[@]}" -q || {
-    echo "FAIL: fail-fast inventory ratchet red."
-    exit 1
-}
-echo "PASS: fail-fast inventory ratchets"
 
 echo ""
 echo "=== [5/6] bounded pytest shards ==="
