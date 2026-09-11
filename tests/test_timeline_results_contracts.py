@@ -2138,8 +2138,8 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         "contribution_checked_transition_history_input_projection": (
             "private CORE-1 history-input JSON after finish; same waist / "
             "frozen-output reconstruction of history_input_account_root from "
-            "committed-terminal CORE-4 facts, staged terminal roots, and "
-            "W1-4's exogenous denominator"
+            "committed-terminal CORE-4 facts, benign and exclusion CORE-1 "
+            "preimages, staged terminal roots, and W1-4's exogenous denominator"
         ),
         "require_materialized_statute": "materialization result extraction",
     }
@@ -2147,6 +2147,8 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         {
             "_compute_canonical_address_identity_token",
             "_history_input_population_root",
+            "_reconstruct_benign_no_write_terminal_root",
+            "_reconstruct_proved_exclusion_terminal_root",
             "_require_exact_primitive",
             "_require_scalar_string",
             "_require_sorted",

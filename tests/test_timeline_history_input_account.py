@@ -2229,6 +2229,14 @@ def _contribution_frozen_product() -> TimelineFrozenOutputProduct:
     return workspace.finish().frozen_product
 
 
+def _zero_output_frozen_product() -> TimelineFrozenOutputProduct:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
+        history_account=_zero_output_account()
+    )
+    _land_contribution_primary(workspace, producer, candidate, address)
+    return workspace.finish().frozen_product
+
+
 def _mutated_contribution_frozen_product(
     product: TimelineFrozenOutputProduct,
     *,
@@ -2521,7 +2529,9 @@ def test_frozen_account_lists_committed_terminal_facts_for_candidate_reconstruct
     product = workspace.finish().frozen_product
     account = json.loads(product.output_account.canonical_preimage)
     history = account["checked_transition_history_input"]
-    assert history["schema"] == "timeline.checked_transition_history_input.frozen.v3"
+    assert history["schema"] == "timeline.checked_transition_history_input.frozen.v4"
+    assert history["benign_terminals"] == []
+    assert history["exclusion_terminals"] == []
     assert history["history_input_account_root"] == (
         _positive_account(terminal).history_input_account_root
     )
@@ -2753,6 +2763,160 @@ def test_frozen_checker_refuses_hash_coherent_landed_section_root_swap() -> None
         TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
     )
     assert disagreement.path.endswith(".landed_section_root")
+
+
+def _recompute_frozen_history_input_account_root(history: dict[str, Any]) -> str:
+    source_roots = history["source_account_roots"]
+    assert type(source_roots) is dict
+    member_roots = history["member_terminal_roots"]
+    residual_roots = history["account_residual_terminal_roots"]
+    assert type(member_roots) is list
+    assert type(residual_roots) is list
+    stubs = history["zero_output_terminals"]
+    assert type(stubs) is list
+    committed = history["committed_terminals"]
+    assert type(committed) is list
+    member_population_root = _hash_root(
+        {
+            "schema": "timeline.history_input_terminal_population.internal.v1",
+            "stage": "member",
+            "count": len(member_roots),
+            "terminal_roots": member_roots,
+        }
+    )
+    residual_population_root = _hash_root(
+        {
+            "schema": "timeline.history_input_terminal_population.internal.v1",
+            "stage": "account_residual",
+            "count": len(residual_roots),
+            "terminal_roots": residual_roots,
+        }
+    )
+    source_account_roots_root = _hash_root(
+        {
+            "schema": "timeline.checked_transition_source_account_roots.internal.v1",
+            "checked_input_account_root": source_roots["checked_input_account_root"],
+            "checked_closure_root": source_roots["checked_closure_root"],
+            "checked_plan_account_root": source_roots["checked_plan_account_root"],
+            "plan_value_root": source_roots["plan_value_root"],
+            "checked_transition_root": source_roots["checked_transition_root"],
+            "checked_disposition_root": source_roots["checked_disposition_root"],
+        }
+    )
+    return _hash_root(
+        {
+            "schema": "timeline.checked_transition_history_input_account.internal.v1",
+            "profile_id": history["profile_id"],
+            "affecting_work_id": history["affecting_work_id"],
+            "affected_work_id": history["affected_work_id"],
+            "member_terminal_count": len(member_roots),
+            "account_residual_terminal_count": len(residual_roots),
+            "committed_version_terminal_count": len(committed),
+            "benign_no_write_terminal_count": sum(
+                1 for stub in stubs if stub["species"] == "benign"
+            ),
+            "proved_exclusion_terminal_count": sum(
+                1 for stub in stubs if stub["species"] == "exclusion"
+            ),
+            "unresolved_required_effect_terminal_count": sum(
+                1 for stub in stubs if stub["species"] == "unresolved"
+            ),
+            "invalid_or_unreadable_terminal_count": 0,
+            "member_terminal_population_root": member_population_root,
+            "account_residual_terminal_population_root": residual_population_root,
+            "contribution_occurrence_roots": history["contribution_occurrence_roots"],
+            "influence_account_root": history["influence_account_root"],
+            "source_account_roots_root": source_account_roots_root,
+        }
+    )
+
+
+def _forged_hash_coherent_zero_output_terminal_root_product(
+    product: TimelineFrozenOutputProduct,
+    *,
+    species: str,
+) -> TimelineFrozenOutputProduct:
+    """Swap one zero-output stub root and recompute every enclosing listing hash."""
+
+    account = json.loads(product.output_account.canonical_preimage)
+    history = account["checked_transition_history_input"]
+    assert type(history) is dict
+    stubs = history["zero_output_terminals"]
+    assert type(stubs) is list
+    section = account["contribution_zero_output_receipts"]
+    assert type(section) is dict
+    terminals = section["terminals"]
+    receipts = section["receipts"]
+    assert type(terminals) is list
+    assert type(receipts) is list
+    forged_root = _root(f"forged-{species}-terminal-root")
+    honest_root: str | None = None
+    for stub in stubs:
+        assert type(stub) is dict
+        if stub["species"] != species:
+            continue
+        honest_root = stub["terminal_root"]
+        assert type(honest_root) is str
+        assert forged_root != honest_root
+        stub["terminal_root"] = forged_root
+        break
+    else:
+        raise AssertionError(f"expected a {species} zero-output terminal")
+    assert honest_root is not None
+    for row in (*terminals, *receipts):
+        assert type(row) is dict
+        if row["terminal_root"] != honest_root:
+            continue
+        row["terminal_root"] = forged_root
+        if "receipt_root" not in row:
+            continue
+        row["receipt_root"] = timeline_identity_hash(
+            {
+                "schema": row["schema"],
+                "terminal_root": row["terminal_root"],
+                "source_terminal_kind": row["source_terminal_kind"],
+                "species": row["species"],
+                "influence_count": row["influence_count"],
+            }
+        )
+    stubs.sort(key=lambda row: str(row["terminal_root"]))
+    terminals.sort(key=lambda row: str(row["terminal_root"]))
+    receipts.sort(key=lambda row: str(row["terminal_root"]))
+    member_roots = history["member_terminal_roots"]
+    residual_roots = history["account_residual_terminal_roots"]
+    assert type(member_roots) is list
+    assert type(residual_roots) is list
+    history["member_terminal_roots"] = [
+        forged_root if root == honest_root else root for root in member_roots
+    ]
+    history["account_residual_terminal_roots"] = [
+        forged_root if root == honest_root else root for root in residual_roots
+    ]
+    history["history_input_account_root"] = (
+        _recompute_frozen_history_input_account_root(history)
+    )
+    return _forge_contribution_account_product(product, account)
+
+
+@pytest.mark.parametrize("species", ("benign", "exclusion"))
+def test_frozen_checker_refuses_hash_coherent_zero_output_terminal_root_swap(
+    species: str,
+) -> None:
+    """Benign/exclusion terminal_root must reconstruct from frozen CORE-1 fields."""
+
+    product = _zero_output_frozen_product()
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+    forged = _forged_hash_coherent_zero_output_terminal_root_product(
+        product,
+        species=species,
+    )
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+    )
+    assert disagreement.path.endswith(".terminal_root")
 
 
 def test_frozen_contribution_checker_refuses_hash_coherent_origin_swap() -> None:
@@ -3175,11 +3339,55 @@ def test_w1_4_finish_freezes_zero_output_receipts() -> None:
         receipt.receipt_root for receipt in receipts
     ]
     assert type(receipts[0]) is TimelineCommittedContributionZeroOutputReceipt
-    assert account["checked_transition_history_input"]["zero_output_terminals"] == (
-        section["terminals"]
-    )
+    history = account["checked_transition_history_input"]
+    assert history["zero_output_terminals"] == section["terminals"]
+    benign = _benign()
+    exclusion = _exclusion()
+    assert history["schema"] == "timeline.checked_transition_history_input.frozen.v4"
+    assert history["benign_terminals"] == [
+        {
+            "profile_id": benign.profile_id,
+            "source_terminal_kind": benign.source_terminal_kind.value,
+            "input_unit_ref": benign.input_unit_ref,
+            "input_owner_ref": benign.input_owner_ref,
+            "compiled_occurrence_root": benign.compiled_occurrence_root,
+            "plan_value_root": benign.plan_value_root,
+            "plan_member_ref": benign.plan_member_ref,
+            "checked_transition_outcome_root": benign.checked_transition_outcome_root,
+            "transition_check_root": benign.transition_check_root,
+            "disposition_root": benign.disposition_root,
+            "idempotence_account_root": benign.idempotence_account_root,
+            "affecting_work_id": benign.affecting_work_id,
+            "affected_work_id": benign.affected_work_id,
+            "resolved_target_path": [list(step) for step in benign.resolved_target_path],
+            "transition_instant": benign.transition_instant,
+            "state_revision": benign.state_revision,
+            "source_member_order": benign.source_member_order,
+        }
+    ]
+    assert history["exclusion_terminals"] == [
+        {
+            "profile_id": exclusion.profile_id,
+            "source_terminal_kind": exclusion.source_terminal_kind.value,
+            "input_unit_ref": exclusion.input_unit_ref,
+            "input_owner_ref": exclusion.input_owner_ref,
+            "compiled_occurrence_root": exclusion.compiled_occurrence_root,
+            "exclusion_relation_root": exclusion.exclusion_relation_root,
+            "affecting_work_id": exclusion.affecting_work_id,
+            "affected_work_id": exclusion.affected_work_id,
+            "source_member_order": exclusion.source_member_order,
+        }
+    ]
+    unresolved_stubs = [
+        stub for stub in history["zero_output_terminals"] if stub["species"] == "unresolved"
+    ]
+    assert unresolved_stubs
+    for stub in unresolved_stubs:
+        assert set(stub) == {"terminal_root", "source_terminal_kind", "species"}
     assert alone_account["contribution_zero_output_receipts"]["receipts"] == []
     assert alone_account["checked_transition_history_input"]["zero_output_terminals"] == []
+    assert alone_account["checked_transition_history_input"]["benign_terminals"] == []
+    assert alone_account["checked_transition_history_input"]["exclusion_terminals"] == []
     assert (
         alone.output_account.canonical_preimage
         != bundle.frozen_product.output_account.canonical_preimage
@@ -3236,7 +3444,10 @@ def test_w1_4_frozen_checker_refuses_wipe_both_when_account_lists_rows() -> None
 def test_w1_4_empty_account_and_empty_receipts_agree() -> None:
     product = _contribution_frozen_product()
     account = json.loads(product.output_account.canonical_preimage)
-    assert account["checked_transition_history_input"]["zero_output_terminals"] == []
+    history = account["checked_transition_history_input"]
+    assert history["zero_output_terminals"] == []
+    assert history["benign_terminals"] == []
+    assert history["exclusion_terminals"] == []
     assert account["contribution_zero_output_receipts"]["receipts"] == []
     verification = verify_timeline_frozen_output(product)
     assert type(verification) is TimelineOutputVerificationAgreement

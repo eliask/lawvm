@@ -19,8 +19,8 @@ import json as _checker_json
 from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
 
 
-TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v8"
-TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v8"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v9"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v9"
 
 _VALUE_MAP_SCHEMA = "timeline.value_map_root.internal.v1"
 _VALUE_MAP_PROFILE = "timeline.value_map.canonical_address_final_version_commitments.v1"
@@ -6582,7 +6582,7 @@ _CONTRIBUTION_ZERO_OUTPUT_SPECIES = frozenset({"benign", "exclusion", "unresolve
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = "timeline.committed_contribution_zero_output_receipt.internal.v1"
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = "timeline.contribution_zero_output_receipts.internal.v1"
 _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = (
-    "timeline.checked_transition_history_input.frozen.v3"
+    "timeline.checked_transition_history_input.frozen.v4"
 )
 _CONTRIBUTION_OCCURRENCE_SCHEMA = "timeline.contribution_occurrence.internal.v1"
 _CONTRIBUTION_CANDIDATE_VERSION_SCHEMA = (
@@ -6653,7 +6653,43 @@ _HISTORY_INPUT_FROZEN_FIELDS = frozenset(
         "account_residual_terminal_roots",
         "contribution_occurrence_roots",
         "committed_terminals",
+        "benign_terminals",
+        "exclusion_terminals",
         "zero_output_terminals",
+    }
+)
+_BENIGN_TERMINAL_FROZEN_FIELDS = frozenset(
+    {
+        "profile_id",
+        "source_terminal_kind",
+        "input_unit_ref",
+        "input_owner_ref",
+        "compiled_occurrence_root",
+        "plan_value_root",
+        "plan_member_ref",
+        "checked_transition_outcome_root",
+        "transition_check_root",
+        "disposition_root",
+        "idempotence_account_root",
+        "affecting_work_id",
+        "affected_work_id",
+        "resolved_target_path",
+        "transition_instant",
+        "state_revision",
+        "source_member_order",
+    }
+)
+_EXCLUSION_TERMINAL_FROZEN_FIELDS = frozenset(
+    {
+        "profile_id",
+        "source_terminal_kind",
+        "input_unit_ref",
+        "input_owner_ref",
+        "compiled_occurrence_root",
+        "exclusion_relation_root",
+        "affecting_work_id",
+        "affected_work_id",
+        "source_member_order",
     }
 )
 _SOURCE_ACCOUNT_ROOTS_FIELDS = frozenset(
@@ -6980,6 +7016,188 @@ def _reconstruct_committed_contribution_candidate(
         producer_root,
         expected_version,
         terminal_root,
+    )
+
+
+def _reconstruct_benign_no_write_terminal_root(
+    terminal: dict[str, Primitive],
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    """Reconstruct one benign zero-output terminal root from frozen CORE-1 fields."""
+
+    profile_id = _text(terminal["profile_id"], path=f"{path}.profile_id", code=code)
+    source_terminal_kind = _closed_text(
+        terminal["source_terminal_kind"],
+        allowed=_CONTRIBUTION_ZERO_OUTPUT_BENIGN_KINDS,
+        path=f"{path}.source_terminal_kind",
+        code=code,
+    )
+    input_unit_ref = _root(
+        terminal["input_unit_ref"],
+        path=f"{path}.input_unit_ref",
+        code=code,
+    )
+    input_owner_ref = _root(
+        terminal["input_owner_ref"],
+        path=f"{path}.input_owner_ref",
+        code=code,
+    )
+    compiled_occurrence_root = _root(
+        terminal["compiled_occurrence_root"],
+        path=f"{path}.compiled_occurrence_root",
+        code=code,
+    )
+    plan_value_root = _root(
+        terminal["plan_value_root"],
+        path=f"{path}.plan_value_root",
+        code=code,
+    )
+    plan_member_ref = _root(
+        terminal["plan_member_ref"],
+        path=f"{path}.plan_member_ref",
+        code=code,
+    )
+    checked_transition_outcome_root = _root(
+        terminal["checked_transition_outcome_root"],
+        path=f"{path}.checked_transition_outcome_root",
+        code=code,
+    )
+    transition_check_root = _root(
+        terminal["transition_check_root"],
+        path=f"{path}.transition_check_root",
+        code=code,
+    )
+    disposition_root = _root(
+        terminal["disposition_root"],
+        path=f"{path}.disposition_root",
+        code=code,
+    )
+    idempotence_account_root = _root(
+        terminal["idempotence_account_root"],
+        path=f"{path}.idempotence_account_root",
+        code=code,
+    )
+    affecting_work_id = _text(
+        terminal["affecting_work_id"],
+        path=f"{path}.affecting_work_id",
+        code=code,
+    )
+    affected_work_id = _text(
+        terminal["affected_work_id"],
+        path=f"{path}.affected_work_id",
+        code=code,
+    )
+    resolved_target_path = _reconstruct_frozen_target_path(
+        terminal["resolved_target_path"],
+        path=f"{path}.resolved_target_path",
+        code=code,
+    )
+    transition_instant = _text(
+        terminal["transition_instant"],
+        path=f"{path}.transition_instant",
+        code=code,
+    )
+    state_revision = _integer(
+        terminal["state_revision"],
+        path=f"{path}.state_revision",
+        code=code,
+    )
+    source_member_order = _integer(
+        terminal["source_member_order"],
+        path=f"{path}.source_member_order",
+        code=code,
+    )
+    return _identity_hash(
+        {
+            "schema": _HISTORY_INPUT_TERMINAL_SCHEMA,
+            "species": "benign_no_write",
+            "profile_id": profile_id,
+            "source_terminal_kind": source_terminal_kind,
+            "input_unit_ref": input_unit_ref,
+            "input_owner_ref": input_owner_ref,
+            "compiled_occurrence_root": compiled_occurrence_root,
+            "plan_value_root": plan_value_root,
+            "plan_member_ref": plan_member_ref,
+            "checked_transition_outcome_root": checked_transition_outcome_root,
+            "transition_check_root": transition_check_root,
+            "disposition_root": disposition_root,
+            "idempotence_account_root": idempotence_account_root,
+            "affecting_work_id": affecting_work_id,
+            "affected_work_id": affected_work_id,
+            "resolved_target_path": resolved_target_path,
+            "transition_instant": transition_instant,
+            "state_revision": state_revision,
+            "source_member_order": source_member_order,
+        }
+    )
+
+
+def _reconstruct_proved_exclusion_terminal_root(
+    terminal: dict[str, Primitive],
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    """Reconstruct one exclusion zero-output terminal root from frozen CORE-1 fields."""
+
+    profile_id = _text(terminal["profile_id"], path=f"{path}.profile_id", code=code)
+    source_terminal_kind = _closed_text(
+        terminal["source_terminal_kind"],
+        allowed=_CONTRIBUTION_ZERO_OUTPUT_EXCLUSION_KINDS,
+        path=f"{path}.source_terminal_kind",
+        code=code,
+    )
+    input_unit_ref = _root(
+        terminal["input_unit_ref"],
+        path=f"{path}.input_unit_ref",
+        code=code,
+    )
+    input_owner_ref = _root(
+        terminal["input_owner_ref"],
+        path=f"{path}.input_owner_ref",
+        code=code,
+    )
+    compiled_occurrence_root = _root(
+        terminal["compiled_occurrence_root"],
+        path=f"{path}.compiled_occurrence_root",
+        code=code,
+    )
+    exclusion_relation_root = _root(
+        terminal["exclusion_relation_root"],
+        path=f"{path}.exclusion_relation_root",
+        code=code,
+    )
+    affecting_work_id = _text(
+        terminal["affecting_work_id"],
+        path=f"{path}.affecting_work_id",
+        code=code,
+    )
+    affected_work_id = _text(
+        terminal["affected_work_id"],
+        path=f"{path}.affected_work_id",
+        code=code,
+    )
+    source_member_order = _integer(
+        terminal["source_member_order"],
+        path=f"{path}.source_member_order",
+        code=code,
+    )
+    return _identity_hash(
+        {
+            "schema": _HISTORY_INPUT_TERMINAL_SCHEMA,
+            "species": "proved_exclusion",
+            "profile_id": profile_id,
+            "source_terminal_kind": source_terminal_kind,
+            "input_unit_ref": input_unit_ref,
+            "input_owner_ref": input_owner_ref,
+            "compiled_occurrence_root": compiled_occurrence_root,
+            "exclusion_relation_root": exclusion_relation_root,
+            "affecting_work_id": affecting_work_id,
+            "affected_work_id": affected_work_id,
+            "source_member_order": source_member_order,
+        }
     )
 
 
@@ -7370,6 +7588,138 @@ def _contribution_zero_output_receipt_relations(
             committed_path,
             "produced contribution versions and committed terminals are not bijective",
         )
+    reconstructed_benign_roots: set[str] = set()
+    benign_path = f"{history_path}.benign_terminals"
+    for index, terminal_value in enumerate(
+        _list(history["benign_terminals"], path=benign_path, code=code)
+    ):
+        terminal_path = f"{benign_path}[{index}]"
+        terminal = _mapping(
+            terminal_value,
+            path=terminal_path,
+            fields=_BENIGN_TERMINAL_FROZEN_FIELDS,
+            code=code,
+        )
+        terminal_root = _reconstruct_benign_no_write_terminal_root(
+            terminal,
+            path=terminal_path,
+            code=code,
+        )
+        if (
+            _text(
+                terminal["profile_id"],
+                path=f"{terminal_path}.profile_id",
+                code=code,
+            )
+            != profile_id
+        ):
+            _fail(
+                code,
+                f"{terminal_path}.profile_id",
+                "benign terminal profile does not anchor the history-input account",
+            )
+        if (
+            _text(
+                terminal["affecting_work_id"],
+                path=f"{terminal_path}.affecting_work_id",
+                code=code,
+            )
+            != affecting_work_id
+        ):
+            _fail(
+                code,
+                f"{terminal_path}.affecting_work_id",
+                "benign terminal affecting work does not anchor the history-input account",
+            )
+        if (
+            _text(
+                terminal["affected_work_id"],
+                path=f"{terminal_path}.affected_work_id",
+                code=code,
+            )
+            != affected_work_id
+        ):
+            _fail(
+                code,
+                f"{terminal_path}.affected_work_id",
+                "benign terminal affected work does not anchor the history-input account",
+            )
+        if terminal_root in reconstructed_benign_roots:
+            _fail(
+                code,
+                terminal_path,
+                "benign terminal roots must be unique",
+            )
+        reconstructed_benign_roots.add(terminal_root)
+    reconstructed_exclusion_roots: set[str] = set()
+    exclusion_path = f"{history_path}.exclusion_terminals"
+    for index, terminal_value in enumerate(
+        _list(history["exclusion_terminals"], path=exclusion_path, code=code)
+    ):
+        terminal_path = f"{exclusion_path}[{index}]"
+        terminal = _mapping(
+            terminal_value,
+            path=terminal_path,
+            fields=_EXCLUSION_TERMINAL_FROZEN_FIELDS,
+            code=code,
+        )
+        terminal_root = _reconstruct_proved_exclusion_terminal_root(
+            terminal,
+            path=terminal_path,
+            code=code,
+        )
+        if (
+            _text(
+                terminal["profile_id"],
+                path=f"{terminal_path}.profile_id",
+                code=code,
+            )
+            != profile_id
+        ):
+            _fail(
+                code,
+                f"{terminal_path}.profile_id",
+                "exclusion terminal profile does not anchor the history-input account",
+            )
+        if (
+            _text(
+                terminal["affecting_work_id"],
+                path=f"{terminal_path}.affecting_work_id",
+                code=code,
+            )
+            != affecting_work_id
+        ):
+            _fail(
+                code,
+                f"{terminal_path}.affecting_work_id",
+                "exclusion terminal affecting work does not anchor the history-input account",
+            )
+        if (
+            _text(
+                terminal["affected_work_id"],
+                path=f"{terminal_path}.affected_work_id",
+                code=code,
+            )
+            != affected_work_id
+        ):
+            _fail(
+                code,
+                f"{terminal_path}.affected_work_id",
+                "exclusion terminal affected work does not anchor the history-input account",
+            )
+        if terminal_root in reconstructed_exclusion_roots:
+            _fail(
+                code,
+                terminal_path,
+                "exclusion terminal roots must be unique",
+            )
+        reconstructed_exclusion_roots.add(terminal_root)
+    if reconstructed_benign_roots & reconstructed_exclusion_roots:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            benign_path,
+            "benign and exclusion terminal roots must be disjoint",
+        )
     relation = _mapping(
         account["contribution_zero_output_receipts"],
         path=path,
@@ -7440,8 +7790,22 @@ def _contribution_zero_output_receipt_relations(
                 "zero-output species does not join source_terminal_kind",
             )
         if species == "benign":
+            if terminal_root not in reconstructed_benign_roots:
+                _fail(
+                    TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                    f"{terminal_path}.terminal_root",
+                    "benign terminal root does not reconstruct from frozen CORE-1 fields",
+                )
+            reconstructed_benign_roots.remove(terminal_root)
             benign_count += 1
         elif species == "exclusion":
+            if terminal_root not in reconstructed_exclusion_roots:
+                _fail(
+                    TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                    f"{terminal_path}.terminal_root",
+                    "exclusion terminal root does not reconstruct from frozen CORE-1 fields",
+                )
+            reconstructed_exclusion_roots.remove(terminal_root)
             exclusion_count += 1
         else:
             unresolved_count += 1
@@ -7484,6 +7848,18 @@ def _contribution_zero_output_receipt_relations(
     )
     ordered_terminals = [pair[0] for pair in ordered_pairs]
     ordered_receipts = [pair[1] for pair in ordered_pairs]
+    if reconstructed_benign_roots:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{history_path}.benign_terminals",
+            "benign terminals do not join zero-output stubs",
+        )
+    if reconstructed_exclusion_roots:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{history_path}.exclusion_terminals",
+            "exclusion terminals do not join zero-output stubs",
+        )
     if _canonical_bytes(account_terminals) != _canonical_bytes(ordered_terminals):
         _fail(
             code,

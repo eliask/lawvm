@@ -4207,7 +4207,7 @@ _TIMELINE_CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = (
     "timeline.contribution_zero_output_receipts.internal.v1"
 )
 _TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = (
-    "timeline.checked_transition_history_input.frozen.v3"
+    "timeline.checked_transition_history_input.frozen.v4"
 )
 _TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA = (
     "timeline.required_effect_influence_account_classification.internal.v1"
@@ -8442,9 +8442,12 @@ def contribution_checked_transition_history_input_projection(
     Committed-terminal rows remain exogenous CORE-1 facts.  The frozen checker
     reconstructs CORE-3 origin fields, every ``ProvisionVersion`` field, the
     CORE-4 candidate root, ``landed_section_root`` from the frozen landed IR
-    JSON, each committed terminal root, and ``history_input_account_root`` from
-    those rows plus the staged terminal-root lists, source-account roots, and
-    influence-account root.  It does not call producer constructors.
+    JSON, each committed terminal root, benign and exclusion zero-output
+    terminal roots from those species' frozen CORE-1 preimages, and
+    ``history_input_account_root`` from those rows plus the staged
+    terminal-root lists, source-account roots, and influence-account root.
+    Unresolved zero-output rows stay three-field stubs.  It does not call
+    producer constructors.
     """
 
     if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
@@ -8525,6 +8528,48 @@ def contribution_checked_transition_history_input_projection(
                 "candidate_version_root": candidate_version_root,
             }
         )
+    benign_terminals: list[dict[str, JsonValue]] = []
+    exclusion_terminals: list[dict[str, JsonValue]] = []
+    for terminal in (*account.member_terminals, *account.account_residual_terminals):
+        if type(terminal) is TimelineBenignNoWriteInput:
+            benign_terminals.append(
+                {
+                    "profile_id": terminal.profile_id,
+                    "source_terminal_kind": terminal.source_terminal_kind.value,
+                    "input_unit_ref": terminal.input_unit_ref,
+                    "input_owner_ref": terminal.input_owner_ref,
+                    "compiled_occurrence_root": terminal.compiled_occurrence_root,
+                    "plan_value_root": terminal.plan_value_root,
+                    "plan_member_ref": terminal.plan_member_ref,
+                    "checked_transition_outcome_root": (
+                        terminal.checked_transition_outcome_root
+                    ),
+                    "transition_check_root": terminal.transition_check_root,
+                    "disposition_root": terminal.disposition_root,
+                    "idempotence_account_root": terminal.idempotence_account_root,
+                    "affecting_work_id": terminal.affecting_work_id,
+                    "affected_work_id": terminal.affected_work_id,
+                    "resolved_target_path": _project_path(terminal.resolved_target_path),
+                    "transition_instant": terminal.transition_instant,
+                    "state_revision": terminal.state_revision,
+                    "source_member_order": terminal.source_member_order,
+                }
+            )
+            continue
+        if type(terminal) is TimelineProvedExclusionInput:
+            exclusion_terminals.append(
+                {
+                    "profile_id": terminal.profile_id,
+                    "source_terminal_kind": terminal.source_terminal_kind.value,
+                    "input_unit_ref": terminal.input_unit_ref,
+                    "input_owner_ref": terminal.input_owner_ref,
+                    "compiled_occurrence_root": terminal.compiled_occurrence_root,
+                    "exclusion_relation_root": terminal.exclusion_relation_root,
+                    "affecting_work_id": terminal.affecting_work_id,
+                    "affected_work_id": terminal.affected_work_id,
+                    "source_member_order": terminal.source_member_order,
+                }
+            )
     roots = account.source_account_roots
     return {
         "schema": _schema,
@@ -8549,6 +8594,8 @@ def contribution_checked_transition_history_input_projection(
         ],
         "contribution_occurrence_roots": list(account.contribution_occurrence_roots),
         "committed_terminals": committed_terminals,
+        "benign_terminals": benign_terminals,
+        "exclusion_terminals": exclusion_terminals,
         "zero_output_terminals": [
             {
                 "terminal_root": receipt.terminal_root,

@@ -9312,7 +9312,7 @@ def _freeze_timeline_output_product(
             raise TypeError(
                 "contribution history-input projection must be an exact dict"
             )
-        history_schema = "timeline.checked_transition_history_input.frozen.v3"
+        history_schema = "timeline.checked_transition_history_input.frozen.v4"
         history_fields = frozenset(
             {
                 "schema",
@@ -9326,6 +9326,8 @@ def _freeze_timeline_output_product(
                 "account_residual_terminal_roots",
                 "contribution_occurrence_roots",
                 "committed_terminals",
+                "benign_terminals",
+                "exclusion_terminals",
                 "zero_output_terminals",
             }
         )
@@ -9342,6 +9344,10 @@ def _freeze_timeline_output_product(
         ]
         history_committed = contribution_history_input_projection[
             "committed_terminals"
+        ]
+        history_benign = contribution_history_input_projection["benign_terminals"]
+        history_exclusion = contribution_history_input_projection[
+            "exclusion_terminals"
         ]
         history_zero_output = contribution_history_input_projection[
             "zero_output_terminals"
@@ -9362,6 +9368,14 @@ def _freeze_timeline_output_product(
         if type(history_committed) is not list:
             raise TypeError(
                 "contribution history-input committed terminals must be an exact list"
+            )
+        if type(history_benign) is not list:
+            raise TypeError(
+                "contribution history-input benign terminals must be an exact list"
+            )
+        if type(history_exclusion) is not list:
+            raise TypeError(
+                "contribution history-input exclusion terminals must be an exact list"
             )
         if type(history_zero_output) is not list:
             raise TypeError(
@@ -9399,6 +9413,8 @@ def _freeze_timeline_output_product(
             "account_residual_terminal_roots": list(history_residual_roots),
             "contribution_occurrence_roots": list(history_occurrence_roots),
             "committed_terminals": list(history_committed),
+            "benign_terminals": list(history_benign),
+            "exclusion_terminals": list(history_exclusion),
             "zero_output_terminals": list(history_zero_output),
         }
         zero_output_schema = (
