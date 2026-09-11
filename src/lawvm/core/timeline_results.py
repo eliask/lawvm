@@ -4282,6 +4282,33 @@ _UNRESOLVED_REQUIRED_EFFECT_KINDS = frozenset(
 _INVALID_OR_UNREADABLE_KINDS: frozenset[TimelineHistoryInputSourceTerminalKind] = (
     frozenset()
 )
+
+
+def contribution_zero_output_species_for_source_terminal_kind(
+    kind: TimelineHistoryInputSourceTerminalKind,
+) -> str:
+    """Map one closed source-terminal kind to its conserved W1-4 species.
+
+    The kind partitions are the same closed tables the terminal carriers already
+    use.  A carried species string that disagrees with its kind is refused.
+    """
+
+    if type(kind) is not TimelineHistoryInputSourceTerminalKind:
+        raise TypeError(
+            "zero-output species requires an exact "
+            "TimelineHistoryInputSourceTerminalKind"
+        )
+    if kind in _BENIGN_NO_WRITE_KINDS:
+        return "benign"
+    if kind in _PROVED_EXCLUSION_KINDS:
+        return "exclusion"
+    if kind in _UNRESOLVED_REQUIRED_EFFECT_KINDS:
+        return "unresolved"
+    raise ValueError(
+        f"source terminal kind {kind.value!r} admits no zero-output species"
+    )
+
+
 _ACCOUNT_RESIDUAL_STAGE_KINDS = frozenset(
     {
         _K.W2A_UPSTREAM_RESIDUAL,
@@ -8226,6 +8253,14 @@ class TimelineCommittedContributionZeroOutputReceipt:
             raise TypeError(f"{name}.source_terminal_kind must be exact")
         if type(self.species) is not str or self.species not in _species:
             raise ValueError(f"{name}.species must be one closed zero-output species")
+        expected_species = contribution_zero_output_species_for_source_terminal_kind(
+            self.source_terminal_kind
+        )
+        if self.species != expected_species:
+            raise ValueError(
+                f"{name}.species must join source_terminal_kind "
+                f"({expected_species!r})"
+            )
         if type(self.influence_count) is not int or self.influence_count < 0:
             raise ValueError(f"{name}.influence_count must be a non-negative int")
         if self.species == "unresolved" and self.influence_count != 1:

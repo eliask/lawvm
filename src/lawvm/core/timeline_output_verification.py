@@ -6446,12 +6446,51 @@ def _contribution_version_index_relations(
 
 
 _CONTRIBUTION_ZERO_OUTPUT_SPECIES = frozenset({"benign", "exclusion", "unresolved"})
-_CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = (
-    "timeline.committed_contribution_zero_output_receipt.internal.v1"
+_CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = "timeline.committed_contribution_zero_output_receipt.internal.v1"
+_CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = "timeline.contribution_zero_output_receipts.internal.v1"
+# Closed kind→species partition mirrored from timeline_results (independent
+# reconstruction; the verifier does not import the producer module).
+_CONTRIBUTION_ZERO_OUTPUT_BENIGN_KINDS = frozenset({"replace_benign_head_preserved"})
+_CONTRIBUTION_ZERO_OUTPUT_EXCLUSION_KINDS = frozenset({"excluded_history_domain", "excluded_applicability"})
+_CONTRIBUTION_ZERO_OUTPUT_UNRESOLVED_KINDS = frozenset(
+    {
+        "replace_attempt_rejected",
+        "replace_attempt_withheld",
+        "replace_attempt_unavailable",
+        "replace_attempt_contradicted",
+        "unavailable_fixed_date_fact",
+        "contradicted_fixed_date_fact",
+        "invalid_boundary_input",
+        "w2a_non_positive_member",
+        "unreadable_non_positive_member_slot",
+        "w2a_upstream_residual",
+        "unreadable_upstream_residual_slot",
+        "w2b_account_only_closure_residual",
+        "w2c_account_only_transition_residual",
+        "w2b_included_occurrence_without_produced_plan",
+    }
 )
-_CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = (
-    "timeline.contribution_zero_output_receipts.internal.v1"
-)
+
+
+def _contribution_zero_output_species_for_kind(
+    kind: str,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    """Reconstruct W1-4 species from the closed source-terminal kind partition."""
+
+    if kind in _CONTRIBUTION_ZERO_OUTPUT_BENIGN_KINDS:
+        return "benign"
+    if kind in _CONTRIBUTION_ZERO_OUTPUT_EXCLUSION_KINDS:
+        return "exclusion"
+    if kind in _CONTRIBUTION_ZERO_OUTPUT_UNRESOLVED_KINDS:
+        return "unresolved"
+    _fail(
+        code,
+        path,
+        "source terminal kind admits no contribution zero-output species",
+    )
 
 
 def _contribution_zero_output_receipt_relations(
@@ -6518,13 +6557,24 @@ def _contribution_zero_output_receipt_relations(
             path=f"{terminal_path}.source_terminal_kind",
             code=code,
         )
-        species = _text(
+        carried_species = _text(
             terminal["species"],
             path=f"{terminal_path}.species",
             code=code,
         )
-        if species not in _CONTRIBUTION_ZERO_OUTPUT_SPECIES:
+        if carried_species not in _CONTRIBUTION_ZERO_OUTPUT_SPECIES:
             _fail(code, f"{terminal_path}.species", "zero-output species is closed")
+        species = _contribution_zero_output_species_for_kind(
+            kind,
+            path=f"{terminal_path}.source_terminal_kind",
+            code=code,
+        )
+        if carried_species != species:
+            _fail(
+                code,
+                f"{terminal_path}.species",
+                "zero-output species does not join source_terminal_kind",
+            )
         influence_count = 1 if species == "unresolved" else 0
         influence_total += influence_count
         expected_terminal: dict[str, Primitive] = {

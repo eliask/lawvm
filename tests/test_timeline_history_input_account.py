@@ -87,6 +87,7 @@ from lawvm.core.timeline_results import (
     TimelineContributionSourceRepresentation,
     contribution_index_items,
     contribution_zero_output_receipts_from_terminals,
+    contribution_zero_output_species_for_source_terminal_kind,
     TimelineHistoryInputSourceTerminalKind,
     TimelineHistoryInputTerminal,
     TimelineInfluenceActivation,
@@ -2718,6 +2719,67 @@ def test_w1_4_declare_refuses_positive_terminal() -> None:
     _terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture()
     with pytest.raises(TypeError, match="committed-version"):
         workspace.declare_contribution_zero_output_terminals((_committed(),))
+
+
+def test_w1_4_receipt_refuses_species_that_does_not_join_kind() -> None:
+    benign = _benign()
+    assert (
+        contribution_zero_output_species_for_source_terminal_kind(
+            benign.source_terminal_kind
+        )
+        == "benign"
+    )
+    with pytest.raises(ValueError, match="must join source_terminal_kind"):
+        TimelineCommittedContributionZeroOutputReceipt(
+            terminal_root=benign.terminal_root,
+            source_terminal_kind=benign.source_terminal_kind,
+            species="unresolved",
+            influence_count=1,
+        )
+
+
+def test_w1_4_frozen_checker_refuses_species_kind_swap() -> None:
+    """Carried species must join source_terminal_kind; coherent swaps refuse."""
+
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    workspace.declare_contribution_zero_output_terminals(
+        (_benign(), _exclusion(), _unresolved())
+    )
+    workspace.land_committed_contribution_primary(
+        address=address,
+        version=candidate.candidate,
+        producer=producer,
+    )
+    product = workspace.finish().frozen_product
+    account = json.loads(product.output_account.canonical_preimage)
+    section = account["contribution_zero_output_receipts"]
+    for index, terminal in enumerate(section["terminals"]):
+        if terminal["species"] != "benign":
+            continue
+        terminal["species"] = "unresolved"
+        receipt = section["receipts"][index]
+        receipt["species"] = "unresolved"
+        receipt["influence_count"] = 1
+        receipt["receipt_root"] = timeline_identity_hash(
+            {
+                "schema": receipt["schema"],
+                "terminal_root": receipt["terminal_root"],
+                "source_terminal_kind": receipt["source_terminal_kind"],
+                "species": receipt["species"],
+                "influence_count": receipt["influence_count"],
+            }
+        )
+        break
+    else:
+        raise AssertionError("expected a benign zero-output terminal")
+    section["influence_count"] = sum(
+        receipt["influence_count"] for receipt in section["receipts"]
+    )
+    forged = _forge_contribution_account_product(product, account)
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
 
 
 def _contribution_candidate_version() -> tuple[str, ProvisionVersion, LegalAddress]:
