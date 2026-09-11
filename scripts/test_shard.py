@@ -5145,6 +5145,65 @@ def _pytest_workers_for_shard(shard: str) -> str:
     return _SHARD_PYTEST_WORKER_DEFAULTS.get(shard, _DEFAULT_PYTEST_WORKERS)
 
 
+def available_ci_cores() -> int:
+    """Return the CPU budget for packing pytest workers across a batch.
+
+    ``LAWVM_CI_AVAILABLE_CORES`` is the explicit test/override.  Otherwise
+    ``os.cpu_count()`` is the host observation, failing closed to 1 when
+    the platform does not report a count.
+    """
+
+    raw = os.environ.get("LAWVM_CI_AVAILABLE_CORES")
+    if raw is not None:
+        stripped = raw.strip()
+        if not stripped.isdigit() or int(stripped) < 1:
+            raise ValueError("LAWVM_CI_AVAILABLE_CORES must be a positive integer")
+        return int(stripped)
+    count = os.cpu_count()
+    if count is None or type(count) is not int or count < 1:
+        return 1
+    return count
+
+
+def batch_pytest_worker_cap(*, batch_size: int, available_cores: int) -> int:
+    """Return the per-shard xdist cap so a batch does not oversubscribe cores."""
+
+    if type(batch_size) is not int or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer")
+    if type(available_cores) is not int or available_cores < 1:
+        raise ValueError("available_cores must be a positive integer")
+    return max(1, available_cores // batch_size)
+
+
+def pytest_workers_for_batch_member(
+    shard: str,
+    *,
+    batch_size: int,
+    available_cores: int,
+) -> str:
+    """Cap a shard's default workers for one packed batch.
+
+    An explicit ``LAWVM_PYTEST_WORKERS`` remains authoritative.  Serial
+    ``0`` stays serial.  Otherwise the shard default is min'd with
+    cores/batch_size.
+    """
+
+    if os.environ.get("LAWVM_PYTEST_WORKERS") is not None:
+        return _pytest_workers_for_shard(shard)
+    configured = _pytest_workers_for_shard(shard)
+    if configured == "0":
+        return "0"
+    if not configured.isdigit() or int(configured) < 1:
+        raise ValueError(
+            f"shard {shard!r} worker default must be a positive integer or 0"
+        )
+    cap = batch_pytest_worker_cap(
+        batch_size=batch_size,
+        available_cores=available_cores,
+    )
+    return str(min(int(configured), cap))
+
+
 def _pytest_assert_args() -> list[str]:
     """Return the explicit pytest assertion-mode args for one shard run."""
 
@@ -5513,6 +5572,7 @@ def run_shard_batch(
     # same file concurrently, even when the caller exported the legacy env.
     child_environment.pop("LAWVM_SHARD_TIMING_JSONL", None)
     child_script = Path(__file__).resolve()
+    available_cores = available_ci_cores()
 
     for batch in batches:
         processes: list[
@@ -5527,10 +5587,19 @@ def run_shard_batch(
             for shard in batch:
                 command = [sys.executable, str(child_script), "run", shard]
                 started = time.perf_counter()
+                shard_environment = dict(child_environment)
+                if os.environ.get("LAWVM_PYTEST_WORKERS") is None:
+                    shard_environment["LAWVM_PYTEST_WORKERS"] = (
+                        pytest_workers_for_batch_member(
+                            shard,
+                            batch_size=len(batch),
+                            available_cores=available_cores,
+                        )
+                    )
                 process = subprocess.Popen(
                     command,
                     cwd=REPO_ROOT,
-                    env=child_environment,
+                    env=shard_environment,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,

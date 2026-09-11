@@ -1487,6 +1487,116 @@ def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
     assert elapsed_by_shard["norway"] > elapsed_by_shard["sweden_fetch"]
 
 
+def test_batch_pytest_worker_cap_divides_cores_by_batch_size() -> None:
+    module = _load_test_shard_module()
+
+    assert module.batch_pytest_worker_cap(batch_size=4, available_cores=16) == 4
+    assert module.batch_pytest_worker_cap(batch_size=1, available_cores=16) == 16
+    assert module.batch_pytest_worker_cap(batch_size=8, available_cores=16) == 2
+    assert module.batch_pytest_worker_cap(batch_size=20, available_cores=16) == 1
+    with pytest.raises(ValueError, match="batch_size"):
+        module.batch_pytest_worker_cap(batch_size=0, available_cores=16)
+
+
+def test_pytest_workers_for_batch_member_caps_shard_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+    monkeypatch.delenv("LAWVM_PYTEST_WORKERS", raising=False)
+
+    assert (
+        module.pytest_workers_for_batch_member(
+            "finland_sources",
+            batch_size=4,
+            available_cores=16,
+        )
+        == "4"
+    )
+    assert (
+        module.pytest_workers_for_batch_member(
+            "uk",
+            batch_size=4,
+            available_cores=16,
+        )
+        == "4"
+    )
+    assert (
+        module.pytest_workers_for_batch_member(
+            "finland_sources",
+            batch_size=1,
+            available_cores=16,
+        )
+        == "8"
+    )
+    monkeypatch.setenv("LAWVM_PYTEST_WORKERS", "3")
+    assert (
+        module.pytest_workers_for_batch_member(
+            "finland_sources",
+            batch_size=4,
+            available_cores=16,
+        )
+        == "3"
+    )
+
+
+def test_parallel_shard_batch_sets_per_child_worker_cap(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+    worker_env: dict[str, str] = {}
+
+    class _FakeProcess:
+        def __init__(self, command: list[str]) -> None:
+            self.command = command
+            self.pid = os.getpid()
+            self.returncode = 0
+
+        def communicate(self) -> tuple[str, None]:
+            return (f"output:{self.command[-1]}\n", None)
+
+        def terminate(self) -> None:
+            self.returncode = 143
+
+    def _fake_popen(command: list[str], **kwargs: object) -> _FakeProcess:
+        raw_env = kwargs.get("env")
+        assert isinstance(raw_env, dict)
+        typed_env = cast(dict[str, str], raw_env)
+        worker_env[command[-1]] = typed_env["LAWVM_PYTEST_WORKERS"]
+        return _FakeProcess(command)
+
+    monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
+    monkeypatch.delenv("LAWVM_PYTEST_WORKERS", raising=False)
+    monkeypatch.setenv("LAWVM_CI_AVAILABLE_CORES", "16")
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    history_path = tmp_path / "history.jsonl"
+    gib = 1024**3
+    _write_shard_history(
+        module,
+        history_path,
+        [
+            ("norway", 10.0, gib),
+            ("eu", 10.0, gib),
+            ("sweden_fetch", 10.0, gib),
+            ("sweden_misc", 10.0, gib),
+        ],
+    )
+    monkeypatch.setenv("LAWVM_CI_TIMING_HISTORY_JSONL", str(history_path))
+    assert (
+        module.run_shard_batch(
+            ["norway", "eu", "sweden_fetch", "sweden_misc"],
+            max_parallel=4,
+        )
+        == 0
+    )
+    assert worker_env == {
+        "norway": "4",
+        "eu": "4",
+        "sweden_fetch": "4",
+        "sweden_misc": "4",
+    }
+
+
 def test_test_shard_filters_files_when_pytest_selectors_are_supplied() -> None:
     module = _load_test_shard_module()
 
