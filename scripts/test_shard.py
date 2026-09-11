@@ -2972,6 +2972,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_tool_fail_loud_carriers.py",
         "test_fi_audit_scripts.py",
         "test_ci_shards.py",
+        "test_agent_run.py",
         "test_fi_failures.py",
         "test_finding_registry.py",
         "test_viewer_finding_catalog.py",
@@ -3224,6 +3225,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     ".gitignore": ("tools_audit_release",),
     "scripts/ci.sh": ("tools_audit_release",),
     "scripts/ci_sharded.sh": ("tools_audit_release",),
+    # Process-local agent delivery qualification runner and its focused tests
+    # belong to the tooling/release shard; they do not import LawVM semantics.
+    "scripts/agent_run.py": ("tools_audit_release",),
     # Non-test support module shared by the LawVM API test suite (not collected
     # as a test file itself); an edit must exercise the API shard.
     "tests/api_support.py": ("api",),
