@@ -4198,9 +4198,16 @@ _TIMELINE_COMMITTED_CONTRIBUTION_VERSION_INDEX_ITEM_SCHEMA = (
 _TIMELINE_CONTRIBUTION_VERSION_INDEX_SCHEMA = (
     "timeline.contribution_version_index.internal.v1"
 )
+_TIMELINE_COMMITTED_CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = (
+    "timeline.committed_contribution_zero_output_receipt.internal.v1"
+)
+_TIMELINE_CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = (
+    "timeline.contribution_zero_output_receipts.internal.v1"
+)
 _TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA = (
     "timeline.required_effect_influence_account_classification.internal.v1"
 )
+_CONTRIBUTION_ZERO_OUTPUT_SPECIES = frozenset({"benign", "exclusion", "unresolved"})
 _CONTRIBUTION_SNAPSHOT_OWNERSHIP = "complete_subtree"
 _CONTRIBUTION_VARIANT_KIND = "permanent"
 
@@ -8183,6 +8190,165 @@ def contribution_version_index_projection(
     return {
         "schema": _index_schema,
         "index_items": _project_items(contribution_index_items(rows)),
+    }
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCommittedContributionZeroOutputReceipt:
+    """One conserved zero-output receipt for a non-positive history terminal.
+
+    Private finish/frozen W1-4 relation only.  It does not publish a serving
+    map, activate PIT, or qualify a default compile route.
+    """
+
+    terminal_root: str
+    source_terminal_kind: TimelineHistoryInputSourceTerminalKind
+    species: str
+    influence_count: int
+    receipt_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_COMMITTED_CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA,
+        _species: frozenset[str] = _CONTRIBUTION_ZERO_OUTPUT_SPECIES,
+    ) -> None:
+        name = "TimelineCommittedContributionZeroOutputReceipt"
+        _require_root(self.terminal_root, f"{name}.terminal_root")
+        if type(self.source_terminal_kind) is not TimelineHistoryInputSourceTerminalKind:
+            raise TypeError(f"{name}.source_terminal_kind must be exact")
+        if type(self.species) is not str or self.species not in _species:
+            raise ValueError(f"{name}.species must be one closed zero-output species")
+        if type(self.influence_count) is not int or self.influence_count < 0:
+            raise ValueError(f"{name}.influence_count must be a non-negative int")
+        if self.species == "unresolved" and self.influence_count != 1:
+            raise ValueError(
+                "unresolved zero-output receipts require exactly one influence"
+            )
+        if self.species != "unresolved" and self.influence_count != 0:
+            raise ValueError(
+                "non-unresolved zero-output receipts carry zero influences"
+            )
+        object.__setattr__(
+            self,
+            "receipt_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "terminal_root": self.terminal_root,
+                    "source_terminal_kind": self.source_terminal_kind.value,
+                    "species": self.species,
+                    "influence_count": self.influence_count,
+                }
+            ),
+        )
+
+
+def contribution_zero_output_species_for_terminal(
+    terminal: TimelineHistoryInputTerminal,
+) -> str:
+    """Map one non-positive history terminal to its closed W1-4 species."""
+
+    if type(terminal) is TimelineBenignNoWriteInput:
+        return "benign"
+    if type(terminal) is TimelineProvedExclusionInput:
+        return "exclusion"
+    if type(terminal) is TimelineRequiredEffectUnresolvedInput:
+        return "unresolved"
+    raise TypeError("zero-output receipt requires a non-positive history terminal")
+
+
+def contribution_zero_output_receipts_from_terminals(
+    terminals: tuple[object, ...],
+) -> tuple[TimelineCommittedContributionZeroOutputReceipt, ...]:
+    """Derive conserved W1-4 receipts from declared non-positive terminals."""
+
+    if type(terminals) is not tuple:
+        raise TypeError("zero-output terminals must be an exact tuple")
+    receipts: list[TimelineCommittedContributionZeroOutputReceipt] = []
+    seen: set[str] = set()
+    for terminal in terminals:
+        if type(terminal) is TimelineCommittedVersionInput:
+            raise TypeError(
+                "zero-output receipts refuse committed-version positive terminals"
+            )
+        if type(terminal) not in _HISTORY_INPUT_TERMINAL_TYPES:
+            raise TypeError("zero-output receipt requires an exact history terminal")
+        history_terminal = terminal
+        assert isinstance(
+            history_terminal,
+            (
+                TimelineBenignNoWriteInput,
+                TimelineProvedExclusionInput,
+                TimelineRequiredEffectUnresolvedInput,
+                TimelineInvalidOrUnreadableInput,
+            ),
+        )
+        if history_terminal.terminal_root in seen:
+            raise ValueError("zero-output terminal roots must be unique")
+        seen.add(history_terminal.terminal_root)
+        species = contribution_zero_output_species_for_terminal(history_terminal)
+        receipts.append(
+            TimelineCommittedContributionZeroOutputReceipt(
+                terminal_root=history_terminal.terminal_root,
+                source_terminal_kind=history_terminal.source_terminal_kind,
+                species=species,
+                influence_count=1 if species == "unresolved" else 0,
+            )
+        )
+    return tuple(sorted(receipts, key=lambda receipt: receipt.terminal_root))
+
+
+def contribution_zero_output_receipt_projection(
+    receipt: TimelineCommittedContributionZeroOutputReceipt,
+    _schema: str = _TIMELINE_COMMITTED_CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA,
+) -> dict[str, JsonValue]:
+    """Project one zero-output receipt into frozen JSON primitives."""
+
+    return {
+        "schema": _schema,
+        "terminal_root": receipt.terminal_root,
+        "source_terminal_kind": receipt.source_terminal_kind.value,
+        "species": receipt.species,
+        "influence_count": receipt.influence_count,
+        "receipt_root": receipt.receipt_root,
+    }
+
+
+def contribution_zero_output_receipts_projection(
+    receipts: tuple[TimelineCommittedContributionZeroOutputReceipt, ...],
+    _account_schema: str = _TIMELINE_CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA,
+    _project_receipt: Callable[
+        [TimelineCommittedContributionZeroOutputReceipt], dict[str, JsonValue]
+    ] = contribution_zero_output_receipt_projection,
+) -> dict[str, JsonValue]:
+    """Freeze the private contribution zero-output receipts account section."""
+
+    if type(receipts) is not tuple:
+        raise TypeError("zero-output receipts must be an exact tuple")
+    ordered = tuple(sorted(receipts, key=lambda receipt: receipt.terminal_root))
+    terminals = [
+        {
+            "terminal_root": receipt.terminal_root,
+            "source_terminal_kind": receipt.source_terminal_kind.value,
+            "species": receipt.species,
+        }
+        for receipt in ordered
+    ]
+    projected = [_project_receipt(receipt) for receipt in ordered]
+    influence_count = sum(receipt.influence_count for receipt in ordered)
+    return {
+        "schema": _account_schema,
+        "terminals": terminals,
+        "receipts": projected,
+        "influence_count": influence_count,
     }
 
 

@@ -8815,6 +8815,7 @@ def _freeze_timeline_output_product(
     join_populations: TimelineProducedVersionJoinPopulations,
     standalone_event_applications: tuple[StandaloneEventPlanApplied, ...],
     transformation_receipts: tuple[TimelineTransformationWriterReceipt, ...],
+    contribution_zero_output_receipts: tuple[object, ...] = (),
     _validate_map: Callable[
         [Mapping[LegalAddress, ProvisionTimeline]], None
     ] = _require_timeline_map_key_address_join,
@@ -9247,11 +9248,29 @@ def _freeze_timeline_output_product(
     }
     if declared_population.committed_contribution:
         from lawvm.core.timeline_results import (
+            TimelineCommittedContributionZeroOutputReceipt,
             contribution_version_index_projection,
+            contribution_zero_output_receipts_projection,
         )
 
         account_preimage["contribution_version_index"] = (
             contribution_version_index_projection(produced_population.rows)
+        )
+        if type(contribution_zero_output_receipts) is not tuple:
+            raise TypeError(
+                "contribution_zero_output_receipts must be an exact tuple"
+            )
+        typed_receipts: list[
+            TimelineCommittedContributionZeroOutputReceipt
+        ] = []
+        for receipt in contribution_zero_output_receipts:
+            if type(receipt) is not TimelineCommittedContributionZeroOutputReceipt:
+                raise TypeError(
+                    "contribution_zero_output_receipts must contain exact receipts"
+                )
+            typed_receipts.append(receipt)
+        account_preimage["contribution_zero_output_receipts"] = (
+            contribution_zero_output_receipts_projection(tuple(typed_receipts))
         )
     account_preimage_bytes = _canonical_bytes(account_preimage)
     output_account_root = _account_root(account_preimage_bytes)
@@ -9997,6 +10016,7 @@ class _TimelineMapWorkspaceState:
         "next_handle",
         "handle_by_version_id",
         "declared_producers",
+        "contribution_zero_output_terminals",
         "standalone_event_input_binding",
         "join_index_by_producer_root",
         "standalone_event_applications",
@@ -10016,6 +10036,7 @@ class _TimelineMapWorkspaceState:
         next_handle: int,
         handle_by_version_id: dict[int, tuple[int, ...]],
         declared_producers: TimelineDeclaredProducerPopulation | None,
+        contribution_zero_output_terminals: tuple[object, ...] | None,
         standalone_event_input_binding: tuple[
             StandaloneEventPlanningInputPopulation,
             StandaloneEventPlanner,
@@ -10035,6 +10056,9 @@ class _TimelineMapWorkspaceState:
         self.next_handle = next_handle
         self.handle_by_version_id = handle_by_version_id
         self.declared_producers = declared_producers
+        self.contribution_zero_output_terminals = (
+            contribution_zero_output_terminals
+        )
         self.standalone_event_input_binding = standalone_event_input_binding
         self.join_index_by_producer_root = join_index_by_producer_root
         self.standalone_event_applications = standalone_event_applications
@@ -10057,6 +10081,9 @@ class _TimelineMapWorkspaceState:
             next_handle=self.next_handle,
             handle_by_version_id=dict(self.handle_by_version_id),
             declared_producers=self.declared_producers,
+            contribution_zero_output_terminals=(
+                self.contribution_zero_output_terminals
+            ),
             standalone_event_input_binding=self.standalone_event_input_binding,
             join_index_by_producer_root=dict(
                 self.join_index_by_producer_root
@@ -10124,6 +10151,7 @@ class TimelineMapWorkspace:
             next_handle=0,
             handle_by_version_id={},
             declared_producers=None,
+            contribution_zero_output_terminals=None,
             standalone_event_input_binding=None,
             join_index_by_producer_root={},
             standalone_event_applications=[],
@@ -10246,6 +10274,47 @@ class TimelineMapWorkspace:
         self,
     ) -> TimelineDeclaredProducerPopulation | None:
         return self._state.declared_producers
+
+    def declare_contribution_zero_output_terminals(
+        self,
+        terminals: tuple[object, ...],
+    ) -> None:
+        """Fix non-positive history terminals for W1-4 finish receipts.
+
+        One-shot.  Requires a declared contribution partition.  Positive
+        committed-version terminals are refused; receipts are derived at
+        finish and conserved inside the frozen account.
+        """
+
+        from lawvm.core.timeline_results import (
+            TimelineCommittedVersionInput,
+            contribution_zero_output_receipts_from_terminals,
+        )
+
+        state = self._writable_state()
+        declared = state.declared_producers
+        if declared is None:
+            raise ValueError(
+                "contribution zero-output terminals require a declared producer population"
+            )
+        if not declared.committed_contribution:
+            raise ValueError(
+                "contribution zero-output terminals require a committed_contribution partition"
+            )
+        if state.contribution_zero_output_terminals is not None:
+            raise ValueError("contribution zero-output terminals are already declared")
+        if type(terminals) is not tuple:
+            raise TypeError("zero-output terminals must be an exact tuple")
+        for terminal in terminals:
+            if type(terminal) is TimelineCommittedVersionInput:
+                raise TypeError(
+                    "contribution zero-output terminals refuse committed-version positives"
+                )
+        # Validate species/roots before storing; finish re-derives receipts.
+        contribution_zero_output_receipts_from_terminals(terminals)
+        candidate = state.detached()
+        candidate.contribution_zero_output_terminals = terminals
+        self._publish_candidate(expected_state=state, candidate=candidate)
 
     def bind_standalone_event_input_population(
         self,
@@ -11163,6 +11232,9 @@ class TimelineMapWorkspace:
             next_handle=staged_next_handle,
             handle_by_version_id=staged_handle_by_version_id,
             declared_producers=state.declared_producers,
+            contribution_zero_output_terminals=(
+                state.contribution_zero_output_terminals
+            ),
             standalone_event_input_binding=(
                 state.standalone_event_input_binding
             ),
@@ -12379,6 +12451,16 @@ class TimelineMapWorkspace:
             ),
         )
         serving_timelines = _detach_serving(candidate.timelines)
+        zero_output_receipts: tuple[object, ...] = ()
+        if declared_producers.committed_contribution:
+            from lawvm.core.timeline_results import (
+                contribution_zero_output_receipts_from_terminals,
+            )
+
+            declared_zero = candidate.contribution_zero_output_terminals
+            zero_output_receipts = contribution_zero_output_receipts_from_terminals(
+                () if declared_zero is None else declared_zero
+            )
         frozen_product = _freeze_product(
             timelines=serving_timelines,
             slots=candidate.slots,
@@ -12389,6 +12471,7 @@ class TimelineMapWorkspace:
                 candidate.standalone_event_applications
             ),
             transformation_receipts=tuple(candidate.transformation_receipts),
+            contribution_zero_output_receipts=zero_output_receipts,
         )
         bundle = TimelineMapWorkspaceFinishBundle(
             timelines=serving_timelines,

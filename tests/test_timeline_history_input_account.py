@@ -78,6 +78,7 @@ from lawvm.core.timeline_results import (
     TimelineCommittedContributionPrimaryOutputDerivation,
     TimelineCommittedContributionProducerDerivation,
     TimelineCommittedContributionVersionIndexItem,
+    TimelineCommittedContributionZeroOutputReceipt,
     TimelineCommittedVersionInput,
     TimelineCompleteHistoryInputAgreement,
     TimelineCompleteHistoryInputDisagreement,
@@ -85,6 +86,7 @@ from lawvm.core.timeline_results import (
     TimelineContributionCandidateFacts,
     TimelineContributionSourceRepresentation,
     contribution_index_items,
+    contribution_zero_output_receipts_from_terminals,
     TimelineHistoryInputSourceTerminalKind,
     TimelineHistoryInputTerminal,
     TimelineInfluenceActivation,
@@ -2597,6 +2599,125 @@ def test_w1_3_frozen_checker_refuses_missing_index_for_contribution() -> None:
         verify_timeline_frozen_output(forged),
         TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
     )
+
+
+def _forge_contribution_account_product(
+    product: TimelineFrozenOutputProduct,
+    account: dict[str, object],
+) -> TimelineFrozenOutputProduct:
+    section_names = (
+        "declared_population",
+        "production_joins",
+        "produced_outputs",
+        "transformations",
+        "writer_coordinate_receipts",
+        "reconciliation_receipts",
+        "standalone_planning_inputs",
+        "standalone_event_terminals",
+        "residual_commitments",
+        "coverage",
+    )
+    account_preimage = _canonical_bytes(account)
+    forged_account = _raw_carrier(
+        TimelineFrozenOutputAccount,
+        **{name: _canonical_bytes(account[name]) for name in section_names},
+        canonical_preimage=account_preimage,
+    )
+    old_inventory = product.root_inventory
+    return _raw_carrier(
+        TimelineFrozenOutputProduct,
+        serving_value_map_projection=product.serving_value_map_projection,
+        placement_relation_projection=product.placement_relation_projection,
+        output_account=forged_account,
+        root_inventory=_raw_carrier(
+            TimelineOutputRootInventory,
+            value_map=old_inventory.value_map,
+            occurrence_mapping=old_inventory.occurrence_mapping,
+            output_account=_raw_carrier(
+                TimelineOutputRootInventoryEntry,
+                domain=old_inventory.output_account.domain,
+                schema=old_inventory.output_account.schema,
+                profile=old_inventory.output_account.profile,
+                canonical_preimage=account_preimage,
+                baseline_root=_hash_root(account),
+            ),
+        ),
+    )
+
+
+def test_w1_4_finish_freezes_zero_output_receipts() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    zero_terminals = (_benign(), _exclusion(), _unresolved())
+    workspace.declare_contribution_zero_output_terminals(zero_terminals)
+    workspace.land_committed_contribution_primary(
+        address=address,
+        version=candidate.candidate,
+        producer=producer,
+    )
+    alone = _contribution_frozen_product()
+    alone_account = json.loads(alone.output_account.canonical_preimage)
+    bundle = workspace.finish()
+    account = json.loads(bundle.frozen_product.output_account.canonical_preimage)
+    assert "contribution_zero_output_receipts" in account
+    section = account["contribution_zero_output_receipts"]
+    receipts = contribution_zero_output_receipts_from_terminals(zero_terminals)
+    assert len(section["receipts"]) == 3
+    assert section["influence_count"] == 1
+    assert {row["species"] for row in section["receipts"]} == {
+        "benign",
+        "exclusion",
+        "unresolved",
+    }
+    assert [row["receipt_root"] for row in section["receipts"]] == [
+        receipt.receipt_root for receipt in receipts
+    ]
+    assert type(receipts[0]) is TimelineCommittedContributionZeroOutputReceipt
+    assert alone_account["contribution_zero_output_receipts"]["receipts"] == []
+    assert (
+        alone.output_account.canonical_preimage
+        != bundle.frozen_product.output_account.canonical_preimage
+    )
+    verification = verify_timeline_frozen_output(bundle.frozen_product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+
+
+def test_w1_4_frozen_checker_refuses_dropped_receipts() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
+    workspace.declare_contribution_zero_output_terminals(
+        (_benign(), _exclusion(), _unresolved())
+    )
+    workspace.land_committed_contribution_primary(
+        address=address,
+        version=candidate.candidate,
+        producer=producer,
+    )
+    product = workspace.finish().frozen_product
+    account = json.loads(product.output_account.canonical_preimage)
+    account["contribution_zero_output_receipts"]["receipts"] = []
+    account["contribution_zero_output_receipts"]["influence_count"] = 0
+    forged = _forge_contribution_account_product(product, account)
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+
+
+def test_w1_4_frozen_checker_refuses_missing_section_for_contribution() -> None:
+    product = _contribution_frozen_product()
+    account = json.loads(product.output_account.canonical_preimage)
+    assert account["contribution_zero_output_receipts"]["receipts"] == []
+    del account["contribution_zero_output_receipts"]
+    forged = _forge_contribution_account_product(product, account)
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+
+
+def test_w1_4_declare_refuses_positive_terminal() -> None:
+    _terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture()
+    with pytest.raises(TypeError, match="committed-version"):
+        workspace.declare_contribution_zero_output_terminals((_committed(),))
 
 
 def _contribution_candidate_version() -> tuple[str, ProvisionVersion, LegalAddress]:

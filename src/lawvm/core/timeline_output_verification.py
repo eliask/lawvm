@@ -6445,6 +6445,130 @@ def _contribution_version_index_relations(
         )
 
 
+_CONTRIBUTION_ZERO_OUTPUT_SPECIES = frozenset({"benign", "exclusion", "unresolved"})
+_CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = (
+    "timeline.committed_contribution_zero_output_receipt.internal.v1"
+)
+_CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = (
+    "timeline.contribution_zero_output_receipts.internal.v1"
+)
+
+
+def _contribution_zero_output_receipt_relations(
+    account: dict[str, Primitive],
+    *,
+    producers: tuple[_ProducerFact, ...],
+) -> None:
+    """Reconstruct W1-4 zero-output receipts from frozen terminal denominator."""
+
+    code = TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
+    path = "account.contribution_zero_output_receipts"
+    contribution_producers = {
+        producer.producer_root: producer
+        for producer in producers
+        if producer.variant == "committed_contribution"
+    }
+    has_section = "contribution_zero_output_receipts" in account
+    if bool(contribution_producers) != has_section:
+        _fail(
+            code,
+            path,
+            "contribution partition requires exactly its frozen zero-output receipts",
+        )
+    if not contribution_producers:
+        return
+    relation = _mapping(
+        account["contribution_zero_output_receipts"],
+        path=path,
+        fields=frozenset({"schema", "terminals", "receipts", "influence_count"}),
+        code=code,
+    )
+    if relation["schema"] != _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA:
+        _fail(code, path, "contribution zero-output receipts schema is incorrect")
+    terminals = _list(relation["terminals"], path=f"{path}.terminals", code=code)
+    receipts = _list(relation["receipts"], path=f"{path}.receipts", code=code)
+    if len(terminals) != len(receipts):
+        _fail(
+            code,
+            path,
+            "contribution zero-output terminals and receipts are not bijective",
+        )
+    expected_receipts: list[Primitive] = []
+    expected_terminals: list[Primitive] = []
+    seen_roots: set[str] = set()
+    influence_total = 0
+    for index, terminal_value in enumerate(terminals):
+        terminal_path = f"{path}.terminals[{index}]"
+        terminal = _mapping(
+            terminal_value,
+            path=terminal_path,
+            fields=frozenset({"terminal_root", "source_terminal_kind", "species"}),
+            code=code,
+        )
+        terminal_root = _root(
+            terminal["terminal_root"],
+            path=f"{terminal_path}.terminal_root",
+            code=code,
+        )
+        if terminal_root in seen_roots:
+            _fail(code, terminal_path, "zero-output terminal roots must be unique")
+        seen_roots.add(terminal_root)
+        kind = _text(
+            terminal["source_terminal_kind"],
+            path=f"{terminal_path}.source_terminal_kind",
+            code=code,
+        )
+        species = _text(
+            terminal["species"],
+            path=f"{terminal_path}.species",
+            code=code,
+        )
+        if species not in _CONTRIBUTION_ZERO_OUTPUT_SPECIES:
+            _fail(code, f"{terminal_path}.species", "zero-output species is closed")
+        influence_count = 1 if species == "unresolved" else 0
+        influence_total += influence_count
+        expected_terminal: dict[str, Primitive] = {
+            "terminal_root": terminal_root,
+            "source_terminal_kind": kind,
+            "species": species,
+        }
+        expected_terminals.append(expected_terminal)
+        expected_receipt: dict[str, Primitive] = {
+            "schema": _CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA,
+            "terminal_root": terminal_root,
+            "source_terminal_kind": kind,
+            "species": species,
+            "influence_count": influence_count,
+        }
+        expected_receipt["receipt_root"] = _identity_hash(expected_receipt)
+        expected_receipts.append(expected_receipt)
+    ordered_pairs = sorted(
+        zip(expected_terminals, expected_receipts, strict=True),
+        key=lambda pair: str(pair[0]["terminal_root"]),
+    )
+    ordered_terminals = [pair[0] for pair in ordered_pairs]
+    ordered_receipts = [pair[1] for pair in ordered_pairs]
+    if _canonical_bytes(terminals) != _canonical_bytes(ordered_terminals):
+        _fail(
+            code,
+            f"{path}.terminals",
+            "contribution zero-output terminals are not canonically ordered",
+        )
+    if _canonical_bytes(receipts) != _canonical_bytes(ordered_receipts):
+        _fail(
+            code,
+            f"{path}.receipts",
+            "contribution zero-output receipts do not independently reconstruct",
+        )
+    declared_influence = relation["influence_count"]
+    if type(declared_influence) is not int or declared_influence != influence_total:
+        _fail(
+            code,
+            f"{path}.influence_count",
+            "contribution zero-output influence count does not reconstruct",
+        )
+
+
 def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
     expected_inventory = (
         (
@@ -6540,6 +6664,12 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             if type(account_preimage) is dict
             and "contribution_version_index" in account_preimage
             else frozenset()
+        )
+        | (
+            frozenset({"contribution_zero_output_receipts"})
+            if type(account_preimage) is dict
+            and "contribution_zero_output_receipts" in account_preimage
+            else frozenset()
         ),
     )
     if (
@@ -6618,6 +6748,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         produced=produced,
         placements=placements,
         produced_outputs=decoded_sections["produced_outputs"],
+    )
+    _contribution_zero_output_receipt_relations(
+        account_mapping,
+        producers=producers,
     )
     production_join_verification = _production_joins(
         decoded_sections["production_joins"],
