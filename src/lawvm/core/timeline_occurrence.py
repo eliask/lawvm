@@ -28,8 +28,8 @@ if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineIssueKind
     from lawvm.core.timeline_results import TimelineIssueSemanticDetail
     from lawvm.core.timeline_results import (
+        TimelineCheckedTransitionHistoryInputAccount,
         TimelineCommittedContributionZeroOutputReceipt,
-        TimelineHistoryInputTerminal,
     )
 
 from lawvm.substrate.canonical_json import (
@@ -8826,6 +8826,7 @@ def _freeze_timeline_output_product(
     contribution_zero_output_receipts: tuple[
         "TimelineCommittedContributionZeroOutputReceipt", ...
     ] = (),
+    contribution_history_input_projection: dict[str, JsonValue] | None = None,
     _validate_map: Callable[
         [Mapping[LegalAddress, ProvisionTimeline]], None
     ] = _require_timeline_map_key_address_join,
@@ -9306,6 +9307,49 @@ def _freeze_timeline_output_product(
         ordered_receipts = tuple(
             sorted(typed_receipts, key=lambda receipt: receipt.terminal_root)
         )
+        if type(contribution_history_input_projection) is not dict:
+            raise TypeError(
+                "contribution history-input projection must be an exact dict"
+            )
+        history_schema = "timeline.checked_transition_history_input.frozen.v1"
+        history_fields = frozenset(
+            {
+                "schema",
+                "history_input_account_root",
+                "contribution_occurrence_roots",
+                "zero_output_terminals",
+            }
+        )
+        if frozenset(contribution_history_input_projection) != history_fields:
+            raise ValueError(
+                "contribution history-input projection fields are not exact"
+            )
+        if contribution_history_input_projection["schema"] != history_schema:
+            raise ValueError(
+                "contribution history-input projection schema is incorrect"
+            )
+        history_occurrence_roots = contribution_history_input_projection[
+            "contribution_occurrence_roots"
+        ]
+        history_zero_output = contribution_history_input_projection[
+            "zero_output_terminals"
+        ]
+        if type(history_occurrence_roots) is not list:
+            raise TypeError(
+                "contribution history-input occurrence roots must be an exact list"
+            )
+        if type(history_zero_output) is not list:
+            raise TypeError(
+                "contribution history-input zero-output terminals must be an exact list"
+            )
+        account_preimage["checked_transition_history_input"] = {
+            "schema": history_schema,
+            "history_input_account_root": contribution_history_input_projection[
+                "history_input_account_root"
+            ],
+            "contribution_occurrence_roots": list(history_occurrence_roots),
+            "zero_output_terminals": list(history_zero_output),
+        }
         zero_output_schema = (
             "timeline.contribution_zero_output_receipts.internal.v1"
         )
@@ -10081,7 +10125,7 @@ class _TimelineMapWorkspaceState:
         "next_handle",
         "handle_by_version_id",
         "declared_producers",
-        "contribution_zero_output_terminals",
+        "contribution_history_input_account",
         "standalone_event_input_binding",
         "join_index_by_producer_root",
         "standalone_event_applications",
@@ -10101,8 +10145,8 @@ class _TimelineMapWorkspaceState:
         next_handle: int,
         handle_by_version_id: dict[int, tuple[int, ...]],
         declared_producers: TimelineDeclaredProducerPopulation | None,
-        contribution_zero_output_terminals: (
-            tuple["TimelineHistoryInputTerminal", ...] | None
+        contribution_history_input_account: (
+            "TimelineCheckedTransitionHistoryInputAccount | None"
         ),
         standalone_event_input_binding: tuple[
             StandaloneEventPlanningInputPopulation,
@@ -10123,8 +10167,8 @@ class _TimelineMapWorkspaceState:
         self.next_handle = next_handle
         self.handle_by_version_id = handle_by_version_id
         self.declared_producers = declared_producers
-        self.contribution_zero_output_terminals = (
-            contribution_zero_output_terminals
+        self.contribution_history_input_account = (
+            contribution_history_input_account
         )
         self.standalone_event_input_binding = standalone_event_input_binding
         self.join_index_by_producer_root = join_index_by_producer_root
@@ -10148,8 +10192,8 @@ class _TimelineMapWorkspaceState:
             next_handle=self.next_handle,
             handle_by_version_id=dict(self.handle_by_version_id),
             declared_producers=self.declared_producers,
-            contribution_zero_output_terminals=(
-                self.contribution_zero_output_terminals
+            contribution_history_input_account=(
+                self.contribution_history_input_account
             ),
             standalone_event_input_binding=self.standalone_event_input_binding,
             join_index_by_producer_root=dict(
@@ -10218,7 +10262,7 @@ class TimelineMapWorkspace:
             next_handle=0,
             handle_by_version_id={},
             declared_producers=None,
-            contribution_zero_output_terminals=None,
+            contribution_history_input_account=None,
             standalone_event_input_binding=None,
             join_index_by_producer_root={},
             standalone_event_applications=[],
@@ -10344,18 +10388,21 @@ class TimelineMapWorkspace:
 
     def declare_contribution_zero_output_terminals(
         self,
-        terminals: tuple["TimelineHistoryInputTerminal", ...],
+        account: "TimelineCheckedTransitionHistoryInputAccount",
     ) -> None:
-        """Fix non-positive history terminals for W1-4 finish receipts.
+        """Join W1-4 zero-output rows to one already-accepted CORE-1 account.
 
-        One-shot.  Requires a declared contribution partition.  Positive
-        committed-version terminals are refused; receipts are derived at
-        finish and conserved inside the frozen account.
+        One-shot.  Requires a declared contribution partition whose occurrence
+        roots join the account.  Finish derives receipts from that account's
+        non-positive terminals; a caller-supplied terminal tuple is not a
+        substitute for the Core-neutral denominator.
         """
 
         from lawvm.core.timeline_results import (
-            TimelineCommittedVersionInput,
-            contribution_zero_output_receipts_from_terminals,
+            TimelineCheckedTransitionHistoryInputAccount,
+            TimelineCompleteHistoryInputAgreement,
+            check_timeline_complete_history_input_account,
+            contribution_zero_output_terminals_from_account,
         )
 
         state = self._writable_state()
@@ -10368,19 +10415,33 @@ class TimelineMapWorkspace:
             raise ValueError(
                 "contribution zero-output terminals require a committed_contribution partition"
             )
-        if state.contribution_zero_output_terminals is not None:
+        if state.contribution_history_input_account is not None:
             raise ValueError("contribution zero-output terminals are already declared")
-        if type(terminals) is not tuple:
-            raise TypeError("zero-output terminals must be an exact tuple")
-        for terminal in terminals:
-            if type(terminal) is TimelineCommittedVersionInput:
-                raise TypeError(
-                    "contribution zero-output terminals refuse committed-version positives"
-                )
-        # Validate species/roots before storing; finish re-derives receipts.
-        contribution_zero_output_receipts_from_terminals(terminals)
+        if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+            raise TypeError(
+                "contribution zero-output terminals require an exact "
+                "Core-neutral TimelineCheckedTransitionHistoryInputAccount"
+            )
+        check_result = check_timeline_complete_history_input_account(account)
+        if type(check_result) is not TimelineCompleteHistoryInputAgreement:
+            raise ValueError(
+                "contribution zero-output terminals require CORE-1 agreement"
+            )
+        declared_roots = tuple(
+            sorted(
+                producer.contribution_occurrence_root
+                for producer in declared.committed_contribution
+            )
+        )
+        account_roots = tuple(sorted(account.contribution_occurrence_roots))
+        if declared_roots != account_roots:
+            raise ValueError(
+                "contribution zero-output terminals must join declared "
+                "contribution occurrence roots"
+            )
+        contribution_zero_output_terminals_from_account(account)
         candidate = state.detached()
-        candidate.contribution_zero_output_terminals = terminals
+        candidate.contribution_history_input_account = account
         self._publish_candidate(expected_state=state, candidate=candidate)
 
     def bind_standalone_event_input_population(
@@ -11299,8 +11360,8 @@ class TimelineMapWorkspace:
             next_handle=staged_next_handle,
             handle_by_version_id=staged_handle_by_version_id,
             declared_producers=state.declared_producers,
-            contribution_zero_output_terminals=(
-                state.contribution_zero_output_terminals
+            contribution_history_input_account=(
+                state.contribution_history_input_account
             ),
             standalone_event_input_binding=(
                 state.standalone_event_input_binding
@@ -12521,14 +12582,28 @@ class TimelineMapWorkspace:
         zero_output_receipts: tuple[
             "TimelineCommittedContributionZeroOutputReceipt", ...
         ] = ()
+        history_input_projection: dict[str, JsonValue] | None = None
         if declared_producers.committed_contribution:
             from lawvm.core.timeline_results import (
+                TimelineCheckedTransitionHistoryInputAccount,
+                contribution_checked_transition_history_input_projection,
                 contribution_zero_output_receipts_from_terminals,
+                contribution_zero_output_terminals_from_account,
             )
 
-            declared_zero = candidate.contribution_zero_output_terminals
+            history_account = candidate.contribution_history_input_account
+            if type(history_account) is not TimelineCheckedTransitionHistoryInputAccount:
+                raise ValueError(
+                    "contribution partition requires a declared Core-neutral "
+                    "history-input account"
+                )
             zero_output_receipts = contribution_zero_output_receipts_from_terminals(
-                () if declared_zero is None else declared_zero
+                contribution_zero_output_terminals_from_account(history_account)
+            )
+            history_input_projection = (
+                contribution_checked_transition_history_input_projection(
+                    history_account
+                )
             )
         frozen_product = _freeze_product(
             timelines=serving_timelines,
@@ -12541,6 +12616,7 @@ class TimelineMapWorkspace:
             ),
             transformation_receipts=tuple(candidate.transformation_receipts),
             contribution_zero_output_receipts=zero_output_receipts,
+            contribution_history_input_projection=history_input_projection,
         )
         bundle = TimelineMapWorkspaceFinishBundle(
             timelines=serving_timelines,

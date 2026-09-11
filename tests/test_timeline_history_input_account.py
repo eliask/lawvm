@@ -88,6 +88,7 @@ from lawvm.core.timeline_results import (
     contribution_index_items,
     contribution_zero_output_receipts_from_terminals,
     contribution_zero_output_species_for_source_terminal_kind,
+    contribution_zero_output_terminals_from_account,
     TimelineHistoryInputSourceTerminalKind,
     TimelineHistoryInputTerminal,
     TimelineInfluenceActivation,
@@ -1543,6 +1544,8 @@ def test_core_history_input_region_imports_no_frontend() -> None:
         "TimelineRequiredEffectInfluence",
         "TimelineRequiredEffectInfluenceAccount",
         "check_timeline_complete_history_input_account",
+        "contribution_zero_output_terminals_from_account",
+        "contribution_checked_transition_history_input_projection",
     ):
         assert hasattr(timeline_results, name), name
 
@@ -2089,14 +2092,43 @@ def test_w1_1_derivation_root_is_derived_and_immutable() -> None:
 # --- W1-2: qualified row to workspace/final map --------------------------------
 
 
-def _contribution_land_fixture() -> tuple[
+def _positive_account(
+    terminal: TimelineCommittedVersionInput | None = None,
+) -> TimelineCheckedTransitionHistoryInputAccount:
+    committed = _committed() if terminal is None else terminal
+    return _account((committed,), ())
+
+
+def _zero_output_account(
+    terminal: TimelineCommittedVersionInput | None = None,
+) -> TimelineCheckedTransitionHistoryInputAccount:
+    committed = _committed() if terminal is None else terminal
+    return _account((committed, _benign(), _exclusion(), _unresolved()), ())
+
+
+def _contribution_land_fixture(
+    *,
+    history_account: TimelineCheckedTransitionHistoryInputAccount | None = None,
+    declare_history: bool = True,
+) -> tuple[
     TimelineCommittedVersionInput,
     CommittedContributionVersionProducer,
     TimelineCommittedContributionCandidateDerivation,
     LegalAddress,
     TimelineMapWorkspace,
 ]:
-    terminal = _committed()
+    if history_account is None:
+        terminal = _committed()
+        account = _positive_account(terminal)
+    else:
+        account = history_account
+        committed = tuple(
+            item
+            for item in (*account.member_terminals, *account.account_residual_terminals)
+            if type(item) is TimelineCommittedVersionInput
+        )
+        assert len(committed) == 1
+        terminal = committed[0]
     producer_derivation = derive_committed_contribution_version_producer(terminal)
     origin = derive_committed_contribution_write_origin(terminal, producer_derivation)
     candidate = derive_committed_contribution_candidate(
@@ -2113,6 +2145,8 @@ def _contribution_land_fixture() -> tuple[
             committed_contribution=(producer_derivation.producer,),
         )
     )
+    if declare_history:
+        workspace.declare_contribution_zero_output_terminals(account)
     return (
         terminal,
         producer_derivation.producer,
@@ -2693,9 +2727,12 @@ def _forge_contribution_account_product(
 
 
 def test_w1_4_finish_freezes_zero_output_receipts() -> None:
-    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
-    zero_terminals = (_benign(), _exclusion(), _unresolved())
-    workspace.declare_contribution_zero_output_terminals(zero_terminals)
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
+        history_account=_zero_output_account()
+    )
+    zero_terminals = contribution_zero_output_terminals_from_account(
+        _zero_output_account()
+    )
     workspace.land_committed_contribution_primary(
         address=address,
         version=candidate.candidate,
@@ -2706,6 +2743,7 @@ def test_w1_4_finish_freezes_zero_output_receipts() -> None:
     bundle = workspace.finish()
     account = json.loads(bundle.frozen_product.output_account.canonical_preimage)
     assert "contribution_zero_output_receipts" in account
+    assert "checked_transition_history_input" in account
     section = account["contribution_zero_output_receipts"]
     receipts = contribution_zero_output_receipts_from_terminals(zero_terminals)
     assert len(section["receipts"]) == 3
@@ -2719,19 +2757,24 @@ def test_w1_4_finish_freezes_zero_output_receipts() -> None:
         receipt.receipt_root for receipt in receipts
     ]
     assert type(receipts[0]) is TimelineCommittedContributionZeroOutputReceipt
+    assert account["checked_transition_history_input"]["zero_output_terminals"] == (
+        section["terminals"]
+    )
     assert alone_account["contribution_zero_output_receipts"]["receipts"] == []
+    assert alone_account["checked_transition_history_input"]["zero_output_terminals"] == []
     assert (
         alone.output_account.canonical_preimage
         != bundle.frozen_product.output_account.canonical_preimage
     )
     verification = verify_timeline_frozen_output(bundle.frozen_product)
     assert type(verification) is TimelineOutputVerificationAgreement
+    empty_verification = verify_timeline_frozen_output(alone)
+    assert type(empty_verification) is TimelineOutputVerificationAgreement
 
 
 def test_w1_4_frozen_checker_refuses_dropped_receipts() -> None:
-    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
-    workspace.declare_contribution_zero_output_terminals(
-        (_benign(), _exclusion(), _unresolved())
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
+        history_account=_zero_output_account()
     )
     workspace.land_committed_contribution_primary(
         address=address,
@@ -2749,6 +2792,46 @@ def test_w1_4_frozen_checker_refuses_dropped_receipts() -> None:
     )
 
 
+def test_w1_4_frozen_checker_refuses_wipe_both_when_account_lists_rows() -> None:
+    """Account-owned non-positive rows plus empty frozen receipts disagree."""
+
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
+        history_account=_zero_output_account()
+    )
+    workspace.land_committed_contribution_primary(
+        address=address,
+        version=candidate.candidate,
+        producer=producer,
+    )
+    product = workspace.finish().frozen_product
+    account = json.loads(product.output_account.canonical_preimage)
+    history_terminals = account["checked_transition_history_input"][
+        "zero_output_terminals"
+    ]
+    assert {row["species"] for row in history_terminals} == {
+        "benign",
+        "exclusion",
+        "unresolved",
+    }
+    account["contribution_zero_output_receipts"]["terminals"] = []
+    account["contribution_zero_output_receipts"]["receipts"] = []
+    account["contribution_zero_output_receipts"]["influence_count"] = 0
+    forged = _forge_contribution_account_product(product, account)
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+
+
+def test_w1_4_empty_account_and_empty_receipts_agree() -> None:
+    product = _contribution_frozen_product()
+    account = json.loads(product.output_account.canonical_preimage)
+    assert account["checked_transition_history_input"]["zero_output_terminals"] == []
+    assert account["contribution_zero_output_receipts"]["receipts"] == []
+    verification = verify_timeline_frozen_output(product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+
+
 def test_w1_4_frozen_checker_refuses_missing_section_for_contribution() -> None:
     product = _contribution_frozen_product()
     account = json.loads(product.output_account.canonical_preimage)
@@ -2761,10 +2844,58 @@ def test_w1_4_frozen_checker_refuses_missing_section_for_contribution() -> None:
     )
 
 
-def test_w1_4_declare_refuses_positive_terminal() -> None:
-    _terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture()
-    with pytest.raises(TypeError, match="committed-version"):
-        workspace.declare_contribution_zero_output_terminals((_committed(),))
+def test_w1_4_frozen_checker_refuses_missing_history_input_for_contribution() -> None:
+    product = _contribution_frozen_product()
+    account = json.loads(product.output_account.canonical_preimage)
+    del account["checked_transition_history_input"]
+    forged = _forge_contribution_account_product(product, account)
+    _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+
+
+def test_w1_4_finish_refuses_undeclared_history_account() -> None:
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
+        declare_history=False
+    )
+    workspace.land_committed_contribution_primary(
+        address=address,
+        version=candidate.candidate,
+        producer=producer,
+    )
+    with pytest.raises(ValueError, match="Core-neutral history-input account"):
+        workspace.finish()
+
+
+def test_w1_4_declare_refuses_terminal_tuple() -> None:
+    _terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture(
+        declare_history=False
+    )
+    with pytest.raises(TypeError, match="Core-neutral"):
+        workspace.declare_contribution_zero_output_terminals((_committed(),))  # ty: ignore[invalid-argument-type]
+
+
+def test_w1_4_declare_refuses_occurrence_root_mismatch() -> None:
+    _terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture(
+        declare_history=False
+    )
+    foreign = _committed(transition_instant="2026-02-01")
+    with pytest.raises(ValueError, match="occurrence roots"):
+        workspace.declare_contribution_zero_output_terminals(_positive_account(foreign))
+
+
+def test_w1_4_declare_refuses_core1_disagreement() -> None:
+    terminal, _producer, _candidate, _address, workspace = _contribution_land_fixture(
+        declare_history=False
+    )
+    corrupted = _tampered(
+        _positive_account(terminal),
+        "committed_version_terminal_count",
+        99,
+    )
+    with pytest.raises(ValueError, match="CORE-1 agreement"):
+        workspace.declare_contribution_zero_output_terminals(corrupted)
 
 
 def test_w1_4_receipt_refuses_species_that_does_not_join_kind() -> None:
@@ -2787,9 +2918,8 @@ def test_w1_4_receipt_refuses_species_that_does_not_join_kind() -> None:
 def test_w1_4_frozen_checker_refuses_species_kind_swap() -> None:
     """Carried species must join source_terminal_kind; coherent swaps refuse."""
 
-    _terminal, producer, candidate, address, workspace = _contribution_land_fixture()
-    workspace.declare_contribution_zero_output_terminals(
-        (_benign(), _exclusion(), _unresolved())
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
+        history_account=_zero_output_account()
     )
     workspace.land_committed_contribution_primary(
         address=address,
@@ -2799,10 +2929,14 @@ def test_w1_4_frozen_checker_refuses_species_kind_swap() -> None:
     product = workspace.finish().frozen_product
     account = json.loads(product.output_account.canonical_preimage)
     section = account["contribution_zero_output_receipts"]
+    history_terminals = account["checked_transition_history_input"][
+        "zero_output_terminals"
+    ]
     for index, terminal in enumerate(section["terminals"]):
         if terminal["species"] != "benign":
             continue
         terminal["species"] = "unresolved"
+        history_terminals[index]["species"] = "unresolved"
         receipt = section["receipts"][index]
         receipt["species"] = "unresolved"
         receipt["influence_count"] = 1

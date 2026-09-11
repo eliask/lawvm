@@ -6522,6 +6522,9 @@ def _contribution_version_index_relations(
 _CONTRIBUTION_ZERO_OUTPUT_SPECIES = frozenset({"benign", "exclusion", "unresolved"})
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = "timeline.committed_contribution_zero_output_receipt.internal.v1"
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = "timeline.contribution_zero_output_receipts.internal.v1"
+_CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = (
+    "timeline.checked_transition_history_input.frozen.v1"
+)
 # Closed kind→species partition mirrored from timeline_results (independent
 # reconstruction; the verifier does not import the producer module).
 _CONTRIBUTION_ZERO_OUTPUT_BENIGN_KINDS = frozenset({"replace_benign_head_preserved"})
@@ -6572,24 +6575,80 @@ def _contribution_zero_output_receipt_relations(
     *,
     producers: tuple[_ProducerFact, ...],
 ) -> None:
-    """Reconstruct W1-4 zero-output receipts from frozen terminal denominator."""
+    """Reconstruct W1-4 receipts from the frozen Core-neutral account listing."""
 
     code = TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
     path = "account.contribution_zero_output_receipts"
+    history_path = "account.checked_transition_history_input"
     contribution_producers = {
         producer.producer_root: producer
         for producer in producers
         if producer.variant == "committed_contribution"
     }
     has_section = "contribution_zero_output_receipts" in account
-    if bool(contribution_producers) != has_section:
+    has_history = "checked_transition_history_input" in account
+    if (
+        bool(contribution_producers) != has_section
+        or bool(contribution_producers) != has_history
+    ):
         _fail(
             code,
             path,
-            "contribution partition requires exactly its frozen zero-output receipts",
+            "contribution partition requires exactly its frozen history-input "
+            "account and zero-output receipts",
         )
     if not contribution_producers:
         return
+    history = _mapping(
+        account["checked_transition_history_input"],
+        path=history_path,
+        fields=frozenset(
+            {
+                "schema",
+                "history_input_account_root",
+                "contribution_occurrence_roots",
+                "zero_output_terminals",
+            }
+        ),
+        code=code,
+    )
+    if history["schema"] != _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA:
+        _fail(
+            code,
+            history_path,
+            "contribution history-input projection schema is incorrect",
+        )
+    _root(
+        history["history_input_account_root"],
+        path=f"{history_path}.history_input_account_root",
+        code=code,
+    )
+    occurrence_roots = [
+        _root(
+            item,
+            path=f"{history_path}.contribution_occurrence_roots[{index}]",
+            code=code,
+        )
+        for index, item in enumerate(
+            _list(
+                history["contribution_occurrence_roots"],
+                path=f"{history_path}.contribution_occurrence_roots",
+                code=code,
+            )
+        )
+    ]
+    producer_roots = sorted(
+        producer.primary_fact_root for producer in contribution_producers.values()
+    )
+    if (
+        sorted(occurrence_roots) != producer_roots
+        or len(occurrence_roots) != len(set(occurrence_roots))
+    ):
+        _fail(
+            code,
+            f"{history_path}.contribution_occurrence_roots",
+            "history-input contribution occurrence roots do not join declared producers",
+        )
     relation = _mapping(
         account["contribution_zero_output_receipts"],
         path=path,
@@ -6598,9 +6657,14 @@ def _contribution_zero_output_receipt_relations(
     )
     if relation["schema"] != _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA:
         _fail(code, path, "contribution zero-output receipts schema is incorrect")
+    account_terminals = _list(
+        history["zero_output_terminals"],
+        path=f"{history_path}.zero_output_terminals",
+        code=code,
+    )
     terminals = _list(relation["terminals"], path=f"{path}.terminals", code=code)
     receipts = _list(relation["receipts"], path=f"{path}.receipts", code=code)
-    if len(terminals) != len(receipts):
+    if len(account_terminals) != len(receipts) or len(terminals) != len(receipts):
         _fail(
             code,
             path,
@@ -6610,8 +6674,8 @@ def _contribution_zero_output_receipt_relations(
     expected_terminals: list[Primitive] = []
     seen_roots: set[str] = set()
     influence_total = 0
-    for index, terminal_value in enumerate(terminals):
-        terminal_path = f"{path}.terminals[{index}]"
+    for index, terminal_value in enumerate(account_terminals):
+        terminal_path = f"{history_path}.zero_output_terminals[{index}]"
         terminal = _mapping(
             terminal_value,
             path=terminal_path,
@@ -6672,11 +6736,17 @@ def _contribution_zero_output_receipt_relations(
     )
     ordered_terminals = [pair[0] for pair in ordered_pairs]
     ordered_receipts = [pair[1] for pair in ordered_pairs]
+    if _canonical_bytes(account_terminals) != _canonical_bytes(ordered_terminals):
+        _fail(
+            code,
+            f"{history_path}.zero_output_terminals",
+            "contribution history-input zero-output terminals are not canonically ordered",
+        )
     if _canonical_bytes(terminals) != _canonical_bytes(ordered_terminals):
         _fail(
             code,
             f"{path}.terminals",
-            "contribution zero-output terminals are not canonically ordered",
+            "contribution zero-output terminals do not join the history-input account",
         )
     if _canonical_bytes(receipts) != _canonical_bytes(ordered_receipts):
         _fail(
@@ -6793,6 +6863,12 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             frozenset({"contribution_zero_output_receipts"})
             if type(account_preimage) is dict
             and "contribution_zero_output_receipts" in account_preimage
+            else frozenset()
+        )
+        | (
+            frozenset({"checked_transition_history_input"})
+            if type(account_preimage) is dict
+            and "checked_transition_history_input" in account_preimage
             else frozenset()
         ),
     )

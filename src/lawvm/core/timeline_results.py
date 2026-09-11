@@ -4204,6 +4204,9 @@ _TIMELINE_COMMITTED_CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = (
 _TIMELINE_CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = (
     "timeline.contribution_zero_output_receipts.internal.v1"
 )
+_TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = (
+    "timeline.checked_transition_history_input.frozen.v1"
+)
 _TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA = (
     "timeline.required_effect_influence_account_classification.internal.v1"
 )
@@ -8300,6 +8303,35 @@ def contribution_zero_output_species_for_terminal(
     raise TypeError("zero-output receipt requires a non-positive history terminal")
 
 
+def contribution_zero_output_terminals_from_account(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+) -> tuple[TimelineHistoryInputTerminal, ...]:
+    """Extract the conserved W1-4 non-positive terminals from one CORE-1 account."""
+
+    if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+        raise TypeError(
+            "zero-output terminals require an exact "
+            "TimelineCheckedTransitionHistoryInputAccount"
+        )
+    terminals: list[TimelineHistoryInputTerminal] = []
+    for terminal in (*account.member_terminals, *account.account_residual_terminals):
+        species = type(terminal)
+        if species is TimelineCommittedVersionInput:
+            continue
+        if species is TimelineInvalidOrUnreadableInput:
+            raise TypeError(
+                "zero-output terminals refuse invalid-or-unreadable history inputs"
+            )
+        if species not in (
+            TimelineBenignNoWriteInput,
+            TimelineProvedExclusionInput,
+            TimelineRequiredEffectUnresolvedInput,
+        ):
+            raise TypeError("zero-output terminal requires an exact history terminal")
+        terminals.append(terminal)
+    return tuple(sorted(terminals, key=lambda terminal: terminal.terminal_root))
+
+
 def contribution_zero_output_receipts_from_terminals(
     terminals: tuple[TimelineHistoryInputTerminal, ...],
 ) -> tuple[TimelineCommittedContributionZeroOutputReceipt, ...]:
@@ -8374,6 +8406,41 @@ def contribution_zero_output_receipts_projection(
         "terminals": terminals,
         "receipts": projected,
         "influence_count": influence_count,
+    }
+
+
+def contribution_checked_transition_history_input_projection(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+    _schema: str = _TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA,
+    _zero_output: Callable[
+        [TimelineCheckedTransitionHistoryInputAccount],
+        tuple[TimelineHistoryInputTerminal, ...],
+    ] = contribution_zero_output_terminals_from_account,
+    _receipts: Callable[
+        [tuple[TimelineHistoryInputTerminal, ...]],
+        tuple[TimelineCommittedContributionZeroOutputReceipt, ...],
+    ] = contribution_zero_output_receipts_from_terminals,
+) -> dict[str, JsonValue]:
+    """Freeze the CORE-1 account's W1-4 denominator as an exogenous listing."""
+
+    if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+        raise TypeError(
+            "history-input projection requires an exact "
+            "TimelineCheckedTransitionHistoryInputAccount"
+        )
+    receipts = _receipts(_zero_output(account))
+    return {
+        "schema": _schema,
+        "history_input_account_root": account.history_input_account_root,
+        "contribution_occurrence_roots": list(account.contribution_occurrence_roots),
+        "zero_output_terminals": [
+            {
+                "terminal_root": receipt.terminal_root,
+                "source_terminal_kind": receipt.source_terminal_kind.value,
+                "species": receipt.species,
+            }
+            for receipt in receipts
+        ],
     }
 
 

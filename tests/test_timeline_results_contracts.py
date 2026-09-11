@@ -2135,6 +2135,10 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "private W1-4 zero-output receipts account section after finish; "
             "same waist / frozen-output conservation"
         ),
+        "contribution_checked_transition_history_input_projection": (
+            "private CORE-1 history-input JSON after finish; same waist / "
+            "frozen-output conservation of W1-4's exogenous denominator"
+        ),
         "require_materialized_statute": "materialization result extraction",
     }
     independent_verifier_semantic_helpers = frozenset(
