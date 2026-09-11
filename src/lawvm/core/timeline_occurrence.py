@@ -9255,13 +9255,37 @@ def _freeze_timeline_output_product(
     if declared_population.committed_contribution:
         from lawvm.core.timeline_results import (
             TimelineCommittedContributionZeroOutputReceipt,
-            contribution_version_index_projection,
-            contribution_zero_output_receipts_projection,
+            contribution_index_items,
         )
 
-        account_preimage["contribution_version_index"] = (
-            contribution_version_index_projection(produced_population.rows)
+        # Project private W1-3/W1-4 account sections here rather than calling
+        # the results.py *projection helpers: those helpers sit past the
+        # occurrence-import waist, so they cannot be Step-3 closed captures,
+        # and excluded helpers may not be invoked from this closed freezer.
+        index_schema = "timeline.contribution_version_index.internal.v1"
+        index_item_schema = (
+            "timeline.committed_contribution_version_index_item.internal.v1"
         )
+        account_preimage["contribution_version_index"] = {
+            "schema": index_schema,
+            "index_items": [
+                {
+                    "schema": index_item_schema,
+                    "origin_root": item.origin_root,
+                    "producer_root": item.producer_root,
+                    "output_key_root": item.output_key_root,
+                    "address_path": [
+                        [kind, label] for kind, label in item.address.path
+                    ],
+                    "population_coordinate": item.population_coordinate,
+                    "version_root": item.version_root,
+                    "snapshot_ownership": item.snapshot_ownership,
+                    "placement_row_root": item.placement_row_root,
+                    "item_root": item.item_root,
+                }
+                for item in contribution_index_items(produced_population.rows)
+            ],
+        }
         if type(contribution_zero_output_receipts) is not tuple:
             raise TypeError(
                 "contribution_zero_output_receipts must be an exact tuple"
@@ -9275,9 +9299,40 @@ def _freeze_timeline_output_product(
                     "contribution_zero_output_receipts must contain exact receipts"
                 )
             typed_receipts.append(receipt)
-        account_preimage["contribution_zero_output_receipts"] = (
-            contribution_zero_output_receipts_projection(tuple(typed_receipts))
+        ordered_receipts = tuple(
+            sorted(typed_receipts, key=lambda receipt: receipt.terminal_root)
         )
+        zero_output_schema = (
+            "timeline.contribution_zero_output_receipts.internal.v1"
+        )
+        receipt_schema = (
+            "timeline.committed_contribution_zero_output_receipt.internal.v1"
+        )
+        account_preimage["contribution_zero_output_receipts"] = {
+            "schema": zero_output_schema,
+            "terminals": [
+                {
+                    "terminal_root": receipt.terminal_root,
+                    "source_terminal_kind": receipt.source_terminal_kind.value,
+                    "species": receipt.species,
+                }
+                for receipt in ordered_receipts
+            ],
+            "receipts": [
+                {
+                    "schema": receipt_schema,
+                    "terminal_root": receipt.terminal_root,
+                    "source_terminal_kind": receipt.source_terminal_kind.value,
+                    "species": receipt.species,
+                    "influence_count": receipt.influence_count,
+                    "receipt_root": receipt.receipt_root,
+                }
+                for receipt in ordered_receipts
+            ],
+            "influence_count": sum(
+                receipt.influence_count for receipt in ordered_receipts
+            ),
+        }
     account_preimage_bytes = _canonical_bytes(account_preimage)
     output_account_root = _account_root(account_preimage_bytes)
     inventory = TimelineOutputRootInventory(

@@ -2118,6 +2118,23 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         "_validate_query_type": "PIT selection query validation",
         "_validate_selection_query": "PIT selection query validation",
         "_validate_temporary_expiry_selector": ("materialization selector validation after timeline output"),
+        "contribution_index_projection": (
+            "private W1-3 contribution version-index JSON after produced rows; "
+            "lives past the occurrence-import waist, so it cannot be a Step-3 "
+            "definition-time capture; conserved by frozen-output verification"
+        ),
+        "contribution_version_index_projection": (
+            "private W1-3 contribution version-index account section after "
+            "produced rows; same occurrence-import waist / frozen-output check"
+        ),
+        "contribution_zero_output_receipt_projection": (
+            "private W1-4 zero-output receipt JSON after finish; same waist / "
+            "frozen-output conservation"
+        ),
+        "contribution_zero_output_receipts_projection": (
+            "private W1-4 zero-output receipts account section after finish; "
+            "same waist / frozen-output conservation"
+        ),
         "require_materialized_statute": "materialization result extraction",
     }
     independent_verifier_semantic_helpers = frozenset(
