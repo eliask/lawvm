@@ -2384,7 +2384,7 @@ _PRODUCED_VERSION_ROW_IDENTITY_SCHEMA = (
 )
 _OUTPUT_SUBJECT_IDENTITY_SCHEMA = "timeline.produced_version_output_subject.internal.v3"
 _OUTPUT_KEY_SCHEMA = "timeline.output_key.internal.v2"
-_INTRINSIC_FINAL_VERSION_SCHEMA = "timeline.intrinsic_final_version.internal.v1"
+_INTRINSIC_FINAL_VERSION_SCHEMA = "timeline.intrinsic_final_version.internal.v2"
 _PRODUCED_VERSION_ROW_SCHEMA = "timeline.produced_version_row.internal.v4"
 _PRODUCED_VERSION_POPULATION_SCHEMA = (
     "timeline.produced_version_population.internal.v3"
@@ -4178,8 +4178,11 @@ def _intrinsic_final_version_projection(
             )
     if type(version.applicability) is not tuple:
         raise TypeError("ProvisionVersion.applicability must be an exact tuple")
-    if version.content is not None:
-        _project_content(version.content)
+    content: JsonValue
+    if version.content is None:
+        content = None
+    else:
+        content = _project_content(version.content)
     source = version.source
     return {
         "schema": _schema,
@@ -4194,6 +4197,7 @@ def _intrinsic_final_version_projection(
             )
         ],
         "content_root": _content_hash(version.content),
+        "content": content,
         "source": _project_source(source) if source is not None else None,
         "snapshot_ownership": version.snapshot_ownership,
         "replay_origin": _project_replay_origin(version.replay_origin),

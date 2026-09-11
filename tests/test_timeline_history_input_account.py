@@ -2392,6 +2392,7 @@ _OPERATION_REPLAY_ORIGIN_REPLACEMENT = {
         ("nonempty-applicability", TimelineOutputVerificationDisagreementCode.OUTPUT_KEY),
         ("wrong-effective", TimelineOutputVerificationDisagreementCode.OUTPUT_KEY),
         ("operation-origin", TimelineOutputVerificationDisagreementCode.OUTPUT_KEY),
+        ("zero-content-root", TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH),
     ),
 )
 def test_frozen_contribution_checker_refuses_root_coherent_malformed_versions(
@@ -2420,6 +2421,8 @@ def test_frozen_contribution_checker_refuses_root_coherent_malformed_versions(
             version["effective"] = "2099-01-01"
         elif mutant == "operation-origin":
             version["replay_origin"] = dict(_OPERATION_REPLAY_ORIGIN_REPLACEMENT)
+        elif mutant == "zero-content-root":
+            version["content_root"] = "0" * 64
         else:
             raise AssertionError(f"unknown mutant {mutant!r}")
 
@@ -2436,6 +2439,49 @@ def test_frozen_contribution_checker_refuses_root_coherent_malformed_versions(
         verify_timeline_frozen_output(forged),
         expected_code,
     )
+
+
+def test_frozen_contribution_checker_agrees_when_detached_content_matches() -> None:
+    product = _contribution_frozen_product()
+    replacement_text = "matching-contribution"
+    replacement_digest = hashlib.sha256(
+        replacement_text.encode("utf-8")
+    ).hexdigest()
+
+    def mutate(version: dict[str, Any]) -> None:
+        version["content"] = {
+            "kind": "section",
+            "label": "3",
+            "text": replacement_text,
+            "attrs": {},
+            "children": [],
+        }
+        version["content_root"] = replacement_digest
+
+    forged = _mutated_contribution_frozen_product(product, mutate=mutate)
+    assert type(verify_timeline_frozen_output(forged)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_frozen_contribution_checker_refuses_content_bytes_without_matching_digest() -> None:
+    product = _contribution_frozen_product()
+
+    def mutate(version: dict[str, Any]) -> None:
+        content = version["content"]
+        assert type(content) is dict
+        children = content["children"]
+        assert type(children) is list
+        child = children[0]
+        assert type(child) is dict
+        child["text"] = "mutated-without-digest"
+
+    forged = _mutated_contribution_frozen_product(product, mutate=mutate)
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+    )
+    assert disagreement.path.endswith(".content_root")
 
 
 def test_w1_2_refuses_wrong_address() -> None:
@@ -3364,6 +3410,10 @@ def test_frozen_intrinsic_projection_tags_contribution_origin() -> None:
     assert replay["kind"] == "committed_contribution"
     assert "action" not in replay
     assert replay["origin_root"] == origin.origin_root
+    content = projection["content"]
+    assert isinstance(content, dict)
+    assert content["kind"] == "section"
+    assert projection["content_root"] == irnode_content_hash(version.content)
 
 
 def test_frozen_full_projection_tags_contribution_origin() -> None:

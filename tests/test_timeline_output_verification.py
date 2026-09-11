@@ -3051,9 +3051,77 @@ def test_checker_accepts_canonical_empty_tombstone_content_root() -> None:
     serving = json.loads(product.serving_value_map_projection)
 
     assert serving["timelines"][0]["versions"][0]["content_root"] == ""
+    assert serving["timelines"][0]["versions"][0]["content"] is None
     assert type(verify_timeline_frozen_output(product)) is (
         TimelineOutputVerificationAgreement
     )
+
+
+def test_checker_refuses_root_coherent_zero_content_root() -> None:
+    """Detached content must reconstruct content_root; format-valid zeros do not."""
+
+    product = _finish_one()
+    forged = _mutated_final_version_product(
+        product,
+        mutate=lambda version: version.__setitem__("content_root", "0" * 64),
+    )
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+    )
+    assert disagreement.path.endswith(".content_root")
+
+
+def test_checker_agrees_when_detached_content_matches_content_root() -> None:
+    product = _finish_one()
+    replacement_text = "matching-content"
+    replacement_digest = hashlib.sha256(
+        replacement_text.encode("utf-8")
+    ).hexdigest()
+
+    def mutate(version: dict[str, Any]) -> None:
+        version["content"] = {
+            "kind": "section",
+            "label": "1",
+            "text": replacement_text,
+            "attrs": {},
+            "children": [],
+        }
+        version["content_root"] = replacement_digest
+
+    forged = _mutated_final_version_product(product, mutate=mutate)
+    assert type(verify_timeline_frozen_output(forged)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_checker_refuses_detached_content_that_does_not_match_content_root() -> None:
+    product = _finish_one()
+
+    def mutate(version: dict[str, Any]) -> None:
+        content = version["content"]
+        assert type(content) is dict
+        content["text"] = "mutated-without-digest"
+
+    forged = _mutated_final_version_product(product, mutate=mutate)
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+    )
+    assert disagreement.path.endswith(".content_root")
+
+
+def test_checker_refuses_intrinsic_version_without_detached_content() -> None:
+    product = _finish_one()
+    forged = _mutated_final_version_product(
+        product,
+        mutate=lambda version: version.__delitem__("content"),
+    )
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+    )
+    assert disagreement.path.endswith("timelines[0].versions[0]")
 
 
 def test_authorized_coalescence_succeeds_and_unauthorized_pair_collides() -> None:

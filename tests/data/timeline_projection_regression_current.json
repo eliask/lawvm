@@ -6,7 +6,7 @@
     "surface": "timeline_projection"
   },
   "frozen_output_verification": {
-    "boundary": "frozen_product.canonical_primitives_and_root_inventory.v5",
+    "boundary": "frozen_product.canonical_primitives_and_root_inventory.v6",
     "declared_partition_counts": [
       2,
       1,
@@ -15,12 +15,12 @@
       0
     ],
     "final_placement_count": 3,
-    "occurrence_mapping_root": "sha256:88f508ecbfab237b86b1fd6c552f40d47272a918bab2a6f30f712bca7b41467d",
-    "output_account_root": "sha256:e2fa44ae7f2ad451224f381a763c584a43481f585c915e79e9ab11578ffec122",
+    "occurrence_mapping_root": "sha256:9f11cad7ea0556cba8d5caa1eed900a81abd2053cf126da4cadfe4e1754e8903",
+    "output_account_root": "sha256:a974554fd078a464f002d1c0b1c5b54702a2eb61d859cb07678ec6a8d02433bb",
     "produced_occurrence_count": 3,
     "producer_terminal_count": 4,
-    "value_map_root": "sha256:ad596402001bf5e01a8c9d8bde1a1eaed72f00b11a187583e2365c0695aa5b4a",
-    "verifier_id": "core.timeline.frozen_output_primitive_verifier.v5"
+    "value_map_root": "sha256:9b4f6ae14b217fa7becad65e0258e2d58cf0eaddbd3d19a0b98ebf17bb141335",
+    "verifier_id": "core.timeline.frozen_output_primitive_verifier.v6"
   },
   "issues": [],
   "legacy_input_root": "sha256:e5c59636334e76b2611f785da560babeba6d8041210b8cd28f0258d3355ae00a",

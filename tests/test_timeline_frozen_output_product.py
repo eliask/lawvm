@@ -743,9 +743,9 @@ def test_frozen_root_inventory_has_exact_profiles_and_baseline_pins() -> None:
     )
 
     assert _roots(bundle) == (
-        "sha256:eb303221782f60a290fa5b94e8e6d14c483e21d0f7c1cebc0f5107374d9a3c0e",
-        "sha256:52668d0a0ccec3a170dc359f39310c9dec64c8f7aecf130b5ebe4ccb2eb34099",
-        "sha256:a0b649cecd529363a8f0cc77a510d4a559ab87b05e8853e8b612be1669a95ec4",
+        "sha256:db3fffb7a8565d0ae7ffd7f682090acce268675f6917f59d3abe1995e022d37d",
+        "sha256:01608b6ab59870e1ed08e04f241d8a44b9077c0e18165012c210a5e744b6303e",
+        "sha256:8abbfe733fa4d9f2967595c7c3662896e57f562cfaf93c33503df4ba6ddc69c3",
     )
 
 
@@ -760,7 +760,7 @@ def test_output_account_v7_has_exact_v6_v5_v4_and_v3_rollback_witness() -> None:
             "timeline.output_account.complete_declared_output_account.v6"
         ),
     ) == (
-        "sha256:a406bdfecd5ff722e5fe72d7196e7f2d18ea43487aaf5f8e8bac74dc4e5fec92"
+        "sha256:741233932aba2ccf40494af8a610e5647ba8422ed2b4582aa1001f626a9e68d0"
     )
     _rollback_output_account_v6_to_v5(account)
     assert _timeline_output_account_root(
@@ -770,7 +770,7 @@ def test_output_account_v7_has_exact_v6_v5_v4_and_v3_rollback_witness() -> None:
             "timeline.output_account.complete_declared_output_account.v5"
         ),
     ) == (
-        "sha256:d1ec41416aaf1bd01b4a186cf615d72fb8241bac0ee77e13c615e32b4513afc3"
+        "sha256:b240ac56f0ff3322c5108fb88585940637dff8432ddd048acd2362c0c53cb252"
     )
     account["schema"] = "timeline.output_account_root.internal.v4"
     account["profile"] = (
@@ -783,7 +783,7 @@ def test_output_account_v7_has_exact_v6_v5_v4_and_v3_rollback_witness() -> None:
             "timeline.output_account.complete_declared_output_account.v4"
         ),
     ) == (
-        "sha256:e739e70c3d5c037e147e3ea23dae6dbc7113ac9307da3339805260802425496b"
+        "sha256:5264a8e6af1a16c6af119c3b9c60674ecc421311db43ce2d3956e8003f1b3a25"
     )
     account["schema"] = "timeline.output_account_root.internal.v3"
     account["profile"] = (
@@ -804,7 +804,7 @@ def test_output_account_v7_has_exact_v6_v5_v4_and_v3_rollback_witness() -> None:
             "timeline.output_account.complete_declared_output_account.v3"
         ),
     ) == (
-        "sha256:b12293dbce00b962b77e1c2041bc34ec5d0678ba22179981219491a6d295f4b4"
+        "sha256:17b7c02b6c57d4d17f3e4d4f5b1667dc900986bc2591703fdd13087590655583"
     )
 
 
@@ -813,7 +813,7 @@ def test_output_account_v7_standalone_owner_has_exact_v6_v5_v4_v3_rollback_witne
     bundle = _finish_with_accepted_standalone_event((0, 1))
     account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
     assert bundle.frozen_product.root_inventory.output_account.baseline_root == (
-        "sha256:db358590193094bb6ffc2bb879896a0bb1ab029b15bcc649ed29dee12f2fb60c"
+        "sha256:3a4e32af0a4f62c3056e6f323138cb7c9313b18254abe712d9c728bf71a7f193"
     )
     _rollback_output_account_v7_to_v6(account)
     assert _timeline_output_account_root(
@@ -823,7 +823,7 @@ def test_output_account_v7_standalone_owner_has_exact_v6_v5_v4_v3_rollback_witne
             "timeline.output_account.complete_declared_output_account.v6"
         ),
     ) == (
-        "sha256:3eed0b2b4588f3cc8617ac3e39ab203b55a4aa674b8511e14b769b6d3f5c0bb1"
+        "sha256:5ff86ba3f1f33765247e8308617cdbbfa1c89c18a3e766c0b97bc9cd51e9bc89"
     )
     _rollback_output_account_v6_to_v5(account)
     assert _timeline_output_account_root(
@@ -833,7 +833,7 @@ def test_output_account_v7_standalone_owner_has_exact_v6_v5_v4_v3_rollback_witne
             "timeline.output_account.complete_declared_output_account.v5"
         ),
     ) == (
-        "sha256:212dd91894950fcceb1d43d4961a3f30932ac294bc49a3abcc65d5b2b189ae6d"
+        "sha256:f391b92efda688eafda2d047a137bf3e1abd5d1f304e1ee541348d2e5faaab7a"
     )
     account["schema"] = "timeline.output_account_root.internal.v4"
     account["profile"] = (
@@ -846,7 +846,7 @@ def test_output_account_v7_standalone_owner_has_exact_v6_v5_v4_v3_rollback_witne
             "timeline.output_account.complete_declared_output_account.v4"
         ),
     ) == (
-        "sha256:7128628e1fbd1edf84eb63ee6ea66c64294ded8661da78eba00ef7f4da3d768a"
+        "sha256:379779bad84c220b4fd7c5b87214760321ae68c769b9f57e6f69487d9a425479"
     )
     account["schema"] = "timeline.output_account_root.internal.v3"
     account["profile"] = (
@@ -870,7 +870,7 @@ def test_output_account_v7_standalone_owner_has_exact_v6_v5_v4_v3_rollback_witne
             "timeline.output_account.complete_declared_output_account.v3"
         ),
     ) == (
-        "sha256:a9cc1a4d62546670edc92210313c8a0765fe79fc66b41bbe5ee3a5e175a73bb2"
+        "sha256:e1e61a759974f1cba930bcc224538070bf9c8cb223f77f44fd6fa5ba68380bf2"
     )
 
 
@@ -878,7 +878,7 @@ def test_output_account_v7_selected_identity_has_exact_rollback_chain() -> None:
     bundle = _finish_with_selected_standalone_event(effective="")
     account = _decoded(bundle.frozen_product.output_account.canonical_preimage)
     assert bundle.frozen_product.root_inventory.output_account.baseline_root == (
-        "sha256:6d9929d209347e871e73585db02f6f76d3315a7514b8e1488aba0138fa1278f6"
+        "sha256:0bb2127ced59a144c5aaecbf22a111fe04a4130e5d47a8fb9c353d5e48e7343a"
     )
     _rollback_output_account_v7_to_v6(account)
     assert _timeline_output_account_root(
@@ -888,7 +888,7 @@ def test_output_account_v7_selected_identity_has_exact_rollback_chain() -> None:
             "timeline.output_account.complete_declared_output_account.v6"
         ),
     ) == (
-        "sha256:1d7c4bb4a0088ebb213ec2145e6787e631a69bab16ceeb5be1734f8cff6ac5cc"
+        "sha256:10a913025c36591c5ee450a439162f1c247f2334b9d0adfd4f37b56fc832cf9f"
     )
     _rollback_output_account_v6_to_v5(account)
     assert _timeline_output_account_root(
@@ -898,7 +898,7 @@ def test_output_account_v7_selected_identity_has_exact_rollback_chain() -> None:
             "timeline.output_account.complete_declared_output_account.v5"
         ),
     ) == (
-        "sha256:89358d1079582c251de155a1919c03ec8392cfd6f82e0ebd407b719fe058e3a9"
+        "sha256:89492e47ff442c4fc7effc4503b8eea35147ac605dc5d1d94fd4c1a4a8474dd5"
     )
     account["schema"] = "timeline.output_account_root.internal.v4"
     account["profile"] = (
@@ -911,7 +911,7 @@ def test_output_account_v7_selected_identity_has_exact_rollback_chain() -> None:
             "timeline.output_account.complete_declared_output_account.v4"
         ),
     ) == (
-        "sha256:5b1d3defedbd750337799b100817245911488f1f9e63b6e115c20816d45952b4"
+        "sha256:818071b51be8fd3ae92c746dddbeb0ac00255b79f76b36215dec52fdb4b44e5a"
     )
     account["schema"] = "timeline.output_account_root.internal.v3"
     account["profile"] = (
@@ -935,7 +935,7 @@ def test_output_account_v7_selected_identity_has_exact_rollback_chain() -> None:
             "timeline.output_account.complete_declared_output_account.v3"
         ),
     ) == (
-        "sha256:2327bb9af691628b4173c8f2bd216940085e7fee2afbf3a7e801293feda24090"
+        "sha256:605d28f0d6de7f9689fcec89bace5c2e1b1383a410e29c4061777ce0d5562f0a"
     )
 
 
@@ -971,7 +971,7 @@ def test_output_account_v3_schema_advance_is_exact() -> None:
             "timeline.output_account.complete_declared_output_account.v2"
         ),
     ) == (
-        "sha256:b92cacc5c6f612c829eacaa0ad5fbf46611b8b834714389a9da2c05bc39e482a"
+        "sha256:dde2905908684d473d16a640626fe49e96a002b1f5bc4c5a556b3e19c03db8ca"
     )
 
 
@@ -1071,7 +1071,12 @@ def test_frozen_product_is_detached_bijective_and_accounts_zero_terminals() -> N
     serving_row = serving["timelines"][0]
     placement_row = placements[0]
     assert serving_row["address"] == placement_row["address"]
-    assert timeline_identity_hash(serving_row["versions"][0]) == (placement_row["final_version_commitment"])
+    serving_version = serving_row["versions"][0]
+    assert timeline_identity_hash(serving_version) == (placement_row["final_version_commitment"])
+    serving_content = serving_version["content"]
+    assert isinstance(serving_content, dict)
+    assert serving_content["text"] == "frozen"
+    assert serving_version["content_root"] == irnode_content_hash(version.content)
     assert final_terminal_ids == {row["output_occurrence_id"] for row in placements}
     assert set(declared["partitions"]) == {
         "base",

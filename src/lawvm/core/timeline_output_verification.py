@@ -19,8 +19,8 @@ import json as _checker_json
 from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
 
 
-TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v5"
-TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v5"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v6"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v6"
 
 _VALUE_MAP_SCHEMA = "timeline.value_map_root.internal.v1"
 _VALUE_MAP_PROFILE = "timeline.value_map.canonical_address_final_version_commitments.v1"
@@ -39,7 +39,7 @@ _STANDALONE_PLANNING_INPUT_ROW_SCHEMA = "timeline.standalone_event.planning_inpu
 _STANDALONE_TERMINAL_SCHEMA = "timeline.frozen_standalone_event_terminal_population.internal.v5"
 _RESIDUAL_SCHEMA = "timeline.frozen_output_residual_population.internal.v3"
 _COVERAGE_SCHEMA = "timeline.frozen_output_account_coverage.internal.v1"
-_INTRINSIC_VERSION_SCHEMA = "timeline.intrinsic_final_version.internal.v1"
+_INTRINSIC_VERSION_SCHEMA = "timeline.intrinsic_final_version.internal.v2"
 
 _BASE_PRODUCER_SCHEMA = "timeline.base_version_producer.internal.v3"
 _OPERATION_PRODUCER_SCHEMA = "timeline.operation_version_producer.internal.v3"
@@ -654,6 +654,69 @@ def _content_digest(value: Primitive, *, path: str) -> str:
     return digest
 
 
+_IR_CONTENT_FIELDS = frozenset({"kind", "label", "text", "attrs", "children"})
+
+
+def _ir_content_node(value: Primitive, *, path: str) -> dict[str, Primitive]:
+    """Admit one detached IR JSON node without importing IRNode."""
+
+    row = _mapping(value, path=path, fields=_IR_CONTENT_FIELDS)
+    kind = _text(row["kind"], path=f"{path}.kind")
+    if not kind:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+            f"{path}.kind",
+            "detached content kind must be non-empty",
+        )
+    if row["label"] is not None:
+        _text(row["label"], path=f"{path}.label")
+    _text(row["text"], path=f"{path}.text")
+    attrs = row["attrs"]
+    if not _is_exact_mapping(attrs):
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+            f"{path}.attrs",
+            "detached content attrs must be an exact mapping",
+        )
+    _require_exact_primitive(attrs, path=f"{path}.attrs")
+    _list(row["children"], path=f"{path}.children")
+    return row
+
+
+def _detached_content_text(value: Primitive, *, path: str) -> str:
+    """Reconstruct the producer text walk from detached IR JSON."""
+
+    node = _ir_content_node(value, path=path)
+    children = _list(node["children"], path=f"{path}.children")
+    text = _text(node["text"], path=f"{path}.text")
+    if not children:
+        return text
+    parts: list[str] = []
+    stack: list[tuple[dict[str, Primitive], str]] = [(node, path)]
+    while stack:
+        current, current_path = stack.pop()
+        current_text = _text(current["text"], path=f"{current_path}.text")
+        if current_text:
+            parts.append(current_text)
+        current_children = _list(
+            current["children"],
+            path=f"{current_path}.children",
+        )
+        nested: list[tuple[dict[str, Primitive], str]] = []
+        for index, child_value in enumerate(current_children):
+            child_path = f"{current_path}.children[{index}]"
+            nested.append((_ir_content_node(child_value, path=child_path), child_path))
+        stack.extend(reversed(nested))
+    return " ".join(parts)
+
+
+def _content_digest_from_detached(value: Primitive, *, path: str) -> str:
+    if value is None:
+        return ""
+    text = _detached_content_text(value, path=path)
+    return _checker_sha256(text.encode("utf-8")).hexdigest()
+
+
 def _require_sorted(rows: list[Primitive], *, path: str) -> None:
     if rows != sorted(rows, key=_canonical_bytes):
         _fail(
@@ -950,6 +1013,7 @@ def _intrinsic_version(
                 "variant_kind",
                 "applicability",
                 "content_root",
+                "content",
                 "source",
                 "snapshot_ownership",
                 "replay_origin",
@@ -976,7 +1040,17 @@ def _intrinsic_version(
         path=f"{path}.snapshot_ownership",
         code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
     )
-    _content_digest(row["content_root"], path=f"{path}.content_root")
+    content_root = _content_digest(row["content_root"], path=f"{path}.content_root")
+    reconstructed_content_root = _content_digest_from_detached(
+        row["content"],
+        path=f"{path}.content",
+    )
+    if content_root != reconstructed_content_root:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.content_root",
+            "content root does not reconstruct from detached content",
+        )
     applicability = _list(row["applicability"], path=f"{path}.applicability")
     for index, predicate_value in enumerate(applicability):
         predicate = _list(
