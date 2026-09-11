@@ -18,8 +18,6 @@ repository's application dependencies are installed::
 The output is an index for a reviewer, not a certificate or a replay input.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json

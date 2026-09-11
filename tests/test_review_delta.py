@@ -1,7 +1,5 @@
 """Focused tests for the navigation-only review delta index."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 import subprocess
