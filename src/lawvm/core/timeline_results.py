@@ -8301,7 +8301,7 @@ def contribution_zero_output_species_for_terminal(
 
 
 def contribution_zero_output_receipts_from_terminals(
-    terminals: tuple[object, ...],
+    terminals: tuple[TimelineHistoryInputTerminal, ...],
 ) -> tuple[TimelineCommittedContributionZeroOutputReceipt, ...]:
     """Derive conserved W1-4 receipts from declared non-positive terminals."""
 
@@ -8316,24 +8316,14 @@ def contribution_zero_output_receipts_from_terminals(
             )
         if type(terminal) not in _HISTORY_INPUT_TERMINAL_TYPES:
             raise TypeError("zero-output receipt requires an exact history terminal")
-        history_terminal = terminal
-        assert isinstance(
-            history_terminal,
-            (
-                TimelineBenignNoWriteInput,
-                TimelineProvedExclusionInput,
-                TimelineRequiredEffectUnresolvedInput,
-                TimelineInvalidOrUnreadableInput,
-            ),
-        )
-        if history_terminal.terminal_root in seen:
+        if terminal.terminal_root in seen:
             raise ValueError("zero-output terminal roots must be unique")
-        seen.add(history_terminal.terminal_root)
-        species = contribution_zero_output_species_for_terminal(history_terminal)
+        seen.add(terminal.terminal_root)
+        species = contribution_zero_output_species_for_terminal(terminal)
         receipts.append(
             TimelineCommittedContributionZeroOutputReceipt(
-                terminal_root=history_terminal.terminal_root,
-                source_terminal_kind=history_terminal.source_terminal_kind,
+                terminal_root=terminal.terminal_root,
+                source_terminal_kind=terminal.source_terminal_kind,
                 species=species,
                 influence_count=1 if species == "unresolved" else 0,
             )

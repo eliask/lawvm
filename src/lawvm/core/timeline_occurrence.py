@@ -27,6 +27,10 @@ if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineIssue
     from lawvm.core.timeline_results import TimelineIssueKind
     from lawvm.core.timeline_results import TimelineIssueSemanticDetail
+    from lawvm.core.timeline_results import (
+        TimelineCommittedContributionZeroOutputReceipt,
+        TimelineHistoryInputTerminal,
+    )
 
 from lawvm.substrate.canonical_json import (
     JsonValue,
@@ -8815,7 +8819,9 @@ def _freeze_timeline_output_product(
     join_populations: TimelineProducedVersionJoinPopulations,
     standalone_event_applications: tuple[StandaloneEventPlanApplied, ...],
     transformation_receipts: tuple[TimelineTransformationWriterReceipt, ...],
-    contribution_zero_output_receipts: tuple[object, ...] = (),
+    contribution_zero_output_receipts: tuple[
+        "TimelineCommittedContributionZeroOutputReceipt", ...
+    ] = (),
     _validate_map: Callable[
         [Mapping[LegalAddress, ProvisionTimeline]], None
     ] = _require_timeline_map_key_address_join,
@@ -10036,7 +10042,9 @@ class _TimelineMapWorkspaceState:
         next_handle: int,
         handle_by_version_id: dict[int, tuple[int, ...]],
         declared_producers: TimelineDeclaredProducerPopulation | None,
-        contribution_zero_output_terminals: tuple[object, ...] | None,
+        contribution_zero_output_terminals: (
+            tuple["TimelineHistoryInputTerminal", ...] | None
+        ),
         standalone_event_input_binding: tuple[
             StandaloneEventPlanningInputPopulation,
             StandaloneEventPlanner,
@@ -10277,7 +10285,7 @@ class TimelineMapWorkspace:
 
     def declare_contribution_zero_output_terminals(
         self,
-        terminals: tuple[object, ...],
+        terminals: tuple["TimelineHistoryInputTerminal", ...],
     ) -> None:
         """Fix non-positive history terminals for W1-4 finish receipts.
 
@@ -12451,7 +12459,9 @@ class TimelineMapWorkspace:
             ),
         )
         serving_timelines = _detach_serving(candidate.timelines)
-        zero_output_receipts: tuple[object, ...] = ()
+        zero_output_receipts: tuple[
+            "TimelineCommittedContributionZeroOutputReceipt", ...
+        ] = ()
         if declared_producers.committed_contribution:
             from lawvm.core.timeline_results import (
                 contribution_zero_output_receipts_from_terminals,
