@@ -81,6 +81,32 @@ def test_sharded_ci_supports_affected_path_selection() -> None:
     assert ruff_at < ast_at < py001_at < inventory_at < ty_at
 
 
+def test_sharded_ci_keeps_durable_timing_records_for_failed_runs() -> None:
+    script = Path("scripts/ci_sharded.sh").read_text(encoding="utf-8")
+
+    run_id_jsonl = ".tmp/ci-shard-timings/${LAWVM_CI_TIMING_RUN_ID}.jsonl"
+    latest_jsonl = ".tmp/ci-shard-timings/latest.jsonl"
+    assert run_id_jsonl in script
+    assert latest_jsonl in script
+
+    latest_truncate_at = script.index(': > "$TIMING_LATEST_JSONL"')
+    ruff_at = script.index("=== [1/6] ruff check ===")
+    green_at = script.rindex('echo "=== SHARDED CI GREEN ==="')
+    trap_at = script.index("trap 'append_ci_timing_history' EXIT")
+    history_append_at = script.index(
+        'cat "$TIMING_JSONL" >> "$TIMING_HISTORY_JSONL"'
+    )
+    append_def_at = script.index("append_ci_timing_history()")
+
+    assert latest_truncate_at < ruff_at
+    assert trap_at < ruff_at < green_at
+    assert append_def_at < trap_at
+    assert history_append_at < green_at
+    assert "TIMING_HISTORY_APPENDED" in script
+    assert "append_ci_timing_history" in script[green_at:]
+    assert script.count('cat "$TIMING_JSONL" >> "$TIMING_HISTORY_JSONL"') == 1
+
+
 def test_release_archive_script_emits_verification_sidecars() -> None:
     script = Path("scripts/build_release_archive.sh").read_text(encoding="utf-8")
     assert 'sha256sum "$out"' in script

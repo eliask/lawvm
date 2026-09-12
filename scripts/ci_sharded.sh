@@ -13,6 +13,7 @@
 #   LAWVM_CI_SHARDS="frontends modules" ./scripts/ci_sharded.sh
 #   LAWVM_CI_SHARDS="norway,sweden,eu" ./scripts/ci_sharded.sh
 #   LAWVM_CI_AFFECTED_PATHS="src/lawvm/norway/replay.py tests/test_norway_replay.py" ./scripts/ci_sharded.sh
+#   # primary timing file: .tmp/ci-shard-timings/${LAWVM_CI_TIMING_RUN_ID}.jsonl
 #   LAWVM_CI_TIMING_JSONL=.tmp/ci-shard-timings.jsonl ./scripts/ci_sharded.sh
 #   LAWVM_CI_TIMING_JSONL=0 ./scripts/ci_sharded.sh   # disable timing capture
 #   LAWVM_CI_TIMING_HISTORY_JSONL=.tmp/ci-shard-timings/history.jsonl ./scripts/ci_sharded.sh
@@ -105,7 +106,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --help|-h)
-            sed -n '1,19p' "$0"
+            sed -n '1,20p' "$0"
             exit 0
             ;;
         *)
@@ -196,19 +197,48 @@ if [[ "$DOCS_ONLY_AFFECTED" -eq 1 ]]; then
     echo "=== SHARDED CI GREEN ==="
     exit 0
 fi
-TIMING_JSONL="${LAWVM_CI_TIMING_JSONL:-.tmp/ci-shard-timings/latest.jsonl}"
-if [[ "$TIMING_JSONL" == "0" || "$TIMING_JSONL" == "none" ]]; then
-    TIMING_JSONL=""
-fi
+TIMING_LATEST_JSONL=".tmp/ci-shard-timings/latest.jsonl"
 TIMING_HISTORY_JSONL="${LAWVM_CI_TIMING_HISTORY_JSONL:-.tmp/ci-shard-timings/history.jsonl}"
 if [[ "$TIMING_HISTORY_JSONL" == "0" || "$TIMING_HISTORY_JSONL" == "none" ]]; then
     TIMING_HISTORY_JSONL=""
 fi
+TIMING_JSONL_REQUEST="${LAWVM_CI_TIMING_JSONL:-}"
+if [[ "$TIMING_JSONL_REQUEST" == "0" || "$TIMING_JSONL_REQUEST" == "none" ]]; then
+    TIMING_JSONL=""
+else
+    if [[ -z "${LAWVM_CI_TIMING_RUN_ID:-}" ]]; then
+        LAWVM_CI_TIMING_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    fi
+    TIMING_JSONL="${TIMING_JSONL_REQUEST:-.tmp/ci-shard-timings/${LAWVM_CI_TIMING_RUN_ID}.jsonl}"
+fi
+TIMING_HISTORY_APPENDED=0
+append_ci_timing_history() {
+    # Failed and green runs both keep this run's records.  Do not invent a row.
+    if [[ "${TIMING_HISTORY_APPENDED}" -eq 1 ]]; then
+        return 0
+    fi
+    TIMING_HISTORY_APPENDED=1
+    if [[ -z "${TIMING_JSONL:-}" || ! -e "$TIMING_JSONL" ]]; then
+        return 0
+    fi
+    if [[ "$TIMING_JSONL" != "$TIMING_LATEST_JSONL" ]]; then
+        mkdir -p "$(dirname "$TIMING_LATEST_JSONL")" || true
+        cp "$TIMING_JSONL" "$TIMING_LATEST_JSONL" || true
+    fi
+    if [[ -n "${TIMING_HISTORY_JSONL:-}" && "$TIMING_HISTORY_JSONL" != "$TIMING_JSONL" ]]; then
+        mkdir -p "$(dirname "$TIMING_HISTORY_JSONL")" || true
+        cat "$TIMING_JSONL" >> "$TIMING_HISTORY_JSONL" || true
+        echo "Timing history JSONL: $TIMING_HISTORY_JSONL"
+    fi
+    return 0
+}
 if [[ -n "$TIMING_JSONL" ]]; then
-    mkdir -p "$(dirname "$TIMING_JSONL")"
+    mkdir -p "$(dirname "$TIMING_JSONL")" "$(dirname "$TIMING_LATEST_JSONL")"
     : > "$TIMING_JSONL"
+    : > "$TIMING_LATEST_JSONL"
     export LAWVM_SHARD_TIMING_JSONL="$TIMING_JSONL"
-    export LAWVM_SHARD_TIMING_RUN_ID="${LAWVM_CI_TIMING_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+    export LAWVM_SHARD_TIMING_RUN_ID="$LAWVM_CI_TIMING_RUN_ID"
+    trap 'append_ci_timing_history' EXIT
 fi
 
 echo "=== [1/6] ruff check ==="
@@ -337,9 +367,5 @@ if [[ -n "$TIMING_JSONL" ]]; then
         echo "FAIL: shard timing report is invalid."
         exit 1
     }
-    if [[ -n "$TIMING_HISTORY_JSONL" && "$TIMING_HISTORY_JSONL" != "$TIMING_JSONL" ]]; then
-        mkdir -p "$(dirname "$TIMING_HISTORY_JSONL")"
-        cat "$TIMING_JSONL" >> "$TIMING_HISTORY_JSONL"
-        echo "Timing history JSONL: $TIMING_HISTORY_JSONL"
-    fi
+    append_ci_timing_history
 fi
