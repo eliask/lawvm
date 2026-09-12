@@ -6,12 +6,12 @@ This is an iteration/matrix helper.  The canonical local gate remains
 """
 import argparse
 import ast
-from concurrent.futures import ThreadPoolExecutor
 import fnmatch
 import hashlib
 import json
 import math
 import os
+import queue
 import shutil
 import subprocess
 import sys
@@ -19,7 +19,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, TypeAlias, cast
+from typing import Any, Literal, TextIO, TypeAlias, cast
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEST_DIR = REPO_ROOT / "tests"
@@ -5381,6 +5381,7 @@ class ParallelShardResult:
     output: str
     output_ordinal: int = 0
     peak_rss_bytes: int | None = None
+    log_path: str = ""
 
     @property
     def status(self) -> str:
@@ -5417,6 +5418,165 @@ def pack_rss_bytes(estimate: ShardHistoryEstimate) -> int:
     if rss is None:
         return MISSING_SHARD_RSS_BYTES
     return rss
+
+
+def _resolved_concrete_shards(shards: list[str]) -> list[str]:
+    """Expand group names and reject duplicates or unknown concrete shards."""
+
+    if not shards:
+        raise ValueError("at least one shard is required")
+    requested_parts = [expand_shard_names([shard]) for shard in shards]
+    if any(part == ["all"] for part in requested_parts) and len(requested_parts) > 1:
+        raise ValueError("the all shard cannot be combined with other shards")
+    requested_flat = [item for part in requested_parts for item in part]
+    if len(requested_flat) != len(set(requested_flat)):
+        raise ValueError("parallel shard batches must not contain duplicates")
+    expanded = expand_shard_names(shards)
+    if expanded == ["all"]:
+        expanded = sorted(shard_assignments())
+    assignments = shard_assignments()
+    unknown = sorted(set(expanded) - set(assignments))
+    if unknown:
+        raise ValueError(
+            "unknown concrete shard(s): " + ", ".join(unknown)
+        )
+    return expanded
+
+
+def _aggregate_memory_cap_bytes() -> int | None:
+    """Return the configured aggregate cap, or None when it cannot pack."""
+
+    memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip()
+    if memcap in _VALID_CI_MEMCAPS:
+        return int(memcap.removesuffix("G")) * 1024**3
+    return None
+
+
+def _ci_batch_run_id() -> str:
+    """Return the CI run id used to group per-shard logs."""
+
+    explicit = os.environ.get("LAWVM_CI_TIMING_RUN_ID", "").strip()
+    if explicit:
+        return explicit
+    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
+
+
+def _ci_shard_log_dir(run_id: str) -> Path:
+    """Return ``.tmp/ci-shard-logs/<run_id>/``, creating it if needed."""
+
+    if type(run_id) is not str or not run_id.strip():
+        raise ValueError("CI shard run id must be non-empty text")
+    safe = run_id.replace("/", "_").replace("\\", "_")
+    path = REPO_ROOT / ".tmp" / "ci-shard-logs" / safe
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _reserved_pytest_worker_count(worker_setting: str) -> int:
+    """Return the CPU reservation implied by one child's pytest worker setting."""
+
+    if type(worker_setting) is not str:
+        raise TypeError("pytest worker setting must be text")
+    if worker_setting == "0":
+        return 1
+    if not worker_setting.isdigit() or int(worker_setting) < 1:
+        raise ValueError("pytest worker setting must be a positive integer or 0")
+    return int(worker_setting)
+
+
+def _shard_estimates_for_batch(
+    shards: list[str],
+    *,
+    history_path: Path | None = None,
+) -> dict[str, ShardHistoryEstimate]:
+    """Load p95 estimates, using explicit missing RSS rather than zero."""
+
+    if history_path is None:
+        configured_history = os.environ.get(
+            "LAWVM_CI_TIMING_HISTORY_JSONL",
+            str(REPO_ROOT / ".tmp" / "ci-shard-timings" / "history.jsonl"),
+        ).strip()
+        history_path = (
+            None
+            if configured_history in {"", "0", "none"}
+            else Path(configured_history)
+        )
+    if history_path is None:
+        return {
+            shard: ShardHistoryEstimate(
+                shard=shard,
+                elapsed_seconds_p95=None,
+                peak_rss_bytes_p95=None,
+            )
+            for shard in shards
+        }
+    return shard_history_estimates(history_path, tuple(shards))
+
+
+def _warn_missing_shard_rss(
+    shards: list[str],
+    estimates: dict[str, ShardHistoryEstimate],
+) -> None:
+    missing_rss = [
+        shard
+        for shard in shards
+        if estimates[shard].peak_rss_bytes_p95 is None
+    ]
+    if missing_rss:
+        print(
+            "LAWVM_CI_PARALLEL_SHARDS_MISSING_RSS: using "
+            f"{MISSING_SHARD_RSS_BYTES} conservative bytes for "
+            f"{', '.join(missing_rss)}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
+def _pending_shards_longest_first(
+    shards: list[str],
+    *,
+    estimates: dict[str, ShardHistoryEstimate],
+    canonical_index: dict[str, int],
+) -> list[str]:
+    """Order pending shards longest-first; canonical index breaks ties."""
+
+    def measured_elapsed(shard: str) -> float:
+        elapsed = estimates[shard].elapsed_seconds_p95
+        return elapsed if elapsed is not None else 0.0
+
+    return sorted(
+        shards,
+        key=lambda shard: (-measured_elapsed(shard), canonical_index[shard]),
+    )
+
+
+def _parallel_shard_fits(
+    *,
+    running_count: int,
+    running_rss_bytes: int,
+    running_workers: int,
+    shard_rss_bytes: int,
+    shard_workers: int,
+    max_parallel: int,
+    rss_budget_bytes: int | None,
+    available_cores: int,
+) -> bool:
+    """Return whether one more shard may start under width, RSS, and CPU caps."""
+
+    if type(running_count) is not int or running_count < 0:
+        raise ValueError("running_count must be a non-negative integer")
+    if running_count >= max_parallel:
+        return False
+    if running_count == 0:
+        return True
+    if running_workers + shard_workers > available_cores:
+        return False
+    if (
+        rss_budget_bytes is not None
+        and running_rss_bytes + shard_rss_bytes > rss_budget_bytes
+    ):
+        return False
+    return True
 
 
 def _pack_shard_batches(
@@ -5485,69 +5645,18 @@ def parallel_shard_batches(
 
     if type(max_parallel) is not int or max_parallel < 1:
         raise ValueError("max_parallel must be a positive integer")
-    if not shards:
-        raise ValueError("at least one shard is required")
-    requested_parts = [expand_shard_names([shard]) for shard in shards]
-    if any(part == ["all"] for part in requested_parts) and len(requested_parts) > 1:
-        raise ValueError("the all shard cannot be combined with other shards")
-    requested_flat = [item for part in requested_parts for item in part]
-    if len(requested_flat) != len(set(requested_flat)):
-        raise ValueError("parallel shard batches must not contain duplicates")
-    expanded = expand_shard_names(shards)
-    if expanded == ["all"]:
-        expanded = sorted(shard_assignments())
-    assignments = shard_assignments()
-    unknown = sorted(set(expanded) - set(assignments))
-    if unknown:
-        raise ValueError(
-            "unknown concrete shard(s): " + ", ".join(unknown)
-        )
+    expanded = _resolved_concrete_shards(shards)
     serial = tuple((shard,) for shard in order_shards_for_execution(expanded))
     if max_parallel == 1:
         return serial
     if type(headroom_bytes) is not int or headroom_bytes < 0:
         raise ValueError("headroom_bytes must be a non-negative integer")
 
-    if history_path is None:
-        configured_history = os.environ.get(
-            "LAWVM_CI_TIMING_HISTORY_JSONL",
-            str(REPO_ROOT / ".tmp" / "ci-shard-timings" / "history.jsonl"),
-        ).strip()
-        history_path = (
-            None
-            if configured_history in {"", "0", "none"}
-            else Path(configured_history)
-        )
-    estimates = (
-        shard_history_estimates(history_path, tuple(expanded))
-        if history_path is not None
-        else {
-            shard: ShardHistoryEstimate(
-                shard=shard,
-                elapsed_seconds_p95=None,
-                peak_rss_bytes_p95=None,
-            )
-            for shard in expanded
-        }
-    )
-    missing_rss = [
-        shard
-        for shard in expanded
-        if estimates[shard].peak_rss_bytes_p95 is None
-    ]
-    if missing_rss:
-        print(
-            "LAWVM_CI_PARALLEL_SHARDS_MISSING_RSS: using "
-            f"{MISSING_SHARD_RSS_BYTES} conservative bytes for "
-            f"{', '.join(missing_rss)}",
-            file=sys.stderr,
-            flush=True,
-        )
+    estimates = _shard_estimates_for_batch(expanded, history_path=history_path)
+    _warn_missing_shard_rss(expanded, estimates)
 
     if memory_cap_bytes is None:
-        memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip()
-        if memcap in _VALID_CI_MEMCAPS:
-            memory_cap_bytes = int(memcap.removesuffix("G")) * 1024**3
+        memory_cap_bytes = _aggregate_memory_cap_bytes()
     if memory_cap_bytes is None or type(memory_cap_bytes) is not int or memory_cap_bytes < 1:
         print(
             "LAWVM_CI_PARALLEL_SHARDS_FALLBACK_SERIAL: aggregate memory cap "
@@ -5577,152 +5686,356 @@ def parallel_shard_batches(
     return tuple(packed)
 
 
+@dataclass(frozen=True, slots=True)
+class _LiveParallelShard:
+    """One started child plus the RSS/CPU reservation it still holds."""
+
+    shard: str
+    process: subprocess.Popen[str]
+    started: float
+    sampler: tuple[threading.Event, threading.Thread, _PeakRssState]
+    reserved_rss_bytes: int
+    reserved_workers: int
+    log_path: Path
+
+
+def _announce_parallel_shard_result(
+    result: ParallelShardResult,
+    *,
+    lock: threading.Lock,
+) -> None:
+    """Print one child's status immediately; callers serialize stdout."""
+
+    status_token = "FAILED" if result.exit_code != 0 else "passed"
+    header = (
+        f"=== parallel shard {result.shard}: "
+        f"{result.file_count} files; status={result.status} ==="
+    )
+    footer = (
+        f"=== parallel shard {result.shard} {status_token}: "
+        f"{result.elapsed_seconds:.3f}s ==="
+    )
+    with lock:
+        print(header, flush=True)
+        if result.output:
+            print(result.output, end="" if result.output.endswith("\n") else "\n")
+        if result.log_path:
+            print(f"log: {result.log_path}", flush=True)
+        print(footer, flush=True)
+
+
+def _collect_live_parallel_shard(
+    live: _LiveParallelShard,
+    *,
+    log_handle: TextIO,
+    assignments: dict[str, list[str]],
+    canonical_ordinals: dict[str, int],
+) -> ParallelShardResult:
+    """Wait for one child, persist its log, and freeze elapsed time."""
+
+    try:
+        output, _ = live.process.communicate()
+        # Freeze each child's elapsed time as soon as its own wait
+        # completes.  Sampler shutdown is telemetry cleanup and may
+        # include procfs work that varies by child; charging it here
+        # can make a short child appear to have the same duration as
+        # its longer sibling after timing values are rounded.
+        elapsed_seconds = time.perf_counter() - live.started
+    finally:
+        peak_rss_bytes = _finish_peak_rss_sampler(live.sampler)
+        log_handle.close()
+    if output is not None:
+        live.log_path.write_text(output, encoding="utf-8")
+        recorded_output = output
+    else:
+        recorded_output = live.log_path.read_text(encoding="utf-8")
+    exit_code = live.process.returncode
+    if exit_code is None:
+        raise RuntimeError(
+            f"parallel shard {live.shard!r} completed without an exit code"
+        )
+    return ParallelShardResult(
+        shard=live.shard,
+        file_count=len(assignments[live.shard]),
+        elapsed_seconds=elapsed_seconds,
+        exit_code=exit_code,
+        output=recorded_output,
+        output_ordinal=canonical_ordinals[live.shard],
+        peak_rss_bytes=peak_rss_bytes,
+        log_path=str(live.log_path),
+    )
+
+
 def run_shard_batch(
     shards: list[str],
     *,
     max_parallel: int,
     timing_jsonl: str | None = None,
 ) -> int:
-    """Run concrete shards in bounded parallel batches with stable reporting.
+    """Run concrete shards with refill scheduling and immediate reporting.
 
     Each child invokes the normal ``run`` command, so shard-level pytest
     worker limits, native-thread limits, source-root lifetimes, and optional
     systemd memory scopes remain owned by the existing path.  The parent
-    captures output and timing, then emits it in lexical shard order; timing
-    records are appended only after a batch completes, avoiding concurrent
-    JSONL writes and preserving deterministic reports.
+    writes per-shard logs, announces each completion immediately, and
+    appends timing records as children finish.  After the first failure it
+    stops launching further shards; already-running children finish, and
+    unstarted shards stay unqualified.  A canonical ordered summary is
+    printed after the last running child exits.
     """
 
+    if type(max_parallel) is not int or max_parallel < 1:
+        raise ValueError("max_parallel must be a positive integer")
     if max_parallel > 1 and not os.environ.get("LAWVM_CI_MEMCAP", "").strip():
         raise ValueError("max_parallel > 1 requires LAWVM_CI_MEMCAP")
     if max_parallel > 1:
         _ensure_aggregate_memcap_scope()
-    batches = parallel_shard_batches(shards, max_parallel=max_parallel)
-    canonical_ordinals = {
-        shard: ordinal
-        for ordinal, shard in enumerate(shard for batch in batches for shard in batch)
-    }
+
+    expanded = _resolved_concrete_shards(shards)
+    ordered = order_shards_for_execution(expanded)
+    canonical_index = {shard: index for index, shard in enumerate(ordered)}
+    canonical_ordinals = dict(canonical_index)
     assignments = shard_assignments()
+    estimates = _shard_estimates_for_batch(expanded)
+    _warn_missing_shard_rss(expanded, estimates)
+
+    headroom_bytes = PARALLEL_SHARD_HEADROOM_BYTES
+    memory_cap_bytes = _aggregate_memory_cap_bytes()
+    serial_fallback = (
+        max_parallel == 1
+        or memory_cap_bytes is None
+        or type(memory_cap_bytes) is not int
+        or memory_cap_bytes < 1
+        or memory_cap_bytes <= headroom_bytes
+    )
+    if serial_fallback and max_parallel > 1:
+        if memory_cap_bytes is None or type(memory_cap_bytes) is not int or memory_cap_bytes < 1:
+            print(
+                "LAWVM_CI_PARALLEL_SHARDS_FALLBACK_SERIAL: aggregate memory cap "
+                "is unavailable or invalid",
+                file=sys.stderr,
+                flush=True,
+            )
+        else:
+            print(
+                "LAWVM_CI_PARALLEL_SHARDS_FALLBACK_SERIAL: aggregate memory cap "
+                "does not leave scheduling headroom",
+                file=sys.stderr,
+                flush=True,
+            )
+    if serial_fallback:
+        effective_max = 1
+        rss_budget_bytes: int | None = None
+        pending = list(ordered)
+        worker_batch_size = 1
+    else:
+        if memory_cap_bytes is None:
+            raise RuntimeError("parallel packing requires an aggregate memory cap")
+        effective_max = max_parallel
+        rss_budget_bytes = memory_cap_bytes - headroom_bytes
+        pending = _pending_shards_longest_first(
+            expanded,
+            estimates=estimates,
+            canonical_index=canonical_index,
+        )
+        worker_batch_size = max_parallel
+
     child_environment = _native_thread_env()
     # The batch parent owns timing records.  Do not let children append to the
     # same file concurrently, even when the caller exported the legacy env.
     child_environment.pop("LAWVM_SHARD_TIMING_JSONL", None)
     child_script = Path(__file__).resolve()
     available_cores = available_ci_cores()
+    log_dir = _ci_shard_log_dir(_ci_batch_run_id())
+    stdout_lock = threading.Lock()
+    timing_lock = threading.Lock()
+    completions: queue.SimpleQueue[ParallelShardResult | BaseException] = queue.SimpleQueue()
+    live_by_shard: dict[str, _LiveParallelShard] = {}
+    watchers: list[threading.Thread] = []
+    completed: list[ParallelShardResult] = []
+    running_rss_bytes = 0
+    running_workers = 0
+    stop_launching = False
+    first_failure_exit: int | None = None
 
-    for batch in batches:
-        processes: list[
-            tuple[
-                str,
-                subprocess.Popen[str],
-                float,
-                tuple[threading.Event, threading.Thread, _PeakRssState],
-            ]
-        ] = []
+    def _stop_live_children() -> None:
+        for live in live_by_shard.values():
+            live.sampler[0].set()
+            live.process.terminate()
+
+    def _start_shard(
+        shard: str,
+        *,
+        reserved_rss_bytes: int,
+        reserved_workers: int,
+        worker_setting: str,
+    ) -> None:
+        nonlocal running_rss_bytes, running_workers
+        command = [sys.executable, str(child_script), "run", shard]
+        shard_environment = dict(child_environment)
+        if os.environ.get("LAWVM_PYTEST_WORKERS") is None:
+            shard_environment["LAWVM_PYTEST_WORKERS"] = worker_setting
+        log_path = log_dir / f"{shard}.log"
+        log_handle = log_path.open("w", encoding="utf-8")
+        started = time.perf_counter()
         try:
-            for shard in batch:
-                command = [sys.executable, str(child_script), "run", shard]
-                started = time.perf_counter()
-                shard_environment = dict(child_environment)
-                if os.environ.get("LAWVM_PYTEST_WORKERS") is None:
-                    shard_environment["LAWVM_PYTEST_WORKERS"] = (
-                        pytest_workers_for_batch_member(
-                            shard,
-                            batch_size=len(batch),
-                            available_cores=available_cores,
-                        )
-                    )
-                process = subprocess.Popen(
-                    command,
-                    cwd=REPO_ROOT,
-                    env=shard_environment,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                )
-                sampler = _start_peak_rss_sampler(
-                    process.pid,
-                    use_cgroup=not bool(os.environ.get("LAWVM_CI_SYSTEMD_SCOPE")),
-                )
-                processes.append((shard, process, started, sampler))
+            process = subprocess.Popen(
+                command,
+                cwd=REPO_ROOT,
+                env=shard_environment,
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
         except OSError:
-            for _, process, _, sampler in processes:
-                sampler[0].set()
-                process.terminate()
-            for _, process, _, sampler in processes:
-                process.communicate()
-                sampler[1].join(timeout=1.0)
+            log_handle.close()
             raise
+        sampler = _start_peak_rss_sampler(
+            process.pid,
+            use_cgroup=not bool(os.environ.get("LAWVM_CI_SYSTEMD_SCOPE")),
+        )
+        live = _LiveParallelShard(
+            shard=shard,
+            process=process,
+            started=started,
+            sampler=sampler,
+            reserved_rss_bytes=reserved_rss_bytes,
+            reserved_workers=reserved_workers,
+            log_path=log_path,
+        )
+        live_by_shard[shard] = live
+        running_rss_bytes += reserved_rss_bytes
+        running_workers += reserved_workers
 
-        def collect_process(
-            process_entry: tuple[
-                str,
-                subprocess.Popen[str],
-                float,
-                tuple[threading.Event, threading.Thread, _PeakRssState],
-            ],
-        ) -> ParallelShardResult:
-            shard, process, started, sampler = process_entry
+        def _watch() -> None:
             try:
-                output, _ = process.communicate()
-                # Freeze each child's elapsed time as soon as its own wait
-                # completes.  Sampler shutdown is telemetry cleanup and may
-                # include procfs work that varies by child; charging it here
-                # can make a short child appear to have the same duration as
-                # its longer sibling after timing values are rounded.
-                elapsed_seconds = time.perf_counter() - started
-            finally:
-                peak_rss_bytes = _finish_peak_rss_sampler(sampler)
-            exit_code = process.returncode
-            if exit_code is None:
-                raise RuntimeError(
-                    f"parallel shard {shard!r} completed without an exit code"
+                completions.put(
+                    _collect_live_parallel_shard(
+                        live,
+                        log_handle=log_handle,
+                        assignments=assignments,
+                        canonical_ordinals=canonical_ordinals,
+                    )
                 )
-            return ParallelShardResult(
-                shard=shard,
-                file_count=len(assignments[shard]),
-                elapsed_seconds=elapsed_seconds,
-                exit_code=exit_code,
-                output=output,
-                output_ordinal=canonical_ordinals[shard],
-                peak_rss_bytes=peak_rss_bytes,
-            )
+            except Exception as exc:
+                completions.put(exc)
 
-        with ThreadPoolExecutor(max_workers=len(processes)) as executor:
-            results = list(executor.map(collect_process, processes))
-        results.sort(key=lambda result: result.shard)
+        watcher = threading.Thread(
+            target=_watch,
+            name=f"lawvm-shard-{shard}",
+            daemon=False,
+        )
+        watchers.append(watcher)
+        watcher.start()
 
-        for result in results:
-            print(
-                f"=== parallel shard {result.shard}: "
-                f"{result.file_count} files; status={result.status} ===",
-                flush=True,
+    def _launch_ready_shards() -> None:
+        nonlocal pending
+        still_pending: list[str] = []
+        for shard in pending:
+            worker_setting = pytest_workers_for_batch_member(
+                shard,
+                batch_size=worker_batch_size,
+                available_cores=available_cores,
             )
-            if result.output:
-                print(result.output, end="" if result.output.endswith("\n") else "\n")
-            print(
-                f"=== parallel shard {result.shard} {result.status}: "
-                f"{result.elapsed_seconds:.3f}s ===",
-                flush=True,
+            reserved_workers = _reserved_pytest_worker_count(worker_setting)
+            reserved_rss_bytes = pack_rss_bytes(estimates[shard])
+            if not _parallel_shard_fits(
+                running_count=len(live_by_shard),
+                running_rss_bytes=running_rss_bytes,
+                running_workers=running_workers,
+                shard_rss_bytes=reserved_rss_bytes,
+                shard_workers=reserved_workers,
+                max_parallel=effective_max,
+                rss_budget_bytes=rss_budget_bytes,
+                available_cores=available_cores,
+            ):
+                still_pending.append(shard)
+                continue
+            _start_shard(
+                shard,
+                reserved_rss_bytes=reserved_rss_bytes,
+                reserved_workers=reserved_workers,
+                worker_setting=worker_setting,
             )
-            if timing_jsonl:
+        pending = still_pending
+
+    def _handle_completion(finished: ParallelShardResult | BaseException) -> None:
+        nonlocal running_rss_bytes, running_workers, stop_launching, first_failure_exit
+        if isinstance(finished, BaseException):
+            _stop_live_children()
+            raise finished
+        live = live_by_shard.pop(finished.shard)
+        running_rss_bytes -= live.reserved_rss_bytes
+        running_workers -= live.reserved_workers
+        completed.append(finished)
+        _announce_parallel_shard_result(finished, lock=stdout_lock)
+        if timing_jsonl:
+            with timing_lock:
                 append_shard_timing_record(
                     Path(timing_jsonl),
                     shard_timing_record(
-                        shard=result.shard,
-                        file_count=result.file_count,
-                        elapsed_seconds=result.elapsed_seconds,
-                        exit_code=result.exit_code,
+                        shard=finished.shard,
+                        file_count=finished.file_count,
+                        elapsed_seconds=finished.elapsed_seconds,
+                        exit_code=finished.exit_code,
                         run_id=os.environ.get("LAWVM_SHARD_TIMING_RUN_ID"),
-                        disposition=result.disposition,
+                        disposition=finished.disposition,
                     ),
                 )
+        if finished.exit_code != 0:
+            stop_launching = True
+            if first_failure_exit is None:
+                first_failure_exit = finished.exit_code
 
-        failed = [result for result in results if result.exit_code != 0]
-        if failed:
-            # All children in the batch have completed; report the first
-            # lexical failure while retaining every sibling's output above.
-            return failed[0].exit_code
+    try:
+        while True:
+            if not stop_launching:
+                _launch_ready_shards()
+            if not live_by_shard:
+                break
+            _handle_completion(completions.get())
+            while True:
+                try:
+                    already_done = completions.get_nowait()
+                except queue.Empty:
+                    break
+                _handle_completion(already_done)
+    except Exception:
+        _stop_live_children()
+        raise
+    finally:
+        for watcher in watchers:
+            watcher.join()
+
+    if pending:
+        with stdout_lock:
+            for shard in pending:
+                print(
+                    f"=== parallel shard {shard} unqualified: "
+                    "not started after earlier failure ===",
+                    flush=True,
+                )
+
+    completed.sort(key=lambda result: result.output_ordinal)
+    with stdout_lock:
+        print("=== parallel shard summary ===", flush=True)
+        for result in completed:
+            status_token = "FAILED" if result.exit_code != 0 else result.status
+            log_suffix = f" log={result.log_path}" if result.log_path else ""
+            print(
+                f"=== parallel shard {result.shard} {status_token}: "
+                f"{result.elapsed_seconds:.3f}s{log_suffix} ===",
+                flush=True,
+            )
+        for shard in pending:
+            print(
+                f"=== parallel shard {shard} unqualified ===",
+                flush=True,
+            )
+
+    if first_failure_exit is not None:
+        failed = [result for result in completed if result.exit_code != 0]
+        return failed[0].exit_code if failed else first_failure_exit
     return 0
 
 

@@ -1,9 +1,11 @@
+import builtins
 import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 from pathlib import Path
@@ -1581,12 +1583,12 @@ def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
         )
         == 0
     )
-    assert [command[-1] for command in commands] == ["sweden_fetch", "norway"]
+    assert [command[-1] for command in commands] == ["norway", "sweden_fetch"]
     records = [
         json.loads(line)
         for line in timing_path.read_text(encoding="utf-8").splitlines()
     ]
-    assert [record["shard"] for record in records] == ["norway", "sweden_fetch"]
+    assert [record["shard"] for record in records] == ["sweden_fetch", "norway"]
     assert all(record["status"] == "passed" for record in records)
     elapsed_by_shard = {record["shard"]: record["elapsed_seconds"] for record in records}
     assert elapsed_by_shard["norway"] > elapsed_by_shard["sweden_fetch"]
@@ -1701,6 +1703,298 @@ def test_parallel_shard_batch_sets_per_child_worker_cap(
         "sweden_fetch": "4",
         "sweden_misc": "4",
     }
+
+
+def test_parallel_shard_batch_announces_failure_before_sibling_finishes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module = _load_test_shard_module()
+    failed_announced = threading.Event()
+    long_finished = threading.Event()
+    seen_during_long = {"value": False}
+    real_print = builtins.print
+
+    def _print(*args: object, **kwargs: Any) -> None:
+        text = " ".join(str(arg) for arg in args)
+        if "FAILED" in text:
+            failed_announced.set()
+        real_print(*args, **kwargs)
+
+    class _FakeProcess:
+        def __init__(self, command: list[str]) -> None:
+            self.command = command
+            self.pid = os.getpid()
+            self.returncode = 1 if command[-1] == "sweden_fetch" else 0
+
+        def communicate(self) -> tuple[str, None]:
+            shard = self.command[-1]
+            if shard == "sweden_fetch":
+                time.sleep(0.02)
+                return ("fail-output:sweden_fetch\n", None)
+            seen = failed_announced.wait(timeout=2.0)
+            seen_during_long["value"] = seen
+            long_finished.set()
+            if not seen:
+                return ("long-sibling-missed-failure\n", None)
+            return ("output:norway\n", None)
+
+        def terminate(self) -> None:
+            self.returncode = 143
+
+    def _fake_popen(command: list[str], **_: object) -> _FakeProcess:
+        return _FakeProcess(command)
+
+    monkeypatch.setattr(builtins, "print", _print)
+    monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
+    run_id = f"ci-batch-fail-{tmp_path.name}"
+    monkeypatch.setenv("LAWVM_CI_TIMING_RUN_ID", run_id)
+    history_path = tmp_path / "history.jsonl"
+    _write_shard_history(
+        module,
+        history_path,
+        [("norway", 10.0, 100), ("sweden_fetch", 1.0, 100)],
+    )
+    monkeypatch.setenv("LAWVM_CI_TIMING_HISTORY_JSONL", str(history_path))
+
+    exit_code = module.run_shard_batch(
+        ["sweden_fetch", "norway"],
+        max_parallel=2,
+    )
+
+    captured = capsys.readouterr().out
+    log_path = (
+        Path(__file__).resolve().parents[1]
+        / ".tmp"
+        / "ci-shard-logs"
+        / run_id
+        / "sweden_fetch.log"
+    )
+    assert exit_code != 0
+    assert failed_announced.is_set()
+    assert long_finished.is_set()
+    assert seen_during_long["value"] is True
+    assert "FAILED" in captured
+    assert str(log_path) in captured or str(log_path.relative_to(Path(__file__).resolve().parents[1])) in captured
+    assert log_path.is_file()
+    assert "fail-output:sweden_fetch" in log_path.read_text(encoding="utf-8")
+    fail_at = captured.find("FAILED")
+    norway_summary_at = captured.find("=== parallel shard norway")
+    assert fail_at != -1
+    assert norway_summary_at == -1 or fail_at < norway_summary_at
+
+
+def test_parallel_shard_batch_refills_a_slot_before_the_wave_finishes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+    commands: list[str] = []
+    popen_times: dict[str, float] = {}
+    communicate_done: dict[str, float] = {}
+    communicate_started = threading.Barrier(2, timeout=2.0)
+
+    class _FakeProcess:
+        def __init__(self, command: list[str]) -> None:
+            self.command = command
+            self.pid = os.getpid()
+            self.returncode = 0
+
+        def communicate(self) -> tuple[str, None]:
+            shard = self.command[-1]
+            if shard in {"norway", "sweden_fetch"}:
+                communicate_started.wait()
+            if shard == "sweden_fetch":
+                time.sleep(0.05)
+            elif shard == "norway":
+                time.sleep(0.25)
+            else:
+                time.sleep(0.01)
+            communicate_done[shard] = time.perf_counter()
+            return (f"output:{shard}\n", None)
+
+        def terminate(self) -> None:
+            self.returncode = 143
+
+    def _fake_popen(command: list[str], **_: object) -> _FakeProcess:
+        shard = command[-1]
+        commands.append(shard)
+        popen_times[shard] = time.perf_counter()
+        return _FakeProcess(command)
+
+    monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
+    monkeypatch.setenv("LAWVM_CI_AVAILABLE_CORES", "16")
+    run_id = f"ci-batch-refill-{tmp_path.name}"
+    monkeypatch.setenv("LAWVM_CI_TIMING_RUN_ID", run_id)
+    history_path = tmp_path / "history.jsonl"
+    _write_shard_history(
+        module,
+        history_path,
+        [
+            ("norway", 20.0, 100),
+            ("sweden_fetch", 10.0, 100),
+            ("eu", 1.0, 100),
+        ],
+    )
+    monkeypatch.setenv("LAWVM_CI_TIMING_HISTORY_JSONL", str(history_path))
+    timing_path = tmp_path / "parallel-timings.jsonl"
+
+    assert (
+        module.run_shard_batch(
+            ["eu", "sweden_fetch", "norway"],
+            max_parallel=2,
+            timing_jsonl=str(timing_path),
+        )
+        == 0
+    )
+    assert commands[:2] == ["norway", "sweden_fetch"]
+    assert commands[2] == "eu"
+    assert popen_times["eu"] >= communicate_done["sweden_fetch"]
+    assert popen_times["eu"] < communicate_done["norway"]
+    records = [
+        json.loads(line)
+        for line in timing_path.read_text(encoding="utf-8").splitlines()
+    ]
+    assert [record["shard"] for record in records] == ["sweden_fetch", "eu", "norway"]
+    assert {record["shard"] for record in records} == {"norway", "sweden_fetch", "eu"}
+    assert all(record["status"] == "passed" for record in records)
+
+
+def test_parallel_shard_batch_success_records_every_shard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+    commands: list[str] = []
+
+    class _FakeProcess:
+        def __init__(self, command: list[str]) -> None:
+            self.command = command
+            self.pid = os.getpid()
+            self.returncode = 0
+
+        def communicate(self) -> tuple[str, None]:
+            return (f"output:{self.command[-1]}\n", None)
+
+        def terminate(self) -> None:
+            self.returncode = 143
+
+    def _fake_popen(command: list[str], **_: object) -> _FakeProcess:
+        commands.append(command[-1])
+        return _FakeProcess(command)
+
+    monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
+    run_id = f"ci-batch-success-{tmp_path.name}"
+    monkeypatch.setenv("LAWVM_CI_TIMING_RUN_ID", run_id)
+    history_path = tmp_path / "history.jsonl"
+    _write_shard_history(
+        module,
+        history_path,
+        [
+            ("norway", 3.0, 100),
+            ("sweden_fetch", 2.0, 100),
+            ("eu", 1.0, 100),
+        ],
+    )
+    monkeypatch.setenv("LAWVM_CI_TIMING_HISTORY_JSONL", str(history_path))
+    timing_path = tmp_path / "parallel-timings.jsonl"
+
+    assert (
+        module.run_shard_batch(
+            ["sweden_fetch", "eu", "norway"],
+            max_parallel=2,
+            timing_jsonl=str(timing_path),
+        )
+        == 0
+    )
+    assert set(commands) == {"norway", "sweden_fetch", "eu"}
+    records = [
+        json.loads(line)
+        for line in timing_path.read_text(encoding="utf-8").splitlines()
+    ]
+    assert {record["shard"] for record in records} == {"norway", "sweden_fetch", "eu"}
+    assert all(record["status"] == "passed" for record in records)
+    root = Path(__file__).resolve().parents[1]
+    for shard in ("norway", "sweden_fetch", "eu"):
+        log_path = root / ".tmp" / "ci-shard-logs" / run_id / f"{shard}.log"
+        assert log_path.is_file()
+        assert f"output:{shard}" in log_path.read_text(encoding="utf-8")
+
+
+def test_parallel_shard_batch_leaves_unstarted_shards_unqualified_after_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module = _load_test_shard_module()
+    commands: list[str] = []
+    failed_announced = threading.Event()
+    real_print = builtins.print
+
+    def _print(*args: object, **kwargs: Any) -> None:
+        text = " ".join(str(arg) for arg in args)
+        if "FAILED" in text:
+            failed_announced.set()
+        real_print(*args, **kwargs)
+
+    class _FakeProcess:
+        def __init__(self, command: list[str]) -> None:
+            self.command = command
+            self.pid = os.getpid()
+            self.returncode = 1 if command[-1] == "sweden_fetch" else 0
+
+        def communicate(self) -> tuple[str, None]:
+            shard = self.command[-1]
+            if shard == "sweden_fetch":
+                return ("fail-output:sweden_fetch\n", None)
+            assert failed_announced.wait(timeout=2.0)
+            time.sleep(0.05)
+            return (f"output:{shard}\n", None)
+
+        def terminate(self) -> None:
+            self.returncode = 143
+
+    def _fake_popen(command: list[str], **_: object) -> _FakeProcess:
+        commands.append(command[-1])
+        return _FakeProcess(command)
+
+    monkeypatch.setattr(builtins, "print", _print)
+    monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
+    run_id = f"ci-batch-stop-{tmp_path.name}"
+    monkeypatch.setenv("LAWVM_CI_TIMING_RUN_ID", run_id)
+    history_path = tmp_path / "history.jsonl"
+    _write_shard_history(
+        module,
+        history_path,
+        [
+            ("norway", 40.0, 100),
+            ("sweden_fetch", 30.0, 100),
+            ("eu", 20.0, 100),
+            ("sweden_misc", 10.0, 100),
+        ],
+    )
+    monkeypatch.setenv("LAWVM_CI_TIMING_HISTORY_JSONL", str(history_path))
+
+    exit_code = module.run_shard_batch(
+        ["norway", "sweden_fetch", "eu", "sweden_misc"],
+        max_parallel=2,
+    )
+
+    captured = capsys.readouterr().out
+    assert exit_code != 0
+    assert commands == ["norway", "sweden_fetch"]
+    assert "unqualified" in captured
+    assert "eu" in captured
+    assert "sweden_misc" in captured
 
 
 def test_test_shard_filters_files_when_pytest_selectors_are_supplied() -> None:
