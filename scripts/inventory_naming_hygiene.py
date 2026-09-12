@@ -73,6 +73,7 @@ import argparse
 import ast
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -134,6 +135,55 @@ def _iter_src_files(repo_root: Path) -> list[Path]:
     return files
 
 
+@dataclass(frozen=True, slots=True)
+class ParsedSourceModule:
+    """One successfully parsed production module in a naming snapshot."""
+
+    rel_path: str
+    tree: ast.AST
+
+
+@dataclass(frozen=True, slots=True)
+class NamingSourceSnapshot:
+    """Immutable parsed ``src/lawvm`` population for one repository tree.
+
+    Scans share this object so each file is read and parsed once per
+    snapshot.  A mutated tree requires ``load_naming_source_snapshot``
+    again; do not reuse a snapshot across source edits.
+    """
+
+    repo_root: Path
+    modules: tuple[ParsedSourceModule, ...]
+
+
+def load_naming_source_snapshot(
+    repo_root: Path | None = None,
+) -> NamingSourceSnapshot:
+    """Enumerate, read, and parse the naming-scan population once."""
+
+    root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
+    modules: list[ParsedSourceModule] = []
+    for pyfile in _iter_src_files(root):
+        try:
+            text = pyfile.read_text(encoding="utf-8")
+            tree = ast.parse(text)
+        except (OSError, SyntaxError):
+            continue
+        modules.append(
+            ParsedSourceModule(rel_path=_rel_posix(pyfile, root), tree=tree)
+        )
+    return NamingSourceSnapshot(repo_root=root, modules=tuple(modules))
+
+
+def _resolve_naming_snapshot(
+    repo_root: Path | None,
+    snapshot: NamingSourceSnapshot | None,
+) -> NamingSourceSnapshot:
+    if snapshot is not None:
+        return snapshot
+    return load_naming_source_snapshot(repo_root)
+
+
 # ===========================================================================
 # Lint 1: ``certified``-family symbol ratchet
 # ===========================================================================
@@ -170,24 +220,23 @@ def _collect_identifiers(tree: ast.AST) -> set[str]:
     return names
 
 
-def scan_certified_symbols(repo_root: Path | None = None) -> dict[str, Any]:
+def scan_certified_symbols(
+    repo_root: Path | None = None,
+    *,
+    snapshot: NamingSourceSnapshot | None = None,
+) -> dict[str, Any]:
     """The set of distinct ``certif``-stem code identifiers across src/lawvm.
 
     Returns ``{"certified_symbols": sorted[str], "certified_symbol_count": int,
     "symbol_sites": {symbol: [file:line, ...]}}``. The monotone ratchet quantity
     is ``certified_symbols`` (a SET, so it may only shrink; a NEW member fails).
     """
-    root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
+    snap = _resolve_naming_snapshot(repo_root, snapshot)
     symbols: set[str] = set()
     sites: dict[str, list[str]] = {}
-    for pyfile in _iter_src_files(root):
-        try:
-            text = pyfile.read_text(encoding="utf-8")
-            tree = ast.parse(text)
-        except (OSError, SyntaxError):
-            continue
-        rel = _rel_posix(pyfile, root)
-        for node in ast.walk(tree):
+    for module in snap.modules:
+        rel = module.rel_path
+        for node in ast.walk(module.tree):
             name = None
             if isinstance(node, ast.Name):
                 name = node.id
@@ -280,22 +329,20 @@ def _bare_status_sites_in_module(
     return sites
 
 
-def scan_bare_status(repo_root: Path | None = None) -> dict[str, Any]:
+def scan_bare_status(
+    repo_root: Path | None = None,
+    *,
+    snapshot: NamingSourceSnapshot | None = None,
+) -> dict[str, Any]:
     """Bare-``status`` public-schema surface sites per file across src/lawvm.
 
     Returns ``{"bare_status_counts": {rel: count}, "total_bare_status": int,
     "sites": [...]}``. The monotone ratchet quantity is the per-file count.
     """
-    root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
+    snap = _resolve_naming_snapshot(repo_root, snapshot)
     sites: list[dict[str, Any]] = []
-    for pyfile in _iter_src_files(root):
-        try:
-            text = pyfile.read_text(encoding="utf-8")
-            tree = ast.parse(text)
-        except (OSError, SyntaxError):
-            continue
-        rel = _rel_posix(pyfile, root)
-        sites.extend(_bare_status_sites_in_module(tree, rel))
+    for module in snap.modules:
+        sites.extend(_bare_status_sites_in_module(module.tree, module.rel_path))
 
     counts: dict[str, int] = {}
     for site in sites:
@@ -361,22 +408,22 @@ def _bare_confidence_sites_in_module(
     return sites
 
 
-def scan_bare_confidence(repo_root: Path | None = None) -> dict[str, Any]:
+def scan_bare_confidence(
+    repo_root: Path | None = None,
+    *,
+    snapshot: NamingSourceSnapshot | None = None,
+) -> dict[str, Any]:
     """Bare-``confidence`` schema-field surface sites per file across src/lawvm.
 
     Returns ``{"bare_confidence_counts": {rel: count}, "total_bare_confidence":
     int, "sites": [...]}``. The monotone ratchet quantity is the per-file count.
     """
-    root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
+    snap = _resolve_naming_snapshot(repo_root, snapshot)
     sites: list[dict[str, Any]] = []
-    for pyfile in _iter_src_files(root):
-        try:
-            text = pyfile.read_text(encoding="utf-8")
-            tree = ast.parse(text)
-        except (OSError, SyntaxError):
-            continue
-        rel = _rel_posix(pyfile, root)
-        sites.extend(_bare_confidence_sites_in_module(tree, rel))
+    for module in snap.modules:
+        sites.extend(
+            _bare_confidence_sites_in_module(module.tree, module.rel_path)
+        )
 
     counts: dict[str, int] = {}
     for site in sites:
@@ -402,24 +449,23 @@ def scan_bare_confidence(repo_root: Path | None = None) -> dict[str, Any]:
 _PUBLIC_SCHEMA_ID = re.compile(r"^lawvm\.[a-z0-9_]+\.v[0-9]+$")
 
 
-def scan_public_schemas(repo_root: Path | None = None) -> dict[str, Any]:
+def scan_public_schemas(
+    repo_root: Path | None = None,
+    *,
+    snapshot: NamingSourceSnapshot | None = None,
+) -> dict[str, Any]:
     """The set of ``lawvm.<name>.vN`` public schema-id strings across src/lawvm.
 
     Returns ``{"public_schemas": sorted[str], "public_schema_count": int,
     "schema_sites": {id: [file:line, ...]}}``. The monotone ratchet quantity is
     ``public_schemas`` (a SET; a NEW id fails).
     """
-    root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
+    snap = _resolve_naming_snapshot(repo_root, snapshot)
     schemas: set[str] = set()
     sites: dict[str, list[str]] = {}
-    for pyfile in _iter_src_files(root):
-        try:
-            text = pyfile.read_text(encoding="utf-8")
-            tree = ast.parse(text)
-        except (OSError, SyntaxError):
-            continue
-        rel = _rel_posix(pyfile, root)
-        for node in ast.walk(tree):
+    for module in snap.modules:
+        rel = module.rel_path
+        for node in ast.walk(module.tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 if _PUBLIC_SCHEMA_ID.match(node.value):
                     schemas.add(node.value)
@@ -445,9 +491,10 @@ def ratchet_baseline_snapshot(repo_root: Path | None = None) -> dict[str, Any]:
     numbers, sites) is NOT persisted so the baseline is stable across cosmetic
     edits and only changes when a real quantity changes.
     """
-    certified = scan_certified_symbols(repo_root)
-    status = scan_bare_status(repo_root)
-    schemas = scan_public_schemas(repo_root)
+    snapshot = load_naming_source_snapshot(repo_root)
+    certified = scan_certified_symbols(snapshot=snapshot)
+    status = scan_bare_status(snapshot=snapshot)
+    schemas = scan_public_schemas(snapshot=snapshot)
     return {
         "_doc": (
             "Monotone naming-hygiene ratchet baseline (Gate 46a, Pro §14). Locks "
@@ -534,9 +581,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    certified = scan_certified_symbols()
-    status = scan_bare_status()
-    schemas = scan_public_schemas()
+    snapshot = load_naming_source_snapshot()
+    certified = scan_certified_symbols(snapshot=snapshot)
+    status = scan_bare_status(snapshot=snapshot)
+    schemas = scan_public_schemas(snapshot=snapshot)
     if args.format == "summary":
         text_lines = [
             f"certified-family symbols: {certified['certified_symbol_count']}",

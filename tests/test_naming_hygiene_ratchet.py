@@ -55,6 +55,13 @@ def _load_inventory_module() -> Any:
 _INV = _load_inventory_module()
 
 
+@pytest.fixture(scope="module")
+def naming_snapshot() -> Any:
+    """One parsed src/lawvm snapshot shared by live-tree ratchet tests."""
+
+    return _INV.load_naming_source_snapshot(_REPO_ROOT)
+
+
 def _load_baseline() -> dict[str, Any]:
     path = _REPO_ROOT / _INV.RATCHET_BASELINE_PATH
     assert path.exists(), (
@@ -167,11 +174,13 @@ class TestNamingRatchetException:
             f"{exception.evidence_artifact}"
         )
 
-    def test_record_matches_exact_live_growth(self) -> None:
+    def test_record_matches_exact_live_growth(self, naming_snapshot: Any) -> None:
         baseline = _load_baseline()
         exception = _load_reviewed_exception()
         baseline_status: dict[str, int] = baseline["bare_status_counts"]
-        current_status = _INV.scan_bare_status(_REPO_ROOT)["bare_status_counts"]
+        current_status = _INV.scan_bare_status(snapshot=naming_snapshot)[
+            "bare_status_counts"
+        ]
         observed_deltas = {
             rel: count - baseline_status.get(rel, 0)
             for rel, count in current_status.items()
@@ -185,7 +194,7 @@ class TestNamingRatchetException:
 
         baseline_schemas = set(baseline["public_schemas"])
         current_schemas = set(
-            _INV.scan_public_schemas(_REPO_ROOT)["public_schemas"]
+            _INV.scan_public_schemas(snapshot=naming_snapshot)["public_schemas"]
         )
         assert current_schemas - baseline_schemas == set(exception.public_schema_ids)
 
@@ -196,9 +205,9 @@ class TestNamingRatchetException:
 
 
 class TestCertifiedSymbolRatchet:
-    def test_no_new_certified_symbol(self) -> None:
+    def test_no_new_certified_symbol(self, naming_snapshot: Any) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_certified_symbols(_REPO_ROOT)
+        state = _INV.scan_certified_symbols(snapshot=naming_snapshot)
         allowed = set(baseline["certified_symbols"])
         current = set(state["certified_symbols"])
         new_symbols = sorted(current - allowed)
@@ -224,9 +233,9 @@ class TestCertifiedSymbolRatchet:
                 "See notes/ARCHITECTURE_LEAK_LEDGER.md (Pro §14)."
             )
 
-    def test_certified_set_only_shrinks(self) -> None:
+    def test_certified_set_only_shrinks(self, naming_snapshot: Any) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_certified_symbols(_REPO_ROOT)
+        state = _INV.scan_certified_symbols(snapshot=naming_snapshot)
         allowed = set(baseline["certified_symbols"])
         current = set(state["certified_symbols"])
         removed = sorted(allowed - current)
@@ -255,10 +264,10 @@ class TestCertifiedSymbolRatchet:
 
 
 class TestBareStatusRatchet:
-    def test_no_new_bare_status_surface(self) -> None:
+    def test_no_new_bare_status_surface(self, naming_snapshot: Any) -> None:
         baseline = _load_baseline()
         exception = _load_reviewed_exception()
-        state = _INV.scan_bare_status(_REPO_ROOT)
+        state = _INV.scan_bare_status(snapshot=naming_snapshot)
         baseline_counts: dict[str, int] = baseline["bare_status_counts"]
         current_counts: dict[str, int] = state["bare_status_counts"]
         exception_counts = _exception_delta_map(exception)
@@ -298,9 +307,9 @@ class TestBareStatusRatchet:
                 "notes/ARCHITECTURE_LEAK_LEDGER.md (Pro §14)."
             )
 
-    def test_bare_status_ratchet_only_tightens(self) -> None:
+    def test_bare_status_ratchet_only_tightens(self, naming_snapshot: Any) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_bare_status(_REPO_ROOT)
+        state = _INV.scan_bare_status(snapshot=naming_snapshot)
         baseline_counts: dict[str, int] = baseline["bare_status_counts"]
         current_counts: dict[str, int] = state["bare_status_counts"]
 
@@ -322,10 +331,12 @@ class TestBareStatusRatchet:
                 "--update-baseline"
             )
 
-    def test_bare_status_total_matches_baseline_invariant(self) -> None:
+    def test_bare_status_total_matches_baseline_invariant(
+        self, naming_snapshot: Any
+    ) -> None:
         baseline = _load_baseline()
         exception = _load_reviewed_exception()
-        state = _INV.scan_bare_status(_REPO_ROOT)
+        state = _INV.scan_bare_status(snapshot=naming_snapshot)
         assert baseline["total_bare_status"] == sum(
             baseline["bare_status_counts"].values()
         ), "Baseline total_bare_status is inconsistent with its per-file counts."
@@ -343,10 +354,10 @@ class TestBareStatusRatchet:
 
 
 class TestPublicSchemaRatchet:
-    def test_no_new_public_schema(self) -> None:
+    def test_no_new_public_schema(self, naming_snapshot: Any) -> None:
         baseline = _load_baseline()
         exception = _load_reviewed_exception()
-        state = _INV.scan_public_schemas(_REPO_ROOT)
+        state = _INV.scan_public_schemas(snapshot=naming_snapshot)
         allowed = set(baseline["public_schemas"])
         allowed.update(exception.public_schema_ids)
         current = set(state["public_schemas"])
@@ -499,22 +510,60 @@ class TestNamingHygieneGuardLiveness:
 
 
 class TestLiveTreeMatchesBaseline:
-    def test_certified_no_new_vs_baseline(self) -> None:
+    def test_certified_no_new_vs_baseline(self, naming_snapshot: Any) -> None:
         baseline = _load_baseline()
-        current = set(_INV.scan_certified_symbols(_REPO_ROOT)["certified_symbols"])
+        current = set(
+            _INV.scan_certified_symbols(snapshot=naming_snapshot)["certified_symbols"]
+        )
         assert not (current - set(baseline["certified_symbols"]))
 
-    def test_bare_status_no_new_vs_baseline(self) -> None:
+    def test_bare_status_no_new_vs_baseline(self, naming_snapshot: Any) -> None:
         baseline = _load_baseline()
         exception = _load_reviewed_exception()
-        state = _INV.scan_bare_status(_REPO_ROOT)
+        state = _INV.scan_bare_status(snapshot=naming_snapshot)
         exception_counts = _exception_delta_map(exception)
         for rel, count in state["bare_status_counts"].items():
             assert count <= baseline["bare_status_counts"].get(rel, 0) + exception_counts.get(rel, 0), rel
 
-    def test_public_schemas_no_new_vs_baseline(self) -> None:
+    def test_public_schemas_no_new_vs_baseline(self, naming_snapshot: Any) -> None:
         baseline = _load_baseline()
         exception = _load_reviewed_exception()
-        current = set(_INV.scan_public_schemas(_REPO_ROOT)["public_schemas"])
+        current = set(
+            _INV.scan_public_schemas(snapshot=naming_snapshot)["public_schemas"]
+        )
         allowed = set(baseline["public_schemas"]) | set(exception.public_schema_ids)
         assert not (current - allowed)
+
+
+class TestNamingSourceSnapshotReuse:
+    def test_shared_snapshot_matches_fresh_scans(self, tmp_path: Path) -> None:
+        src = tmp_path / "src" / "lawvm"
+        src.mkdir(parents=True)
+        (src / "mod.py").write_text(
+            'NAME = "certified_tree"\nstatus: int = 0\nSCHEMA = "lawvm.demo.v1"\n',
+            encoding="utf-8",
+        )
+        snapshot = _INV.load_naming_source_snapshot(tmp_path)
+        assert _INV.scan_certified_symbols(tmp_path, snapshot=snapshot) == (
+            _INV.scan_certified_symbols(tmp_path)
+        )
+        assert _INV.scan_bare_status(tmp_path, snapshot=snapshot) == (
+            _INV.scan_bare_status(tmp_path)
+        )
+        assert _INV.scan_public_schemas(tmp_path, snapshot=snapshot) == (
+            _INV.scan_public_schemas(tmp_path)
+        )
+
+    def test_snapshot_does_not_see_later_source_edits(self, tmp_path: Path) -> None:
+        src = tmp_path / "src" / "lawvm"
+        src.mkdir(parents=True)
+        target = src / "mod.py"
+        target.write_text("x = 1\n", encoding="utf-8")
+        snapshot = _INV.load_naming_source_snapshot(tmp_path)
+        before = _INV.scan_certified_symbols(snapshot=snapshot)
+        target.write_text("certified_later = 1\n", encoding="utf-8")
+        stale = _INV.scan_certified_symbols(snapshot=snapshot)
+        fresh = _INV.scan_certified_symbols(tmp_path)
+        assert stale == before
+        assert "certified_later" in fresh["certified_symbols"]
+        assert "certified_later" not in stale["certified_symbols"]
