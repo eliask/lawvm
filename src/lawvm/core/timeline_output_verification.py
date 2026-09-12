@@ -6722,12 +6722,21 @@ def _reconstruct_frozen_target_path(
     return resolved
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _CommittedContributionCandidate:
+    occurrence_root: str
+    producer_root: str
+    expected_version: Mapping[str, Primitive]
+    terminal_root: str
+
+
 def _reconstruct_committed_contribution_candidate(
     terminal: dict[str, Primitive],
     *,
     path: str,
     code: TimelineOutputVerificationDisagreementCode,
-) -> tuple[str, str, dict[str, Primitive], str]:
+) -> _CommittedContributionCandidate:
     """Reconstruct CORE-2/3/4 and the committed terminal root from one listing."""
 
     profile_id = _text(terminal["profile_id"], path=f"{path}.profile_id", code=code)
@@ -6977,11 +6986,11 @@ def _reconstruct_committed_contribution_candidate(
             "candidate_facts_root": candidate_facts_root,
         }
     )
-    return (
-        expected_occurrence_root,
-        producer_root,
-        expected_version,
-        terminal_root,
+    return _CommittedContributionCandidate(
+        occurrence_root=expected_occurrence_root,
+        producer_root=producer_root,
+        expected_version=expected_version,
+        terminal_root=terminal_root,
     )
 
 
@@ -7448,11 +7457,15 @@ def _contribution_zero_output_receipt_relations(
             fields=_COMMITTED_TERMINAL_FROZEN_FIELDS,
             code=code,
         )
-        occurrence_root, producer_root, expected_version, terminal_root = _reconstruct_committed_contribution_candidate(
+        candidate = _reconstruct_committed_contribution_candidate(
             terminal,
             path=terminal_path,
             code=code,
         )
+        occurrence_root = candidate.occurrence_root
+        producer_root = candidate.producer_root
+        expected_version = candidate.expected_version
+        terminal_root = candidate.terminal_root
         terminal_profile_id = _text(
             terminal["profile_id"],
             path=f"{terminal_path}.profile_id",
