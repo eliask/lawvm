@@ -24,7 +24,10 @@ from lawvm.core.timeline_output_verification import TimelineOutputVerificationAg
 from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
 from tests.test_timeline_history_input_account import (
     _AFFECTED,
+    _account,
     _positive_account,
+    _tampered,
+    _unresolved,
     _zero_output_account,
 )
 
@@ -58,12 +61,19 @@ def test_core1_disagreement_refuses_before_contribution_producers() -> None:
             [],
             checked_transition_history_input=object(),  # ty: ignore[invalid-argument-type]
         )
+    account = _tampered(_positive_account(), "committed_version_terminal_count", 99)
+    with pytest.raises(ValueError, match="CORE-1 agreement before contribution producers"):
+        compile_timelines_ex(
+            _statute(statute_id=_AFFECTED),
+            [],
+            checked_transition_history_input=account,
+        )
 
 
 def test_core1_account_lands_through_accepted_w1() -> None:
     account = _positive_account()
     result = compile_timelines_ex(
-        _statute(),
+        _statute(statute_id=_AFFECTED),
         [],
         checked_transition_history_input=account,
     )
@@ -147,6 +157,44 @@ def test_influence_work_mismatch_refuses() -> None:
             base=_statute(statute_id="2000/1"),
             version_index_account=compiled.version_index_account,
             required_effect_influence_account=compiled.required_effect_influence_account,
+        )
+
+
+def test_mismatched_work_compile_refuses_before_landing() -> None:
+    with pytest.raises(ValueError, match="different affected works"):
+        compile_timelines_ex(
+            _statute(),
+            [],
+            checked_transition_history_input=_positive_account(),
+        )
+
+
+def test_influence_only_account_reaches_pit1_without_committed_landing() -> None:
+    account = _account((_unresolved(),), ())
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=account,
+    )
+    assert compiled.complete_history_input_account.contribution_count == 0
+    assert compiled.required_effect_influence_account is account.influence_account
+    assert compiled.required_effect_influence_account.influence_count > 0
+    pit = materialize_compiled_pit_ex(
+        compiled,
+        "2026-01-26",
+        base=_statute(statute_id=_AFFECTED),
+    )
+    assert pit.materialization_status == "degraded_timeline_issues"
+    assert any(issue.kind == "required_effect_influence_active" for issue in pit.issues)
+
+
+def test_compiled_pit_join_refuses_mismatched_base() -> None:
+    compiled = compile_timelines_ex(_statute(), [])
+    with pytest.raises(ValueError, match="different works"):
+        materialize_compiled_pit_ex(
+            compiled,
+            "2026-01-26",
+            base=_statute(statute_id=_AFFECTED),
         )
 
 

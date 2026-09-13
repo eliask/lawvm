@@ -5065,13 +5065,20 @@ def _apply_checked_contribution_history(
     account: TimelineCheckedTransitionHistoryInputAccount,
     producers: tuple[CommittedContributionVersionProducer, ...],
 ) -> None:
-    """Private W2D compile custody: W1-4 then W1-1/W1-2 for CORE-1-agreed input.
+    """Land CORE-1-agreed committed terminals onto the compile map.
 
     Default compile never calls this. Declaration already fixed the producer
     denominator; this only accounts zero-output rows and lands each committed
-    terminal through the existing workspace writer.
+    terminal through the existing workspace writer. An influence-only
+    account (no committed terminals) is a no-op here: influence still
+    attaches on the compile result.
     """
 
+    if not any(
+        type(terminal) is TimelineCommittedVersionInput
+        for terminal in (*account.member_terminals, *account.account_residual_terminals)
+    ):
+        return
     map_workspace.declare_contribution_zero_output_terminals(account)
     producer_by_occurrence = {
         producer.contribution_occurrence_root: producer for producer in producers
@@ -5219,6 +5226,16 @@ def materialize_compiled_pit_ex(
         raise TypeError(
             "materialize_compiled_pit_ex requires an exact TimelineCompilationResult"
         )
+    if compiled.input_account is None:
+        raise ValueError("materialize_compiled_pit_ex requires a compile input account")
+    compile_work = compiled.input_account.base_statute_id
+    if base is not None and compile_work != base.statute_id:
+        raise ValueError("compile result and materialization base name different works")
+    influence = compiled.required_effect_influence_account
+    if influence is not None and influence.affected_work_id != compile_work:
+        raise ValueError(
+            "influence account and compile result name different affected works"
+        )
     return materialize_pit_ex(
         compiled.timelines if timelines is None else timelines,
         as_of,
@@ -5347,6 +5364,11 @@ def compile_timelines_ex(
             raise ValueError(
                 "compile_timelines_ex requires CORE-1 agreement before "
                 f"contribution producers: {core1.code.value} at {core1.path}"
+            )
+        if checked_transition_history_input.affected_work_id != base.statute_id:
+            raise ValueError(
+                "checked_transition_history_input and compile base name "
+                "different affected works"
             )
         contribution_producers = tuple(
             item.producer

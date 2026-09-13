@@ -3007,12 +3007,12 @@ class MigrationVersionProducer:
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CommittedContributionVersionProducer:
-    """Declared-but-empty committed-contribution arm of the closed producer sum.
+    """Committed-contribution arm of the closed producer sum.
 
     Structurally present so the producer sum is closed. Default compile still
-    declares this partition empty. The private non-serving W2D compile path
-    may declare a nonempty population after CORE-1 agreement; declaration
-    authorizes nothing. It deliberately does not carry a
+    declares this partition empty. A CORE-1-agreed private opt-in may
+    declare a nonempty population; declaration authorizes nothing.
+    It deliberately does not carry a
     :class:`TimelineInputOccurrenceRef` because the executable input-population
     enum would make a committed contribution look executable. The producer
     root grants no replay authority.
@@ -3055,9 +3055,9 @@ class TimelineDeclaredProducerPopulation:
     map mutation. The migration partition is structurally present and must be
     exactly empty in the current profile: it has no callable writer path and
     no replay authority until its later family gate. The committed-contribution
-    partition may be nonempty for the private W2D landing path; declaring a
-    producer authorizes nothing and only fixes the accounting denominator a
-    write must already belong to.
+    partition may be nonempty for the private checked-history landing path;
+    declaring a producer authorizes nothing and only fixes the accounting
+    denominator a write must already belong to.
     """
 
     base: tuple[BaseVersionProducer, ...]
