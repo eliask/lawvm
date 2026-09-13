@@ -19,7 +19,10 @@ from lawvm.core.timeline import (
     materialize_pit_ex,
 )
 from lawvm.core.timeline_output_verification import TimelineOutputVerificationAgreement
-from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
+from lawvm.core.timeline_results import (
+    TimelineCompilationResult,
+    TimelineCompleteHistoryInputAccount,
+)
 from tests.test_timeline_history_input_account import (
     _AFFECTED,
     _account,
@@ -38,16 +41,27 @@ def _statute(*, statute_id: str = "test/compile-checked-history") -> IRStatute:
     )
 
 
+def _complete_history(
+    result: TimelineCompilationResult,
+) -> TimelineCompleteHistoryInputAccount:
+    history = result.complete_history_input_account
+    assert history is not None
+    return history
+
+
 def test_default_compile_still_uses_empty_contribution_policy() -> None:
     result = compile_timelines_ex(_statute(), [])
+    history = _complete_history(result)
+    input_account = result.input_account
+    assert input_account is not None
     assert (
-        result.complete_history_input_account.contribution_policy.policy_id
+        history.contribution_policy.policy_id
         == TimelineCompleteHistoryInputAccount.from_legacy(
-            result.input_account,
-            ordered_temporal_event_root=result.complete_history_input_account.ordered_temporal_event_root,
+            input_account,
+            ordered_temporal_event_root=history.ordered_temporal_event_root,
         ).contribution_policy.policy_id
     )
-    assert result.complete_history_input_account.contribution_count == 0
+    assert history.contribution_count == 0
     assert result.required_effect_influence_account is None
     assert type(result.output_verification_agreement) is TimelineOutputVerificationAgreement
 
@@ -75,8 +89,9 @@ def test_core1_account_lands_through_accepted_w1() -> None:
         [],
         checked_transition_history_input=account,
     )
-    assert result.complete_history_input_account.contribution_count == 1
-    assert result.complete_history_input_account.contribution_occurrence_roots == account.contribution_occurrence_roots
+    history = _complete_history(result)
+    assert history.contribution_count == 1
+    assert history.contribution_occurrence_roots == account.contribution_occurrence_roots
     assert type(result.output_verification_agreement) is TimelineOutputVerificationAgreement
     assert result.required_effect_influence_account is account.influence_account
 
@@ -174,9 +189,12 @@ def test_influence_only_account_reaches_pit1_without_committed_landing() -> None
         [],
         checked_transition_history_input=account,
     )
-    assert compiled.complete_history_input_account.contribution_count == 0
-    assert compiled.required_effect_influence_account is account.influence_account
-    assert compiled.required_effect_influence_account.influence_count > 0
+    history = _complete_history(compiled)
+    influence = compiled.required_effect_influence_account
+    assert history.contribution_count == 0
+    assert influence is account.influence_account
+    assert influence is not None
+    assert influence.influence_count > 0
     pit = materialize_compiled_pit_ex(
         compiled,
         "2026-01-26",
