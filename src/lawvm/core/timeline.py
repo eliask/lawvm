@@ -132,6 +132,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionIndexDisposition,
     TimelineVersionSeedDisposition,
     TimelineDeclaredProducerPopulation,
+    CommittedContributionVersionProducer,
     TimelineProducedVersionOutputRole,
     TimelineMapWorkspace,
     _iter_timeline_base_seed_nodes,
@@ -172,7 +173,10 @@ from lawvm.core.timeline_results import (
     TimelineCompilationResult,
     TimelineCompilationInputAccount,
     TimelineCompilationInputResidual,
+    TimelineCheckedTransitionHistoryInputAccount,
     TimelineCompleteHistoryInputAccount,
+    TimelineCompleteHistoryInputAgreement,
+    TimelineCommittedVersionInput,
     TimelineIssue,
     TimelineIssueKind,
     TimelinePreExecutionObservation,
@@ -180,6 +184,12 @@ from lawvm.core.timeline_results import (
     TombstoneRecord,
     _absence_operation_population_root,
     _timeline_complete_history_input_account_from_legacy,
+    check_timeline_complete_history_input_account,
+    derive_committed_contribution_candidate,
+    derive_committed_contribution_primary_output,
+    derive_committed_contribution_version_producer,
+    derive_committed_contribution_version_producers,
+    derive_committed_contribution_write_origin,
     absence_write_bindings_from_timelines,
     materialization_result_to_stage_account,
     require_materialized_statute,
@@ -1184,6 +1194,12 @@ def compile_timelines(
     ) = None,
     complete_history_input_root: str = "",
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None,
+    committed_contribution_producers: tuple[
+        CommittedContributionVersionProducer, ...
+    ] = (),
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
     label_normalization_policy_id: str | None = None,
     *,
     standalone_event_planning_out: (
@@ -2641,9 +2657,9 @@ def compile_timelines(
             )
         )
     # The complete five-partition producer denominator is fixed here, before
-    # the first timeline write. The migration and committed-contribution
-    # partitions are structurally declared and exactly empty: they have no
-    # writer path in this profile.
+    # the first timeline write. Migration stays empty. Committed-contribution
+    # is empty on the default compile route and nonempty only when
+    # compile_timelines_ex received a CORE-1-agreed Core-neutral account.
     map_workspace.declare_producer_population(
         TimelineDeclaredProducerPopulation(
             base=(
@@ -2653,7 +2669,7 @@ def compile_timelines(
             operation=tuple(declared_operation_producers),
             temporal_event=tuple(declared_event_producers),
             migration=(),
-            committed_contribution=(),
+            committed_contribution=committed_contribution_producers,
         )
     )
     for planned_address, planned_version, planned_producer in base_seed_plan:
@@ -2667,6 +2683,12 @@ def compile_timelines(
         version=title_version,
         producer=title_producer,
     )
+    if checked_transition_history_input is not None:
+        _apply_checked_contribution_history(
+            map_workspace,
+            checked_transition_history_input,
+            committed_contribution_producers,
+        )
     has_executable_temporal_events = bool(
         temporal_selection_account.unique_events
     )
@@ -5033,6 +5055,49 @@ def evaluate_compile_phase_order(
     )
 
 
+def _apply_checked_contribution_history(
+    map_workspace: TimelineMapWorkspace,
+    account: TimelineCheckedTransitionHistoryInputAccount,
+    producers: tuple[CommittedContributionVersionProducer, ...],
+) -> None:
+    """Private W2D compile custody: W1-4 then W1-1/W1-2 for CORE-1-agreed input.
+
+    Default compile never calls this. Declaration already fixed the producer
+    denominator; this only accounts zero-output rows and lands each committed
+    terminal through the existing workspace writer.
+    """
+
+    map_workspace.declare_contribution_zero_output_terminals(account)
+    producer_by_occurrence = {
+        producer.contribution_occurrence_root: producer for producer in producers
+    }
+    for terminal in (*account.member_terminals, *account.account_residual_terminals):
+        if type(terminal) is not TimelineCommittedVersionInput:
+            continue
+        producer = producer_by_occurrence[terminal.contribution_occurrence_root]
+        producer_derivation = derive_committed_contribution_version_producer(terminal)
+        if producer_derivation.producer.producer_root != producer.producer_root:
+            raise ValueError("committed contribution producer does not rederive")
+        origin_derivation = derive_committed_contribution_write_origin(
+            terminal, producer_derivation
+        )
+        candidate_derivation = derive_committed_contribution_candidate(
+            terminal, producer_derivation, origin_derivation
+        )
+        address = LegalAddress(path=terminal.resolved_target_path)
+        qualified = derive_committed_contribution_primary_output(
+            producer=producer,
+            candidate_derivation=candidate_derivation,
+            address=address,
+        )
+        map_workspace.land_committed_contribution_primary(
+            qualified_output=qualified,
+            address=address,
+            version=candidate_derivation.candidate,
+            producer=producer,
+        )
+
+
 def compile_timelines_ex(
     base: IRStatute,
     ops: list[LegalOperation],
@@ -5053,6 +5118,9 @@ def compile_timelines_ex(
     label_normalization_policy_id: str | None = None,
     complete_history_input_account_out: (
         list[TimelineCompleteHistoryInputAccount] | None
+    ) = None,
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
     ) = None,
     *,
     _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
@@ -5103,8 +5171,10 @@ def compile_timelines_ex(
     frozen output are built unconditionally on every call, independent of
     ``include_plan`` and of whether any observation sink is supplied. They are
     attached to the returned ``TimelineCompilationResult``.
-    The current policy supplies no nonempty contribution population and is not
-    caller-selectable.
+    The default compile still supplies the proved-empty contribution
+    population. A CORE-1-agreed ``checked_transition_history_input`` is the
+    private non-serving opt-in that declares contribution producers and lands
+    through accepted W1. Omitting it keeps the maintained empty route.
     ``complete_history_input_account_out`` is an additional optional
     observation sink; requesting or omitting it does not decide whether the
     owner exists, and callers that do not request it see byte-identical
@@ -5122,7 +5192,47 @@ def compile_timelines_ex(
         authorizations=tuple(authorizations),
         migration_events=tuple(migration_events),
     )
-    complete_history_input_account = _complete_history_builder(
+    contribution_producers: tuple[CommittedContributionVersionProducer, ...] = ()
+    complete_history_builder = _complete_history_builder
+    if checked_transition_history_input is not None:
+        if (
+            type(checked_transition_history_input)
+            is not TimelineCheckedTransitionHistoryInputAccount
+        ):
+            raise TypeError(
+                "checked_transition_history_input must be an exact "
+                "TimelineCheckedTransitionHistoryInputAccount"
+            )
+        core1 = check_timeline_complete_history_input_account(
+            checked_transition_history_input
+        )
+        if type(core1) is not TimelineCompleteHistoryInputAgreement:
+            raise ValueError(
+                "compile_timelines_ex requires CORE-1 agreement before "
+                f"contribution producers: {core1.code.value} at {core1.path}"
+            )
+        contribution_producers = tuple(
+            item.producer
+            for item in derive_committed_contribution_version_producers(
+                checked_transition_history_input
+            )
+        )
+        contribution_roots = (
+            checked_transition_history_input.contribution_occurrence_roots
+        )
+
+        def complete_history_builder(
+            legacy: TimelineCompilationInputAccount,
+            *,
+            ordered_temporal_event_root: str,
+        ) -> TimelineCompleteHistoryInputAccount:
+            return TimelineCompleteHistoryInputAccount.from_legacy_with_checked_contribution_population(
+                legacy,
+                ordered_temporal_event_root=ordered_temporal_event_root,
+                contribution_occurrence_roots=contribution_roots,
+            )
+
+    complete_history_input_account = complete_history_builder(
         input_account,
         ordered_temporal_event_root=_ordered_event_root(tuple(temporal_events)),
     )
@@ -5164,7 +5274,10 @@ def compile_timelines_ex(
             complete_history_input_account
         ),
         complete_history_input_account=complete_history_input_account,
+        committed_contribution_producers=contribution_producers,
+        checked_transition_history_input=checked_transition_history_input,
         label_normalization_policy_id=label_normalization_policy_id,
+        _complete_history_builder=complete_history_builder,
     )
     timeline_plan: TimelineCompilationPlan | None = plan_out[0] if plan_out else None
     if len(compile_context_root_out) != 1 or len(accepted_operations_out) != 1:

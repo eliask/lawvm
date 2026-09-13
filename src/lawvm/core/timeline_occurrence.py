@@ -3009,12 +3009,13 @@ class MigrationVersionProducer:
 class CommittedContributionVersionProducer:
     """Declared-but-empty committed-contribution arm of the closed producer sum.
 
-    Structurally present so the producer sum is closed; the current profile
-    requires its declared population to be exactly empty. It deliberately does
-    not carry a :class:`TimelineInputOccurrenceRef` because the executable
-    input-population enum would make a committed contribution look executable.
-    No workspace writer path accepts it; populating it belongs to the later
-    contribution family gate. The producer root grants no replay authority.
+    Structurally present so the producer sum is closed. Default compile still
+    declares this partition empty. The private non-serving W2D compile path
+    may declare a nonempty population after CORE-1 agreement; declaration
+    authorizes nothing. It deliberately does not carry a
+    :class:`TimelineInputOccurrenceRef` because the executable input-population
+    enum would make a committed contribution look executable. The producer
+    root grants no replay authority.
     """
 
     contribution_occurrence_root: str
