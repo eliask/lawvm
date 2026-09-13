@@ -1796,6 +1796,7 @@ def test_parallel_shard_batch_refills_a_slot_before_the_wave_finishes(
     popen_times: dict[str, float] = {}
     communicate_done: dict[str, float] = {}
     communicate_started = threading.Barrier(2, timeout=2.0)
+    eu_started = threading.Event()
 
     class _FakeProcess:
         def __init__(self, command: list[str]) -> None:
@@ -1807,12 +1808,11 @@ def test_parallel_shard_batch_refills_a_slot_before_the_wave_finishes(
             shard = self.command[-1]
             if shard in {"norway", "sweden_fetch"}:
                 communicate_started.wait()
-            if shard == "sweden_fetch":
-                time.sleep(0.05)
-            elif shard == "norway":
-                time.sleep(0.25)
-            else:
-                time.sleep(0.01)
+            if shard == "norway":
+                # Slow remaining slot: refill must start ``eu`` before this
+                # returns. An Event, not a sleep, so constrained cores cannot
+                # reorder the assertion.
+                assert eu_started.wait(timeout=2.0)
             communicate_done[shard] = time.perf_counter()
             return (f"output:{shard}\n", None)
 
@@ -1823,6 +1823,8 @@ def test_parallel_shard_batch_refills_a_slot_before_the_wave_finishes(
         shard = command[-1]
         commands.append(shard)
         popen_times[shard] = time.perf_counter()
+        if shard == "eu":
+            eu_started.set()
         return _FakeProcess(command)
 
     monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
@@ -1860,7 +1862,9 @@ def test_parallel_shard_batch_refills_a_slot_before_the_wave_finishes(
         json.loads(line)
         for line in timing_path.read_text(encoding="utf-8").splitlines()
     ]
-    assert [record["shard"] for record in records] == ["sweden_fetch", "eu", "norway"]
+    # Completion-log order of ``eu`` vs ``norway`` is not the refill
+    # property; both finish after ``eu`` is started.
+    assert records[0]["shard"] == "sweden_fetch"
     assert {record["shard"] for record in records} == {"norway", "sweden_fetch", "eu"}
     assert all(record["status"] == "passed" for record in records)
 
