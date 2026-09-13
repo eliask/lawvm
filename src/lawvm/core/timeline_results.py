@@ -19,8 +19,9 @@ output role, output subject, ``OutputKey``, workspace handle, final
 coordinate, or receipt; those relations wait for their own owners.  Every
 count, identity, and root below is derived (``init=False``); a caller
 supplies no count, root, completeness boolean, policy, or authority bit.
-Nothing in this region is reached by ``compile_timelines_ex`` or any
-workspace writer: it is non-serving and mints no replay authority.
+The private compile opt-in may carry the influence account into
+``compile_timelines_ex`` / ``materialize_pit_ex`` for PIT-1 classification.
+That path is still non-serving and mints no replay authority.
 """
 
 import datetime
@@ -2121,6 +2122,10 @@ TimelineIssueKind = Literal[
     "selected_absence_migration_evidence_missing",
     "selected_absence_non_repeal_origin",
     "selected_absence_replay_origin_target_mismatch",
+    # PIT-1: query-local classification of compile-produced required-effect
+    # influence. Never changes selected history; degrades the PIT result.
+    "required_effect_influence_active",
+    "required_effect_influence_missing_base",
 ]
 
 
@@ -3938,6 +3943,11 @@ class TimelineCompilationResult:
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
     frozen_output_product: TimelineFrozenOutputProduct | None = None
     output_verification_agreement: TimelineOutputVerificationAgreement | None = None
+    # Compile-produced required-effect influence for later PIT-1. None on the
+    # default empty-contribution compile. Omitted from the durable artifact.
+    required_effect_influence_account: (
+        "TimelineRequiredEffectInfluenceAccount | None"
+    ) = None
 
     def __post_init__(
         self,
@@ -4095,6 +4105,17 @@ class TimelineCompilationResult:
                 raise ValueError(
                     "TimelineCompilationResult verifier agreement must join all "
                     "three frozen output roots"
+                )
+        if self.required_effect_influence_account is not None:
+            from lawvm.core.timeline_results import (  # noqa: PLC0415
+                TimelineRequiredEffectInfluenceAccount as _InfluenceAccount,
+            )
+
+            if type(self.required_effect_influence_account) is not _InfluenceAccount:
+                raise TypeError(
+                    "TimelineCompilationResult.required_effect_influence_account "
+                    "must contain an exact TimelineRequiredEffectInfluenceAccount "
+                    "or None"
                 )
 
     def to_wire_artifact(

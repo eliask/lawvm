@@ -190,6 +190,11 @@ from lawvm.core.timeline_results import (
     derive_committed_contribution_version_producer,
     derive_committed_contribution_version_producers,
     derive_committed_contribution_write_origin,
+    TimelineInfluenceActivation,
+    TimelineInfluenceQuery,
+    TimelineInfluenceQueryType,
+    TimelineRequiredEffectInfluenceAccount,
+    classify_timeline_required_effect_influence_account,
     absence_write_bindings_from_timelines,
     materialization_result_to_stage_account,
     require_materialized_statute,
@@ -5098,6 +5103,96 @@ def _apply_checked_contribution_history(
         )
 
 
+def _apply_pit1_influence_classification(
+    *,
+    issues: list[TimelineIssue],
+    statute: IRStatute,
+    materialization_status: MaterializationStatus,
+    as_of: str,
+    query_type: Literal["governing", "in_force"],
+    base: IRStatute | None,
+    account: TimelineRequiredEffectInfluenceAccount | None,
+) -> tuple[IRStatute, MaterializationStatus]:
+    """Query-local PIT-1. Never mutates selected history."""
+
+    if account is None:
+        return statute, materialization_status
+    if type(account) is not TimelineRequiredEffectInfluenceAccount:
+        raise TypeError(
+            "required_effect_influence_account must be an exact "
+            "TimelineRequiredEffectInfluenceAccount"
+        )
+    if base is None:
+        if account.influence_count:
+            _record_timeline_issue(
+                issues,
+                kind="required_effect_influence_missing_base",
+                message=(
+                    "materialize_pit_ex: nonempty required-effect influence "
+                    "cannot be classified without a materialization base"
+                ),
+                emit_warnings=False,
+            )
+            materialization_status = "degraded_timeline_issues"
+            metadata = dict(statute.metadata)
+            metadata["materialization_status"] = materialization_status
+            metadata["timeline_issue_rule_ids"] = tuple(
+                issue.rule_id for issue in issues if issue.blocking
+            )
+            statute = IRStatute(
+                statute_id=statute.statute_id,
+                title=statute.title,
+                body=statute.body,
+                supplements=statute.supplements,
+                metadata=metadata,
+            )
+        return statute, materialization_status
+    if account.affected_work_id != base.statute_id:
+        raise ValueError(
+            "influence account and materialization base name different affected works"
+        )
+    query = TimelineInfluenceQuery(
+        affected_work_id=base.statute_id,
+        instant=as_of,
+        query_type=(
+            TimelineInfluenceQueryType.GOVERNING
+            if query_type == "governing"
+            else TimelineInfluenceQueryType.IN_FORCE
+        ),
+        requested_path=None,
+    )
+    classification = classify_timeline_required_effect_influence_account(
+        account=account,
+        query=query,
+    )
+    if classification.activation is TimelineInfluenceActivation.ACTIVE:
+        _record_timeline_issue(
+            issues,
+            kind="required_effect_influence_active",
+            message=(
+                "materialize_pit_ex: PIT-1 classified compile-produced "
+                "required-effect influence as active for this query; "
+                "selected history is unchanged"
+            ),
+            source_statute=base.statute_id,
+            emit_warnings=False,
+        )
+        materialization_status = "degraded_timeline_issues"
+        metadata = dict(statute.metadata)
+        metadata["materialization_status"] = materialization_status
+        metadata["timeline_issue_rule_ids"] = tuple(
+            issue.rule_id for issue in issues if issue.blocking
+        )
+        statute = IRStatute(
+            statute_id=statute.statute_id,
+            title=statute.title,
+            body=statute.body,
+            supplements=statute.supplements,
+            metadata=metadata,
+        )
+    return statute, materialization_status
+
+
 def compile_timelines_ex(
     base: IRStatute,
     ops: list[LegalOperation],
@@ -5409,6 +5504,11 @@ def compile_timelines_ex(
         complete_history_input_account=complete_history_input_account,
         frozen_output_product=frozen_output_products[0],
         output_verification_agreement=output_verification_agreements[0],
+        required_effect_influence_account=(
+            None
+            if checked_transition_history_input is None
+            else checked_transition_history_input.influence_account
+        ),
     )
 
 
@@ -5500,6 +5600,9 @@ def materialize_pit_ex(
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     version_index_account: TimelineVersionIndexAccount | None = None,
+    required_effect_influence_account: (
+        TimelineRequiredEffectInfluenceAccount | None
+    ) = None,
     *,
     _iter_seed_nodes: Callable[
         [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
@@ -5537,6 +5640,11 @@ def materialize_pit_ex(
         version_index_account: Indexed write-family snapshot ownership. When
                       present, complete-subtree and sparse-overlay decisions
                       consume those typed facts instead of ``lawvm_*`` attrs.
+        required_effect_influence_account: Optional compile-produced
+                      influence account. When present, PIT-1 classifies it
+                      for this query. Active influence degrades the result
+                      and does not change selected history. Omitted on the
+                      default empty-contribution compile.
 
     Returns:
         A materialization result carrying the PIT statute and any explicit
@@ -6608,6 +6716,15 @@ def materialize_pit_ex(
             supplements=statute.supplements,
             metadata=metadata,
         )
+    statute, materialization_status = _apply_pit1_influence_classification(
+        issues=issues,
+        statute=statute,
+        materialization_status=materialization_status,
+        as_of=as_of,
+        query_type=query_type,
+        base=base,
+        account=required_effect_influence_account,
+    )
     return MaterializationResult(
         materialization_status=materialization_status,
         statute=statute,
