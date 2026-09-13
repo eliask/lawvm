@@ -3945,9 +3945,7 @@ class TimelineCompilationResult:
     output_verification_agreement: TimelineOutputVerificationAgreement | None = None
     # Compile-produced required-effect influence for later PIT-1. None on the
     # default empty-contribution compile. Omitted from the durable artifact.
-    required_effect_influence_account: (
-        "TimelineRequiredEffectInfluenceAccount | None"
-    ) = None
+    required_effect_influence_account: "TimelineRequiredEffectInfluenceAccount | None" = None  # pep649-forward-ref: same-module class defined later
 
     def __post_init__(
         self,
