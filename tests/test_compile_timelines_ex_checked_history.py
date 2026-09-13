@@ -8,8 +8,6 @@ preserve that account through ``materialize_compiled_pit_ex``. Not serving,
 not maintained-route activation.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.compile_facade import CompileDossier, CompilerService
