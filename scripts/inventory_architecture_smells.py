@@ -882,6 +882,7 @@ _CORE_TIMELINE_ENTRIES = frozenset(
     {
         "materialize_pit",
         "materialize_pit_ex",
+        "materialize_compiled_pit_ex",
         "compile_timelines",
         "compile_timelines_ex",
         "materialize_irnode_as_of",

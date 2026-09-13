@@ -64,10 +64,11 @@ from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.provenance_graph import ProvenanceGraph
 from lawvm.core.timeline import (
     compile_timelines_ex as _compile_timelines_ex,
-    materialize_pit_ex as _materialize_pit_ex,
+    materialize_compiled_pit_ex as _materialize_compiled_pit_ex,
 )
 from lawvm.core.timeline_results import (
     MaterializationResult,
+    TimelineCheckedTransitionHistoryInputAccount,
     TimelineCompilationResult,
     timeline_issues_to_findings,
 )
@@ -590,8 +591,15 @@ class CompilerService:
         label_norm: Callable[[str], str] | None = None,
         label_normalization_policy_id: str | None = None,
         authority_context: BranchContext | None = None,
+        checked_transition_history_input: (
+            TimelineCheckedTransitionHistoryInputAccount | None
+        ) = None,
     ) -> TimelineCompilationResult:
-        """Compile timelines from the dossier's projected semantic bundle."""
+        """Compile timelines from the dossier's projected semantic bundle.
+
+        ``checked_transition_history_input`` is the private non-serving
+        opt-in; omitting it keeps the maintained empty-contribution route.
+        """
         return _compile_timelines_ex(
             base,
             list(self.dossier.bundle.structural_ops),
@@ -602,6 +610,7 @@ class CompilerService:
             temporal_events=self.dossier.bundle.executable_temporal_events,
             migration_events=self.dossier.bundle.migration_events,
             authority_context=authority_context or DEFAULT_ENACTED_CONTEXT,
+            checked_transition_history_input=checked_transition_history_input,
         )
 
     def compile_timeline_findings(
@@ -640,25 +649,31 @@ class CompilerService:
         label_normalization_policy_id: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
         territory: str | None = None,
+        checked_transition_history_input: (
+            TimelineCheckedTransitionHistoryInputAccount | None
+        ) = None,
     ) -> MaterializationResult:
-        """Materialize a PIT view from the dossier's projected semantic bundle."""
+        """Materialize a PIT view from the dossier's projected semantic bundle.
+
+        Uses the compile→PIT join so a compile-produced influence account
+        is preserved, not dropped. Default compile still carries none.
+        """
         compiled = self.compile_timelines_ex(
             base,
             base_date=base_date,
             base_enacted_date=base_enacted_date,
             label_norm=label_norm,
             label_normalization_policy_id=label_normalization_policy_id,
+            checked_transition_history_input=checked_transition_history_input,
         )
 
-        result = _materialize_pit_ex(
-            compiled.timelines,
+        result = _materialize_compiled_pit_ex(
+            compiled,
             as_of,
             base=base,
             query_type=query_type,
             territory=territory,
             label_norm=label_norm,
-            admission_context=compiled.absence_admission_context,
-            version_index_account=compiled.version_index_account,
         )
         if compiled.issues:
             combined_issues = compiled.issues + result.issues

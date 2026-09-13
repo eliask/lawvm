@@ -5193,6 +5193,48 @@ def _apply_pit1_influence_classification(
     return statute, materialization_status
 
 
+def materialize_compiled_pit_ex(
+    compiled: TimelineCompilationResult,
+    as_of: str,
+    *,
+    base: IRStatute | None = None,
+    territory: str | None = None,
+    query_type: Literal["governing", "in_force"] = "governing",
+    label_norm: Callable[[str], str] | None = None,
+    expires_as_of: str = "",
+    migration_events: tuple[MigrationEvent, ...] = (),
+    lineage_plan: MaterializationLineagePlan | None = None,
+    timelines: Timelines | None = None,
+) -> MaterializationResult:
+    """PIT from an exact compile result.
+
+    Always passes the compile-produced influence account, version index,
+    and absence admission context. Wrappers that own both compile and PIT
+    use this join so they cannot silently drop PIT-1. Default compile still
+    carries no influence account. ``timelines`` may substitute a
+    lineage-adjusted mapping; omitted uses ``compiled.timelines``.
+    Not serving and not maintained-route activation.
+    """
+    if type(compiled) is not TimelineCompilationResult:
+        raise TypeError(
+            "materialize_compiled_pit_ex requires an exact TimelineCompilationResult"
+        )
+    return materialize_pit_ex(
+        compiled.timelines if timelines is None else timelines,
+        as_of,
+        base=base,
+        territory=territory,
+        query_type=query_type,
+        label_norm=label_norm,
+        expires_as_of=expires_as_of,
+        migration_events=migration_events,
+        lineage_plan=lineage_plan,
+        admission_context=compiled.absence_admission_context,
+        version_index_account=compiled.version_index_account,
+        required_effect_influence_account=compiled.required_effect_influence_account,
+    )
+
+
 def compile_timelines_ex(
     base: IRStatute,
     ops: list[LegalOperation],

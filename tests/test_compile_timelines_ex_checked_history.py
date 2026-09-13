@@ -3,16 +3,23 @@
 PRIMARY BOUNDARY. Default compile stays empty. A CORE-1-agreed checked
 history input declares contribution producers, lands through accepted W1,
 and carries required-effect influence for PIT-1. Active influence degrades
-PIT without changing selected history. Not serving, not maintained-route
-activation.
+PIT without changing selected history. Wrappers that own compile and PIT
+preserve that account through ``materialize_compiled_pit_ex``. Not serving,
+not maintained-route activation.
 """
 
 from __future__ import annotations
 
 import pytest
 
+from lawvm.core.compile_facade import CompileDossier, CompilerService
+from lawvm.core.compile_result import CanonicalBundle
 from lawvm.core.ir import IRNode, IRNodeKind, IRStatute
-from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
+from lawvm.core.timeline import (
+    compile_timelines_ex,
+    materialize_compiled_pit_ex,
+    materialize_pit_ex,
+)
 from lawvm.core.timeline_output_verification import TimelineOutputVerificationAgreement
 from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
 from tests.test_timeline_history_input_account import (
@@ -141,3 +148,70 @@ def test_influence_work_mismatch_refuses() -> None:
             version_index_account=compiled.version_index_account,
             required_effect_influence_account=compiled.required_effect_influence_account,
         )
+
+
+def test_compiled_pit_join_refuses_non_result() -> None:
+    with pytest.raises(TypeError, match="exact TimelineCompilationResult"):
+        materialize_compiled_pit_ex(
+            object(),  # ty: ignore[invalid-argument-type]
+            "2026-01-26",
+            base=_statute(),
+        )
+
+
+def test_compiled_pit_join_preserves_default_empty_influence() -> None:
+    compiled = compile_timelines_ex(_statute(), [])
+    pit = materialize_compiled_pit_ex(
+        compiled,
+        "2026-01-26",
+        base=_statute(),
+    )
+    assert pit.materialization_status == "materialized"
+    assert all(issue.kind != "required_effect_influence_active" for issue in pit.issues)
+
+
+def test_compiled_pit_join_classifies_active_influence() -> None:
+    account = _zero_output_account()
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=account,
+    )
+    pit = materialize_compiled_pit_ex(
+        compiled,
+        "2026-01-26",
+        base=_statute(statute_id=_AFFECTED),
+    )
+    assert pit.materialization_status == "degraded_timeline_issues"
+    assert any(issue.kind == "required_effect_influence_active" for issue in pit.issues)
+
+
+def test_compiler_service_default_pit_stays_materialized() -> None:
+    service = CompilerService(
+        dossier=CompileDossier(
+            bundle=CanonicalBundle(),
+            finding_ledger=(),
+            replay_mode="official_consolidation",
+        )
+    )
+    pit = service.materialize_pit_ex(_statute(), "2026-01-26")
+    assert pit.materialization_status == "materialized"
+    assert all(issue.kind != "required_effect_influence_active" for issue in pit.issues)
+
+
+def test_compiler_service_preserves_compile_produced_influence() -> None:
+    account = _zero_output_account()
+    service = CompilerService(
+        dossier=CompileDossier(
+            bundle=CanonicalBundle(),
+            finding_ledger=(),
+            replay_mode="official_consolidation",
+        )
+    )
+    pit = service.materialize_pit_ex(
+        _statute(statute_id=_AFFECTED),
+        "2026-01-26",
+        checked_transition_history_input=account,
+    )
+    assert pit.materialization_status == "degraded_timeline_issues"
+    assert any(issue.kind == "required_effect_influence_active" for issue in pit.issues)

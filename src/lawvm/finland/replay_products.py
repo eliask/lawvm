@@ -3536,7 +3536,7 @@ def build_replay_products(
 
     from lawvm.core.timeline import (
         compile_timelines_ex,
-        materialize_pit_ex,
+        materialize_compiled_pit_ex,
     )
     from lawvm.core.timeline_results import materialization_result_to_stage_account
 
@@ -3765,16 +3765,15 @@ def build_replay_products(
         if adjusted_timelines != materialize_timelines:
             pit_input_adjustment = "oracle_reflected_section_versions"
         materialize_timelines = adjusted_timelines
-    materialization_result = materialize_pit_ex(
-        materialize_timelines,
-        as_of=as_of,
+    materialization_result = materialize_compiled_pit_ex(
+        compiled_absence,
+        as_of,
         base=base_ir,
         query_type=query_type,
         label_norm=fi_label_norm,
         expires_as_of=expires_as_of,
         lineage_plan=lineage_decision.lineage_plan,
-        admission_context=absence_admission_context,
-        version_index_account=compiled_absence.version_index_account,
+        timelines=materialize_timelines,
     )
     # StageResult-endgame: surface the materialization coverage account as the
     # canonical typed carrier so the certificate dossier can ROUTE it (instead of
