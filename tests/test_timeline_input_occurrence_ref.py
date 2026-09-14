@@ -4962,13 +4962,37 @@ class TestDeclaredProducerPopulation:
         core = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "core"
         timeline_tree = ast.parse((core / "timeline.py").read_text(encoding="utf-8"))
         occurrence_tree = ast.parse((core / "timeline_occurrence.py").read_text(encoding="utf-8"))
-        serving_calls = {
-            node.func.attr
-            for node in ast.walk(timeline_tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "map_workspace"
+        parents: dict[ast.AST, ast.AST] = {}
+        for parent in ast.walk(timeline_tree):
+            for child in ast.iter_child_nodes(parent):
+                parents[child] = parent
+
+        def enclosing_function(node: ast.AST) -> str | None:
+            current: ast.AST | None = node
+            while current is not None:
+                if isinstance(current, ast.FunctionDef):
+                    return current.name
+                current = parents.get(current)
+            return None
+
+        serving_calls: set[str] = set()
+        private_calls: set[str] = set()
+        for node in ast.walk(timeline_tree):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "map_workspace"
+            ):
+                continue
+            owner = enclosing_function(node)
+            if owner == "_apply_checked_contribution_history":
+                private_calls.add(node.func.attr)
+            else:
+                serving_calls.add(node.func.attr)
+        assert private_calls == {
+            "declare_contribution_zero_output_terminals",
+            "land_committed_contribution_primary",
         }
         assert serving_calls == {
             "apply_standalone_event_plan",
