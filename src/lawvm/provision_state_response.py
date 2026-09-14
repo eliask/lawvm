@@ -54,6 +54,7 @@ from lawvm.core.timeline_results import (
     MaterializationStatus,
     TimelineAbsenceAdmissionContext,
     TimelineIssue,
+    TimelineRequiredEffectInfluenceAccount,
 )
 from lawvm.core.tree_ops import resolve as resolve_tree
 from lawvm.roman import arabic_to_roman
@@ -228,6 +229,7 @@ def build_provision_state_response(
     findings: tuple[Finding, ...] = (),
     source_xml_provider: Callable[[str], bytes | None] | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
 ) -> dict[str, Any]:
     """Return a stable provision-state response for one PIT address query."""
 
@@ -273,6 +275,7 @@ def build_provision_state_response(
         base=base,
         statute_id=statute_id,
         admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
     )
     if not _timeline_integrity_enabled():
         timeline_breaks = ()
@@ -412,6 +415,7 @@ def build_provision_state_response(
         findings=findings,
         source_xml_provider=source_xml_provider,
         admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
     )
 
 
@@ -1121,6 +1125,7 @@ def resolve_address_for_query(
     base: IRStatute | None = None,
     statute_id: str | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
 ) -> AddressResolution:
     """Resolve a public provision query with PIT-aware exact/suffix evidence.
 
@@ -1146,6 +1151,7 @@ def resolve_address_for_query(
             base=base,
             statute_id=statute_id,
             admission_context=admission_context,
+            required_effect_influence_account=required_effect_influence_account,
         )
         if projected.resolution is not None:
             return projected.resolution
@@ -1214,6 +1220,7 @@ def _resolve_materialized_descendant_for_query(
     base: IRStatute,
     statute_id: str,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
 ) -> MaterializedDescendantResolution:
     """Resolve a node owned by PIT materialization but absent as a root timeline.
 
@@ -1247,6 +1254,7 @@ def _resolve_materialized_descendant_for_query(
         query_type=query_type,
         territory=str(territory) if territory is not None else None,
         admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
     )
     clean_no_value = _bound_materialization_integrity(
         materialized_result,
@@ -1472,6 +1480,7 @@ def _selected_response(
     findings: tuple[Finding, ...] = (),
     source_xml_provider: Callable[[str], bytes | None] | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
 ) -> dict[str, Any]:
     address = _require_address(resolution)
     version = selection.version
@@ -1497,6 +1506,7 @@ def _selected_response(
             territory=query.get("territory"),
             statute_id=statute_id,
             admission_context=admission_context,
+            required_effect_influence_account=required_effect_influence_account,
         )
         if projection.integrity is not None:
             materialization = projection.integrity
@@ -2410,6 +2420,7 @@ def _materialized_payload_version(
     territory: Any,
     statute_id: str,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
 ) -> MaterializedPayloadProjection:
     """Use PIT-materialized content for reads of composite ancestor provisions."""
 
@@ -2424,6 +2435,7 @@ def _materialized_payload_version(
         query_type=query_type,
         territory=str(territory) if territory is not None else None,
         admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
     )
     bound_no_value = _bound_materialization_integrity(
         materialized_result,

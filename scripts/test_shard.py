@@ -2559,6 +2559,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # checker, CORE-2 producer derivation, and the pure influence relation.
         "test_timeline_history_input_account.py",
         "test_compile_timelines_ex_checked_history.py",
+        "test_replay_products_checked_history.py",
         "test_timeline_input_occurrence_ref.py",
         "test_timeline_frozen_output_product.py",
         "test_timeline_output_verification.py",

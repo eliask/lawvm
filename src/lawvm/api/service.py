@@ -2976,6 +2976,60 @@ StateResolver = Callable[[str, str, str, str, str, str | None], Mapping[str, obj
 CorpusPresentCheck = Callable[[str], bool]
 
 
+def provision_runtime_cache_key(
+    release_id: str,
+    engine_id: str,
+    *,
+    influence_account_root: str | None = None,
+) -> str:
+    """LRU key for a provision-state runtime.
+
+    The public compile never supplies a checked history input, so the default
+    key stays ``release|engine``. An influence root is appended only when a
+    runtime actually carries compile-produced influence, so two accounts cannot
+    share a clean default entry.
+    """
+
+    key = f"{release_id}|{engine_id}"
+    if influence_account_root:
+        return f"{key}|influence:{influence_account_root}"
+    return key
+
+
+def pit_materialization_cache_key(
+    *,
+    release_id: str,
+    jurisdiction: str,
+    language: str,
+    engine: str,
+    as_of: str,
+    query_type: str,
+    territory: str | None,
+    influence_account_root: str | None = None,
+) -> str:
+    """LRU key for one PIT rematerialization.
+
+    Absent influence keeps the historical selector key. Present influence is
+    part of the key so equal timelines with different required-effect influence
+    cannot collapse to the same clean cached result.
+    """
+
+    key = "|".join(
+        (
+            release_id,
+            jurisdiction,
+            language,
+            engine,
+            as_of,
+            query_type,
+            territory or "*",
+        )
+    )
+    if influence_account_root:
+        return f"{key}|influence:{influence_account_root}"
+    return key
+
+
 @dataclass(frozen=True, slots=True)
 class LocalServiceConfig:
     transition_dir: Path | None = None
@@ -3396,16 +3450,21 @@ class LocalService:
             )
         normalized_type = normalize_query_type(query_type)
         normalized_territory = normalize_territory(territory)
-        key = "|".join(
-            (
-                self._release.release_id,
-                jurisdiction,
-                language,
-                engine,
-                as_of,
-                normalized_type,
-                normalized_territory or "*",
-            )
+        runtime = self._runtime_for(engine)
+        influence = getattr(runtime, "required_effect_influence_account", None)
+        key = pit_materialization_cache_key(
+            release_id=self._release.release_id,
+            jurisdiction=jurisdiction,
+            language=language,
+            engine=engine,
+            as_of=as_of,
+            query_type=normalized_type,
+            territory=normalized_territory,
+            influence_account_root=(
+                None
+                if influence is None
+                else getattr(influence, "influence_account_root", None)
+            ),
         )
         cached = self._pit_cache.get(key)
         if cached is not None:
@@ -3417,7 +3476,6 @@ class LocalService:
             cached = self._pit_cache.get(key)
             if cached is not None:
                 return cast(MaterializationResult, cached)
-            runtime = self._runtime_for(engine)
             from lawvm.core.timeline import materialize_pit_ex
 
             from lawvm.core.timeline_results import Timelines
@@ -3430,6 +3488,7 @@ class LocalService:
                 territory=normalized_territory,
                 migration_events=runtime.migration_events,
                 admission_context=runtime.absence_admission_context,
+                required_effect_influence_account=influence,
             )
             self._pit_cache.put(key, materialized)
             self._pit_cache.note_compile()
@@ -4184,7 +4243,7 @@ class LocalService:
         # Release identity is part of the cache/flight key: a mutable dev
         # service may rotate its data snapshot without allowing an old runtime
         # to answer a new release's query.
-        cache_key = f"{self._release.release_id}|{engine_id}"
+        cache_key = provision_runtime_cache_key(self._release.release_id, engine_id)
         runtime = self._runtime_cache.get(cache_key)
         if runtime is None:
             # Single-flight: waiters reuse the runtime the first caller compiles.

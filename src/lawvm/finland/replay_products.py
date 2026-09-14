@@ -60,7 +60,9 @@ from lawvm.core.timeline_results import (
     MaterializationLineageDecision,
     MaterializationLineagePlan,
     TimelineAbsenceAdmissionContext,
+    TimelineCheckedTransitionHistoryInputAccount,
     TimelineIssue,
+    TimelineRequiredEffectInfluenceAccount,
     Timelines,
     TombstoneRecord,
 )
@@ -675,6 +677,10 @@ class ReplayProducts:
     # read seam re-materializes these timelines.  It is not a durable/public
     # product field and never grants replay authority.
     absence_admission_context: TimelineAbsenceAdmissionContext | None = None
+    # Internal compile-produced required-effect influence used when a
+    # diagnostic or public read seam re-materializes these timelines.
+    # Not a durable/public product field and never grants replay authority.
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None
     # Evidence-only denominator emitted by the materialization owner before
     # any finite-selection adapter runs.  ``None`` is retained for legacy
     # manually assembled products; production builders emit an available or
@@ -797,6 +803,15 @@ class ReplayProducts:
             raise TypeError(
                 "ReplayProducts.materialized_timeline_population must contain "
                 "an exact FiMaterializedTimelinePopulationProjection or None"
+            )
+        if (
+            self.required_effect_influence_account is not None
+            and type(self.required_effect_influence_account)
+            is not TimelineRequiredEffectInfluenceAccount
+        ):
+            raise TypeError(
+                "ReplayProducts.required_effect_influence_account must contain "
+                "an exact TimelineRequiredEffectInfluenceAccount or None"
             )
         if self.fi_sv_effect_terminal_coverage is not None and type(
             self.fi_sv_effect_terminal_coverage
@@ -3481,6 +3496,9 @@ def build_replay_products(
     oracle_reflected_section_versions: dict[tuple[str, str], frozenset[str]] | None = None,
     fold_backfill_preview_raw_timelines: dict["LegalAddress", ProvisionTimeline] | None = None,
     fold_backfill_preview_cache: dict[object, object] | None = None,
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
 ) -> ReplayProducts:
     """Build typed PIT materialization artifacts from a replay fold state.
 
@@ -3656,10 +3674,26 @@ def build_replay_products(
         audit_fold_timeline_authority,
     )
 
+    if (
+        checked_transition_history_input is not None
+        and fold_backfill_preview_raw_timelines is not None
+    ):
+        raise ValueError(
+            "cannot reuse fold-backfill preview timelines with an explicit "
+            "checked transition history input"
+        )
     preview_raw_timelines = fold_backfill_preview_raw_timelines
     preview_timeline_issues: tuple[TimelineIssue, ...] = ()
     preview_cache_key: tuple[object, ...] | None = None
-    if preview_raw_timelines is None and fold_backfill_preview_cache is not None:
+    preview_cache = (
+        fold_backfill_preview_cache
+        if (
+            fold_backfill_preview_cache is not None
+            and checked_transition_history_input is None
+        )
+        else None
+    )
+    if preview_raw_timelines is None and preview_cache is not None:
         preview_cache_key = (
             "fold_backfill_preview_raw_timelines",
             statute_id,
@@ -3671,8 +3705,8 @@ def build_replay_products(
             ),
             prefix_migration_event_signatures(migration_events),
         )
-        cached = fold_backfill_preview_cache.get(preview_cache_key)
-        cached_issues = fold_backfill_preview_cache.get((*preview_cache_key, "issues"))
+        cached = preview_cache.get(preview_cache_key)
+        cached_issues = preview_cache.get((*preview_cache_key, "issues"))
         if isinstance(cached, dict):
             preview_raw_timelines = cast(
                 dict[LegalAddress, ProvisionTimeline],
@@ -3695,14 +3729,13 @@ def build_replay_products(
             label_norm=fi_label_norm,
             temporal_events=resolved_temporal_events,
             migration_events=storage_migration_events,
+            checked_transition_history_input=checked_transition_history_input,
         )
         preview_raw_timelines = compiled_absence.timelines
         preview_timeline_issues = compiled_absence.issues
-        if fold_backfill_preview_cache is not None and preview_cache_key is not None:
-            fold_backfill_preview_cache[preview_cache_key] = preview_raw_timelines
-            fold_backfill_preview_cache[(*preview_cache_key, "issues")] = (
-                preview_timeline_issues
-            )
+        if preview_cache is not None and preview_cache_key is not None:
+            preview_cache[preview_cache_key] = preview_raw_timelines
+            preview_cache[(*preview_cache_key, "issues")] = preview_timeline_issues
 
     fold_timeline_authority = audit_fold_timeline_authority(
         lo_ops=lo_ops,
@@ -3750,6 +3783,7 @@ def build_replay_products(
             label_norm=fi_label_norm,
             temporal_events=resolved_temporal_events,
             migration_events=storage_migration_events,
+            checked_transition_history_input=checked_transition_history_input,
         )
     if compiled_absence.absence_admission_context is None:
         raise RuntimeError("FI timeline compile did not emit absence admission context")
@@ -3876,6 +3910,9 @@ def build_replay_products(
         materialized_state=materialized_state,
         timelines=timelines,
         absence_admission_context=absence_admission_context,
+        required_effect_influence_account=(
+            compiled_absence.required_effect_influence_account
+        ),
         materialized_timeline_population=materialized_timeline_population,
         temporal_events=resolved_temporal_events,
         migration_events=migration_events,
@@ -3987,6 +4024,10 @@ def validate_replay_products(
             # semantics and drift from the canonical PIT path, which instead
             # materializes from raw lineage plus explicit migration events.
             pass
+        elif products.required_effect_influence_account is not None:
+            violations.append(
+                "deep_materialization_check_drops_required_effect_influence"
+            )
         else:
             remat = materialize_pit(
                 products.timelines,

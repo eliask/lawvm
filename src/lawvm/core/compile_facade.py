@@ -621,6 +621,9 @@ class CompilerService:
         base_enacted_date: str = "",
         label_norm: Callable[[str], str] | None = None,
         label_normalization_policy_id: str | None = None,
+        checked_transition_history_input: (
+            TimelineCheckedTransitionHistoryInputAccount | None
+        ) = None,
     ) -> tuple[Finding, ...]:
         """Project timeline compilation issues into governed findings.
 
@@ -635,6 +638,7 @@ class CompilerService:
                 base_enacted_date=base_enacted_date,
                 label_norm=label_norm,
                 label_normalization_policy_id=label_normalization_policy_id,
+                checked_transition_history_input=checked_transition_history_input,
             ).issues
         )
 
@@ -716,6 +720,9 @@ class CompilerService:
         label_normalization_policy_id: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
         territory: str | None = None,
+        checked_transition_history_input: (
+            TimelineCheckedTransitionHistoryInputAccount | None
+        ) = None,
     ) -> tuple[Finding, ...]:
         """Project PIT materialization issues into governed findings."""
         return timeline_issues_to_findings(
@@ -728,6 +735,7 @@ class CompilerService:
                 label_normalization_policy_id=label_normalization_policy_id,
                 query_type=query_type,
                 territory=territory,
+                checked_transition_history_input=checked_transition_history_input,
             ).issues
         )
 

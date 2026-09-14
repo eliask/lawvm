@@ -71,6 +71,7 @@ if TYPE_CHECKING:
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import LegalOperation
+from lawvm.core.timeline_results import TimelineCheckedTransitionHistoryInputAccount
 from lawvm.core.replay_contracts import ReplayCheckpointCallback
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.expression_lane import FinlandExpressionLane
@@ -136,6 +137,11 @@ class ReplayXmlRequest:
     fi_transition_account_root_provider: (
         Callable[["ReplayCheckpoint"], "FiFiTransitionAccountRootResolution"]
         | None
+    ) = None
+    # Private opt-in compile account. Omitting it keeps the empty-contribution
+    # default. Not a public schema field and never grants replay authority.
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
 
 
@@ -252,6 +258,9 @@ class ResolvedReplayXmlCall:
     fi_transition_artifacts_out: list["ReplayTransitionArtifactV0"] | None
     fi_transition_artifact_residuals_out: list["FiFiReplayTransitionArtifactResidual"] | None
     draft_timeline_pit_inclusions_out: list["FiReplayEntrypointInclusionResult"] | None
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None
 
 
 def _callable_accepts_typed_replay_call(fn: Callable[..., Any]) -> bool:
@@ -328,6 +337,7 @@ def _call_replay_xml_unsuppressed(
         or sinks.fi_transition_artifact_residuals_out is not None
         or request.fi_transition_account_root_provider is not None
         or request.capture_policy != ReplayCapturePolicy()
+        or request.checked_transition_history_input is not None
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -577,4 +587,5 @@ def resolve_replay_xml_request(
         draft_timeline_pit_inclusions_out=(
             sinks.draft_timeline_pit_inclusions_out
         ),
+        checked_transition_history_input=request.checked_transition_history_input,
     )

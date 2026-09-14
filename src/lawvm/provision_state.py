@@ -10,6 +10,8 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.temporal_scheduler import TemporalScheduleDelta
 from lawvm.core.timeline_results import (
     TimelineAbsenceAdmissionContext,
+    TimelineCheckedTransitionHistoryInputAccount,
+    TimelineRequiredEffectInfluenceAccount,
 )
 from lawvm.provision_state_response import (
     build_provision_state_response,
@@ -35,6 +37,7 @@ class ProvisionStateRuntime:
     temporal_schedule_deltas: tuple[TemporalScheduleDelta, ...]
     findings: tuple[Finding, ...]
     source_xml_provider: Callable[[str], bytes | None]
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None
 
     def resolve(
         self,
@@ -73,6 +76,7 @@ class ProvisionStateRuntime:
             findings=self.findings,
             source_xml_provider=self.source_xml_provider,
             admission_context=self.absence_admission_context,
+            required_effect_influence_account=self.required_effect_influence_account,
         )
 
 
@@ -141,6 +145,9 @@ def compile_provision_state_runtime(
     *,
     statute_id: str,
     status_stream: TextIO | None = None,
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
 ) -> ProvisionStateRuntime:
     """Replay one FI statute into a reusable provision-state read model."""
 
@@ -157,7 +164,11 @@ def compile_provision_state_runtime(
     lo_ops: list[LegalOperation] = []
     master = call_replay_xml(
         replay_xml,
-        request=ReplayXmlRequest(parent_id=statute_id, quiet=True),
+        request=ReplayXmlRequest(
+            parent_id=statute_id,
+            quiet=True,
+            checked_transition_history_input=checked_transition_history_input,
+        ),
         sinks=ReplayXmlSinks(
             replay_meta_out=replay_meta,
             lo_ops_out=lo_ops,
@@ -192,6 +203,9 @@ def compile_provision_state_runtime(
         temporal_schedule_deltas=scheduled.deltas,
         findings=tuple(getattr(master, "findings", ()) or ()),
         source_xml_provider=source_xml_provider,
+        required_effect_influence_account=(
+            master.products.required_effect_influence_account
+        ),
     )
 
 

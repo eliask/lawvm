@@ -505,6 +505,9 @@ def replay_xml(
                 debug_enabled=logger.isEnabledFor(logging.DEBUG),
                 debug_log=logger.debug,
                 quiet=quiet,
+                checked_transition_history_input=(
+                    replay_call.checked_transition_history_input
+                ),
             )
         )
         # Evidence projection is the final replay-stage accounting seam. Product
