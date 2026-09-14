@@ -7,6 +7,7 @@ statute IS the bare variant's replayed statute (the conserved wrapper adds the
 receipt; it does not change replay semantics).
 """
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -443,8 +444,14 @@ def test_replay_statute_routes_apply_through_conserved_wrapper(monkeypatch, tmp_
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
-        return "timelines", None
+    def fake_compile_timelines(
+        _base: IRStatute, ops, *, temporal_events=(), checked_transition_history_input=None
+    ):
+        return SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        )
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
@@ -557,9 +564,15 @@ def test_replay_statute_withholds_same_moment_conflicts_before_apply_and_timelin
 
     timeline_inputs: list[list[str]] = []
 
-    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
+    def fake_compile_timelines(
+        _base: IRStatute, ops, *, temporal_events=(), checked_transition_history_input=None
+    ):
         timeline_inputs.append([op.op_id for op in ops])
-        return "timelines", None
+        return SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        )
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
@@ -657,7 +670,12 @@ def test_replay_statute_propagates_partial_adjudications_on_apply_raise(
     monkeypatch.setattr(EUReplayPipeline, "compile_ops_for_statute", fake_compile_ops_for_statute)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
     monkeypatch.setattr(
-        "lawvm.eu.pipeline._compile_eu_timelines", lambda *a, **kw: ("timelines", None)
+        "lawvm.eu.pipeline._compile_eu_timelines",
+        lambda *a, **kw: SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        ),
     )
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", lambda *a, **kw: baseline)
 

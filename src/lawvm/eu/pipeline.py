@@ -41,21 +41,28 @@ from lawvm.core.timeline import (
     Timelines,
     compile_timelines_ex,
     materialize_pit,
+    materialize_pit_ex,
 )
-from lawvm.core.timeline_results import TimelineAbsenceAdmissionContext
+from lawvm.core.timeline_results import (
+    TimelineCheckedTransitionHistoryInputAccount,
+    TimelineCompilationResult,
+)
 
 def _compile_eu_timelines(
     base: IRStatute,
     ops: list[LegalOperation],
     *,
     temporal_events: tuple[TemporalEvent, ...],
-) -> tuple[Timelines | str, TimelineAbsenceAdmissionContext | None]:
-    compiled = compile_timelines_ex(
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
+) -> TimelineCompilationResult:
+    return compile_timelines_ex(
         base,
         ops,
         temporal_events=temporal_events,
+        checked_transition_history_input=checked_transition_history_input,
     )
-    return compiled.timelines, compiled.absence_admission_context
 from lawvm.core.totalization import FailureClass, Reject
 from lawvm.core import tree_ops
 from lawvm.eu.totalization_table import EU_TOTALIZATION_TABLE
@@ -1731,6 +1738,9 @@ class EUReplayPipeline:
         celex: str,
         cutoff_date: str | None = None,
         temporal_events: tuple[TemporalEvent, ...] = (),
+        checked_transition_history_input: (
+            TimelineCheckedTransitionHistoryInputAccount | None
+        ) = None,
     ) -> EUReplayResult:
         """Parse baseline, compile ops, apply them, and build timelines.
 
@@ -1869,26 +1879,40 @@ class EUReplayPipeline:
         adjudications.extend(_eu_adjudication_from_finding(finding) for finding in replay_text_duplication_findings)
 
         # Compile timelines and materialize PIT
-        timelines_value, absence_admission_context = _compile_eu_timelines(
+        compiled_timelines = _compile_eu_timelines(
             baseline,
             ops,
             temporal_events=temporal_events,
+            checked_transition_history_input=checked_transition_history_input,
         )
+        timelines_value = compiled_timelines.timelines
+        absence_admission_context = compiled_timelines.absence_admission_context
         timelines = (
             dict(timelines_value)
             if isinstance(timelines_value, dict)
             else cast(Timelines, timelines_value)
         )
         as_of = cutoff_date or "9999-12-31"
-        if absence_admission_context is None:
-            pit = materialize_pit(timelines, as_of=as_of, base=baseline)
+        influence = compiled_timelines.required_effect_influence_account
+        if influence is None:
+            if absence_admission_context is None:
+                pit = materialize_pit(timelines, as_of=as_of, base=baseline)
+            else:
+                pit = materialize_pit(
+                    timelines,
+                    as_of=as_of,
+                    base=baseline,
+                    admission_context=absence_admission_context,
+                )
         else:
-            pit = materialize_pit(
+            pit_result = materialize_pit_ex(
                 timelines,
                 as_of=as_of,
                 base=baseline,
                 admission_context=absence_admission_context,
+                required_effect_influence_account=influence,
             )
+            pit = pit_result.statute
 
         # Use PIT body as the canonical replayed body (timeline-primary,
         # same pattern as Finnish pipeline)

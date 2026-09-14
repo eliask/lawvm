@@ -1,4 +1,6 @@
 """EU replay pipeline-focused regression tests."""
+from types import SimpleNamespace
+
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.semantic_types import IRNodeKind
@@ -752,8 +754,14 @@ def test_replay_statute_collects_eu_adjudications(monkeypatch, tmp_path) -> None
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
-        return "timelines", None
+    def fake_compile_timelines(
+        _base: IRStatute, ops, *, temporal_events=(), checked_transition_history_input=None
+    ):
+        return SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        )
 
     class _Pit(IRStatute):
         pass
@@ -798,8 +806,14 @@ def test_replay_statute_projects_pipeline_diagnostics_to_adjudications(monkeypat
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
-        return "timelines", None
+    def fake_compile_timelines(
+        _base: IRStatute, ops, *, temporal_events=(), checked_transition_history_input=None
+    ):
+        return SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        )
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
@@ -894,9 +908,15 @@ def test_replay_statute_projects_parser_diagnostics_to_adjudications(monkeypatch
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
+    def fake_compile_timelines(
+        _base: IRStatute, ops, *, temporal_events=(), checked_transition_history_input=None
+    ):
         assert ops == []
-        return "timelines", None
+        return SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        )
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
@@ -939,9 +959,15 @@ def test_replay_statute_projects_unsupported_parser_action_to_adjudications(monk
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
+    def fake_compile_timelines(
+        _base: IRStatute, ops, *, temporal_events=(), checked_transition_history_input=None
+    ):
         assert ops == []
-        return "timelines", None
+        return SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        )
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
@@ -985,9 +1011,15 @@ def test_replay_statute_projects_unknown_operative_parser_segment_to_adjudicatio
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
+    def fake_compile_timelines(
+        _base: IRStatute, ops, *, temporal_events=(), checked_transition_history_input=None
+    ):
         assert ops == []
-        return "timelines", None
+        return SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        )
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
@@ -1100,8 +1132,14 @@ def test_replay_statute_collects_text_duplication_adjudications(monkeypatch, tmp
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
-        return "timelines", None
+    def fake_compile_timelines(
+        _base: IRStatute, ops, *, temporal_events=(), checked_transition_history_input=None
+    ):
+        return SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        )
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base
@@ -1162,8 +1200,14 @@ def test_replay_statute_collects_apply_step_and_phase_duplication_adjudications(
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
-        return "timelines", None
+    def fake_compile_timelines(
+        _base: IRStatute, ops, *, temporal_events=(), checked_transition_history_input=None
+    ):
+        return SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        )
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return duplicated
@@ -1214,9 +1258,15 @@ def test_replay_statute_threads_temporal_events_into_compile_timelines(
         assert celex == "32000R0000"
         return baseline
 
-    def fake_compile_timelines(_base: IRStatute, ops, *, temporal_events=()):
+    def fake_compile_timelines(
+        _base: IRStatute, ops, *, temporal_events=(), checked_transition_history_input=None
+    ):
         seen["temporal_events"] = temporal_events
-        return "timelines", None
+        return SimpleNamespace(
+            timelines="timelines",
+            absence_admission_context=None,
+            required_effect_influence_account=None,
+        )
 
     def fake_materialize_pit(_timelines, as_of: str, base: IRStatute):
         return base

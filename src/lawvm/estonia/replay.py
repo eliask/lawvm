@@ -39,6 +39,7 @@ from lawvm.core.timeline import (
 from lawvm.core.timeline_results import (
     MaterializationAccount,
     MaterializationUnavailableError,
+    TimelineCheckedTransitionHistoryInputAccount,
     require_materialized_statute,
 )
 from lawvm.core.timeline_consistency import ingest_consolidated, verify_consistency
@@ -1658,6 +1659,34 @@ def observe_ee_source_bindings(
 # Main pipeline
 # ---------------------------------------------------------------------------
 
+def compile_and_materialize_ee_checked_history(
+    replay_base: IRStatute,
+    operations: list[LegalOperation],
+    *,
+    as_of: str,
+    temporal_events: tuple[TemporalEvent, ...] = (),
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
+):
+    """Compile EE ops-first timelines and remat, forwarding compile-produced influence."""
+
+    compiled = compile_timelines_ex(
+        replay_base,
+        list(operations),
+        temporal_events=temporal_events,
+        checked_transition_history_input=checked_transition_history_input,
+    )
+    materialization = materialize_pit_ex(
+        dict(compiled.timelines),
+        as_of=as_of,
+        base=replay_base,
+        admission_context=compiled.absence_admission_context,
+        required_effect_influence_account=compiled.required_effect_influence_account,
+    )
+    return compiled, materialization
+
+
 def replay_ee_to_pit(
     base_id: str,
     as_of: str,
@@ -1665,6 +1694,9 @@ def replay_ee_to_pit(
     verbose: bool = False,
     oracle_id: str | None = None,
     temporal_events: tuple[TemporalEvent, ...] = (),
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
 ) -> EEPitResult:
     """Full e2e Estonia PIT replay.
 
@@ -2202,18 +2234,14 @@ def replay_ee_to_pit(
             result.temporal_events,
             replay_base,
         )
-        compiled_timelines = compile_timelines_ex(
+        compiled_timelines, materialization = compile_and_materialize_ee_checked_history(
             replay_base,
             list(snapshot_coalescence.operations),
+            as_of=as_of,
             temporal_events=result.temporal_events,
+            checked_transition_history_input=checked_transition_history_input,
         )
         timelines = dict(compiled_timelines.timelines)
-        materialization = materialize_pit_ex(
-            timelines,
-            as_of=as_of,
-            base=replay_base,
-            admission_context=compiled_timelines.absence_admission_context,
-        )
         try:
             pit = require_materialized_statute(
                 materialization,

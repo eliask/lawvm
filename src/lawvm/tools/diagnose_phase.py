@@ -136,6 +136,7 @@ def _timeline_diagnostic_explanation(
     legal_operations: list[Any],
     temporal_events: list[Any],
     migration_events: list[Any],
+    checked_transition_history_input: Any = None,
 ) -> TimelineDiagnosticExplanation:
     """Consume the incumbent timeline owner through a typed diagnostic seam.
 
@@ -148,7 +149,18 @@ def _timeline_diagnostic_explanation(
     from lawvm.core.provenance import MigrationEvent
     from lawvm.core.temporal import TemporalEvent
     from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
+    from lawvm.core.timeline_results import TimelineCheckedTransitionHistoryInputAccount
 
+    if (
+        checked_transition_history_input is not None
+        and type(checked_transition_history_input)
+        is not TimelineCheckedTransitionHistoryInputAccount
+    ):
+        return TimelineDiagnosticExplanation(
+            diagnostic_status="unavailable",
+            capture_status="unavailable",
+            capture_code="TIMELINE_DIAGNOSTIC_CHECKED_HISTORY_TYPE_INVALID",
+        )
     if any(type(operation) is not LegalOperation for operation in legal_operations):
         return TimelineDiagnosticExplanation(
             diagnostic_status="unavailable",
@@ -180,6 +192,7 @@ def _timeline_diagnostic_explanation(
         temporal_events=tuple(temporal_events),
         migration_events=tuple(migration_events),
         include_plan=True,
+        checked_transition_history_input=checked_transition_history_input,
     )
     input_account = compiled.input_account
     plan = compiled.timeline_plan
@@ -200,6 +213,7 @@ def _timeline_diagnostic_explanation(
         base=base,
         query_type="governing",
         admission_context=compiled.absence_admission_context,
+        required_effect_influence_account=compiled.required_effect_influence_account,
     )
     compilation_issue_rule_ids = tuple(
         sorted(issue.rule_id for issue in compiled.issues)

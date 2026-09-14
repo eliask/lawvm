@@ -24,7 +24,6 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 if TYPE_CHECKING:
     import argparse
-    from lawvm.core.ir import IRStatute
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import is_zombie
@@ -36,8 +35,61 @@ from lawvm.uk_legislation.source_state import (
 )
 from lawvm.uk_legislation.witness_builders import _uk_temporal_events_from_ops
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
+from lawvm.core.ir import IRStatute, LegalOperation
+from lawvm.core.temporal import TemporalEvent
+from lawvm.core.timeline import compile_timelines_ex, materialize_pit, materialize_pit_ex
+from lawvm.core.timeline_results import (
+    TimelineCheckedTransitionHistoryInputAccount,
+    TimelineCompilationResult,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]  # LawVM/
+
+
+def compile_uk_ops_first_timelines(
+    base: IRStatute,
+    ops: list[LegalOperation],
+    *,
+    enacted_date: str,
+    temporal_events: tuple[TemporalEvent, ...] = (),
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
+) -> TimelineCompilationResult:
+    """Ops-first UK compile. Default empty contribution; optional account forwards."""
+
+    return compile_timelines_ex(
+        base,
+        ops,
+        base_date=enacted_date,
+        temporal_events=temporal_events,
+        checked_transition_history_input=checked_transition_history_input,
+    )
+
+
+def materialize_uk_ops_first_pit(
+    compiled: TimelineCompilationResult,
+    pit_date: str,
+    base: IRStatute,
+) -> IRStatute:
+    """Remat UK ops-first PIT. Forwards compile-produced influence or keeps default pit."""
+
+    timelines = dict(compiled.timelines)
+    influence = compiled.required_effect_influence_account
+    if influence is None:
+        return materialize_pit(
+            timelines,
+            pit_date,
+            base=base,
+            admission_context=compiled.absence_admission_context,
+        )
+    return materialize_pit_ex(
+        timelines,
+        pit_date,
+        base=base,
+        admission_context=compiled.absence_admission_context,
+        required_effect_influence_account=influence,
+    ).statute
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 _LEG_BASE = "https://www.legislation.gov.uk"
 
@@ -701,7 +753,6 @@ def main(args: "argparse.Namespace") -> None:
     )
     from lawvm.uk_legislation import uk_amendment_replay as uk_replay_module
     from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
-    from lawvm.core.timeline import compile_timelines_ex, materialize_pit
     from lawvm.core.timeline_consistency import ingest_uk_snapshots
     from lawvm.tools.replay_payloads import build_uk_replay_payload
     from lawvm.tools.uk_replay_regime import normalize_uk_replay_regime
@@ -1268,10 +1319,10 @@ def main(args: "argparse.Namespace") -> None:
             lo_ops_out,
             target_statute=statute_id,
         )
-        compiled_timelines = compile_timelines_ex(
+        compiled_timelines = compile_uk_ops_first_timelines(
             base_ir,
             lo_ops_out,
-            base_date=enacted_date,
+            enacted_date=enacted_date,
             temporal_events=temporal_events,
         )
         timelines = dict(compiled_timelines.timelines)
@@ -1312,16 +1363,20 @@ def main(args: "argparse.Namespace") -> None:
 
     # Materialize PIT if date given
     if pit_date and timelines:
-        pit_statute = materialize_pit(
-            timelines,
-            pit_date,
-            base=base_ir,
-            admission_context=(
-                compiled_timelines.absence_admission_context
-                if compiled_timelines is not None
-                else None
-            ),
-        )
+        if compiled_timelines is not None:
+            pit_statute = materialize_uk_ops_first_pit(
+                compiled_timelines,
+                pit_date,
+                base_ir,
+            )
+        else:
+            from lawvm.core.timeline import materialize_pit
+
+            pit_statute = materialize_pit(
+                timelines,
+                pit_date,
+                base=base_ir,
+            )
         pit_eids = _get_all_eids([pit_statute.body], pit_date=pit_date)
         _out(f"Materialized PIT ({pit_date}): {len(pit_eids)} EIDs in body")
     else:

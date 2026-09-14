@@ -66,6 +66,7 @@ from lawvm.core.timeline_results import (
     MaterializationLineagePlan,
     MaterializationResult,
     TimelineAbsenceAdmissionContext,
+    TimelineRequiredEffectInfluenceAccount,
 )
 from lawvm.core.timeline import (
     materialize_pit as _materialize_pit,
@@ -969,6 +970,7 @@ class CanonicalBundle:
         label_norm: Callable[[str], str] | None = None,
         expires_as_of: str = "",
         admission_context: TimelineAbsenceAdmissionContext | None = None,
+        required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
     ) -> MaterializationResult:
         """Materialize PIT with explicit degradation metadata and lineage migrations."""
         return _materialize_pit_ex(
@@ -984,6 +986,7 @@ class CanonicalBundle:
                 migration_events=self.migration_events,
             ),
             admission_context=admission_context,
+            required_effect_influence_account=required_effect_influence_account,
         )
 
 

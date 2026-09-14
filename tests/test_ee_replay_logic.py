@@ -3849,11 +3849,14 @@ def test_replay_ee_to_pit_threads_temporal_events_into_compile_timelines(
     monkeypatch.setattr(ee_replay, "parse_ee_amendment_ops", lambda xml, statute_id, target_title=None: [])
     monkeypatch.setattr(ee_replay, "apply_ee_ops", lambda statute, ops, **kwargs: statute)
 
-    def fake_compile_timelines(base_ir, lo_ops_out, temporal_events=()):
+    def fake_compile_timelines(
+        base_ir, lo_ops_out, temporal_events=(), checked_transition_history_input=None
+    ):
         seen["temporal_events"] = temporal_events
         return SimpleNamespace(
             timelines={"seen": True},
             absence_admission_context=None,
+            required_effect_influence_account=None,
         )
 
     monkeypatch.setattr(ee_replay, "compile_timelines_ex", fake_compile_timelines)
@@ -3909,8 +3912,10 @@ def _patch_minimal_ee_replay_pipeline(monkeypatch, ee_replay, *, pair_plan, fetc
     monkeypatch.setattr(
         ee_replay,
         "compile_timelines_ex",
-        lambda base_ir, lo_ops_out, temporal_events=(): SimpleNamespace(
-            timelines={}, absence_admission_context=None
+        lambda base_ir, lo_ops_out, temporal_events=(), checked_transition_history_input=None: SimpleNamespace(
+            timelines={},
+            absence_admission_context=None,
+            required_effect_influence_account=None,
         ),
     )
     monkeypatch.setattr(
