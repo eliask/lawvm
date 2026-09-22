@@ -21,6 +21,16 @@ def test_words_are_not_identifiers_and_numbers_are() -> None:
     assert structural_label_residue("part", "2") == ()
     assert structural_label_residue("section", "10b") == ()
     assert structural_label_residue("section", "4A") == ()
+    assert structural_label_residue("paragraph", "1.") == ()
+    assert structural_label_residue("chapter", "b1") == ()
+    assert structural_label_residue("chapter", "k21") == ()
+    assert structural_label_residue("section", "4A-1") == ()
+    assert structural_label_residue("section", "3-1a") == ()
+    assert structural_label_residue("section", "11A-1a") == ()
+    assert structural_label_residue("paragraph", "①") == ()
+    assert structural_label_residue("article", "第一条") == (NOT_STRUCTURAL_IDENTIFIER,)
+    assert structural_label_residue("section", "aVIII") == ()
+    assert structural_label_residue("section", "§14til91") == (NOT_STRUCTURAL_IDENTIFIER,)
     assert structural_label_residue("item", "a") == ()
     assert structural_label_residue("item", "bis") == ()
 
@@ -39,6 +49,7 @@ def test_path_shaped_label_is_residue() -> None:
         NOT_STRUCTURAL_IDENTIFIER,
         PATH_SHAPED_LABEL,
     )
+    assert structural_label_residue("section", "a15") == ()
     assert structural_label_residue("section", "10b") == ()
 
 
