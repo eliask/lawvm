@@ -2984,6 +2984,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_helpers.py",
         "test_publication_guarantees.py",
         "test_release_docs.py",
+        "test_measure_legal_address_notation.py",
         "test_distribution_release_gates.py",
         # Public wording/runtime contract is a release-facing projection
         # guard; it has no jurisdiction replay dependency.
@@ -3233,6 +3234,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # Process-local optional workflow tools and their focused tests belong to
     # the tooling/release shard; they do not import LawVM semantics.
     "scripts/agent_run.py": ("tools_audit_release",),
+    "scripts/measure_legal_address_notation.py": ("tools_audit_release",),
     "scripts/agent_context.py": ("tools_audit_release",),
     "scripts/review_delta.py": ("tools_audit_release",),
     # Non-test support module shared by the LawVM API test suite (not collected
