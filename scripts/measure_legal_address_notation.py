@@ -34,7 +34,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from lawvm.core.address_label_residue import structural_label_residue
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.finland.editorial_num_label import label_contains_editorial_num_prose
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.core.timeline_addresses import _iter_statute_nodes_with_address
 
@@ -510,8 +512,10 @@ class AddressCensus:
             "round_trip_failure": [],
             "collision": [],
             "encoding_failure": [],
+            "label_residue": [],
         }
     )
+    label_residue_counts: Counter[str] = field(default_factory=Counter)
     _seen_encodings: dict[str, dict[str, tuple[Any, ...]]] = field(default_factory=dict)
 
     def note_parse_error(self, exc: BaseException) -> None:
@@ -543,6 +547,19 @@ class AddressCensus:
         self.label_class_counts[label_class] += 1
         if label_class in _QUOTE_CLASSES:
             self.quoted_label_nodes += 1
+        if node.label is not None:
+            for residue in structural_label_residue(kind, node.label):
+                self.label_residue_counts[residue] += 1
+                self.remember_witness(
+                    "label_residue",
+                    _witness(locator, address, {}, why=residue),
+                )
+            if label_contains_editorial_num_prose(node.label):
+                self.label_residue_counts["editorial_num_prose"] += 1
+                self.remember_witness(
+                    "label_residue",
+                    _witness(locator, address, {}, why="editorial_num_prose"),
+                )
         if kind in _TABLE_KINDS:
             self.structure_class_counts["table"] += 1
         else:
@@ -661,6 +678,14 @@ class AddressCensus:
                 "and is not coerced to present_empty. present_empty is not quoted. "
                 "other_reserved is ASCII that is neither bare, whitespace, nor a "
                 "listed delimiter."
+            ),
+            "label_residue_counts": dict(sorted(self.label_residue_counts.items())),
+            "label_residue_note": (
+                "kind_word_residue: the label still begins with its own kind "
+                "name (PART 2, CHAPTER 2, SCHEDULE 1). path_shaped_label: the "
+                "label contains '/'. editorial_num_prose: Finnish corrigendum "
+                "note glued onto the number. Counts are direct nodes, not "
+                "descendant repetitions. The codec does not strip these."
             ),
             "quoted_label_nodes": self.quoted_label_nodes,
             "quoted_label_note": (

@@ -22,6 +22,7 @@ from lawvm.api.profiles import adapter_for
 from lawvm.api.service import SourceDocumentReader, _flat_rows
 from lawvm.corpus_store import CorpusStore, get_corpus_store
 from lawvm.core.ir import IRNode
+from lawvm.core.address_label_residue import address_label_residues
 from lawvm.finland.editorial_num_label import editorial_num_label_findings
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +160,19 @@ def audit_fi_corpus(
                 raw_num_labels=raw_num_labels,
             )
             for language, tree in trees.items():
+                for residue in address_label_residues(tree):
+                    parse_findings.append(
+                        DocumentInvariantFinding(
+                            code=f"DOC.SOURCE.{residue.code.upper()}",
+                            severity="error",
+                            work_id=statute_id,
+                            language=language,
+                            address="/".join(
+                                f"{kind}:{label}" for kind, label in residue.path
+                            ),
+                            detail=residue.detail()[:400],
+                        )
+                    )
                 for leak in editorial_num_label_findings(statute_id, language, tree):
                     parse_findings.append(
                         DocumentInvariantFinding(

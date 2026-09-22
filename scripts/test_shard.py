@@ -2986,6 +2986,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_publication_guarantees.py",
         "test_release_docs.py",
         "test_measure_legal_address_notation.py",
+        "test_address_label_residue.py",
         "test_legal_inclusion_demo.py",
         "test_distribution_release_gates.py",
         # Public wording/runtime contract is a release-facing projection
@@ -3237,6 +3238,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # the tooling/release shard; they do not import LawVM semantics.
     "scripts/agent_run.py": ("tools_audit_release",),
     "scripts/measure_legal_address_notation.py": ("tools_audit_release",),
+    "src/lawvm/core/address_label_residue.py": ("tools_audit_release",),
     "scripts/legal_inclusion_demo.py": ("tools_audit_release",),
     "scripts/agent_context.py": ("tools_audit_release",),
     "scripts/review_delta.py": ("tools_audit_release",),
