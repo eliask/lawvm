@@ -22,6 +22,7 @@ from lawvm.api.profiles import adapter_for
 from lawvm.api.service import SourceDocumentReader, _flat_rows
 from lawvm.corpus_store import CorpusStore, get_corpus_store
 from lawvm.core.ir import IRNode
+from lawvm.finland.editorial_num_label import editorial_num_label_findings
 
 @dataclass(frozen=True, slots=True)
 class FiDocumentInvariantSummary:
@@ -157,6 +158,20 @@ def audit_fi_corpus(
                 flat_rows=flat_rows,
                 raw_num_labels=raw_num_labels,
             )
+            for language, tree in trees.items():
+                for leak in editorial_num_label_findings(statute_id, language, tree):
+                    parse_findings.append(
+                        DocumentInvariantFinding(
+                            code=leak.code,
+                            severity="error",
+                            work_id=statute_id,
+                            language=language,
+                            address="/".join(
+                                f"{kind}:{label}" for kind, label in leak.path
+                            ),
+                            detail=leak.detail()[:400],
+                        )
+                    )
             if parse_findings:
                 report = DocumentInvariantReport(
                     work_id=report.work_id,
