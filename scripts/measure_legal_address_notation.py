@@ -681,11 +681,13 @@ class AddressCensus:
             ),
             "label_residue_counts": dict(sorted(self.label_residue_counts.items())),
             "label_residue_note": (
-                "kind_word_residue: the label still begins with its own kind "
-                "name (PART 2, CHAPTER 2, SCHEDULE 1). path_shaped_label: the "
-                "label contains '/'. editorial_num_prose: Finnish corrigendum "
-                "note glued onto the number. Counts are direct nodes, not "
-                "descendant repetitions. The codec does not strip these."
+                "not_structural_identifier: the label is not a number, a "
+                "number with a short letter suffix, a 1-3 letter item mark, "
+                "or a Roman numeral. PART 2 and editorial prose fail this "
+                "way; XXXVIII does not. path_shaped_label: the label "
+                "contains '/'. editorial_num_prose: Finnish corrigendum note "
+                "glued onto the number. Counts are direct nodes. The codec "
+                "does not strip these."
             ),
             "quoted_label_nodes": self.quoted_label_nodes,
             "quoted_label_note": (
