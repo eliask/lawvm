@@ -116,8 +116,10 @@ import importlib
 import os
 import re
 import sys
-from collections.abc import Iterator
-from typing import TextIO
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from enum import Enum
+from typing import TYPE_CHECKING, NoReturn, TextIO
 
 from lawvm.tools.uk_replay_regime import UK_APPLICABILITY_MODE_CHOICES
 from lawvm.tools.uk_replay_regime import add_uk_replay_regime_arguments
@@ -127,6 +129,134 @@ from lawvm.ingest.parallel_text_witness import ALL_KINDS as ALL_PARALLEL_WITNESS
 from lawvm.finland.he_payload_verdict_store import (
     FI_HE_PAYLOAD_VERDICT_STORE as _FI_HE_PAYLOAD_VERDICT_STORE,
 )
+
+if TYPE_CHECKING:
+    from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline
+
+
+@dataclass(frozen=True, slots=True)
+class _ReplaySectionView:
+    """One typed section node in the rendered Finland replay tree."""
+
+    address: "LegalAddress | None"
+    node: "IRNode"
+    selector_availability: "_ReplaySectionSelectorAvailability"
+
+
+class _ReplaySectionSelectorAvailability(Enum):
+    """Why the renderer can or cannot advertise an ordinary full-text selector."""
+
+    NO_TYPED_ADDRESS = "no_typed_address"
+    AMBIGUOUS_MATERIALIZED_PATH = "ambiguous_materialized_path"
+    ADDRESS_NOT_ROUND_TRIPPABLE = "address_not_round_trippable"
+    AVAILABLE = "available"
+
+
+def _replay_section_views(
+    tree: "IRNode",
+    timelines: "Mapping[LegalAddress, ProvisionTimeline]",
+) -> tuple[_ReplaySectionView, ...]:
+    """Collect section nodes and attach only exact canonical timeline addresses."""
+
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.semantic_types import IRNodeKind
+
+    canonical_addresses_by_path: dict[tuple[tuple[str, str], ...], list["LegalAddress"]] = {}
+    for address in timelines:
+        if (
+            type(address) is LegalAddress
+            and address.leaf_kind() == IRNodeKind.SECTION.value
+            and address.special is None
+            and not address.ordinals
+            and address.root is None
+            and all(kind and label for kind, label in address.path)
+        ):
+            canonical_addresses_by_path.setdefault(address.path, []).append(address)
+
+    views: list[_ReplaySectionView] = []
+
+    def visit(node: "IRNode", prefix: tuple[tuple[str, str], ...]) -> None:
+        for child in node.children:
+            if type(child.kind) is not IRNodeKind:
+                raise TypeError(
+                    "LAWVM_REPLAY_SECTION_TREE_KIND_INVALID: replay section "
+                    "presentation requires typed IRNodeKind values"
+                )
+            label = child.label or ""
+            path = (*prefix, (child.kind.value, label))
+            if child.kind is IRNodeKind.SECTION:
+                canonical_matches = canonical_addresses_by_path.get(path)
+                if canonical_matches is None or len(canonical_matches) != 1:
+                    address = None
+                else:
+                    address = canonical_matches[0]
+                views.append(
+                    _ReplaySectionView(
+                        address=address,
+                        node=child,
+                        selector_availability=(
+                            _ReplaySectionSelectorAvailability.NO_TYPED_ADDRESS
+                            if address is None
+                            else (
+                                _ReplaySectionSelectorAvailability.AVAILABLE
+                                if _parse_replay_section_address(str(address)) == address
+                                else _ReplaySectionSelectorAvailability.ADDRESS_NOT_ROUND_TRIPPABLE
+                            )
+                        ),
+                    )
+                )
+                continue
+            visit(child, path)
+
+    visit(tree, ())
+    address_multiplicity: dict["LegalAddress", int] = {}
+    for view in views:
+        if view.address is not None:
+            address_multiplicity[view.address] = (
+                address_multiplicity.get(view.address, 0) + 1
+            )
+    return tuple(
+        _ReplaySectionView(
+            address=view.address,
+            node=view.node,
+            selector_availability=(
+                _ReplaySectionSelectorAvailability.AMBIGUOUS_MATERIALIZED_PATH
+                if (
+                    view.address is not None
+                    and address_multiplicity[view.address] > 1
+                )
+                else view.selector_availability
+            ),
+        )
+        for view in views
+    )
+
+
+def _parse_replay_section_address(raw: str) -> "LegalAddress | None":
+    """Parse an existing LawVM selector into its typed legal-address owner."""
+
+    from lawvm.core.selector import to_locator_string
+    from lawvm.provision_state_response import _parse_addr
+
+    return _parse_addr(to_locator_string(raw))
+
+
+def _replay_section_address_is_supported(address: "LegalAddress") -> bool:
+    """Accept complete typed locators whose leaf is a section."""
+
+    return (
+        bool(address.path)
+        and address.leaf_kind() == "section"
+        and all(label for _kind, label in address.path)
+        and address.special is None
+        and not address.ordinals
+        and address.root is None
+    )
+
+
+def _replay_section_error(code: str, message: str) -> NoReturn:
+    print(f"ERROR: {code}: {message}", file=sys.stderr)
+    raise SystemExit(2)
 
 # Inlined from lawvm.core.invariant_detectors.SUPPORTED_INVARIANT_DETECTORS.
 # Used only as argparse choices= — no need to import the full module (which pulls
@@ -3146,6 +3276,14 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     replay_p.add_argument("--commencement", metavar="FILE", help="[-j no] Norway commencement override JSON")
     replay_p.add_argument("--verbose", "-v", action="store_true")
     replay_p.add_argument("--show-text", action="store_true", dest="show_text")
+    replay_p.add_argument(
+        "--section",
+        metavar="ADDRESS",
+        help=(
+            "[-j fi] select one exact section address and print its full replay text "
+            "(for example section:20 or chapter:2/section:20; text mode only)"
+        ),
+    )
     replay_p.add_argument("--json", action="store_true", help="emit JSON")
     replay_p.add_argument(
         "--replay-adjudication-samples",
@@ -16341,6 +16479,33 @@ def _main_impl() -> None:
 
     elif args.command == "replay":
         j = getattr(args, "jurisdiction", "fi")
+        section_selector = getattr(args, "section", None)
+        if section_selector is not None:
+            if j != "fi":
+                _replay_section_error(
+                    "LAWVM_REPLAY_SECTION_JURISDICTION_UNSUPPORTED",
+                    "--section is supported only with -j fi",
+                )
+            if getattr(args, "json", False):
+                _replay_section_error(
+                    "LAWVM_REPLAY_SECTION_JSON_UNSUPPORTED",
+                    "--section is text-mode only because the legacy replay JSON "
+                    "projection has no exact section-selector field",
+                )
+            requested_section_address = _parse_replay_section_address(section_selector)
+            if requested_section_address is None:
+                _replay_section_error(
+                    "LAWVM_REPLAY_SECTION_ADDRESS_INVALID",
+                    f"{section_selector!r} is not a supported LawVM legal-address selector",
+                )
+            if not _replay_section_address_is_supported(requested_section_address):
+                _replay_section_error(
+                    "LAWVM_REPLAY_SECTION_ADDRESS_UNSUPPORTED",
+                    "--section must end at a section address with only optional "
+                    "typed parent context; subsection and lower addresses are unsupported",
+                )
+        else:
+            requested_section_address = None
         _reject_uk_replay_regime_flags_for_non_uk(args, command="replay")
         if j == "ee":
             from lawvm.tools.ee_replay import main as ee_replay_main
@@ -16383,6 +16548,7 @@ def _main_impl() -> None:
                 import json as _json
 
                 from lawvm.core.ir_helpers import irnode_to_text
+                from lawvm.core.semantic_types import IRNodeKind
 
                 meta = {
                     "statute_id": args.base_id,
@@ -16391,12 +16557,40 @@ def _main_impl() -> None:
                     "title": result.title if result else "",
                     "sections": [],
                 }
+                clipped_text_count = 0
                 if result and result.ir:
+                    top_level_non_sections = [
+                        child
+                        for child in result.ir.children
+                        if child.kind is not IRNodeKind.SECTION
+                    ]
+                    if top_level_non_sections:
+                        grouped_kinds = ", ".join(
+                            sorted({child.kind.value for child in top_level_non_sections})
+                        )
+                        print(
+                            "WARNING: LAWVM_REPLAY_JSON_SECTION_GROUPING_LEGACY: "
+                            f"stdout JSON keeps its existing sections field, but this "
+                            f"replay tree has top-level {grouped_kinds} nodes; use "
+                            "text-mode --section ADDRESS to select a typed section.",
+                            file=sys.stderr,
+                        )
                     for child in result.ir.children:
+                        child_text = irnode_to_text(child) if show_text else ""
+                        if show_text and len(child_text) > 200:
+                            clipped_text_count += 1
                         meta["sections"].append({
                             "label": child.label or "",
-                            "text": irnode_to_text(child)[:200] if show_text else "",
+                            "text": child_text[:200] if show_text else "",
                         })
+                if clipped_text_count:
+                    print(
+                        "WARNING: LAWVM_REPLAY_JSON_TEXT_TRUNCATED: "
+                        f"--show-text clipped {clipped_text_count} legacy top-level "
+                        "JSON text value(s) at 200 characters; use text-mode "
+                        "--section ADDRESS for complete selected section text.",
+                        file=sys.stderr,
+                    )
                 print(_json.dumps(meta, indent=2, ensure_ascii=False))
             else:
                 if result and result.ir:
@@ -16404,12 +16598,141 @@ def _main_impl() -> None:
 
                     print(f"Replay {args.base_id} as-of {as_of}")
                     print(f"Title: {result.title}")
-                    print(f"Sections: {len(result.ir.children)}")
-                    if show_text:
-                        for child in result.ir.children:
-                            text = irnode_to_text(child)
-                            print(f"\n  {child.label or '?'} §: {text[:300]}...")
+                    section_views = _replay_section_views(result.ir, result.timelines)
+                    print(f"Sections: {len(section_views)}")
+                    if section_selector is not None:
+                        from lawvm.provision_state_response import (
+                            resolve_address as resolve_replay_section_address,
+                        )
+
+                        resolution = resolve_replay_section_address(
+                            result.timelines,
+                            str(requested_section_address),
+                        )
+                        if resolution.resolution_status == "address_not_found":
+                            _replay_section_error(
+                                "LAWVM_REPLAY_SECTION_ADDRESS_NOT_FOUND",
+                                f"{section_selector!r} did not match a section in the "
+                                "materialized replay timeline; the selector was not broadened",
+                            )
+                        if resolution.resolution_status == "ambiguous_address":
+                            candidates = ", ".join(
+                                str(address) for address in resolution.candidates
+                            )
+                            _replay_section_error(
+                                "LAWVM_REPLAY_SECTION_ADDRESS_AMBIGUOUS",
+                                f"{section_selector!r} matched multiple typed addresses: "
+                                f"{candidates}",
+                            )
+                        if (
+                            resolution.resolution_status != "resolved"
+                            or resolution.address is None
+                        ):
+                            _replay_section_error(
+                                "LAWVM_REPLAY_SECTION_ADDRESS_UNRESOLVED",
+                                f"the existing replay address resolver returned "
+                                f"{resolution.resolution_status!r} for {section_selector!r}",
+                            )
+                        matches = [
+                            view
+                            for view in section_views
+                            if view.address == resolution.address
+                        ]
+                        if not matches:
+                            _replay_section_error(
+                                "LAWVM_REPLAY_SECTION_ADDRESS_TREE_MISMATCH",
+                                "the replay address resolver selected "
+                                f"{resolution.address}, but no section node has that "
+                                "exact typed address in the materialized tree",
+                            )
+                        if len(matches) > 1:
+                            _replay_section_error(
+                                "LAWVM_REPLAY_SECTION_ADDRESS_AMBIGUOUS",
+                                f"{resolution.address} identifies {len(matches)} section "
+                                "nodes in the materialized tree; no node was selected",
+                            )
+                        selected = matches[0]
+                        if selected.address is None:
+                            _replay_section_error(
+                                "LAWVM_REPLAY_SECTION_ADDRESS_UNRESOLVED",
+                                "the selected section has no complete typed address",
+                            )
+                        print(f"\nSelected section: {selected.address}")
+                        print(irnode_to_text(selected.node))
+                    elif show_text:
+                        for view in section_views:
+                            if (
+                                view.selector_availability
+                                is _ReplaySectionSelectorAvailability.NO_TYPED_ADDRESS
+                            ):
+                                if view.address is not None:
+                                    _replay_section_error(
+                                        "LAWVM_REPLAY_SECTION_ADDRESS_UNRESOLVED",
+                                        "a section view reports no typed address but carries "
+                                        "one; the inconsistent view was not rendered",
+                                    )
+                                heading = "section with no supported ordinary selector"
+                                selector_hint = "no complete typed selector is available"
+                            else:
+                                address = view.address
+                                if address is None:
+                                    _replay_section_error(
+                                        "LAWVM_REPLAY_SECTION_ADDRESS_UNRESOLVED",
+                                        "a section view claims selector availability "
+                                        "without a complete typed address; the "
+                                        "inconsistent view was not rendered",
+                                    )
+                                if (
+                                    view.selector_availability
+                                    is _ReplaySectionSelectorAvailability.AMBIGUOUS_MATERIALIZED_PATH
+                                ):
+                                    heading = (
+                                        f"section:{address.leaf_label()} "
+                                        f"({address}; ambiguous materialized path)"
+                                    )
+                                    selector_hint = (
+                                        f"no usable selector: {address} identifies "
+                                        "multiple materialized section nodes; --section "
+                                        "would fail with "
+                                        "LAWVM_REPLAY_SECTION_ADDRESS_AMBIGUOUS"
+                                    )
+                                elif (
+                                    view.selector_availability
+                                    is _ReplaySectionSelectorAvailability.ADDRESS_NOT_ROUND_TRIPPABLE
+                                ):
+                                    heading = (
+                                        f"section:{address.leaf_label()} "
+                                        f"({address}; selector address does not round-trip)"
+                                    )
+                                    selector_hint = (
+                                        f"no usable selector: {address} changes under "
+                                        "the ordinary selector parser; no full-text route "
+                                        "is advertised"
+                                    )
+                                else:
+                                    heading = (
+                                        f"section:{address.leaf_label()} "
+                                        f"({address})"
+                                    )
+                                    selector_hint = (
+                                        f"use --section '{address}' for full text"
+                                    )
+                            text = irnode_to_text(view.node)
+                            clipped = len(text) > 300
+                            rendered_text = text[:300] if clipped else text
+                            print(f"\n  {heading}:")
+                            print(f"    {rendered_text}")
+                            if clipped:
+                                print(
+                                    "    [truncated after 300 characters; "
+                                    f"{selector_hint}]"
+                                )
                 else:
+                    if section_selector is not None:
+                        _replay_section_error(
+                            "LAWVM_REPLAY_SECTION_TREE_UNAVAILABLE",
+                            "the replay returned no typed tree from which to select a section",
+                        )
                     print(f"No result for {args.base_id}")
         else:
             print(f"error: 'replay' not yet implemented for '{j}'", file=sys.stderr)

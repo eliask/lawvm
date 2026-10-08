@@ -195,6 +195,16 @@ uv run lawvm replay 2002/738 --as-of 2024-01-01
 uv run lawvm explain 2002/738
 ```
 
+For complete Finland replay text for one uniquely selectable section, add
+`--section`, for example
+`uv run lawvm replay 2013/588 --as-of 2026-10-08 --section section:3`.
+Unselected `--show-text` output lists section previews and marks any text it
+truncates. It advertises a full-text selector only when the displayed address
+round-trips through the selector parser to the same typed address and identifies
+one materialized section; otherwise the preview remains and explains why that
+route is unavailable. Selecting a missing or ambiguous typed selector reports
+an error instead of returning section text.
+
 Comparison and diagnosis are separate operations:
 
 ```bash

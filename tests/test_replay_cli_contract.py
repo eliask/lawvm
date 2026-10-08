@@ -7,7 +7,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, ProvisionTimeline
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline import ConsistencyDivergence
 from lawvm.replay_adjudication import CompileAdjudication
@@ -33,6 +33,715 @@ def test_cli_parser_accepts_generic_replay_json() -> None:
     assert args.jurisdiction == "ee"
     assert args.base_id == "193936"
     assert args.json is True
+
+
+def test_cli_parser_accepts_finland_replay_section_selector() -> None:
+    parser = cli._build_parser()
+
+    args = parser.parse_args(
+        [
+            "replay",
+            "2013/588",
+            "--as-of",
+            "2026-10-08",
+            "--section",
+            "chapter:2/section:20",
+        ]
+    )
+
+    assert args.command == "replay"
+    assert args.jurisdiction == "fi"
+    assert args.section == "chapter:2/section:20"
+
+
+def _run_fi_replay_renderer(
+    monkeypatch,
+    tree: IRNode,
+    flags: list[str],
+    *,
+    timelines: dict[LegalAddress, ProvisionTimeline] | None = None,
+) -> dict[str, Any]:
+    captured: dict[str, Any] = {"requests": []}
+
+    def fake_replay_xml(*, request: Any, sinks: Any = None) -> Any:
+        captured["requests"].append(request)
+        return SimpleNamespace(
+            title="Synthetic statute",
+            ir=tree,
+            timelines=timelines if timelines is not None else _section_timeline_map(tree),
+        )
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", fake_replay_xml)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "replay",
+            "2013/588",
+            "--as-of",
+            "2026-10-08",
+            *flags,
+        ],
+    )
+    cli.main()
+    return captured
+
+
+def _section_timeline_map(tree: IRNode) -> dict[LegalAddress, ProvisionTimeline]:
+    timelines: dict[LegalAddress, ProvisionTimeline] = {}
+
+    def visit(node: IRNode, prefix: tuple[tuple[str, str], ...]) -> None:
+        for child in node.children:
+            label = child.label or ""
+            path = (*prefix, (child.kind.value, label))
+            if child.kind is IRNodeKind.SECTION:
+                if label and all(parent_label for _kind, parent_label in path):
+                    address = LegalAddress(path=path)
+                    timelines[address] = ProvisionTimeline(address=address, versions=())
+                continue
+            visit(child, path)
+
+    visit(tree, ())
+    return timelines
+
+
+def _part_chapter_section_tree(*sections: IRNode) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="I",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="2",
+                        children=sections,
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def test_fi_replay_show_text_lists_actual_sections_inside_parts_and_chapters(
+    monkeypatch, capsys
+) -> None:
+    tree = _part_chapter_section_tree(
+        IRNode(kind=IRNodeKind.SECTION, label="20", text="Section twenty."),
+        IRNode(kind=IRNodeKind.SECTION, label="21", text="Section twenty-one."),
+    )
+
+    captured = _run_fi_replay_renderer(monkeypatch, tree, ["--show-text"])
+
+    out = capsys.readouterr().out
+    assert "Sections: 2" in out
+    assert "section:20 (part:I/chapter:2/section:20)" in out
+    assert "section:21 (part:I/chapter:2/section:21)" in out
+    assert "Section twenty." in out
+    assert "I §:" not in out
+    assert "2 §:" not in out
+    assert len(captured["requests"]) == 1
+
+
+def test_fi_replay_plain_sections_use_real_labels_without_false_clipping(
+    monkeypatch, capsys
+) -> None:
+    tree = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="Short text."),
+            IRNode(kind=IRNodeKind.SECTION, label="2", text="Second text."),
+        ),
+    )
+
+    _run_fi_replay_renderer(monkeypatch, tree, ["--show-text"])
+
+    out = capsys.readouterr().out
+    assert "Sections: 2" in out
+    assert "section:1 (section:1)" in out
+    assert "section:2 (section:2)" in out
+    assert "Short text." in out
+    assert "[truncated" not in out
+
+
+def test_fi_replay_preview_marks_only_text_that_was_clipped(monkeypatch, capsys) -> None:
+    tree = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="A" * 301),
+            IRNode(kind=IRNodeKind.SECTION, label="2", text="Short."),
+        ),
+    )
+
+    _run_fi_replay_renderer(monkeypatch, tree, ["--show-text"])
+
+    out = capsys.readouterr().out
+    assert "A" * 300 in out
+    assert "truncated after 300 characters; use --section 'section:1'" in out
+    assert out.count("[truncated") == 1
+
+
+def test_fi_replay_without_show_text_does_not_print_section_text(monkeypatch, capsys) -> None:
+    tree = _part_chapter_section_tree(
+        IRNode(kind=IRNodeKind.SECTION, label="20", text="PRIVATE_PREVIEW_TEXT"),
+    )
+
+    _run_fi_replay_renderer(monkeypatch, tree, [])
+
+    out = capsys.readouterr().out
+    assert "Sections: 1" in out
+    assert "PRIVATE_PREVIEW_TEXT" not in out
+
+
+def test_fi_replay_unaddressable_section_is_listed_without_invented_selector(
+    monkeypatch, capsys
+) -> None:
+    tree = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="20", text="One."),),
+            ),
+        ),
+    )
+
+    _run_fi_replay_renderer(monkeypatch, tree, ["--show-text"])
+
+    out = capsys.readouterr().out
+    assert "Sections: 1" in out
+    assert "section with no supported ordinary selector" in out
+    assert "section:20 (chapter:" not in out
+    assert "use --section" not in out
+
+
+@pytest.mark.parametrize(
+    ("address", "availability"),
+    [
+        (None, cli._ReplaySectionSelectorAvailability.AMBIGUOUS_MATERIALIZED_PATH),
+        (None, cli._ReplaySectionSelectorAvailability.ADDRESS_NOT_ROUND_TRIPPABLE),
+        (None, cli._ReplaySectionSelectorAvailability.AVAILABLE),
+        (
+            LegalAddress(path=(("section", "20"),)),
+            cli._ReplaySectionSelectorAvailability.NO_TYPED_ADDRESS,
+        ),
+    ],
+)
+def test_fi_replay_renderer_refuses_contradictory_section_view(
+    monkeypatch,
+    capsys,
+    address: LegalAddress | None,
+    availability: cli._ReplaySectionSelectorAvailability,
+) -> None:
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="20",
+        text="CONTRADICTORY_VIEW_TEXT",
+    )
+    tree = IRNode(kind=IRNodeKind.BODY, children=(section,))
+    view = cli._ReplaySectionView(
+        address=address,
+        node=section,
+        selector_availability=availability,
+    )
+    monkeypatch.setattr(cli, "_replay_section_views", lambda _tree, _timelines: (view,))
+
+    with pytest.raises(SystemExit) as raised:
+        _run_fi_replay_renderer(monkeypatch, tree, ["--show-text"])
+
+    captured = capsys.readouterr()
+    assert raised.value.code == 2
+    assert "LAWVM_REPLAY_SECTION_ADDRESS_UNRESOLVED" in captured.err
+    assert "inconsistent view was not rendered" in captured.err
+    assert "use --section" not in captured.out
+    assert "CONTRADICTORY_VIEW_TEXT" not in captured.out
+
+
+def test_fi_replay_selector_does_not_treat_tree_wrappers_as_transparent(
+    monkeypatch, capsys
+) -> None:
+    tree = _part_chapter_section_tree(
+        IRNode(kind=IRNodeKind.SECTION, label="20", text="One."),
+    )
+    address = LegalAddress(path=(("chapter", "2"), ("section", "20")))
+    timelines = {address: ProvisionTimeline(address=address, versions=())}
+    with pytest.raises(SystemExit) as raised:
+        _run_fi_replay_renderer(
+            monkeypatch,
+            tree,
+            ["--section", "chapter:2/section:20"],
+            timelines=timelines,
+        )
+
+    err = capsys.readouterr().err
+    assert raised.value.code == 2
+    assert "LAWVM_REPLAY_SECTION_ADDRESS_TREE_MISMATCH" in err
+    assert "part:I" not in err
+
+
+def test_fi_replay_duplicate_tree_paths_do_not_advertise_full_text_selector(
+    monkeypatch, capsys
+) -> None:
+    first_text = "A" * 301
+    second_text = "B" * 301
+    tree = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="20", text=first_text),
+            IRNode(kind=IRNodeKind.SECTION, label="20", text=second_text),
+        ),
+    )
+    address = LegalAddress(path=(("section", "20"),))
+    timelines = {address: ProvisionTimeline(address=address, versions=())}
+    views = cli._replay_section_views(tree, timelines)
+    assert all(
+        view.selector_availability
+        is cli._ReplaySectionSelectorAvailability.AMBIGUOUS_MATERIALIZED_PATH
+        for view in views
+    )
+
+    _run_fi_replay_renderer(
+        monkeypatch,
+        tree,
+        ["--show-text"],
+        timelines=timelines,
+    )
+
+    preview = capsys.readouterr().out
+    assert "Sections: 2" in preview
+    assert "A" * 300 in preview
+    assert "B" * 300 in preview
+    assert preview.count("ambiguous materialized path") == 2
+    assert "no usable selector: section:20 identifies multiple materialized section nodes" in preview
+    assert "use --section 'section:20' for full text" not in preview
+
+    replay_calls: list[object] = []
+
+    def duplicate_replay(*, request: Any, sinks: Any = None) -> Any:
+        replay_calls.append(request)
+        return SimpleNamespace(title="Synthetic statute", ir=tree, timelines=timelines)
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", duplicate_replay)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "replay",
+            "2013/588",
+            "--as-of",
+            "2026-10-08",
+            "--section",
+            "section:20",
+        ],
+    )
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    selected = capsys.readouterr()
+    assert raised.value.code == 2
+    assert "LAWVM_REPLAY_SECTION_ADDRESS_AMBIGUOUS" in selected.err
+    assert len(replay_calls) == 1
+    assert "Selected section:" not in selected.out
+    assert first_text not in selected.out
+    assert second_text not in selected.out
+
+
+def test_fi_replay_spaced_section_address_keeps_preview_without_selector(
+    monkeypatch, capsys
+) -> None:
+    section_text = "A" * 301 + "SPACED_SECTION_TAIL"
+    section = IRNode(kind=IRNodeKind.SECTION, label="14 b", text=section_text)
+    tree = IRNode(kind=IRNodeKind.BODY, children=(section,))
+    address = LegalAddress(path=(("section", "14 b"),))
+    timelines = {address: ProvisionTimeline(address=address, versions=())}
+
+    views = cli._replay_section_views(tree, timelines)
+    assert len(views) == 1
+    assert views[0].address == address
+    assert views[0].node is section
+    assert (
+        views[0].selector_availability
+        is cli._ReplaySectionSelectorAvailability.ADDRESS_NOT_ROUND_TRIPPABLE
+    )
+
+    _run_fi_replay_renderer(
+        monkeypatch,
+        tree,
+        ["--show-text"],
+        timelines=timelines,
+    )
+
+    preview = capsys.readouterr().out
+    assert "Sections: 1" in preview
+    assert "section:14 b (section:14 b; selector address does not round-trip)" in preview
+    assert "A" * 300 in preview
+    assert "SPACED_SECTION_TAIL" not in preview
+    assert "no usable selector: section:14 b changes under" in preview
+    assert "use --section 'section:14 b' for full text" not in preview
+
+
+def test_fi_replay_compact_selector_collision_keeps_both_and_selects_same_typed_address(
+    monkeypatch, capsys
+) -> None:
+    spaced_text = "S" * 301 + "SPACED_COLLISION_TAIL"
+    compact_text = "C" * 301 + "COMPACT_COLLISION_TAIL"
+    spaced_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="14 b",
+        text=spaced_text,
+    )
+    compact_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="14b",
+        text=compact_text,
+    )
+    tree = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(spaced_section, compact_section),
+    )
+    spaced_address = LegalAddress(path=(("section", "14 b"),))
+    compact_address = LegalAddress(path=(("section", "14b"),))
+    timelines = {
+        spaced_address: ProvisionTimeline(address=spaced_address, versions=()),
+        compact_address: ProvisionTimeline(address=compact_address, versions=()),
+    }
+    views = cli._replay_section_views(tree, timelines)
+    assert [view.address for view in views] == [spaced_address, compact_address]
+    assert [view.selector_availability for view in views] == [
+        cli._ReplaySectionSelectorAvailability.ADDRESS_NOT_ROUND_TRIPPABLE,
+        cli._ReplaySectionSelectorAvailability.AVAILABLE,
+    ]
+
+    _run_fi_replay_renderer(
+        monkeypatch,
+        tree,
+        ["--show-text"],
+        timelines=timelines,
+    )
+
+    preview = capsys.readouterr().out
+    assert "Sections: 2" in preview
+    assert "section:14 b (section:14 b; selector address does not round-trip)" in preview
+    assert "S" * 300 in preview
+    assert "C" * 300 in preview
+    assert "SPACED_COLLISION_TAIL" not in preview
+    assert "COMPACT_COLLISION_TAIL" not in preview
+    assert "no usable selector: section:14 b changes under" in preview
+    assert "use --section 'section:14 b' for full text" not in preview
+    assert "use --section 'section:14b' for full text" in preview
+    assert "ambiguous materialized path" not in preview
+
+    replay_calls: list[object] = []
+
+    def compact_replay(*, request: Any, sinks: Any = None) -> Any:
+        replay_calls.append(request)
+        return SimpleNamespace(title="Synthetic statute", ir=tree, timelines=timelines)
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", compact_replay)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "replay",
+            "2013/588",
+            "--as-of",
+            "2026-10-08",
+            "--section",
+            "section:14b",
+        ],
+    )
+    from lawvm.core.ir_helpers import irnode_to_text
+
+    cli.main()
+
+    selected = capsys.readouterr()
+    expected_text = irnode_to_text(compact_section)
+    assert expected_text.index("COMPACT_COLLISION_TAIL") > 300
+    assert "Selected section: section:14b" in selected.out
+    assert selected.out.endswith(expected_text + "\n")
+    assert "COMPACT_COLLISION_TAIL" in selected.out
+    assert "SPACED_COLLISION_TAIL" not in selected.out
+    assert len(replay_calls) == 1
+
+
+def test_fi_replay_ordinal_timeline_address_does_not_mint_ordinary_selector(
+    monkeypatch, capsys
+) -> None:
+    tree = _part_chapter_section_tree(
+        IRNode(kind=IRNodeKind.SECTION, label="20", text="ORDINAL_ONLY_SECTION_TEXT"),
+    )
+    path = (("part", "I"), ("chapter", "2"), ("section", "20"))
+    address = LegalAddress(path=path, ordinals=((2, 1),))
+    timelines = {address: ProvisionTimeline(address=address, versions=())}
+
+    _run_fi_replay_renderer(
+        monkeypatch,
+        tree,
+        ["--show-text"],
+        timelines=timelines,
+    )
+
+    preview = capsys.readouterr().out
+    assert "section with no supported ordinary selector" in preview
+    assert "use --section" not in preview
+
+    replay_calls: list[object] = []
+
+    def ordinal_replay(*, request: Any, sinks: Any = None) -> Any:
+        replay_calls.append(request)
+        return SimpleNamespace(title="Synthetic statute", ir=tree, timelines=timelines)
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", ordinal_replay)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "replay",
+            "2013/588",
+            "--as-of",
+            "2026-10-08",
+            "--section",
+            "part:I/chapter:2/section:20",
+        ],
+    )
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    selected = capsys.readouterr()
+    assert raised.value.code == 2
+    assert "LAWVM_REPLAY_SECTION_ADDRESS_TREE_MISMATCH" in selected.err
+    assert len(replay_calls) == 1
+    assert "ORDINAL_ONLY_SECTION_TEXT" not in selected.out
+
+
+@pytest.mark.parametrize(
+    "result",
+    [None, SimpleNamespace(title="Synthetic statute", ir=None, timelines={})],
+)
+def test_fi_replay_selected_section_requires_typed_tree(
+    monkeypatch, capsys, result: Any
+) -> None:
+    replay_calls: list[object] = []
+
+    def replay_without_tree(*, request: Any, sinks: Any = None) -> Any:
+        replay_calls.append(request)
+        return result
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", replay_without_tree)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "replay",
+            "2013/588",
+            "--as-of",
+            "2026-10-08",
+            "--section",
+            "section:20",
+        ],
+    )
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    selected = capsys.readouterr()
+    assert raised.value.code == 2
+    assert "LAWVM_REPLAY_SECTION_TREE_UNAVAILABLE" in selected.err
+    assert len(replay_calls) == 1
+    assert "Selected section:" not in selected.out
+
+
+
+def test_fi_replay_selector_uses_existing_parser_diagnostic_for_malformed_address(
+    monkeypatch, capsys
+) -> None:
+    def forbidden_replay(**_kwargs: Any) -> None:
+        pytest.fail("malformed selector reached replay")
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", forbidden_replay)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["lawvm", "replay", "2013/588", "--as-of", "2026-10-08", "--section", "not-an-address"],
+    )
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    assert raised.value.code == 2
+    assert "LAWVM_REPLAY_SECTION_ADDRESS_INVALID" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "selector",
+    ["section:20", "part:I/chapter:2/section:20", "§2:20"],
+)
+def test_fi_replay_selected_section_prints_full_text_with_tail_marker(
+    monkeypatch, capsys, selector: str
+) -> None:
+    tail_text = "x" * 301 + "FULL_SECTION_TAIL_MARKER"
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="20",
+        text="Beginning",
+        children=(IRNode(kind=IRNodeKind.P, text=tail_text),),
+    )
+    tree = _part_chapter_section_tree(section)
+    from lawvm.core.ir_helpers import irnode_to_text
+
+    expected_text = irnode_to_text(section)
+    assert expected_text.index("FULL_SECTION_TAIL_MARKER") > 300
+
+    captured = _run_fi_replay_renderer(
+        monkeypatch,
+        tree,
+        ["--section", selector],
+    )
+
+    out = capsys.readouterr().out
+    assert "Selected section: part:I/chapter:2/section:20" in out
+    assert out.endswith(expected_text + "\n")
+    assert "[truncated" not in out
+    assert len(captured["requests"]) == 1
+
+
+def test_fi_replay_section_selector_reports_absent_and_ambiguous_addresses(
+    monkeypatch, capsys
+) -> None:
+    absent_tree = _part_chapter_section_tree(
+        IRNode(kind=IRNodeKind.SECTION, label="20", text="One."),
+    )
+
+    def absent_replay(*, request: Any, sinks: Any = None) -> Any:
+        return SimpleNamespace(
+            title="Example",
+            ir=absent_tree,
+            timelines=_section_timeline_map(absent_tree),
+        )
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", absent_replay)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["lawvm", "replay", "2013/588", "--as-of", "2026-10-08", "--section", "section:99"],
+    )
+    with pytest.raises(SystemExit) as absent:
+        cli.main()
+    assert absent.value.code == 2
+    assert "LAWVM_REPLAY_SECTION_ADDRESS_NOT_FOUND" in capsys.readouterr().err
+
+    ambiguous_tree = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="20", text="First."),),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="20", text="Second."),),
+            ),
+        ),
+    )
+    def ambiguous_replay(*, request: Any, sinks: Any = None) -> Any:
+        return SimpleNamespace(
+            title="Example",
+            ir=ambiguous_tree,
+            timelines=_section_timeline_map(ambiguous_tree),
+        )
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", ambiguous_replay)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["lawvm", "replay", "2013/588", "--as-of", "2026-10-08", "--section", "section:20"],
+    )
+    with pytest.raises(SystemExit) as ambiguous:
+        cli.main()
+    assert ambiguous.value.code == 2
+    ambiguous_err = capsys.readouterr().err
+    assert "LAWVM_REPLAY_SECTION_ADDRESS_AMBIGUOUS" in ambiguous_err
+    assert "chapter:1/section:20" in ambiguous_err
+    assert "chapter:2/section:20" in ambiguous_err
+
+
+def test_fi_replay_section_selector_refuses_unsupported_granularity(monkeypatch, capsys) -> None:
+    tree = _part_chapter_section_tree(
+        IRNode(kind=IRNodeKind.SECTION, label="20", text="One."),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.replay_entrypoint.replay_xml",
+        lambda **_kwargs: SimpleNamespace(title="Example", ir=tree),
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "replay",
+            "2013/588",
+            "--as-of",
+            "2026-10-08",
+            "--section",
+            "section:20/subsection:1",
+        ],
+    )
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    assert raised.value.code == 2
+    assert "LAWVM_REPLAY_SECTION_ADDRESS_UNSUPPORTED" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("jurisdiction", "flags", "diagnostic"),
+    [
+        ("no", ["--section", "section:20"], "LAWVM_REPLAY_SECTION_JURISDICTION_UNSUPPORTED"),
+        ("fi", ["--section", "section:20", "--json"], "LAWVM_REPLAY_SECTION_JSON_UNSUPPORTED"),
+    ],
+)
+def test_fi_replay_section_selector_refuses_unsupported_modes_before_replay(
+    monkeypatch, capsys, jurisdiction: str, flags: list[str], diagnostic: str
+) -> None:
+    def forbidden_replay(**_kwargs: Any) -> Any:
+        pytest.fail("unsupported --section combination reached replay")
+
+    monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", forbidden_replay)
+    argv = ["lawvm", "replay"]
+    if jurisdiction != "fi":
+        argv.extend(["-j", jurisdiction])
+    argv.extend(["2013/588", "--as-of", "2026-10-08", *flags])
+    monkeypatch.setattr("sys.argv", argv)
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    assert raised.value.code == 2
+    assert diagnostic in capsys.readouterr().err
+
+
+def test_fi_replay_legacy_json_shape_is_unchanged_and_warns_about_groups_and_clipping(
+    monkeypatch, capsys
+) -> None:
+    tree = _part_chapter_section_tree(
+        IRNode(kind=IRNodeKind.SECTION, label="20", text="X" * 250),
+    )
+
+    _run_fi_replay_renderer(monkeypatch, tree, ["--json", "--show-text"])
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    expected_payload = {
+        "statute_id": "2013/588",
+        "as_of": "2026-10-08",
+        "mode": "legal_pit",
+        "title": "Synthetic statute",
+        "sections": [{"label": "I", "text": "X" * 200}],
+    }
+    assert payload == expected_payload
+    assert captured.out == json.dumps(expected_payload, indent=2, ensure_ascii=False) + "\n"
+    assert "LAWVM_REPLAY_JSON_SECTION_GROUPING_LEGACY" in captured.err
+    assert "LAWVM_REPLAY_JSON_TEXT_TRUNCATED" in captured.err
 
 
 def test_cli_parser_accepts_generic_uk_replay_regime_flags() -> None:
