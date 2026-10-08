@@ -770,11 +770,19 @@ def _format_text(bundle: dict[str, Any]) -> str:
             lines.append("Temporal breakdown (structural amendment-version markers):")
         else:
             lines.append(
-                "Temporal breakdown (no amendment-version markers in this section "
-                "— all text is current):"
+                "Temporal breakdown (no amendment-version markers are present in "
+                "this selected source; text is unsegmented):"
             )
         for span in temporal_spans:
-            lines.extend(_format_temporal_span(span))
+            if bundle.get("section_has_temporal_markers"):
+                lines.extend(_format_temporal_span(span))
+            else:
+                lines.extend(
+                    [
+                        "  [SELECTED SOURCE — UNSEGMENTED]",
+                        f"    {span.get('text', '')}",
+                    ]
+                )
 
     for ss in bundle.get("subsections", []):
         lines.append(f"\nSubsection {ss['index']} ({ss['text_length']} chars):")

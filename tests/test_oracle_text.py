@@ -1,4 +1,6 @@
 import datetime
+import json
+from types import SimpleNamespace
 from typing import Any
 
 from lxml import etree
@@ -755,9 +757,8 @@ def test_repeal_marker_does_not_match_substantive_prose() -> None:
     )
 
 
-def test_temporal_spans_section_without_markers_is_all_current() -> None:
-    """A vanilla section with no version attrs / notes yields only CURRENT spans
-    and reports no temporal markers (so the renderer prints the 'all current' note)."""
+def test_temporal_spans_section_without_markers_are_unsegmented() -> None:
+    """Plain source gets CURRENT span labels without structural marker evidence."""
     sec = etree.fromstring(
         b"""<section xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0" eId="s">
           <num>5 \xc2\xa7</num><heading>H</heading>
@@ -835,3 +836,69 @@ def test_temporal_labels_render_block_when_spans_present() -> None:
     assert "Temporal breakdown (structural amendment-version markers):" in out
     assert "[IN FORCE — 17.4.2026/269]" in out
     assert "[SUPERSEDED (aiempi sanamuoto)]" in out
+
+
+def test_main_temporal_labels_describe_only_source_segmentation(monkeypatch, capsys) -> None:
+    from lawvm.tools.oracle_text import main
+
+    bundle = {
+        "statute_id": "2011/805",
+        "locator": "loc",
+        "at_amendment": "",
+        "section_filter": "section:3",
+        "found": True,
+        "full_text": "selected source text",
+        "full_text_length": 20,
+        "subsection_count": 1,
+        "subsections": [],
+        "temporal_spans": [
+            {"label": "CURRENT", "text": "selected source text", "version": ""}
+        ],
+        "section_has_temporal_markers": False,
+    }
+    monkeypatch.setattr(
+        "lawvm.tools.oracle_text.build_oracle_text_bundle",
+        lambda **_kwargs: bundle,
+    )
+
+    args = SimpleNamespace(
+        statute_id="2011/805",
+        section="section:3",
+        at_amendment="",
+        subsections=False,
+        temporal_labels=True,
+        json=False,
+        no_hints=True,
+    )
+    main(args)
+
+    output = capsys.readouterr().out
+    assert (
+        "Temporal breakdown (no amendment-version markers are present in this "
+        "selected source; text is unsegmented):"
+    ) in output
+    assert "all text is current" not in output
+    assert "[CURRENT]" not in output
+    assert "[SELECTED SOURCE — UNSEGMENTED]" in output
+
+    args.json = True
+    main(args)
+    serialized_bundle = capsys.readouterr().out
+    assert json.loads(serialized_bundle) == bundle
+    assert serialized_bundle == json.dumps(
+        bundle,
+        ensure_ascii=False,
+        indent=2,
+        default=str,
+    ) + "\n"
+
+    bundle["section_has_temporal_markers"] = True
+    bundle["temporal_spans"] = [
+        {"label": "IN_FORCE", "text": "selected source text", "version": "2025/933"}
+    ]
+    args.json = False
+    main(args)
+    marked_output = capsys.readouterr().out
+    assert "Temporal breakdown (structural amendment-version markers):" in marked_output
+    assert "No amendment-version markers are present" not in marked_output
+    assert "[SELECTED SOURCE — UNSEGMENTED]" not in marked_output
