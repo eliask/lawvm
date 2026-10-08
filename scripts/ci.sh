@@ -76,8 +76,8 @@ if [[ "${LAWVM_CI_SYSTEMD_SCOPE:-}" != "$CI_MEMCAP" ]]; then
         "LAWVM_CI_SYSTEMD_SCOPE=$CI_MEMCAP"
         "LAWVM_CI_MEMCAP=$CI_MEMCAP"
     )
-    # The scoped re-exec must preserve every CI/test tuning knob while keeping
-    # unrelated host credentials and configuration outside the child scope.
+    # The scoped re-exec preserves CI/test knobs and an exact allowlist of
+    # execution-footing controls without copying arbitrary host configuration.
     # The two scope markers above are authoritative and therefore excluded
     # from the pass-through loop.
     while IFS= read -r env_name; do
@@ -86,6 +86,9 @@ if [[ "${LAWVM_CI_SYSTEMD_SCOPE:-}" != "$CI_MEMCAP" ]]; then
                 if [[ "$env_name" != "LAWVM_CI_SYSTEMD_SCOPE" && "$env_name" != "LAWVM_CI_MEMCAP" ]]; then
                     forwarded_env+=("$env_name=${!env_name}")
                 fi
+                ;;
+            UV_NO_SYNC|UV_OFFLINE|UV_LOCKED|UV_PROJECT_ENVIRONMENT|PYTHONPATH)
+                forwarded_env+=("$env_name=${!env_name}")
                 ;;
         esac
     done < <(compgen -e | LC_ALL=C sort)
