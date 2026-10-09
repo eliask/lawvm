@@ -236,7 +236,7 @@ def _validate_paths(paths: TreePaths, *, field_name: str) -> None:
         raise ValueError("; ".join(issues))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ObservedCompleteSectionReplaceAuditRefinement:
     """Process-local raw-to-target audit relation for one complete-section REPLACE.
 

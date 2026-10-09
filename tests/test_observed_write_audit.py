@@ -2,12 +2,14 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.observed_write_audit import (
+    COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE,
+    ObservedCompleteSectionReplaceAuditRefinement,
     ObservedWriteAudit,
     build_observed_write_audit,
 )
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
 
 def _section(label: str, text: str) -> IRNode:
@@ -467,4 +469,68 @@ def test_observed_write_audit_rejects_contradictory_status_rows() -> None:
             undeclared_paths=(),
             unobserved_declared_paths=(),
             audit_status="violation",
+        )
+
+
+def test_complete_section_replace_audit_refinement_is_keyword_only() -> None:
+    path = (("section", "1"),)
+    before = _body(_section("1", "old"))
+    after = _body(_section("1", "new"))
+    receipt = WriteReceipt(
+        op_id="refine_replace",
+        helper="test",
+        action="replace",
+        bound_target_path=path,
+        landed_primary_path=path,
+        replaced_paths=(path,),
+    )
+    audit = build_observed_write_audit(before, after, receipt)
+    operation = LegalOperation(
+        op_id="refine_replace",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=path),
+    )
+    producer_paths = (path,)
+    canonicalized_paths = (path,)
+    selected_paths = (path,)
+
+    refinement = ObservedCompleteSectionReplaceAuditRefinement(
+        profile_id=COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE,
+        original_operation=operation,
+        pre_refinement_receipt=receipt,
+        complete_physical_audit=audit,
+        producer_observed_paths=producer_paths,
+        canonicalized_observed_paths=canonicalized_paths,
+        refinement_selected_paths=selected_paths,
+    )
+
+    assert refinement.profile_id == COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE
+    assert refinement.original_operation is operation
+    assert refinement.pre_refinement_receipt is receipt
+    assert refinement.complete_physical_audit is audit
+    assert refinement.producer_observed_paths == producer_paths
+    assert refinement.canonicalized_observed_paths == canonicalized_paths
+    assert refinement.refinement_selected_paths == selected_paths
+
+    with pytest.raises(TypeError, match="positional argument"):
+        cast(Any, ObservedCompleteSectionReplaceAuditRefinement)(
+            COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE,
+            operation,
+            receipt,
+            audit,
+            producer_paths,
+            canonicalized_paths,
+            selected_paths,
+        )
+
+    with pytest.raises(ValueError, match="profile_id must be"):
+        ObservedCompleteSectionReplaceAuditRefinement(
+            profile_id="not.the.complete_section_replace.profile",
+            original_operation=operation,
+            pre_refinement_receipt=receipt,
+            complete_physical_audit=audit,
+            producer_observed_paths=producer_paths,
+            canonicalized_observed_paths=canonicalized_paths,
+            refinement_selected_paths=selected_paths,
         )
