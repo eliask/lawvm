@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace as dc_replace
 from enum import Enum, StrEnum
 import json
 from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, Literal, NamedTuple, Never, TypeVar, cast, final
+from typing import TYPE_CHECKING, Literal, NamedTuple, Never, TypeVar, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
@@ -7290,7 +7290,7 @@ def _timeline_serving_value_map_primitive(
 
 
 def _require_timeline_finish_bundle_frozen_consistency(
-    bundle: "TimelineMapWorkspaceFinishBundle",
+    bundle: TimelineMapWorkspaceFinishBundle,
     _validate_timeline_map: Callable[
         [Mapping[LegalAddress, ProvisionTimeline]], None
     ] = _require_timeline_map_key_address_join,
@@ -13149,16 +13149,12 @@ class TimelineMapWorkspace:
                             "finished per-wave history differs from its prewrite expectation "
                             f"at waves[{index}]"
                         )
-                    expected_wave_projection = cast(
-                        dict[str, JsonValue],
-                        expected_wave,
-                    )
                     if (
-                        expected_wave_projection.get("history_input")
+                        dict.get(expected_wave, "history_input")
                         != history_projection
-                        or expected_wave_projection.get("zero_output_receipts")
+                        or dict.get(expected_wave, "zero_output_receipts")
                         != receipts_projection
-                        or expected_wave_projection.get("history_input_account_root")
+                        or dict.get(expected_wave, "history_input_account_root")
                         != account.history_input_account_root
                     ):
                         raise ValueError(

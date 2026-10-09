@@ -4,6 +4,12 @@ Flags ``Call`` nodes to ``.get`` where the default positional argument is a
 non-``None`` ``ast.Constant`` (str/int/bool/etc.) — the load-bearing silent-guess
 smell from AGENTS.md §1.10. Core-scoped only; committed baseline may only fall.
 
+Bound form ``receiver.get(key, default)`` uses positional index 1. Builtin form
+``dict.get(mapping, key, default)`` uses index 2 only when the receiver is the
+unshadowed name ``dict`` and no starred positionals appear. Whole-file
+conservative shadow detection is intentional; unrelated-scope false positives
+are acceptable. Alias / expression receivers are not resolved as builtin.
+
 Baseline: ``tests/data/core_dict_get_guess_ratchet_baseline.json``.
 """
 import ast
@@ -16,12 +22,63 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/core_dict_get_guess_ratchet_baseline.json"
 _SCAN_ROOT = "src/lawvm/core"
 
+
+def _dict_name_conservatively_shadowed(tree: ast.AST) -> bool:
+    """Return True if any whole-file binding may shadow the builtin name ``dict``.
+
+    Explicit AST variants only — not a scope engine. Unrelated-scope hits are
+    acceptable false positives that disable builtin ``dict.get`` special-casing.
+    """
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == "dict":
+            if isinstance(node.ctx, (ast.Store, ast.Del)):
+                return True
+        elif isinstance(node, ast.arg) and node.arg == "dict":
+            return True
+        elif (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and node.name == "dict"
+        ):
+            return True
+        elif (
+            isinstance(node, (ast.TypeVar, ast.ParamSpec, ast.TypeVarTuple))
+            and node.name == "dict"
+        ):
+            return True
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = (
+                    alias.asname
+                    if alias.asname is not None
+                    else alias.name.split(".", 1)[0]
+                )
+                if bound == "dict":
+                    return True
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "*":
+                    return True
+                bound = alias.asname if alias.asname is not None else alias.name
+                if bound == "dict":
+                    return True
+        elif isinstance(node, ast.ExceptHandler) and node.name == "dict":
+            return True
+        elif isinstance(node, ast.MatchAs) and node.name == "dict":
+            return True
+        elif isinstance(node, ast.MatchStar) and node.name == "dict":
+            return True
+        elif isinstance(node, ast.MatchMapping) and node.rest == "dict":
+            return True
+    return False
+
+
 def scan_dict_get_literal_guesses(text: str) -> list[int]:
     """Return line numbers of ``.get(..., <non-None literal>)`` calls."""
     try:
         tree = ast.parse(text)
     except SyntaxError:  # pragma: no cover - defensive
         return []
+    dict_shadowed = _dict_name_conservatively_shadowed(tree)
     hits: list[int] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -29,9 +86,18 @@ def scan_dict_get_literal_guesses(text: str) -> list[int]:
         func = node.func
         if not (isinstance(func, ast.Attribute) and func.attr == "get"):
             continue
-        if len(node.args) < 2:
+        default_index = 1
+        if (
+            isinstance(func.value, ast.Name)
+            and func.value.id == "dict"
+            and not dict_shadowed
+            and not any(isinstance(arg, ast.Starred) for arg in node.args)
+        ):
+            # Builtin ``dict.get(mapping, key, default)`` — default at index 2.
+            default_index = 2
+        if len(node.args) <= default_index:
             continue
-        default = node.args[1]
+        default = node.args[default_index]
         if isinstance(default, ast.Constant) and default.value is not None:
             hits.append(node.lineno)
     return hits
@@ -120,6 +186,82 @@ class TestCoreDictGetGuessGuardLiveness:
     def test_name_default_is_clean(self) -> None:
         text = "def f(d, default):\n    return d.get('k', default)\n"
         assert scan_dict_get_literal_guesses(text) == []
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("dict.get(m, 'k')\n", []),
+            ("dict.get(m, 'k', None)\n", []),
+            ("dict.get(m, 'k', default)\n", []),
+            ("dict.get(m, 'k', '')\n", [1]),
+            ("d.get('k', '')\n", [1]),
+            ("alias.get(m, 'k')\n", [1]),
+            ("dict.get(m, *rest)\n", []),
+            ("dict.get(m, 'k', *rest)\n", [1]),
+        ],
+        ids=[
+            "builtin_two_arg_key_literal_clean",
+            "builtin_none_default_clean",
+            "builtin_named_default_clean",
+            "builtin_literal_default_flagged",
+            "bound_literal_default_flagged",
+            "alias_no_builtin_exemption",
+            "starred_two_arg_not_constant_default",
+            "starred_no_builtin_exemption",
+        ],
+    )
+    def test_call_argument_roles(self, text: str, expected: list[int]) -> None:
+        assert scan_dict_get_literal_guesses(text) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("dict = {}\ndef f(m):\n    return dict.get(m, 'k')\n", [3]),
+            ("del dict\ndef f(m):\n    return dict.get(m, 'k')\n", [3]),
+            ("def f(dict, m):\n    return dict.get(m, 'k')\n", [2]),
+            ("def dict(m):\n    return dict.get(m, 'k')\n", [2]),
+            ("class dict:\n    def f(self, m):\n        return dict.get(m, 'k')\n", [3]),
+            ("import dict\ndef f(m):\n    return dict.get(m, 'k')\n", [3]),
+            ("import collections.abc as dict\ndef f(m):\n    return dict.get(m, 'k')\n", [3]),
+            (
+                "from collections import OrderedDict as dict\ndef f(m):\n"
+                "    return dict.get(m, 'k')\n",
+                [3],
+            ),
+            ("from collections import *\ndef f(m):\n    return dict.get(m, 'k')\n", [3]),
+            ("try:\n    pass\nexcept Exception as dict:\n    dict.get(m, 'k')\n", [4]),
+            ("match x:\n    case dict:\n        dict.get(m, 'k')\n", [3]),
+            ("match x:\n    case [dict]:\n        dict.get(m, 'k')\n", [3]),
+            ("match x:\n    case [*dict]:\n        dict.get(m, 'k')\n", [3]),
+            ("match x:\n    case {**dict}:\n        dict.get(m, 'k')\n", [3]),
+            ("def f[dict](m):\n    return dict.get(m, 'k')\n", [2]),
+            ("def f[*dict](m):\n    return dict.get(m, 'k')\n", [2]),
+            ("def f[**dict](m):\n    return dict.get(m, 'k')\n", [2]),
+        ],
+        ids=[
+            "name_store",
+            "name_delete",
+            "parameter",
+            "function_name",
+            "class_name",
+            "import_name",
+            "import_asname",
+            "from_import_asname",
+            "wildcard_import",
+            "except_name",
+            "match_as_capture",
+            "match_sequence_capture",
+            "match_star_capture",
+            "match_mapping_rest",
+            "typevar",
+            "typevartuple",
+            "paramspec",
+        ],
+    )
+    def test_shadow_disables_builtin_special_case(
+        self, text: str, expected: list[int]
+    ) -> None:
+        assert scan_dict_get_literal_guesses(text) == expected
 
 
 def _update_baseline() -> None:
