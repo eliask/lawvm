@@ -46,7 +46,12 @@ from lawvm.core.occupancy import (
 )
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.observation_registry import make_bound_prefix_observation
-from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_write_audit
+from lawvm.core.observed_write_audit import (
+    COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE,
+    ObservedCompleteSectionReplaceAuditRefinement,
+    ObservedWriteAudit,
+    build_observed_write_audit,
+)
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.branch_authority import branch_context_from_source
@@ -5330,6 +5335,7 @@ def _collect_op_write_receipt(
         post_hashes=_canonical_hashes(receipt.post_hashes),
     )
     exact_descendant_receipt_refined = False
+    complete_section_replace_pre_refinement_receipt: WriteReceipt | None = None
     placeholder_shadow_exact_target = _placeholder_shadow_exact_target_path(
         prev_state,
         rop,
@@ -5696,6 +5702,13 @@ def _collect_op_write_receipt(
             )
             else ()
         )
+        if (
+            complete_section_replace_exact_target is not None
+            and exact_target_path == complete_section_replace_exact_target
+        ):
+            # Retain the pre-refinement receipt at the actual supported branch
+            # before the shared exact-target rewrite replaces it.
+            complete_section_replace_pre_refinement_receipt = receipt
         receipt = dc_replace(
             receipt,
             bound_target_path=exact_target_path,
@@ -6701,6 +6714,37 @@ def _collect_op_write_receipt(
         if expired_temporary_section_insert_proof_result is not None
         else None
     )
+    complete_section_replace_audit_refinement: (
+        ObservedCompleteSectionReplaceAuditRefinement | None
+    ) = None
+    if (
+        complete_section_replace_exact_target is not None
+        and exact_descendant_receipt_refined
+        and exact_target_path == complete_section_replace_exact_target
+        and complete_section_replace_pre_refinement_receipt is not None
+        and rop.op.lo is not None
+    ):
+        # Capture only. Do not call the Core structural checker here to certify
+        # the producer's own evidence.
+        complete_section_replace_audit_refinement = (
+            ObservedCompleteSectionReplaceAuditRefinement(
+                profile_id=COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE,
+                original_operation=rop.op.lo,
+                pre_refinement_receipt=(
+                    complete_section_replace_pre_refinement_receipt
+                ),
+                complete_physical_audit=build_observed_write_audit(
+                    prev_state.ir,
+                    new_state.ir,
+                    complete_section_replace_pre_refinement_receipt,
+                ),
+                producer_observed_paths=tuple(observed_paths),
+                canonicalized_observed_paths=normalized_observed_paths,
+                refinement_selected_paths=(
+                    complete_section_replace_exact_target,
+                ),
+            )
+        )
     return FiLandedWriteEvidence(
         receipt=receipt,
         audit=audit,
@@ -6735,6 +6779,9 @@ def _collect_op_write_receipt(
             expired_temporary_section_insert_proof_result.temporal_selection_account
             if expired_temporary_section_insert_proof_result is not None
             else None
+        ),
+        complete_section_replace_audit_refinement=(
+            complete_section_replace_audit_refinement
         ),
     )
 

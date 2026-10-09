@@ -2933,3 +2933,248 @@ def test_expired_temporary_section_insert_proof_binds_exact_history() -> None:
     )
     assert missing_expiry_evidence is not None
     assert missing_expiry_evidence.expired_temporary_section_insert_proof is None
+
+
+def test_complete_section_replace_captures_raw_to_target_audit_refinement() -> None:
+    """Producer capture retains raw-to-target evidence; final receipt stays refined.
+
+    Synthetic fixture via existing ``_complete_section_receipt_rop`` /
+    ``_part_chapter_body`` helpers (reasons include
+    ``synthetic_exact_complete_section``). Drives the production
+    ``_collect_op_write_receipt`` producer used by apply-with-audit.
+    Capture only — no parent-composition checker.
+    """
+
+    import lawvm.finland.apply_resolved_op as apply_module
+    from lawvm.core.observed_write_audit import (
+        COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE,
+        ObservedCompleteSectionReplaceAuditRefinement,
+        build_observed_write_audit,
+    )
+
+    bound = (("chapter", "11"), ("section", "88"))
+    exact = (("part", "2"), *bound)
+    before_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="88",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="old intro"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="old item"),
+        ),
+    )
+    payload = dc_replace(
+        before_section,
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="new intro"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="new item"),
+        ),
+    )
+    before = ReplayState(_part_chapter_body("2", "11", before_section))
+    after = ReplayState(_part_chapter_body("2", "11", payload))
+    observed = (
+        (*exact, ("intro", "")),
+        (*exact, ("paragraph", "1")),
+    )
+    rop = _complete_section_receipt_rop(
+        action=OpType.REPLACE,
+        target_path=bound,
+        payload=payload,
+    )
+    sinks = ApplyResolvedOpSinks(findings_out=[])
+    evidence = apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=rop,
+        strict_profile=None,
+        source_statute="2099/1",
+        sinks=sinks,
+        observed_paths=observed,
+    )
+    assert evidence is not None
+    refinement = evidence.complete_section_replace_audit_refinement
+    assert type(refinement) is ObservedCompleteSectionReplaceAuditRefinement
+    assert refinement.profile_id == COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE
+    assert refinement.original_operation is rop.op.lo
+    assert refinement.producer_observed_paths == observed
+    assert refinement.canonicalized_observed_paths == (
+        (*exact, ("intro", "")),
+        (*exact, ("paragraph", "1")),
+    )
+    assert refinement.refinement_selected_paths == (exact,)
+    assert refinement.pre_refinement_receipt is not evidence.receipt
+    assert refinement.pre_refinement_receipt.declared_footprint == observed
+    assert refinement.pre_refinement_receipt.divergence_kind is None
+    assert refinement.pre_refinement_receipt.recovery_rule_ids == ()
+    assert refinement.pre_refinement_receipt.migration_rule_ids == ()
+    assert refinement.pre_refinement_receipt.fallback_rule_ids == ()
+    assert evidence.receipt.declared_footprint == (exact,)
+    assert evidence.audit.observed_changed_paths == (exact,)
+    assert evidence.audit.audit_status == "clean"
+    assert evidence.full_tree_before == before.ir
+    assert evidence.full_tree_after == after.ir
+    assert refinement.complete_physical_audit == build_observed_write_audit(
+        before.ir,
+        after.ir,
+        refinement.pre_refinement_receipt,
+    )
+    assert sinks.findings_out == []
+
+
+def test_complete_section_replace_audit_refinement_retained_on_apply_with_audit() -> None:
+    """Real apply-with-audit retains capture-only refinement on landed_evidence.
+
+    Synthetic complete-section REPLACE via ``_complete_section_receipt_rop`` /
+    ``_part_chapter_body`` (``synthetic_exact_complete_section``). Drives the
+    production ``apply_resolved_op_with_audit`` seam with the real apply
+    executor — no fake recorder, invented mutation events, or observed-path
+    override. ``strict_profile=None`` is observation-only; this does not prove
+    admission or replay authorization. ``result.landed_evidence`` is the
+    maintained consumer exercised here; occurrence-boundary retention is
+    production wiring, not coverage claimed by this test.
+    """
+
+    from lawvm.core.observed_write_audit import (
+        COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE,
+        ObservedCompleteSectionReplaceAuditRefinement,
+        build_observed_write_audit,
+    )
+    from lawvm.core.tree_ops import resolve
+
+    bound = (("chapter", "11"), ("section", "88"))
+    exact = (("part", "2"), *bound)
+    before_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="88",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="old intro"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="old item"),
+        ),
+    )
+    payload = dc_replace(
+        before_section,
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="new intro"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="new item"),
+        ),
+    )
+    before = ReplayState(_part_chapter_body("2", "11", before_section))
+    surrounding_before = resolve(before.ir, (("part", "2"), ("chapter", "11")))
+    assert surrounding_before is not None
+    rop = _complete_section_receipt_rop(
+        action=OpType.REPLACE,
+        target_path=bound,
+        payload=payload,
+    )
+    assert rop.op.lo is not None
+    findings: list[Any] = []
+    sinks = ApplyResolvedOpSinks(
+        findings_out=findings,
+        failed_ops_out=[],
+        mutation_events_out=[],
+        observed_touch_results_out=[],
+    )
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=before,
+            ctx=_ctx(before),
+            rop=rop,
+            amendment_id="2099/1",
+            replay_mode="official_consolidation",
+            strict_profile=None,
+        ),
+        sinks,
+    )
+    assert result.disposition == "APPLIED"
+    after_ir = result.state.ir
+    assert after_ir is not before.ir
+    before_target = resolve(before.ir, exact)
+    after_target = resolve(after_ir, exact)
+    assert before_target == before_section
+    assert after_target == payload
+    surrounding_after = resolve(after_ir, (("part", "2"), ("chapter", "11")))
+    assert surrounding_after is not None
+    assert surrounding_after.kind == surrounding_before.kind
+    assert surrounding_after.label == surrounding_before.label
+    assert len(surrounding_after.children) == len(surrounding_before.children) == 1
+    evidence = result.landed_evidence
+    assert evidence is not None
+    refinement = evidence.complete_section_replace_audit_refinement
+    assert type(refinement) is ObservedCompleteSectionReplaceAuditRefinement
+    assert refinement.profile_id == COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE
+    assert refinement.original_operation is rop.op.lo
+    assert refinement.refinement_selected_paths == (exact,)
+    assert refinement.pre_refinement_receipt is not evidence.receipt
+    assert refinement.pre_refinement_receipt.declared_footprint == (
+        (*exact, ("intro", "")),
+        (*exact, ("paragraph", "1")),
+    )
+    assert refinement.producer_observed_paths == (
+        (*exact, ("intro", "")),
+        (*exact, ("paragraph", "1")),
+    )
+    assert refinement.complete_physical_audit == build_observed_write_audit(
+        before.ir,
+        after_ir,
+        refinement.pre_refinement_receipt,
+    )
+    assert evidence.receipt.declared_footprint == (exact,)
+    assert evidence.receipt.bound_target_path == exact
+    assert evidence.receipt.landed_primary_path == exact
+    assert evidence.audit.observed_changed_paths == (exact,)
+    assert evidence.audit.audit_status == "clean"
+    assert evidence.audit.receipt_declared_paths == evidence.receipt.declared_footprint
+    assert evidence.full_tree_before == before.ir
+    assert evidence.full_tree_after == after_ir
+    assert not any(finding.blocking for finding in findings)
+    assert any(
+        finding.kind == "APPLY.MUTATION_BOUNDARY_FINDING_AT_OP"
+        for finding in findings
+    )
+    assert sinks.write_audits_out == [evidence.audit]
+    assert sinks.write_receipts_out == [evidence.receipt]
+
+
+def test_complete_section_replace_audit_refinement_absent_on_unsupported_branch() -> None:
+    """Other exact-target refinements do not mint the complete-section record."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+
+    bound = (("chapter", "11"), ("section", "88"))
+    first_exact = (("part", "1"), *bound)
+    old = IRNode(kind=IRNodeKind.SECTION, label="88", text="old")
+    payload = IRNode(kind=IRNodeKind.SECTION, label="88", text="new")
+    other = IRNode(kind=IRNodeKind.SECTION, label="88", text="other")
+    before = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                _part_chapter_body("1", "11", old).children[0],
+                _part_chapter_body("2", "11", other).children[0],
+            ),
+        )
+    )
+    after = ReplayState(
+        dc_replace(
+            before.ir,
+            children=(
+                _part_chapter_body("1", "11", payload).children[0],
+                before.ir.children[1],
+            ),
+        )
+    )
+    sinks = ApplyResolvedOpSinks(findings_out=[])
+    evidence = apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=_complete_section_receipt_rop(
+            action=OpType.REPLACE,
+            target_path=bound,
+            payload=payload,
+        ),
+        strict_profile=_strict_profile(),
+        source_statute="2099/1",
+        sinks=sinks,
+        observed_paths=((*first_exact, ("content", "")),),
+    )
+    assert evidence is not None
+    assert evidence.complete_section_replace_audit_refinement is None

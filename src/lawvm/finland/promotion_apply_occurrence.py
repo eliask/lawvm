@@ -19,7 +19,10 @@ if TYPE_CHECKING:
 from lawvm.core.canonical_intent import ExecutionContract
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_events import MutationEvent
-from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.observed_write_audit import (
+    ObservedCompleteSectionReplaceAuditRefinement,
+    ObservedWriteAudit,
+)
 from lawvm.core.phase_result import Finding
 from lawvm.core.promotion_chain_carriers.hashing import (
     canonical_json_hash,
@@ -745,6 +748,9 @@ class FiLandedWriteEvidence:
     expired_temporary_section_temporal_selection_account: (
         TemporalEventSelectionAccount | None
     ) = None
+    complete_section_replace_audit_refinement: (
+        ObservedCompleteSectionReplaceAuditRefinement | None
+    ) = None
 
     def __post_init__(self) -> None:
         if type(self.receipt) is not WriteReceipt:
@@ -792,6 +798,14 @@ class FiLandedWriteEvidence:
         elif type(self.expired_temporary_section_temporal_selection_account) is not TemporalEventSelectionAccount:
             raise TypeError(
                 "expired temporary section temporal selection must use its exact carrier"
+            )
+        if (
+            self.complete_section_replace_audit_refinement is not None
+            and type(self.complete_section_replace_audit_refinement)
+            is not ObservedCompleteSectionReplaceAuditRefinement
+        ):
+            raise TypeError(
+                "complete-section audit refinement must use its exact carrier"
             )
         if self.receipt.op_id != self.audit.op_id:
             raise ValueError("landed receipt and audit must carry the same op_id")

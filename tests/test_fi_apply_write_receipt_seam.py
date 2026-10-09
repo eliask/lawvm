@@ -1343,3 +1343,125 @@ class TestWriteReceiptFreezeIsDeep:
             "freeze_mapping must deep-copy its input so the receipt's view "
             "is unaffected by later mutation of the source mapping."
         )
+
+
+def test_complete_section_replace_audit_refinement_is_captured_on_supported_branch() -> None:
+    """Seam evidence retains the original raw-to-target record by reference.
+
+    Synthetic fixture (``synthetic_exact_complete_section`` completeness
+    reason). Capture only through ``_collect_op_write_receipt``; no parent
+    checker or storage helper.
+    """
+
+    from lawvm.core.observed_write_audit import (
+        COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE,
+        ObservedCompleteSectionReplaceAuditRefinement,
+        build_observed_write_audit,
+    )
+    from lawvm.core.ir import LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.ops import OpType
+
+    target = (("section", "1"),)
+    before_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(_content("old"),),
+    )
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(_content("new"),),
+    )
+    before = _body(before_section)
+    after = _body(payload)
+    observed = ((*target, ("content", "")),)
+    op = AmendmentOp(
+        op_id="op_0",
+        op_type=cast("Any", OpType.REPLACE),
+        **fi_section_target("1"),
+        source_statute="2098/125",
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target),
+        payload=payload,
+        source=OperationSource(statute_id="2098/125", effective="2098-01-01"),
+        snapshot_ownership="complete_subtree",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+        target_address=LegalAddress(path=target),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_exact_complete_section",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+    )
+    sinks = ApplyResolvedOpSinks()
+    evidence = _collect_op_write_receipt(
+        ReplayState(ir=before),
+        ReplayState(ir=after),
+        rop=rop,
+        strict_profile=None,
+        source_statute="2098/125",
+        sinks=sinks,
+        observed_paths=observed,
+    )
+    assert evidence is not None
+    refinement = evidence.complete_section_replace_audit_refinement
+    assert type(refinement) is ObservedCompleteSectionReplaceAuditRefinement
+    assert refinement.profile_id == COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE
+    assert refinement.original_operation is rop.op.lo
+    assert refinement.producer_observed_paths == observed
+    assert refinement.refinement_selected_paths == (target,)
+    assert refinement.pre_refinement_receipt is not evidence.receipt
+    assert refinement.pre_refinement_receipt.declared_footprint == observed
+    assert evidence.receipt.declared_footprint == (target,)
+    assert evidence.audit.observed_changed_paths == (target,)
+    assert evidence.audit.audit_status == "clean"
+    assert refinement.complete_physical_audit == build_observed_write_audit(
+        before,
+        after,
+        refinement.pre_refinement_receipt,
+    )
+
+
+def test_unsupported_exact_target_branch_does_not_capture_complete_section_refinement() -> None:
+    """Unsupported chapter-insert refinement leaves the optional record absent."""
+
+    target = (("chapter", "8"),)
+    payload = _chapter("8", _sec("1", "new chapter"))
+    before_wrapper = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        attrs={"frame": "unchanged"},
+        children=(_chapter("9", _sec("1", "keep")),),
+    )
+    after_wrapper = _tops.insert_sorted(before_wrapper, (), payload)
+    sinks = ApplyResolvedOpSinks()
+    evidence = _collect_op_write_receipt(
+        ReplayState(ir=_body(before_wrapper)),
+        ReplayState(ir=_body(after_wrapper)),
+        rop=_chapter_insert_rop(payload),
+        strict_profile=None,
+        source_statute="1990/811",
+        sinks=sinks,
+    )
+    assert evidence is not None
+    assert evidence.receipt.bound_target_path == target
+    assert evidence.complete_section_replace_audit_refinement is None
+    # Unsupported-branch absence preserves the existing exact-target receipt/audit.
+    assert evidence.receipt.landed_primary_path == target
+    assert evidence.receipt.declared_footprint == (target,)
+    assert evidence.audit.audit_status == "clean"
+    assert evidence.audit.observed_changed_paths == (target,)
+    assert evidence.audit.receipt_declared_paths == (target,)

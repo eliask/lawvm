@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.ir import IRNode, IRStatute, LegalOperation
 from lawvm.core.mutation_boundary import (
     TreePath,
     TreePaths,
@@ -16,6 +16,10 @@ from lawvm.core.mutation_boundary import (
 from lawvm.core.write_receipt import WriteReceipt
 
 ObservedWriteAuditStatus = Literal["clean", "qualified", "violation"]
+
+COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE = (
+    "observed_write_audit.complete_section_replace_raw_to_target.v1"
+)
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class ObservedWriteAudit:
@@ -230,3 +234,59 @@ def _validate_paths(paths: TreePaths, *, field_name: str) -> None:
     )
     if issues:
         raise ValueError("; ".join(issues))
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class ObservedCompleteSectionReplaceAuditRefinement:
+    """Process-local raw-to-target audit relation for one complete-section REPLACE.
+
+    Non-granting evidence only. Retains the original operation, the
+    pre-refinement receipt, the independently computed complete physical audit,
+    and the producer/canonicalized/selected path tuples. Enclosing landed or
+    member evidence continues to own full trees, path states, completeness, and
+    the final receipt/audit pair.
+    """
+
+    profile_id: str
+    original_operation: LegalOperation
+    pre_refinement_receipt: WriteReceipt
+    complete_physical_audit: ObservedWriteAudit
+    producer_observed_paths: TreePaths
+    canonicalized_observed_paths: TreePaths
+    refinement_selected_paths: TreePaths
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.profile_id) is not str
+            or self.profile_id != COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE
+        ):
+            raise ValueError(
+                "ObservedCompleteSectionReplaceAuditRefinement.profile_id must be "
+                "the complete-section raw-to-target profile"
+            )
+        if type(self.original_operation) is not LegalOperation:
+            raise TypeError(
+                "ObservedCompleteSectionReplaceAuditRefinement.original_operation "
+                "must be exact LegalOperation"
+            )
+        if type(self.pre_refinement_receipt) is not WriteReceipt:
+            raise TypeError(
+                "ObservedCompleteSectionReplaceAuditRefinement.pre_refinement_receipt "
+                "must be exact WriteReceipt"
+            )
+        if type(self.complete_physical_audit) is not ObservedWriteAudit:
+            raise TypeError(
+                "ObservedCompleteSectionReplaceAuditRefinement.complete_physical_audit "
+                "must be exact ObservedWriteAudit"
+            )
+        for field_name, paths in (
+            ("producer_observed_paths", self.producer_observed_paths),
+            ("canonicalized_observed_paths", self.canonicalized_observed_paths),
+            ("refinement_selected_paths", self.refinement_selected_paths),
+        ):
+            if type(paths) is not tuple:
+                raise TypeError(
+                    f"ObservedCompleteSectionReplaceAuditRefinement.{field_name} "
+                    "must be exactly tuple"
+                )
+            _validate_paths(paths, field_name=field_name)
