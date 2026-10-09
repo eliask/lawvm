@@ -1,14 +1,13 @@
-"""Reconstruct the total legal-state transition account for one commit.
+"""Reconstruct the banked model's total account for one commit.
 
-The commit owner reconstructs the account from exact category roots supplied
-with the transition binding.  It does not re-derive legal meaning from raw
-prose, does not accept a caller-authored account root as authority, and never
-authorizes mutation.
+This fixture uses the exact category roots supplied with the transition
+binding. It does not re-derive legal meaning from raw prose, prove that those
+roots describe an actual production write, or authorize mutation.
 """
 
 from collections.abc import Sequence
 
-from lawvm.core.legal_state_commit.carriers import (
+from .carriers import (
     LegalStateTransitionAccount,
     LegalStateTransitionBinding,
 )

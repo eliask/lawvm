@@ -1,4 +1,4 @@
-"""AF0--AF2 authority/finality shadow-comparator scaffold (model-only).
+"""Authority/finality shadow-comparator scaffold (model-only).
 
 This module owns one deliberately small seam: a structural, non-authorising
 comparison over a transition's supplied subject/state coordinates and generic
@@ -9,12 +9,13 @@ prerequisite residuals keep the model from being promoted to authority until
 the canonical transition-account, independent observation, dependency-head,
 verifier-policy, and trusted-kernel owners exist.
 
-The operational exact-head/generation CAS, durable history publication, typed
-stale-head, and crash-recovery owner is
-``lawvm.core.legal_state_commit.LegalStateCommitStore``.  Production namespace
-commits must route through that owner.  This scaffold must not grow a second
-commit path, mint portable execution authorization, or treat a model report as
-current reliance.
+The earlier exact-head/generation CAS, durable history publication, typed
+stale-head, and crash-recovery model is banked in
+``tests/fixtures/legal_state_commit_model``. Its tests exercise model helpers
+over the maintained ``SemanticStreamStore`` substrate, but no maintained
+production namespace-commit owner or production consumer is bound. This
+scaffold must not grow a second commit path, mint portable execution
+authorization, or treat a model report as current reliance.
 
 The producer's account root is never accepted as the actual account.  The
 shadow comparator reconstructs an observation account from
@@ -29,13 +30,14 @@ is permanently non-granting.  Only the explicit adapter to the existing
 ephemeral apply-seam decision carrier can produce a phase-local decision; no
 portable or reusable capability is created here.
 
-AF0 containment is represented by the hard ``authorizes_mutation`` /
-``replay_authorized`` constants.  AF1/AF2 remain blocked: this scaffold is
+The hard ``authorizes_mutation`` / ``replay_authorized`` constants keep this
+scaffold from authorizing mutation. Admission remains blocked: the scaffold is
 observation-only until a canonical-account adapter, independent verifier
-identity/policy owner, and active-apply binding are ratified.  AF3+ admission
-wiring (binding ``LegalStateCommitStore`` into reservation/apply), public
-finality, and current reliance remain intentionally unbound here — the CAS
-owner exists, but this model admission path does not consume it.
+identity/policy owner, and active-apply binding are ratified. Production
+reservation consumption and namespace-store wiring, public finality, and
+current reliance remain intentionally unbound here. The banked mechanism
+model is evidence only; it is not a maintained production store owner or
+qualification.
 
 Scaffold controls: stop if a consumer asks this module to qualify an account,
 mint an admission, or define a second account grammar; bank its adversarial
@@ -1680,7 +1682,8 @@ def evaluate_authority_admission(request: AuthorityAdmissionRequest) -> Authorit
             ),
             AdmissionResidual(
                 AuthorityAdmissionIssueCode.EXACT_HEAD_GENERATION_CAS_OWNER_UNBOUND,
-                "lawvm.core.legal_state_commit owns exact-head/generation CAS, but this model admission path does not bind it for reservation and commit",
+                "no maintained production owner binds exact-head/generation CAS to "
+                "reservation and commit; the banked mechanism model is not that owner",
             ),
             AdmissionResidual(
                 AuthorityAdmissionIssueCode.NAMESPACE_ISOLATION_UNPROVED,
@@ -1688,11 +1691,13 @@ def evaluate_authority_admission(request: AuthorityAdmissionRequest) -> Authorit
             ),
             AdmissionResidual(
                 AuthorityAdmissionIssueCode.DURABLE_NAMESPACE_STORE_UNBOUND,
-                "lawvm.core.legal_state_commit provides crash-safe head/history publication, but this model admission path does not bind that store",
+                "no maintained production namespace-store owner binds crash-safe "
+                "head/history publication to this admission path",
             ),
             AdmissionResidual(
                 AuthorityAdmissionIssueCode.CRASH_RECOVERY_CONTRACT_UNPROVED,
-                "legal_state_commit proves complete old-or-new recovery for published bundles, but reservation consumption is not bound into this admission path",
+                "the banked model witnesses do not prove a production old-or-new "
+                "recovery contract or bind reservation consumption into this path",
             ),
             AdmissionResidual(
                 AuthorityAdmissionIssueCode.CURRENT_DEPENDENCY_RECHECK_OWNER_UNBOUND,

@@ -1,14 +1,15 @@
-"""Exact-head/generation CAS owner for legal-state transition commits.
+"""Historical exact-head/generation CAS mechanism model.
 
-This is the operational commit path for one namespace: read exact head and
-generation, bind transition inputs, reconstruct the total account, compare-
-and-swap the head, and publish state + write-receipt + account + new head as
-one recoverable bundle.  History is append-only.  Historical validity is
-distinct from current-authority disposition; neither is legal/official
-finality or portable mutation permission.
+The fixture exercises one namespace-shaped commit: read exact head and
+generation, bind supplied transition inputs, reconstruct the model account,
+compare-and-swap the head, and publish state + write-receipt + account + new
+head as one recoverable bundle. History is append-only. Historical validity
+is distinct from current-authority disposition; neither is legal/official
+finality or portable mutation permission. This is not a maintained production
+commit owner or qualification of the production transition path.
 
-Durability rides the reviewed ``SemanticStreamStore`` append/CAS substrate.
-Domain meaning stays here: the substrate sees only opaque bytes and linkage.
+The model uses the maintained ``SemanticStreamStore`` append/CAS substrate;
+the substrate sees only opaque bytes and linkage.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -17,8 +18,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from lawvm.core.legal_state_commit.account import reconstruct_transition_account
-from lawvm.core.legal_state_commit.carriers import (
+from .account import reconstruct_transition_account
+from .carriers import (
     SCHEMA_COMMIT_BUNDLE,
     LegalStateAuthorityDisposition,
     LegalStateCommitBundle,
@@ -122,7 +123,7 @@ def _require_live_dependency_heads(
 
 
 class LegalStateCommitStore:
-    """Canonical legal-state transition/commit owner for one process-local DB."""
+    """Model-only transition/commit mechanism over one process-local DB."""
 
     def __init__(
         self,

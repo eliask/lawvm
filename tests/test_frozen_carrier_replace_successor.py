@@ -1278,9 +1278,6 @@ class TestFrozenCarrierDispositionDebtRatchet:
         assert isinstance(raw_review, dict)
         reviewed = cast(dict[str, object], raw_review)
         assert set(reviewed) == {
-            "lawvm.core.legal_state_commit.carriers:LegalStateCommitBundle",
-            "lawvm.core.legal_state_commit.carriers:LegalStateTransitionAccount",
-            "lawvm.core.legal_state_commit.carriers:LegalStateTransitionBinding",
             "lawvm.core.policy_bundle_check.__init__:PolicyBundle",
         }
         debt_keys = baseline.get("debt_keys")

@@ -544,3 +544,42 @@ def test_model_only_surface_has_no_store_or_crash_authority() -> None:
     assert not hasattr(IndependentTransitionVerifier, "store")
     assert not hasattr(IndependentTransitionVerifier, "crash")
     assert not hasattr(report, "to_canonical_dict")
+
+
+def test_admission_names_absent_production_cas_store_and_recovery_owners() -> None:
+    """Pin the three current unbound-owner residual details after model banking."""
+
+    value = _input()
+    report = IndependentTransitionVerifier().check(value)
+    policy = AuthorityPolicy("policy-1", ("verifier-1",))
+    assessment = assess_verification(report, value, policy)
+    projection = build_execution_authorization_projection(assessment)
+    request = AuthorityAdmissionRequest(value, report, policy, assessment, projection)
+
+    admitted = evaluate_authority_admission(request)
+
+    assert admitted.status is AuthorityAdmissionStatus.REJECTED
+    assert admitted.replay_authorized is False
+    assert admitted.authorizes_mutation is False
+    by_code = {residual.code: residual.detail for residual in admitted.residuals}
+    assert (
+        by_code[AuthorityAdmissionIssueCode.EXACT_HEAD_GENERATION_CAS_OWNER_UNBOUND]
+        == (
+            "no maintained production owner binds exact-head/generation CAS to "
+            "reservation and commit; the banked mechanism model is not that owner"
+        )
+    )
+    assert (
+        by_code[AuthorityAdmissionIssueCode.DURABLE_NAMESPACE_STORE_UNBOUND]
+        == (
+            "no maintained production namespace-store owner binds crash-safe "
+            "head/history publication to this admission path"
+        )
+    )
+    assert (
+        by_code[AuthorityAdmissionIssueCode.CRASH_RECOVERY_CONTRACT_UNPROVED]
+        == (
+            "the banked model witnesses do not prove a production old-or-new "
+            "recovery contract or bind reservation consumption into this path"
+        )
+    )

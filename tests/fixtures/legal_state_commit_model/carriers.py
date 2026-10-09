@@ -1,9 +1,10 @@
-"""Typed carriers for the legal-state transition/commit owner.
+"""Typed carriers preserving the banked transition/commit model.
 
 These carriers bind an exact namespace head/generation to one proposed
-transition.  Constructing them never authorizes mutation, grants finality, or
-marks a history event as current reliance.  Authority disposition is a
-separate query over the durable head, not a field that a commit may self-set.
+transition. Constructing them never authorizes mutation, grants finality, or
+marks a history event as current reliance. They do not establish a maintained
+production owner or qualification. Authority disposition is a separate query
+over the model's durable head, not a field that a commit may self-set.
 """
 
 from collections.abc import Mapping, Sequence
@@ -61,7 +62,7 @@ class LegalStateAuthorityDisposition(StrEnum):
 
     This module never emits judicial, promulgation, or portable-permit
     finality.  ``CURRENT`` means only that the event hash is the namespace
-    head under this owner's CAS contract.
+    head under the model's CAS contract.
     """
 
     CURRENT = "current"
@@ -266,11 +267,11 @@ class LegalStateTransitionBinding:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalStateTransitionAccount:
-    """Total transition account reconstructed for one commit.
+    """Total model account reconstructed for one commit.
 
-    Categories are closed and always present.  This is the operational account
-    owned by the legal-state commit path; it is not the AF2 model scaffold and
-    not the unvalidated promotion-chain draft.
+    Categories are closed and always present. This is a historical mechanism
+    witness, not a production account owner or a qualified input for authority
+    assessment.
     """
 
     binding_root: str

@@ -2221,6 +2221,32 @@ def test_test_shard_maps_only_frozen_reliance_model_files() -> None:
         assert unknown["blocking"] is True
 
 
+def test_test_shard_maps_only_banked_legal_state_commit_model_files() -> None:
+    module = _load_test_shard_module()
+    fixture_paths = (
+        "tests/fixtures/legal_state_commit_model/__init__.py",
+        "tests/fixtures/legal_state_commit_model/account.py",
+        "tests/fixtures/legal_state_commit_model/carriers.py",
+        "tests/fixtures/legal_state_commit_model/store.py",
+        "tests/fixtures/legal_state_commit_model/README.md",
+    )
+
+    for path in fixture_paths:
+        plan = module.affected_path_plan(path)
+        assert plan["shards"] == ["substrate"]
+        assert plan.get("blocking") is not True
+        assert "substrate" in module.affected_shards([path])
+
+    for unknown_path in (
+        "tests/fixtures/legal_state_commit_model/unreviewed.py",
+        "tests/fixtures/legal_state_commit_model_unreviewed/model.py",
+    ):
+        unknown = module.affected_path_plan(unknown_path)
+        assert unknown["blocking"] is True
+        with pytest.raises(ValueError, match="cannot compute affected shards"):
+            module.affected_shards([unknown_path])
+
+
 def test_test_shard_maps_repo_hygiene_and_ratchet_baselines_narrowly() -> None:
     module = _load_test_shard_module()
 

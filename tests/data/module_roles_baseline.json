@@ -3,7 +3,7 @@
   "counts": {
     "dead": 124,
     "live": 1636,
-    "test_only_live": 100
+    "test_only_live": 96
   },
   "replay_counts": {
     "exercised": 238,
@@ -158,10 +158,6 @@
     "lawvm.core.immutable_source_snapshot",
     "lawvm.core.immutable_source_snapshot.snapshot",
     "lawvm.core.invariant_spec",
-    "lawvm.core.legal_state_commit",
-    "lawvm.core.legal_state_commit.account",
-    "lawvm.core.legal_state_commit.carriers",
-    "lawvm.core.legal_state_commit.store",
     "lawvm.core.proof_surfaces",
     "lawvm.core.public_claim_evaluation",
     "lawvm.core.public_claim_lifecycle",

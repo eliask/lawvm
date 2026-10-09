@@ -1,4 +1,9 @@
-"""Strong falsifiers for the legal-state transition/commit owner."""
+"""Historical mechanism witnesses for the banked transition/commit model.
+
+These cases exercise model helpers over the maintained ``SemanticStreamStore``
+substrate. They do not qualify production reservation consumption, namespace
+commit, recovery, or phase-local admission.
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -6,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from lawvm.core.legal_state_commit import (
+from tests.fixtures.legal_state_commit_model import (
     LegalStateAuthorityDisposition,
     LegalStateCommitFault,
     LegalStateCommitFaultPhase,
