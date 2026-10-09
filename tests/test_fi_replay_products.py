@@ -606,35 +606,26 @@ def _capture_fi_observer_replay(corpus) -> _FiObserverReplayCapture:
     or not Path(os.environ["LAWVM_FARCHIVE_DB"]).exists(),
     reason="LAWVM_FARCHIVE_DB archive is required for the real observer guard",
 )
-def test_real_2026_87_source_formula_observer_is_full_replay_noninterfering(
+def test_real_2026_87_observation_sinks_do_not_select_replay_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The opted-in source formula account cannot change replay semantics."""
+    """Formula/member observation sinks alone cannot select the checked route."""
 
     corpus = get_corpus()
     baseline = _capture_fi_observer_replay(corpus)
 
     import lawvm.finland.process_pipeline as process_pipeline
-    from lawvm.finland.source_formula_carriage import (
-        FinlandSourceFormulaOccurrenceRequest,
-    )
 
     original_process = process_pipeline.process_muutoslaki
-    source_formula_request = (
-        FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
-    )
     source_formula_rows: list[object] = []
     member_effect_populations: list[FinlandAmendmentMemberEffectPopulation] = []
 
-    def process_with_source_observer(
+    def process_with_observation_sinks(
         request: ProcessAmendmentRequest,
         sinks: ProcessAmendmentSinks | None = None,
     ):
         if request.amendment_id == "2026/87":
-            request = dc_replace(
-                request,
-                source_formula_occurrence_request=source_formula_request,
-            )
+            assert request.source_formula_occurrence_request is None
             assert sinks is not None
             sinks = dc_replace(
                 sinks,
@@ -646,39 +637,11 @@ def test_real_2026_87_source_formula_observer_is_full_replay_noninterfering(
     monkeypatch.setattr(
         process_pipeline,
         "process_muutoslaki",
-        process_with_source_observer,
+        process_with_observation_sinks,
     )
     observed = _capture_fi_observer_replay(corpus)
-    assert len(source_formula_rows) == 1
-    assert len(member_effect_populations) == 1
-    population = member_effect_populations[0]
-    assert type(population) is FinlandAmendmentMemberEffectPopulation
-    assert tuple(member.label for member in population.members) == ("3", "4")
-    assert (
-        population.coverage_total,
-        population.coverage_owned,
-        population.coverage_residual,
-    ) == (2, 2, 0)
-    assert population.authorizes_mutation is False
-    attempts = population.payload_lookup_account.attempts
-    assert len(attempts) == 2
-    assert tuple(attempt.source_order for attempt in attempts) == (0, 1)
-    assert tuple(attempt.member_label for attempt in attempts) == ("3", "4")
-    assert all(
-        attempt.payload_binding_observation is not None
-        and attempt.payload_binding_observation.binding is not None
-        and attempt.payload_binding_observation.lookup is not None
-        and attempt.attempt_root.startswith("sha256:")
-        for attempt in attempts
-    )
-    assert all(
-        member.authorizes_mutation is False
-        and member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
-        and member.payload is not None
-        and member.replace_intent is not None
-        and member.replace_intent.payload is member.payload
-        for member in population.members
-    )
+    assert source_formula_rows == []
+    assert member_effect_populations == []
 
     source_compiled_ids = tuple(
         row["op_id"]
@@ -738,15 +701,21 @@ def test_real_2026_87_source_formula_observer_is_full_replay_noninterfering(
     or not Path(os.environ["LAWVM_FARCHIVE_DB"]).exists(),
     reason="LAWVM_FARCHIVE_DB archive is required for the hostile observer guard",
 )
-def test_real_2026_87_hostile_member_builder_keeps_replay_incumbent(
+def test_real_2026_87_hostile_member_builder_refuses_replay_without_mutation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A hostile observation builder yields a residual without replay drift."""
+    """A hostile member builder retains residuals and refuses checked replay."""
 
     corpus = get_corpus()
-    baseline = _capture_fi_observer_replay(corpus)
     import lawvm.finland.amendment_member_effect as member_effect
     import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.core.promotion_chain_carriers.state_snapshot import (
+        ImmutableIRStateSnapshot,
+    )
+    from lawvm.finland.process_result_builder import (
+        FinlandFixedDatePlanRouteBlocked,
+        FinlandFixedDatePlanRouteBlockReason,
+    )
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceRequest,
     )
@@ -764,6 +733,9 @@ def test_real_2026_87_hostile_member_builder_keeps_replay_incumbent(
     )
     source_formula_rows: list[object] = []
     populations: list[FinlandAmendmentMemberEffectPopulation] = []
+    input_tree_content_hash: list[str] = []
+    input_revision: list[int] = []
+    input_snapshot_root: list[str] = []
 
     def process_with_hostile_observer(
         request: ProcessAmendmentRequest,
@@ -780,6 +752,38 @@ def test_real_2026_87_hostile_member_builder_keeps_replay_incumbent(
                 source_formula_occurrence_results_out=source_formula_rows,
                 member_effect_populations_out=populations,
             )
+            input_tree_content_hash.append(irnode_content_hash(request.state.ir))
+            input_revision.append(request.state.revision)
+            input_snapshot_root.append(
+                ImmutableIRStateSnapshot(
+                    exclusively_owned_root=request.state.ir
+                ).snapshot_root
+            )
+            original_tree = copy.deepcopy(request.state.ir)
+            assert sinks.lo_ops_out is not None
+            assert sinks.mutation_events_out is not None
+            assert sinks.write_audits_out is not None
+            assert sinks.write_receipts_out is not None
+            original_operations = tuple(sinks.lo_ops_out)
+            original_mutations = tuple(sinks.mutation_events_out)
+            original_audits = tuple(sinks.write_audits_out)
+            original_receipts = tuple(sinks.write_receipts_out)
+            try:
+                return original_process(request, sinks)
+            finally:
+                assert request.state.ir == original_tree
+                assert irnode_content_hash(request.state.ir) == input_tree_content_hash[0]
+                assert request.state.revision == input_revision[0]
+                assert (
+                    ImmutableIRStateSnapshot(
+                        exclusively_owned_root=request.state.ir
+                    ).snapshot_root
+                    == input_snapshot_root[0]
+                )
+                assert tuple(sinks.lo_ops_out) == original_operations
+                assert tuple(sinks.mutation_events_out) == original_mutations
+                assert tuple(sinks.write_audits_out) == original_audits
+                assert tuple(sinks.write_receipts_out) == original_receipts
         return original_process(request, sinks)
 
     monkeypatch.setattr(process_pipeline, "process_muutoslaki", process_with_hostile_observer)
@@ -788,29 +792,43 @@ def test_real_2026_87_hostile_member_builder_keeps_replay_incumbent(
         "build_finland_amendment_member_effect_population",
         hostile_builder,
     )
-    observed = _capture_fi_observer_replay(corpus)
+    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as blocked:
+        _capture_fi_observer_replay(corpus)
+    failure = blocked.value
+    assert type(failure) is FinlandFixedDatePlanRouteBlocked
+    assert failure.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_BLOCKED"
+    assert (
+        failure.reason
+        is FinlandFixedDatePlanRouteBlockReason.NON_POSITIVE_MEMBERS
+    )
+    assert failure.field_path == "route_entry.non_positive_members"
+    assert len(input_tree_content_hash) == 1
+    assert len(input_revision) == 1
+    assert len(input_snapshot_root) == 1
     assert len(populations) == 1
+    population = populations[0]
+    assert type(population) is FinlandAmendmentMemberEffectPopulation
+    assert tuple(member.label for member in population.members) == ("3", "4")
+    assert (
+        population.coverage_total,
+        population.coverage_owned,
+        population.coverage_residual,
+    ) == (2, 0, 2)
     assert all(
         member.disposition
         is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
-        for member in populations[0].members
+        for member in population.members
     )
-    assert tuple(
-        row["op_id"]
-        for row in observed.compiled_ops
-        if row.get("source_statute") == "2026/87"
-    ) == ("op_0", "op_1")
-    assert _project_compiled_ops_for_source_observer(
-        observed.compiled_ops
-    ) == _project_compiled_ops_for_source_observer(baseline.compiled_ops)
-    assert observed.legal_operations == baseline.legal_operations
-    assert observed.failed_ops == baseline.failed_ops
-    assert observed.result.products == baseline.result.products
-    assert observed.result.replay_fold_state == baseline.result.replay_fold_state
-    assert observed.result.materialized_state == baseline.result.materialized_state
-    assert observed.result.timelines == baseline.result.timelines
-    assert observed.result.findings == baseline.result.findings
-    assert observed.result.write_receipts == baseline.result.write_receipts
+    attempts = population.payload_lookup_account.attempts
+    assert len(attempts) == 2
+    assert tuple(attempt.source_order for attempt in attempts) == (0, 1)
+    assert tuple(attempt.member_label for attempt in attempts) == ("3", "4")
+    assert all(
+        attempt.failure is not None
+        and attempt.failure.exception_type == "MemberEffectObserverFailure"
+        and attempt.failure.detail == "member-effect observer failed"
+        for attempt in attempts
+    )
 
 
 @pytest.fixture(scope="module")
