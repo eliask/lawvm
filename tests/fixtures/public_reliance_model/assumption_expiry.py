@@ -1,4 +1,6 @@
-"""Machine-checkable assumption expiry for public reliance identity.
+"""Frozen synthetic test-model module; not an active production owner.
+
+Machine-checkable assumption expiry for public reliance identity.
 
 :class:`~lawvm.core.assumption_register.AssumptionRegister` keeps
 ``expires_when`` as human-readable prose so the hashed assumption body stays

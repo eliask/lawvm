@@ -1,18 +1,11 @@
-"""Public reliance certificate owner.
+"""Frozen synthetic, non-authorizing test model for reliance counterexamples.
 
-Owns:
-
-* the public reliance certificate envelope;
-* assumption-register root wiring into reliance identity;
-* machine-checkable assumption expiry assessments;
-* external checker identity + result binding;
-* current / stale / historical / withdrawn reliance queries.
-
-Does **not** own CompileDossier, artifact-family lifecycle stores, or
-schema-owner ratification.  Never mints portable mutation authority.
+This model preserves independent regression witnesses. Its behavior is frozen;
+it is not a current reliance owner, production API, or qualification of a
+production path. No field in this package grants replay or mutation authority.
 """
 
-from lawvm.core.public_reliance.assumption_expiry import (
+from .assumption_expiry import (
     SCHEMA_ASSUMPTION_ASSESSMENT,
     SCHEMA_EXPIRY_PREDICATE,
     SCHEMA_WORLD_SNAPSHOT,
@@ -28,7 +21,7 @@ from lawvm.core.public_reliance.assumption_expiry import (
     blocks_clean_claim,
     evaluate_expiry_predicate,
 )
-from lawvm.core.public_reliance.certificate import (
+from .certificate import (
     SCHEMA_CHECKER_IDENTITY,
     SCHEMA_CHECKER_RESULT,
     SCHEMA_RELIANCE_CERTIFICATE,
@@ -43,7 +36,7 @@ from lawvm.core.public_reliance.certificate import (
     derive_public_status,
     mint_public_reliance_certificate,
 )
-from lawvm.core.public_reliance.queries import (
+from .queries import (
     SCHEMA_LIFECYCLE_EVENT,
     SCHEMA_QUERY_RESULT,
     PublicRelianceLedger,

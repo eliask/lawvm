@@ -1,4 +1,6 @@
-"""Query surfaces for current / stale / historical / withdrawn reliance.
+"""Frozen synthetic test-model module; not an active production owner.
+
+Query surfaces for current / stale / historical / withdrawn reliance.
 
 This module owns reliance-certificate lifecycle queries only.  It is not the
 artifact-family lifecycle ledger and does not mint portable
@@ -10,7 +12,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final
 
-from lawvm.core.public_reliance.certificate import PublicRelianceCertificate
+from .certificate import PublicRelianceCertificate
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, seq_root
 

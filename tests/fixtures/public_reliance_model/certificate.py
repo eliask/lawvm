@@ -1,4 +1,6 @@
-"""Public reliance certificate carriers.
+"""Frozen synthetic test-model module; not an active production owner.
+
+Public reliance certificate carriers.
 
 A reliance certificate is an evidence/projection envelope over an already-computed
 semantic output.  Assumptions stay outside semantic object hashes, but the
@@ -20,7 +22,7 @@ from enum import StrEnum
 from typing import ClassVar, Final
 
 from lawvm.core.assumption_register import assumption_register_root
-from lawvm.core.public_reliance.assumption_expiry import (
+from .assumption_expiry import (
     AssumptionAssessment,
     AssumptionUniverseStatus,
     AssumptionWorldSnapshot,

@@ -1,11 +1,11 @@
-"""Strong falsifiers for the public reliance certificate owner."""
+"""Counterexamples for a frozen synthetic, non-authorizing reliance model."""
 
 from typing import Literal
 
 import pytest
 
 from lawvm.core.assumption_register import AssumptionRegister
-from lawvm.core.public_reliance import (
+from tests.fixtures.public_reliance_model import (
     AssumptionExpiryPredicate,
     AssumptionLiveStatus,
     AssumptionUniverseStatus,
@@ -122,7 +122,7 @@ def _mint(
 
 
 def test_effect_change_blocks_clean_changes_reliance_identity_not_semantic_root() -> None:
-    """Pro 21e §9 strongest falsifier."""
+    """Different live assumptions remain distinct from semantic identity."""
 
     outside = _mint(effect="outside_claim")
     blocked = _mint(effect="blocks_clean")
@@ -266,7 +266,7 @@ def test_open_assumption_universe_is_not_reliance_grade() -> None:
 
 
 def test_omitted_assumption_assessment_fails_closed() -> None:
-    from lawvm.core.public_reliance import PublicRelianceCertificateError
+    from tests.fixtures.public_reliance_model import PublicRelianceCertificateError
 
     assumption = _assumption()
     with pytest.raises(PublicRelianceCertificateError, match="assumption register ids"):
@@ -293,7 +293,7 @@ def test_omitted_assumption_assessment_fails_closed() -> None:
 
 
 def test_caller_supplied_public_status_must_rederive() -> None:
-    from lawvm.core.public_reliance import PublicRelianceCertificateError
+    from tests.fixtures.public_reliance_model import PublicRelianceCertificateError
 
     cert = _mint()
     with pytest.raises(PublicRelianceCertificateError, match="public_status must rederive"):
@@ -316,7 +316,7 @@ def test_caller_supplied_public_status_must_rederive() -> None:
 
 
 def test_public_reliance_assurance_consumption_quarantined() -> None:
-    from lawvm.core.public_reliance import (
+    from tests.fixtures.public_reliance_model import (
         PUBLIC_RELIANCE_ASSURANCE_CONSUMPTION_PROHIBITED,
         PublicRelianceCertificateError,
         assert_public_reliance_not_assurance_premise,

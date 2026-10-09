@@ -2199,6 +2199,28 @@ def test_test_shard_maps_readonly_core_audits_to_bounded_shards() -> None:
     }
 
 
+def test_test_shard_maps_only_frozen_reliance_model_files() -> None:
+    module = _load_test_shard_module()
+    fixture_paths = (
+        "tests/fixtures/public_reliance_model/__init__.py",
+        "tests/fixtures/public_reliance_model/assumption_expiry.py",
+        "tests/fixtures/public_reliance_model/certificate.py",
+        "tests/fixtures/public_reliance_model/queries.py",
+    )
+
+    for path in fixture_paths:
+        plan = module.affected_path_plan(path)
+        assert plan["shards"] == ["substrate"]
+        assert plan.get("blocking") is not True
+
+    for unknown_path in (
+        "tests/fixtures/public_reliance_model/unreviewed.py",
+        "tests/fixtures/public_reliance_model_unreviewed/model.py",
+    ):
+        unknown = module.affected_path_plan(unknown_path)
+        assert unknown["blocking"] is True
+
+
 def test_test_shard_maps_repo_hygiene_and_ratchet_baselines_narrowly() -> None:
     module = _load_test_shard_module()
 

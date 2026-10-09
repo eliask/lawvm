@@ -3532,10 +3532,6 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/legal_state_commit/account.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/carriers.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/store.py": ("substrate",),
-    "src/lawvm/core/public_reliance/__init__.py": ("substrate",),
-    "src/lawvm/core/public_reliance/assumption_expiry.py": ("substrate",),
-    "src/lawvm/core/public_reliance/certificate.py": ("substrate",),
-    "src/lawvm/core/public_reliance/queries.py": ("substrate",),
     "src/lawvm/core/claim_tcb/__init__.py": ("producer_closed_owners",),
     "src/lawvm/core/claim_tcb/manifest.py": ("producer_closed_owners",),
     "tests/test_claim_tcb_manifest.py": ("producer_closed_owners",),
@@ -4198,6 +4194,10 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # needs an explicit owner instead of silently treating them as unknown.
     "tests/promotion_chain_carrier_cases_core.py": ("core_discipline_gates",),
     "tests/promotion_chain_carrier_cases_negative.py": ("core_discipline_gates",),
+    "tests/fixtures/public_reliance_model/__init__.py": ("substrate",),
+    "tests/fixtures/public_reliance_model/assumption_expiry.py": ("substrate",),
+    "tests/fixtures/public_reliance_model/certificate.py": ("substrate",),
+    "tests/fixtures/public_reliance_model/queries.py": ("substrate",),
     # The dossier and successor tests consume this frozen evidence package;
     # route only its exact package files and README to both direct owners.
     "tests/fixtures/result_containment_model/__init__.py": (

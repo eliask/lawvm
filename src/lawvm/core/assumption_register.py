@@ -32,10 +32,11 @@ must NOT perturb a pack root, a statute hash, or a *semantic-state* certificate.
 Its own ``assumption_id`` (a content hash) is the only hash it has; assumptions
 are detached from semantic identity, exactly like attestations.
 
-A **public reliance certificate** is different: its reliance identity MUST bind
-``assumption_register_root`` and live assumption assessments
-(:mod:`lawvm.core.public_reliance`). Two public reliance claims with different
-live assumptions must not share a reliance identity (Pro 21e §9).
+Any future reliance identity built from declared assumptions MUST bind
+``assumption_register_root`` and its live assumption assessments. Different
+live assumptions cannot share one reliance identity. The frozen synthetic
+model in ``tests.fixtures.public_reliance_model`` records this distinction; it
+does not provide a production reliance owner.
 
 WHAT THIS DOES **NOT** YET DO (honesty boundary — do not overclaim):
 
@@ -46,12 +47,12 @@ WHAT THIS DOES **NOT** YET DO (honesty boundary — do not overclaim):
   *complete*. The register records what was DECLARED, not what is the case;
   garbage-in is possible and only ``__post_init__`` shape validation guards it.
 * ``expires_when`` remains a human-readable **string** on this hashed body so
-  assumption ids stay stable. Machine-checkable expiry predicates live on the
-  reliance plane in :mod:`lawvm.core.public_reliance.assumption_expiry` and are
-  evaluated against an explicit world snapshot.
-* Pack-manifest / CompileDossier wiring remains outside this module (Wave D1).
-  ``assumption_register_root`` is consumed by
-  :mod:`lawvm.core.public_reliance` for reliance identity.
+  assumption ids stay stable. Machine-checkable expiry predicates are retained
+  in the frozen synthetic model at
+  ``tests.fixtures.public_reliance_model.assumption_expiry``; no production
+  owner evaluates them against a world snapshot.
+* Pack-manifest / CompileDossier wiring remains outside this module.
+  ``assumption_register_root`` has no maintained production-reliance consumer.
 """
 
 from collections.abc import Sequence

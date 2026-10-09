@@ -3,7 +3,7 @@
   "counts": {
     "dead": 124,
     "live": 1636,
-    "test_only_live": 104
+    "test_only_live": 100
   },
   "replay_counts": {
     "exercised": 238,
@@ -165,10 +165,6 @@
     "lawvm.core.proof_surfaces",
     "lawvm.core.public_claim_evaluation",
     "lawvm.core.public_claim_lifecycle",
-    "lawvm.core.public_reliance",
-    "lawvm.core.public_reliance.assumption_expiry",
-    "lawvm.core.public_reliance.certificate",
-    "lawvm.core.public_reliance.queries",
     "lawvm.core.public_schema_ratification",
     "lawvm.core.resource_budget",
     "lawvm.core.resource_budget.protocol",
