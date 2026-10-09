@@ -35,6 +35,30 @@ if TYPE_CHECKING:
         FiCreationCanonicalMember,
     )
     from lawvm.finland.replay_request import FiReplayEvidenceInputs
+    from lawvm.finland.process_result_builder import (
+        FinlandCheckedTransitionHistoryProcessEvidence,
+        FinlandCompositionProcessEvidence,
+        FinlandProcessPhaseResult,
+    )
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceResult,
+    )
+    from lawvm.core.timeline_results import TimelineHistoryCompositionExpectedWave
+    from lawvm.core.timeline_results import TimelineParentCompositionReceivingInput
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentCompositionReceivingCandidate,
+        FinlandParentCompositionReceivingDisagreement,
+        FinlandParentFinalizationObservation,
+        FinlandParentSourcePlanSlot,
+        FinlandParentSourcePopulation,
+        FinlandParentSourceProcessTerminal,
+        FinlandParentSourceTerminalKind,
+    )
+    from lawvm.finland.checked_transition_history_ingress_check import (
+        FinlandParentCompositionReceivingCheckResult,
+    )
+    from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.ir import IRNode
@@ -50,6 +74,7 @@ from lawvm.core.compile_result import SourcePathology
 from lawvm.core.frozen_values import FrozenDiagnosticValue, require_frozen_diagnostic_mapping
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE, PhaseResult
@@ -87,7 +112,10 @@ from lawvm.finland.future_repeal_prescan import (
 from lawvm.finland.helpers import _fi_label_postprocessor, _parse_iso_date
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.process_request import ProcessAmendmentRequest
-from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.process_result_builder import (
+    FinlandProcessPhaseResult,
+    ProcessAmendmentSinks,
+)
 from lawvm.finland.fi_substitutions_occurrence import FI_DRAFT_AMENDING_WORK_ID
 from lawvm.finland.replay_capture import (
     ReplayCaptureRequest,
@@ -153,6 +181,23 @@ class ReplayPlan:
     # reparsing source bytes behind the typed source waist.
     base_expression_payload_source_ir: IRNode | None = None
     base_expression_structure_projection: ExpressionStructureProjection | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ParentSourceProcessOffsets:
+    """Run-local append positions for one source's actual process return."""
+
+    operation_start: int
+    failed_op_start: int
+    mutation_event_start: int
+    write_audit_start: int
+    write_receipt_start: int
+    temporal_event_start: int
+    migration_event_start: int
+    expected_wave_start: int
+    checked_wave_start: int
+    process_evidence_start: int
+    source_formula_result_start: int
 
 
 def _sv_label_postprocessor_for_expression_lane(
@@ -287,11 +332,12 @@ class ReplayLegacySignalDestinations:
 class ReplaySignalBuffers:
     """Mutable replay-run signals accumulated before final evidence projection.
 
-    These are not semantic inputs. They are the named evidence/artifact streams
-    produced while folding amendment acts over the statute state. Keeping them
-    behind a typed carrier prevents replay orchestration from growing another
-    anonymous list farm and makes new instrumentation channels visible at the
-    replay boundary.
+    Checked-transition expectations and process evidence are distinct typed
+    return streams. The expectations are captured from the accepted source and
+    plan before the transition consumer; successful process results carry their
+    exact bodies and independent receiving agreement. The run-local buffers
+    transport those owned returns to product assembly and are not injectable
+    observation sinks.
     """
 
     findings: list[Finding]
@@ -327,6 +373,16 @@ class ReplaySignalBuffers:
     # Exact per-amendment source-read accounts returned by the acquisition
     # waist.  This is immutable-result plumbing only; replay never consumes it.
     source_read_results: list["SourceReadResult"]
+    checked_transition_history_expectations: list[
+        "TimelineHistoryCompositionExpectedWave"
+    ]
+    checked_transition_history_evidence: list[
+        "FinlandCheckedTransitionHistoryProcessEvidence"
+    ]
+    composition_process_evidence: list["FinlandCompositionProcessEvidence"]
+    parent_source_formula_occurrence_results: list[
+        "FinlandSourceFormulaOccurrenceResult"
+    ]
     draft_local_transition_commits: list["FiLocalCommitResult"]
     draft_main_fold_publications: list["FiMainFoldPublicationResult"]
     promotion_apply_occurrences: list["FiPromotionApplyOccurrence"]
@@ -339,6 +395,21 @@ class ReplaySignalBuffers:
     fi_creation_observations: list["FiCreationApplyObservation"]
     fi_creation_canonical_members: list["FiCreationCanonicalMember"]
     fi_creation_capture_enabled: bool
+    parent_source_population: "FinlandParentSourcePopulation | None"
+    parent_source_terminals: list["FinlandParentSourceProcessTerminal"]
+    parent_pre_process_state: "ImmutableIRStateSnapshot | None"
+    parent_pre_process_revision: int | None
+    parent_finalization_observation: "FinlandParentFinalizationObservation | None"
+    parent_receiving_disagreement: (
+        "FinlandParentCompositionReceivingDisagreement | None"
+    )
+    parent_receiving_check_result: (
+        "FinlandParentCompositionReceivingCheckResult | None"
+    )
+    parent_receiving_candidate: (
+        "FinlandParentCompositionReceivingCandidate | None"
+    )
+    parent_receiving_input: "TimelineParentCompositionReceivingInput | None"
     legacy_destinations: ReplayLegacySignalDestinations | None = None
 
     @classmethod
@@ -368,6 +439,10 @@ class ReplaySignalBuffers:
             fi_member_slot_accounts=[],
             source_witness_projections=[],
             source_read_results=[],
+            checked_transition_history_expectations=[],
+            checked_transition_history_evidence=[],
+            composition_process_evidence=[],
+            parent_source_formula_occurrence_results=[],
             draft_local_transition_commits=[],
             draft_main_fold_publications=[],
             promotion_apply_occurrences=[],
@@ -376,6 +451,15 @@ class ReplaySignalBuffers:
             fi_creation_observations=[],
             fi_creation_canonical_members=[],
             fi_creation_capture_enabled=False,
+            parent_source_population=None,
+            parent_source_terminals=[],
+            parent_pre_process_state=None,
+            parent_pre_process_revision=None,
+            parent_finalization_observation=None,
+            parent_receiving_disagreement=None,
+            parent_receiving_check_result=None,
+            parent_receiving_candidate=None,
+            parent_receiving_input=None,
             legacy_destinations=None,
         )
 
@@ -440,6 +524,10 @@ class ReplaySignalBuffers:
             fi_member_slot_accounts=[],
             source_witness_projections=[],
             source_read_results=[],
+            checked_transition_history_expectations=[],
+            checked_transition_history_evidence=[],
+            composition_process_evidence=[],
+            parent_source_formula_occurrence_results=[],
             draft_local_transition_commits=[],
             draft_main_fold_publications=[],
             promotion_apply_occurrences=[],
@@ -447,6 +535,15 @@ class ReplaySignalBuffers:
             promotion_apply_terminal_residuals=[],
             fi_creation_observations=[],
             fi_creation_canonical_members=[],
+            parent_source_population=None,
+            parent_source_terminals=[],
+            parent_pre_process_state=None,
+            parent_pre_process_revision=None,
+            parent_finalization_observation=None,
+            parent_receiving_disagreement=None,
+            parent_receiving_check_result=None,
+            parent_receiving_candidate=None,
+            parent_receiving_input=None,
             # Optional producers are selected by an explicit request policy,
             # never by the presence of a legacy destination.
             fi_creation_capture_enabled=False,
@@ -500,9 +597,29 @@ class ReplaySignalBuffers:
         promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None,
         ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None,
         promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None = None,
+        source_formula_occurrence_results_out: list[
+            "FinlandSourceFormulaOccurrenceResult"
+        ] | None = None,
         fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None,
         fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None = None,
     ) -> ProcessAmendmentSinks:
+        if self.parent_source_population is not None:
+            if type(source_formula_occurrence_results_out) is not list:
+                raise TypeError(
+                    "parent process requires its own source formula result list"
+                )
+            if source_formula_occurrence_results_out is self.parent_source_formula_occurrence_results:
+                raise ValueError(
+                    "parent process source formula results cannot alias the parent aggregate"
+                )
+            if source_formula_occurrence_results_out:
+                raise ValueError(
+                    "parent process source formula result list must start empty"
+                )
+        elif source_formula_occurrence_results_out is not None:
+            raise ValueError(
+                "source formula result list is owned only by a parent source process"
+            )
         fi_creation_observation_sink = (
             (
                 fi_creation_observations_out
@@ -575,6 +692,11 @@ class ReplaySignalBuffers:
             ),
             fi_creation_observations_out=fi_creation_observation_sink,
             fi_creation_canonical_members_out=fi_creation_canonical_member_sink,
+            source_formula_occurrence_results_out=(
+                source_formula_occurrence_results_out
+                if self.parent_source_population is not None
+                else None
+            ),
         )
 
 
@@ -1357,8 +1479,101 @@ def execute_replay_plan(
     capture_source_group_bindings: bool = False,
     capture_ordinary_candidate_dossiers: bool = False,
     capture_fi_member_slot_accounts: bool = False,
+    retain_history_composition_process_evidence: bool = False,
+    _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = (),
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
+    if type(retain_history_composition_process_evidence) is not bool:
+        raise TypeError(
+            "retain_history_composition_process_evidence must be exactly bool"
+        )
+    if type(_parent_source_formula_routes) is not tuple:
+        raise TypeError("private parent source-formula routes must be an exact tuple")
+    parent_route_by_source: dict[str, _ReplayParentSourceFormulaRoute] = {}
+    if _parent_source_formula_routes:
+        from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
+        from lawvm.finland.ops import ReplayProfile
+        from lawvm.finland.checked_transition_history_ingress import (
+            FinlandParentSourcePlanSlot,
+            FinlandParentSourcePopulation,
+        )
+
+        if any(
+            type(route) is not _ReplayParentSourceFormulaRoute
+            for route in _parent_source_formula_routes
+        ):
+            raise TypeError("private parent source-formula route has an unsupported type")
+        if any(
+            not route.request.matches_route(
+                amendment_id=route.source_work_id,
+                parent_id=plan.parent_id,
+            )
+            for route in _parent_source_formula_routes
+        ):
+            raise ValueError("private parent source-formula route names another replay")
+        parent_route_by_source = {
+            route.source_work_id: route for route in _parent_source_formula_routes
+        }
+        if len(parent_route_by_source) != len(_parent_source_formula_routes):
+            raise ValueError("private parent source-formula routes contain duplicate sources")
+        if any(source_id not in plan.amendment_ids for source_id in parent_route_by_source):
+            raise ValueError("private parent source-formula route is absent from the prepared plan")
+        if type(plan.replay_profile) is not ReplayProfile:
+            raise TypeError("parent population requires the exact maintained ReplayProfile")
+        source_slots: list[FinlandParentSourcePlanSlot] = []
+        for order_index, record in enumerate(plan.amendment_records):
+            source_id = record["statute_id"]
+            source_parent_id = record["source_parent_id"]
+            effective_date = record["effective_date"]
+            edge_kind = record["edge_kind"]
+            if type(source_id) is not str or not source_id:
+                raise TypeError("prepared source record statute_id must be exact non-empty text")
+            if type(source_parent_id) is not str or not source_parent_id:
+                raise TypeError("prepared source record source_parent_id must be exact non-empty text")
+            if type(effective_date) is not str:
+                raise TypeError("prepared source record effective_date must be exact text")
+            if type(edge_kind) is not str or not edge_kind:
+                raise TypeError("prepared source record edge_kind must be exact non-empty text")
+            route = parent_route_by_source.get(source_id)
+            source_slots.append(
+                FinlandParentSourcePlanSlot(
+                    source_work_id=source_id,
+                    order_index=order_index,
+                    source_parent_id=source_parent_id,
+                    effective_date=effective_date,
+                    edge_kind=edge_kind,
+                    source_formula_request=(route.request if route is not None else None),
+                )
+            )
+        if tuple(slot.source_work_id for slot in source_slots) != tuple(
+            plan.amendment_ids
+        ):
+            raise ValueError(
+                "parent source population does not exactly join prepared amendment order"
+            )
+        cutoff_date = (
+            plan.cutoff_date.isoformat() if plan.cutoff_date is not None else ""
+        )
+        initial_population = FinlandParentSourcePopulation(
+            parent_id=plan.parent_id,
+            replay_mode=plan.replay_mode,
+            cutoff_date=cutoff_date,
+            synthesize_repeal_placeholders=plan.replay_profile.synthesize_repeal_placeholders,
+            replace_same_numbered_section_insert=plan.replay_profile.replace_same_numbered_section_insert,
+            replace_same_numbered_container_insert=plan.replay_profile.replace_same_numbered_container_insert,
+            normalize_replay_text=plan.replay_profile.normalize_replay_text,
+            allows_context_dependent_anchor_resolution=(
+                plan.replay_profile.allows_context_dependent_anchor_resolution
+            ),
+            source_slots=tuple(source_slots),
+            selection_residuals=tuple(plan.amendment_selection_residuals),
+            initial_state=ImmutableIRStateSnapshot(
+                exclusively_owned_root=plan.initial_state.ir
+            ),
+            initial_revision=plan.initial_state.revision,
+        )
+    else:
+        initial_population = None
     state = plan.initial_state
     capture_sinks = resolve_replay_capture_sinks(
         ReplayCaptureRequest(
@@ -1398,6 +1613,14 @@ def execute_replay_plan(
         fi_creation_observations_out=fi_creation_observations_out,
         restructure_plans_out=restructure_plans_out,
     )
+    if initial_population is not None:
+        if (
+            signals.parent_source_population is not None
+            or signals.parent_source_terminals
+            or signals.parent_finalization_observation is not None
+        ):
+            raise ValueError("parent receiving buffers already contain another run")
+        signals.parent_source_population = initial_population
     signals.findings.extend(
         Finding(
             kind="APPLY.SOURCE_CORRECTED_BY_PATCH",
@@ -1540,6 +1763,12 @@ def execute_replay_plan(
             for adoption in empty_chapter_adoptions
         )
 
+    if initial_population is not None:
+        signals.parent_pre_process_state = ImmutableIRStateSnapshot(
+            exclusively_owned_root=state.ir
+        )
+        signals.parent_pre_process_revision = state.revision
+
     vts_skipped_targets: list[VtsSkippedTarget] = []
     vts_source_diagnostics: list[VtsSourceDiagnostic] = []
     prescan_diagnostics: list[PreScanRepealDiagnostic] = []
@@ -1576,12 +1805,184 @@ def execute_replay_plan(
         for record in plan.amendment_records
     }
     record_metadata = _selection_metadata_by_amendment_record(plan.amendment_records)
+
+    def append_parent_source_terminal(
+        *,
+        slot: "FinlandParentSourcePlanSlot",
+        terminal_kind: "FinlandParentSourceTerminalKind",
+        input_state: ImmutableIRStateSnapshot,
+        input_revision: int,
+        returned_state: ReplayState | None,
+        offsets: _ParentSourceProcessOffsets,
+        unresolved_detail: str = "",
+    ) -> None:
+        if initial_population is None:
+            return
+        from lawvm.finland.checked_transition_history_ingress import (
+            FinlandParentSourcePlanSlot,
+            FinlandParentSourceProcessTerminal,
+            FinlandParentSourceTerminalKind,
+        )
+
+        if type(slot) is not FinlandParentSourcePlanSlot:
+            raise TypeError("parent process custody requires its frozen source slot")
+        if type(terminal_kind) is not FinlandParentSourceTerminalKind:
+            raise TypeError("parent process custody requires a closed terminal kind")
+        expected_waves = tuple(
+            signals.checked_transition_history_expectations[
+                offsets.expected_wave_start:
+            ]
+        )
+        checked_waves = tuple(
+            signals.checked_transition_history_evidence[offsets.checked_wave_start:]
+        )
+        process_evidence_rows = tuple(
+            signals.composition_process_evidence[offsets.process_evidence_start:]
+        )
+        source_formula_results = tuple(
+            signals.parent_source_formula_occurrence_results[
+                offsets.source_formula_result_start:
+            ]
+        )
+        detail = unresolved_detail
+        if (
+            len(expected_waves) > 1
+            or len(checked_waves) > 1
+            or len(process_evidence_rows) > 1
+            or len(source_formula_results) > 1
+        ):
+            terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+            detail = (
+                "one source process returned multiple checked custody rows where "
+                "the bounded parent receiver retains one"
+            )
+        request_present = slot.source_formula_request is not None
+        expected_wave = expected_waves[0] if len(expected_waves) == 1 else None
+        checked_wave = checked_waves[0] if len(checked_waves) == 1 else None
+        process_evidence = (
+            process_evidence_rows[0] if len(process_evidence_rows) == 1 else None
+        )
+        source_formula_result = (
+            source_formula_results[0] if len(source_formula_results) == 1 else None
+        )
+        if request_present and (expected_wave is None or checked_wave is None):
+            if terminal_kind not in {
+                FinlandParentSourceTerminalKind.UNAVAILABLE,
+                FinlandParentSourceTerminalKind.REJECTED,
+                FinlandParentSourceTerminalKind.UNRESOLVED,
+            }:
+                terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+            missing_custody_detail = (
+                "the exact checked-family request returned without one joined "
+                "expected wave and checked process body"
+            )
+            if detail:
+                prefix_limit = 400 - len(missing_custody_detail) - 3
+                detail = f"{detail[:prefix_limit]} | {missing_custody_detail}"
+            else:
+                detail = missing_custody_detail
+        returned_snapshot = (
+            ImmutableIRStateSnapshot(exclusively_owned_root=returned_state.ir)
+            if returned_state is not None
+            else None
+        )
+        signals.parent_source_terminals.append(
+            FinlandParentSourceProcessTerminal(
+                source_work_id=slot.source_work_id,
+                order_index=slot.order_index,
+                terminal_kind=terminal_kind,
+                source_formula_request_present=request_present,
+                input_state=input_state,
+                input_revision=input_revision,
+                returned_state=returned_snapshot,
+                returned_revision=(
+                    returned_state.revision if returned_state is not None else None
+                ),
+                process_evidence=process_evidence,
+                expected_source_wave=expected_wave,
+                checked_wave_evidence=checked_wave,
+                source_formula_occurrence_result=source_formula_result,
+                operations=(
+                    tuple(lo_ops_out[offsets.operation_start:])
+                    if lo_ops_out is not None
+                    else ()
+                ),
+                mutation_events=tuple(
+                    signals.mutation_events[offsets.mutation_event_start:]
+                ),
+                write_audits=tuple(signals.write_audits[offsets.write_audit_start:]),
+                write_receipts=tuple(
+                    signals.write_receipts[offsets.write_receipt_start:]
+                ),
+                temporal_events=tuple(
+                    signals.temporal_events[offsets.temporal_event_start:]
+                ),
+                migration_events=tuple(
+                    signals.migration_events[offsets.migration_event_start:]
+                ),
+                source_formula_occurrence_results=source_formula_results,
+                unresolved_detail=detail,
+            )
+        )
+
     for idx, mid in enumerate(plan.amendment_ids):
         draft_active = (
             draft_evidence_inputs is not None
             and mid == FI_DRAFT_AMENDING_WORK_ID
         )
         lo_ops_start = len(lo_ops_out) if lo_ops_out is not None else 0
+        parent_slot = (
+            initial_population.source_slots[idx]
+            if initial_population is not None
+            else None
+        )
+        parent_input_state = (
+            ImmutableIRStateSnapshot(exclusively_owned_root=state.ir)
+            if parent_slot is not None
+            else None
+        )
+        parent_input_revision = state.revision
+        parent_process_offsets = _ParentSourceProcessOffsets(
+            operation_start=lo_ops_start,
+            failed_op_start=(len(failed_ops_out) if failed_ops_out is not None else 0),
+            mutation_event_start=len(signals.mutation_events),
+            write_audit_start=len(signals.write_audits),
+            write_receipt_start=len(signals.write_receipts),
+            temporal_event_start=len(signals.temporal_events),
+            migration_event_start=len(signals.migration_events),
+            expected_wave_start=len(signals.checked_transition_history_expectations),
+            checked_wave_start=len(signals.checked_transition_history_evidence),
+            process_evidence_start=len(signals.composition_process_evidence),
+            source_formula_result_start=len(
+                signals.parent_source_formula_occurrence_results
+            ),
+        )
+        parent_source_formula_result_sink: (
+            list["FinlandSourceFormulaOccurrenceResult"] | None
+        ) = [] if parent_slot is not None else None
+        parent_source_formula_results_transferred = False
+
+        def transfer_parent_source_formula_results(
+            source_result_sink: (
+                list["FinlandSourceFormulaOccurrenceResult"] | None
+            ) = parent_source_formula_result_sink,
+        ) -> None:
+            nonlocal parent_source_formula_results_transferred
+            if source_result_sink is None:
+                return
+            if parent_source_formula_results_transferred:
+                raise RuntimeError(
+                    "parent source formula result rows were transferred twice"
+                )
+            if source_result_sink is signals.parent_source_formula_occurrence_results:
+                raise RuntimeError(
+                    "parent source formula result sink aliases its aggregate"
+                )
+            signals.parent_source_formula_occurrence_results.extend(
+                source_result_sink
+            )
+            parent_source_formula_results_transferred = True
+
         signal_counts_before: ReplayCheckpointSignalOffsets | None = None
         if checkpoint_callback is not None:
             signal_counts_before = _checkpoint_signal_counts(
@@ -1665,6 +2066,23 @@ def execute_replay_plan(
                             },
                         )
                     )
+                    if parent_slot is not None and parent_input_state is not None:
+                        from lawvm.finland.checked_transition_history_ingress import (
+                            FinlandParentSourceTerminalKind,
+                        )
+
+                        append_parent_source_terminal(
+                            slot=parent_slot,
+                            terminal_kind=FinlandParentSourceTerminalKind.UNAVAILABLE,
+                            input_state=parent_input_state,
+                            input_revision=parent_input_revision,
+                            returned_state=state,
+                            offsets=parent_process_offsets,
+                            unresolved_detail=(
+                                "the selected expression source was unavailable and "
+                                "did not enter process_muutoslaki"
+                            ),
+                        )
                     continue
         canonical_stage_start = len(signals.canonical_op_stages)
         process_request = ProcessAmendmentRequest(
@@ -1684,6 +2102,15 @@ def execute_replay_plan(
                 expression_source_pair=expression_source_pair,
                 expression_source_gap=expression_source_gap,
                 amendment_edge_kind=record_edge_kinds.get(str(mid), "oracle_amendedBy"),
+                source_formula_occurrence_request=(
+                    parent_slot.source_formula_request
+                    if parent_slot is not None
+                    else None
+                ),
+                retain_history_composition_process_evidence=(
+                    retain_history_composition_process_evidence
+                    or initial_population is not None
+                ),
                 draft_label_trust_policy=(
                     draft_evidence_inputs.label_trust_policy
                     if draft_active
@@ -1715,9 +2142,7 @@ def execute_replay_plan(
                     else None
                 ),
             )
-        _pm_result = process_muutoslaki(
-            process_request,
-            signals.process_sinks(
+        process_sinks = signals.process_sinks(
                 compiled_ops_out=compiled_ops_out,
                 lo_ops_out=lo_ops_out,
                 failed_ops_out=failed_ops_out,
@@ -1763,8 +2188,58 @@ def execute_replay_plan(
                 fi_creation_canonical_members_out=(
                     signals.fi_creation_canonical_members
                 ),
-            ),
-        )
+                source_formula_occurrence_results_out=(
+                    parent_source_formula_result_sink
+                ),
+            )
+
+        def invoke_amendment_process(
+            process_request_for_source: ProcessAmendmentRequest = process_request,
+            process_sinks_for_source: ProcessAmendmentSinks = process_sinks,
+            source_slot: "FinlandParentSourcePlanSlot | None" = parent_slot,
+            input_state: ImmutableIRStateSnapshot | None = parent_input_state,
+            input_revision: int = parent_input_revision,
+            source_offsets: _ParentSourceProcessOffsets = parent_process_offsets,
+        ) -> PhaseResult[ReplayState]:
+            try:
+                result = process_muutoslaki(
+                    process_request_for_source,
+                    process_sinks_for_source,
+                )
+            except Exception as exc:
+                transfer_parent_source_formula_results()
+                if source_slot is not None and input_state is not None:
+                    from lawvm.finland.checked_transition_history_ingress import (
+                        FinlandParentSourceTerminalKind,
+                    )
+
+                    append_parent_source_terminal(
+                        slot=source_slot,
+                        terminal_kind=FinlandParentSourceTerminalKind.UNRESOLVED,
+                        input_state=input_state,
+                        input_revision=input_revision,
+                        returned_state=None,
+                        offsets=source_offsets,
+                        unresolved_detail=(
+                            "process_muutoslaki raised at the retained source boundary: "
+                            f"{type(exc).__name__}: {str(exc)[:300]}"
+                        ),
+                    )
+                raise
+            transfer_parent_source_formula_results()
+            return result
+
+        _pm_result = invoke_amendment_process()
+        if type(_pm_result) is FinlandProcessPhaseResult:
+            signals.checked_transition_history_expectations.extend(
+                _pm_result.expected_source_waves
+            )
+            signals.checked_transition_history_evidence.extend(
+                _pm_result.checked_transition_history_evidence
+            )
+            signals.composition_process_evidence.extend(
+                _pm_result.composition_process_evidence
+            )
         state = _pm_result.output
         if len(signals.canonical_op_stages) > canonical_stage_start:
             from lawvm.finland.replay_products import FiSourceCompilationStage
@@ -1835,6 +2310,69 @@ def execute_replay_plan(
             subject="replay phase result",
         )
         signals.findings.extend(phase_findings)
+        if parent_slot is not None and parent_input_state is not None:
+            from lawvm.finland.checked_transition_history_ingress import (
+                FinlandParentSourceTerminalKind,
+            )
+
+            returned_snapshot = ImmutableIRStateSnapshot(
+                exclusively_owned_root=state.ir
+            )
+            new_checked_wave_count = (
+                len(signals.checked_transition_history_evidence)
+                - parent_process_offsets.checked_wave_start
+            )
+            new_expected_wave_count = (
+                len(signals.checked_transition_history_expectations)
+                - parent_process_offsets.expected_wave_start
+            )
+            if parent_slot.source_formula_request is not None:
+                terminal_kind = (
+                    FinlandParentSourceTerminalKind.CHECKED
+                    if new_checked_wave_count == 1
+                    and new_expected_wave_count == 1
+                    else FinlandParentSourceTerminalKind.UNRESOLVED
+                )
+            elif (
+                failed_ops_out is not None
+                and len(failed_ops_out) > parent_process_offsets.failed_op_start
+            ):
+                terminal_kind = FinlandParentSourceTerminalKind.REJECTED
+            elif (
+                returned_snapshot.to_ir_node() == parent_input_state.to_ir_node()
+                and state.revision == parent_input_revision
+                and (
+                    lo_ops_out is None
+                    or not tuple(lo_ops_out[lo_ops_start:])
+                )
+                and len(signals.mutation_events)
+                == parent_process_offsets.mutation_event_start
+                and len(signals.write_audits)
+                == parent_process_offsets.write_audit_start
+                and len(signals.write_receipts)
+                == parent_process_offsets.write_receipt_start
+                and len(signals.temporal_events)
+                == parent_process_offsets.temporal_event_start
+                and len(signals.migration_events)
+                == parent_process_offsets.migration_event_start
+            ):
+                terminal_kind = FinlandParentSourceTerminalKind.ZERO_OUTPUT
+            else:
+                terminal_kind = FinlandParentSourceTerminalKind.ORDINARY
+            append_parent_source_terminal(
+                slot=parent_slot,
+                terminal_kind=terminal_kind,
+                input_state=parent_input_state,
+                input_revision=parent_input_revision,
+                returned_state=state,
+                offsets=parent_process_offsets,
+                unresolved_detail=(
+                    "the exact checked-family request did not return one "
+                    "checked evidence wave"
+                    if terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+                    else ""
+                ),
+            )
         # Per-amendment invariant checks are expensive for heavily-amended
         # statutes (O(amendments * nodes)).  Skip them when the final
         # post-process check (below) is sufficient — i.e. when the caller
@@ -1883,7 +2421,67 @@ def execute_replay_plan(
                 ),
             ))
 
-    state = state.with_ir(post_process_tree(state.ir, plan.replay_profile.normalize_replay_text))
+    if initial_population is None:
+        state = state.with_ir(
+            post_process_tree(
+                state.ir,
+                plan.replay_profile.normalize_replay_text,
+            )
+        )
+    else:
+        from lawvm.finland.checked_transition_history_ingress import (
+            FinlandParentFinalizationObservation,
+        )
+
+        finalizer_before = ImmutableIRStateSnapshot(
+            exclusively_owned_root=state.ir
+        )
+        finalizer_before_revision = state.revision
+        operations_before_finalizer = tuple(lo_ops_out or ())
+        temporal_events_before_finalizer = tuple(signals.temporal_events)
+        migration_events_before_finalizer = tuple(signals.migration_events)
+        write_receipts_before_finalizer = tuple(signals.write_receipts)
+        mutation_events_before_finalizer = tuple(signals.mutation_events)
+        write_audits_before_finalizer = tuple(signals.write_audits)
+        finalized_ir = post_process_tree(
+            state.ir,
+            plan.replay_profile.normalize_replay_text,
+        )
+        finalized_snapshot = ImmutableIRStateSnapshot(
+            exclusively_owned_root=finalized_ir
+        )
+        state = state.with_ir(finalized_ir)
+        installed_snapshot = ImmutableIRStateSnapshot(
+            exclusively_owned_root=state.ir
+        )
+        raw_parent_return = ImmutableIRStateSnapshot(
+            exclusively_owned_root=state.ir
+        )
+        signals.parent_finalization_observation = FinlandParentFinalizationObservation(
+            before_state=finalizer_before,
+            before_revision=finalizer_before_revision,
+            returned_state=finalized_snapshot,
+            returned_revision=state.revision,
+            installed_state=installed_snapshot,
+            installed_revision=state.revision,
+            raw_parent_return=raw_parent_return,
+            raw_parent_return_revision=state.revision,
+            replay_mode=plan.replay_mode,
+            normalize_replay_text=plan.replay_profile.normalize_replay_text,
+            invocation_count=1,
+            operations_before=operations_before_finalizer,
+            operations_after=tuple(lo_ops_out or ()),
+            temporal_events_before=temporal_events_before_finalizer,
+            temporal_events_after=tuple(signals.temporal_events),
+            migration_events_before=migration_events_before_finalizer,
+            migration_events_after=tuple(signals.migration_events),
+            write_receipts_before=write_receipts_before_finalizer,
+            write_receipts_after=tuple(signals.write_receipts),
+            mutation_events_before=mutation_events_before_finalizer,
+            mutation_events_after=tuple(signals.mutation_events),
+            write_audits_before=write_audits_before_finalizer,
+            write_audits_after=tuple(signals.write_audits),
+        )
     # Sort before checking so transient sort_order violations from post-processing
     # are not emitted as replay findings.
     sorted_ir = _resort_children(state.ir)

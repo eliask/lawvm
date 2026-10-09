@@ -14,6 +14,7 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.apply_loop_state import (
     AmendmentOpIdPopulationAccount,
+    AppliedGroupMemberEvidence,
     PrimaryTimelineOwnership,
 )
 from lawvm.finland.future_repeal import RepealTargetRef
@@ -35,6 +36,9 @@ if TYPE_CHECKING:
     )
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.apply_group_replay import SameEffectiveTargetPartition
+    from lawvm.finland.replay_history_emission import (
+        FiAppliedMemberEmissionCapture,
+    )
     from lawvm.finland.fi_dry_run_admission_assessment import (
         FiAuthorizationAssessmentResult,
         FiPromotionAssessmentPolicy,
@@ -150,6 +154,14 @@ class ApplyOpsSinks:
     amendment_op_id_accounts_out: list[
         AmendmentOpIdPopulationAccount
     ] = field(default_factory=list)
+    # Optional internal transport for a composition run. The process owner
+    # constructs this list and consumes the immutable records on return; an
+    # external sink is never evidence or authority.
+    group_member_evidence_out: list[AppliedGroupMemberEvidence] | None = None
+    # Optional evidence-only capture from the actual landed timeline emitter.
+    member_emission_captures_out: list[
+        "FiAppliedMemberEmissionCapture"
+    ] | None = None
     section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None
     draft_prewrite_commit_results_out: list["FiLocalCommitResult"] | None = None
     draft_main_fold_publications_out: list["FiMainFoldPublicationResult"] | None = None

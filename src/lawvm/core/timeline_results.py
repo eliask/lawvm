@@ -32,6 +32,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Literal, final, get_args
 
 if TYPE_CHECKING:
+    from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
     from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
 
 from lawvm.contracts import TransportEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
@@ -52,6 +53,8 @@ from lawvm.core.ir import (
     operation_write_origin_or_none,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
@@ -66,6 +69,16 @@ from lawvm.core.provenance import (
     OperationSource,
     SourceAnchor,
 )
+from lawvm.core.observed_write_audit import (
+    ObservedCompleteSectionReplaceAuditRefinement,
+    ObservedWriteAudit,
+    build_observed_write_audit,
+)
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.branch_authority import BranchContext
+from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.temporal import TemporalEvent
+from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.timeline_selection import (
     VersionSelectionCandidateState,
@@ -81,7 +94,9 @@ from lawvm.core.stage_result import (
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.timeline_identity import timeline_identity_hash
 
-from lawvm.core.timeline_plan import TimelineCompilationPlan
+from lawvm.core.timeline_plan import (
+    TimelineCompilationPlan,
+)
 
 Timelines = dict[LegalAddress, ProvisionTimeline]
 _LINEAGE_PLAN_MODES = frozenset(
@@ -1042,14 +1057,27 @@ def _timeline_complete_history_input_account_from_legacy(
     )
 
 
+TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA = (
+    "timeline.checked_transition_history_input.frozen.v5"
+)
+TIMELINE_CHECKED_HISTORY_ZERO_OUTPUT_RECEIPTS_SCHEMA = (
+    "timeline.checked_history_input_zero_output_receipts.internal.v1"
+)
+
+
 from lawvm.core.timeline_occurrence import (  # noqa: E402
     TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA as TIMELINE_ORDERED_TEMPORAL_EVENT_ROOT_SCHEMA,
     TimelineFrozenOutputProduct,
+    TimelineInputOccurrenceRef,
+    TimelineInputPopulationKind,
     TimelineVersionIndexAccount,
     _ordered_temporal_event_population_root as _ordered_temporal_event_population_root,
+    _require_timeline_finish_bundle_frozen_consistency,
     _require_timeline_map_key_address_join,
+    timeline_temporal_event_occurrence_root,
 )
 from lawvm.core.timeline_output_verification import (  # noqa: E402
+    TimelineCheckedHistoryOutputBindingAgreement,
     TimelineOutputVerificationAgreement,
 )
 
@@ -3943,6 +3971,12 @@ class TimelineCompilationResult:
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
     frozen_output_product: TimelineFrozenOutputProduct | None = None
     output_verification_agreement: TimelineOutputVerificationAgreement | None = None
+    finish_bundle: "TimelineMapWorkspaceFinishBundle | None" = None  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
+    checked_history_output_binding_agreement: (
+        TimelineCheckedHistoryOutputBindingAgreement | None
+    ) = None
+    checked_history_composition: "TimelineCheckedHistoryComposition | None" = None  # pep649-forward-ref: same-module class defined later
+    parent_composition_output_binding_agreement: "TimelineParentCompositionOutputBindingAgreement | None" = None  # pep649-forward-ref: same-module class defined later
     # Compile-produced required-effect influence for later PIT-1. None on the
     # default empty-contribution compile. Omitted from the durable artifact.
     required_effect_influence_account: "TimelineRequiredEffectInfluenceAccount | None" = None  # pep649-forward-ref: same-module class defined later
@@ -3974,6 +4008,12 @@ class TimelineCompilationResult:
         _verification_agreement_type: type[TimelineOutputVerificationAgreement] = (
             TimelineOutputVerificationAgreement
         ),
+        _history_binding_agreement_type: type[
+            TimelineCheckedHistoryOutputBindingAgreement
+        ] = TimelineCheckedHistoryOutputBindingAgreement,
+        _require_finish_bundle_consistency: Callable[
+            ["TimelineMapWorkspaceFinishBundle"], None
+        ] = _require_timeline_finish_bundle_frozen_consistency,
     ) -> None:
         object.__setattr__(self, "timelines", _normalize(self.timelines))
         object.__setattr__(self, "issues", tuple(self.issues))
@@ -4081,6 +4121,58 @@ class TimelineCompilationResult:
                 "TimelineCompilationResult.output_verification_agreement must "
                 "contain an exact TimelineOutputVerificationAgreement or None"
             )
+        if self.finish_bundle is not None:
+            from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
+
+            if type(self.finish_bundle) is not TimelineMapWorkspaceFinishBundle:
+                raise TypeError(
+                    "TimelineCompilationResult.finish_bundle must contain the exact "
+                    "one-finish bundle or None"
+                )
+            if self.frozen_output_product is not self.finish_bundle.frozen_product:
+                raise ValueError(
+                    "TimelineCompilationResult frozen product differs from its actual finish bundle"
+                )
+            _require_finish_bundle_consistency(self.finish_bundle)
+        if self.checked_history_output_binding_agreement is not None and (
+            type(self.checked_history_output_binding_agreement)
+            is not _history_binding_agreement_type
+        ):
+            raise TypeError(
+                "TimelineCompilationResult.checked_history_output_binding_agreement "
+                "must contain an exact checked-history output binding agreement or None"
+            )
+        if self.checked_history_composition is not None and type(
+            self.checked_history_composition
+        ) is not TimelineCheckedHistoryComposition:
+            raise TypeError(
+                "TimelineCompilationResult.checked_history_composition must be "
+                "an exact composition or None"
+            )
+        if self.parent_composition_output_binding_agreement is not None and type(
+            self.parent_composition_output_binding_agreement
+        ) is not TimelineParentCompositionOutputBindingAgreement:
+            raise TypeError(
+                "TimelineCompilationResult parent output binding must be exact"
+            )
+        if self.parent_composition_output_binding_agreement is not None:
+            binding = self.parent_composition_output_binding_agreement
+            if self.finish_bundle is None or binding.finish_bundle is not self.finish_bundle:
+                raise ValueError(
+                    "TimelineCompilationResult parent output binding must retain its exact finish bundle"
+                )
+            if binding.bound_product is not self.frozen_output_product:
+                raise ValueError(
+                    "TimelineCompilationResult parent output binding must retain its exact frozen product"
+                )
+            if len(self.timelines) != len(self.finish_bundle.timelines) or any(
+                address not in self.timelines
+                or self.timelines[address] is not timeline
+                for address, timeline in self.finish_bundle.timelines.items()
+            ):
+                raise ValueError(
+                    "TimelineCompilationResult serving rows differ from its exact finish bundle"
+                )
         if (self.frozen_output_product is None) != (
             self.output_verification_agreement is None
         ):
@@ -4088,10 +4180,20 @@ class TimelineCompilationResult:
                 "TimelineCompilationResult requires the frozen output product "
                 "and verifier agreement together"
             )
+        if (self.frozen_output_product is None) != (
+            self.checked_history_output_binding_agreement is None
+        ):
+            raise ValueError(
+                "TimelineCompilationResult requires the frozen output product "
+                "and checked-history binding agreement together"
+            )
         if self.frozen_output_product is not None:
             agreement = self.output_verification_agreement
+            binding_agreement = self.checked_history_output_binding_agreement
             if agreement is None:
                 raise RuntimeError("verified frozen output pair lost its agreement")
+            if binding_agreement is None:
+                raise RuntimeError("verified output lost its checked-history binding")
             inventory = self.frozen_output_product.root_inventory
             if (
                 agreement.value_map_root != inventory.value_map.baseline_root
@@ -4103,6 +4205,25 @@ class TimelineCompilationResult:
                 raise ValueError(
                     "TimelineCompilationResult verifier agreement must join all "
                     "three frozen output roots"
+                )
+            if binding_agreement.output_account_root != inventory.output_account.baseline_root:
+                raise ValueError(
+                    "TimelineCompilationResult checked-history binding must join "
+                    "the frozen output account root"
+                )
+            if self.checked_history_composition is None:
+                if binding_agreement.expected_history_composition_root is not None:
+                    raise ValueError(
+                        "TimelineCompilationResult composition binding has no typed composition"
+                    )
+            elif (
+                binding_agreement.expected_history_input_account_root is not None
+                or binding_agreement.expected_history_composition_root
+                != self.checked_history_composition.composition_root
+            ):
+                raise ValueError(
+                    "TimelineCompilationResult composition binding does not join "
+                    "its exact typed input"
                 )
         if self.required_effect_influence_account is not None:
             from lawvm.core.timeline_results import (  # noqa: PLC0415
@@ -4150,8 +4271,11 @@ class TimelineCompilationResult:
 # staged account, CORE-1 closed-account checker, CORE-2 producer derivation,
 # and required-effect influence carriers with the pure activation relation.
 #
-# This region is additive and non-serving.  It imports nothing from any
-# frontend, is not reached by ``compile_timelines_ex`` or ``TimelineMapWorkspace``,
+# This region is additive and non-serving. ``compile_timelines_ex`` consumes
+# its exact account only after CORE-1 agrees, then retains the checked subject
+# and population facts while the workspace builds the proposed output. The
+# compile return path binds those facts to the finished product separately
+# from the standalone product-only self-consistency verifier. This region
 # constructs no ``ProvisionVersion``, ``ProvisionWriteOrigin``, output subject,
 # ``OutputKey``, or receipt, and mints no replay authority.
 # ---------------------------------------------------------------------------
@@ -6139,6 +6263,5616 @@ class TimelineCheckedTransitionHistoryInputAccount:
                 }
             ),
         )
+
+
+class TimelineCompositionMemberDisposition(Enum):
+    """Actual checked transition result retained at the Core-neutral boundary."""
+
+    APPLIED = "applied"
+    BENIGN = "benign"
+    NEGATIVE = "negative"
+    NOT_ATTEMPTED = "not_attempted"
+
+
+class TimelineCompositionConsumerDisposition(Enum):
+    """Whether the existing consumer installed its complete private fold."""
+
+    INSTALLED_CHANGED = "installed_changed"
+    INSTALLED_UNCHANGED = "installed_unchanged"
+    BLOCKED = "blocked"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineHistoryCompositionExpectedWave:
+    """Pre-outcome source/plan subject for one selected amendment wave.
+
+    This subject deliberately excludes transition outcomes and process poststate.
+    It can therefore remain an independently captured denominator when a
+    result row is missing or moved.  The checked transition and consumer roots
+    are retained only on the resulting wave evidence.
+    """
+
+    affecting_work_id: str
+    affected_work_id: str
+    checked_input_account_root: str
+    checked_closure_root: str
+    checked_plan_account_root: str
+    plan_value_root: str | None
+    effective_date: str | None
+    source_member_refs: tuple[str, ...]
+    unpositioned_source_member_refs: tuple[str, ...]
+    account_residual_refs: tuple[str, ...]
+    plan_member_refs: tuple[str, ...]
+    plan_member_source_refs: tuple[str, ...]
+    source_subject_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_date: Callable[[JsonValue, str], str] = _require_iso_date,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        name = "TimelineHistoryCompositionExpectedWave"
+        _require_text(self.affecting_work_id, f"{name}.affecting_work_id")
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        for field_name, root in (
+            ("checked_input_account_root", self.checked_input_account_root),
+            ("checked_closure_root", self.checked_closure_root),
+            ("checked_plan_account_root", self.checked_plan_account_root),
+        ):
+            _require_root(root, f"{name}.{field_name}")
+        if self.plan_value_root is not None:
+            _require_root(self.plan_value_root, f"{name}.plan_value_root")
+        if self.effective_date is not None:
+            _require_date(self.effective_date, f"{name}.effective_date")
+        for field_name, values in (
+            ("source_member_refs", self.source_member_refs),
+            ("unpositioned_source_member_refs", self.unpositioned_source_member_refs),
+            ("account_residual_refs", self.account_residual_refs),
+            ("plan_member_refs", self.plan_member_refs),
+            ("plan_member_source_refs", self.plan_member_source_refs),
+        ):
+            if type(values) is not tuple:
+                raise TypeError(f"{name}.{field_name} must be an exact tuple")
+            for index, value in enumerate(values):
+                _require_root(value, f"{name}.{field_name}[{index}]")
+            if len(values) != len(set(values)):
+                raise ValueError(f"{name}.{field_name} must preserve unique identities")
+        source_refs = set(self.source_member_refs) | set(
+            self.unpositioned_source_member_refs
+        )
+        if source_refs & set(self.account_residual_refs):
+            raise ValueError(f"{name} source members and account residuals must be disjoint")
+        if self.plan_value_root is None and self.plan_member_refs:
+            raise ValueError(f"{name} plan members require a produced plan value")
+        if len(self.plan_member_refs) != len(self.plan_member_source_refs):
+            raise ValueError(f"{name} plan member references require exact source joins")
+        if not set(self.plan_member_source_refs).issubset(source_refs):
+            raise ValueError(f"{name} plan member source references must join source members")
+        object.__setattr__(
+            self,
+            "source_member_refs",
+            tuple(self.source_member_refs),
+        )
+        object.__setattr__(
+            self,
+            "unpositioned_source_member_refs",
+            tuple(self.unpositioned_source_member_refs),
+        )
+        object.__setattr__(
+            self,
+            "account_residual_refs",
+            tuple(self.account_residual_refs),
+        )
+        object.__setattr__(
+            self,
+            "plan_member_refs",
+            tuple(self.plan_member_refs),
+        )
+        object.__setattr__(
+            self,
+            "plan_member_source_refs",
+            tuple(self.plan_member_source_refs),
+        )
+        object.__setattr__(
+            self,
+            "source_subject_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.history_composition_source_subject.v1",
+                    "affecting_work_id": self.affecting_work_id,
+                    "affected_work_id": self.affected_work_id,
+                    "checked_input_account_root": self.checked_input_account_root,
+                    "checked_closure_root": self.checked_closure_root,
+                    "checked_plan_account_root": self.checked_plan_account_root,
+                    "plan_value_root": self.plan_value_root,
+                    "effective_date": self.effective_date,
+                    "source_member_refs": list(self.source_member_refs),
+                    "unpositioned_source_member_refs": list(
+                        self.unpositioned_source_member_refs
+                    ),
+                    "account_residual_refs": list(self.account_residual_refs),
+                    "plan_member_refs": list(self.plan_member_refs),
+                    "plan_member_source_refs": list(self.plan_member_source_refs),
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineHistoryCompositionMemberEvidence:
+    """One source unit's actual membership in a private transition sequence."""
+
+    source_terminal_kind: TimelineHistoryInputSourceTerminalKind
+    input_unit_ref: str
+    input_owner_ref: str | None
+    source_member_order: int | None
+    terminal_root: str
+    plan_member_ref: str | None
+    checked_transition_outcome_root: str | None
+    disposition: TimelineCompositionMemberDisposition
+    sequence_index: int | None
+    private_before_state_root: str | None
+    private_after_state_root: str | None
+    private_pre_attempt_revision: int | None
+    evidence_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_text: Callable[..., str] = _require_text,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        name = "TimelineHistoryCompositionMemberEvidence"
+        if type(self.source_terminal_kind) is not TimelineHistoryInputSourceTerminalKind:
+            raise TypeError(f"{name}.source_terminal_kind must be exact")
+        if type(self.disposition) is not TimelineCompositionMemberDisposition:
+            raise TypeError(f"{name}.disposition must be exact")
+        _require_root(self.input_unit_ref, f"{name}.input_unit_ref")
+        _require_root(self.terminal_root, f"{name}.terminal_root")
+        for field_name, value in (
+            ("input_owner_ref", self.input_owner_ref),
+            ("plan_member_ref", self.plan_member_ref),
+            ("checked_transition_outcome_root", self.checked_transition_outcome_root),
+        ):
+            if value is not None:
+                _require_root(value, f"{name}.{field_name}")
+        if self.source_member_order is not None:
+            _require_int(self.source_member_order, f"{name}.source_member_order")
+        attempted = self.disposition is not TimelineCompositionMemberDisposition.NOT_ATTEMPTED
+        for field_name, value in (
+            ("private_before_state_root", self.private_before_state_root),
+            ("private_after_state_root", self.private_after_state_root),
+        ):
+            if value is not None:
+                _require_root(value, f"{name}.{field_name}")
+        if attempted:
+            if (
+                self.plan_member_ref is None
+                or self.checked_transition_outcome_root is None
+                or self.sequence_index is None
+                or self.private_before_state_root is None
+                or self.private_after_state_root is None
+                or self.private_pre_attempt_revision is None
+            ):
+                raise ValueError(f"{name} attempted row lacks its exact transition evidence")
+            _require_int(self.sequence_index, f"{name}.sequence_index")
+            _require_int(
+                self.private_pre_attempt_revision,
+                f"{name}.private_pre_attempt_revision",
+            )
+        elif any(
+            value is not None
+            for value in (
+                self.plan_member_ref,
+                self.checked_transition_outcome_root,
+                self.sequence_index,
+                self.private_before_state_root,
+                self.private_after_state_root,
+                self.private_pre_attempt_revision,
+            )
+        ):
+            raise ValueError(f"{name} unattempted row must state explicit absence")
+        object.__setattr__(
+            self,
+            "evidence_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.history_composition_member_evidence.v1",
+                    "source_terminal_kind": self.source_terminal_kind.value,
+                    "input_unit_ref": self.input_unit_ref,
+                    "input_owner_ref": self.input_owner_ref,
+                    "source_member_order": self.source_member_order,
+                    "terminal_root": self.terminal_root,
+                    "plan_member_ref": self.plan_member_ref,
+                    "checked_transition_outcome_root": self.checked_transition_outcome_root,
+                    "disposition": self.disposition.value,
+                    "sequence_index": self.sequence_index,
+                    "private_before_state_root": self.private_before_state_root,
+                    "private_after_state_root": self.private_after_state_root,
+                    "private_pre_attempt_revision": self.private_pre_attempt_revision,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineHistoryCompositionWaveEvidence:
+    """Lossless neutral projection of one intact checked-history wave."""
+
+    source_subject_root: str
+    account: TimelineCheckedTransitionHistoryInputAccount
+    process_pre_state_root: str
+    process_pre_revision: int
+    process_post_state_root: str
+    process_post_revision: int
+    consumer_disposition: TimelineCompositionConsumerDisposition
+    consumer_result_root: str
+    members: tuple[TimelineHistoryCompositionMemberEvidence, ...]
+    sequence_evidence_root: str = field(init=False)
+    execution_evidence_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        name = "TimelineHistoryCompositionWaveEvidence"
+        _require_root(self.source_subject_root, f"{name}.source_subject_root")
+        if type(self.account) is not TimelineCheckedTransitionHistoryInputAccount:
+            raise TypeError(f"{name}.account must be an exact checked wave account")
+        for field_name, root in (
+            ("process_pre_state_root", self.process_pre_state_root),
+            ("process_post_state_root", self.process_post_state_root),
+            ("consumer_result_root", self.consumer_result_root),
+        ):
+            _require_root(root, f"{name}.{field_name}")
+        for field_name, revision in (
+            ("process_pre_revision", self.process_pre_revision),
+            ("process_post_revision", self.process_post_revision),
+        ):
+            _require_int(revision, f"{name}.{field_name}")
+        if type(self.consumer_disposition) is not TimelineCompositionConsumerDisposition:
+            raise TypeError(f"{name}.consumer_disposition must be exact")
+        if type(self.members) is not tuple or not all(
+            type(member) is TimelineHistoryCompositionMemberEvidence
+            for member in self.members
+        ):
+            raise TypeError(f"{name}.members must be an exact tuple of evidence rows")
+        sequence_members = tuple(
+            member
+            for member in self.members
+            if member.sequence_index is not None
+        )
+        sequence_members = tuple(
+            sorted(sequence_members, key=lambda member: member.sequence_index)
+        )
+        indexes = tuple(member.sequence_index for member in sequence_members)
+        if indexes != tuple(range(len(sequence_members))):
+            raise ValueError(f"{name}.members sequence indexes must be contiguous")
+        if self.account.affected_work_id != self.account.influence_account.affected_work_id:
+            raise ValueError(f"{name}.account influence work does not join")
+        object.__setattr__(
+            self,
+            "sequence_evidence_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.history_composition_private_sequence.v1",
+                    "members": [member.evidence_root for member in self.members],
+                }
+            ),
+        )
+        object.__setattr__(
+            self,
+            "execution_evidence_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.history_composition_execution_evidence.v1",
+                    "source_subject_root": self.source_subject_root,
+                    "history_input_account_root": self.account.history_input_account_root,
+                    "sequence_evidence_root": self.sequence_evidence_root,
+                    "process_pre_state_root": self.process_pre_state_root,
+                    "process_pre_revision": self.process_pre_revision,
+                    "process_post_state_root": self.process_post_state_root,
+                    "process_post_revision": self.process_post_revision,
+                    "consumer_disposition": self.consumer_disposition.value,
+                    "consumer_result_root": self.consumer_result_root,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistoryCompositionRunInput:
+    """Run-owned source expectations and process returns for Core receiving."""
+
+    selected_source_work_ids: tuple[str, ...]
+    expected_waves: tuple[TimelineHistoryCompositionExpectedWave, ...]
+    waves: tuple[TimelineHistoryCompositionWaveEvidence, ...]
+    initial_state_root: str
+    initial_revision: int
+    final_state_root: str
+    final_revision: int
+    source_run_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        name = "TimelineCheckedHistoryCompositionRunInput"
+        if type(self.selected_source_work_ids) is not tuple or not self.selected_source_work_ids:
+            raise ValueError(f"{name}.selected_source_work_ids must be a non-empty exact tuple")
+        for index, work_id in enumerate(self.selected_source_work_ids):
+            _require_text(work_id, f"{name}.selected_source_work_ids[{index}]")
+        if len(self.selected_source_work_ids) != len(set(self.selected_source_work_ids)):
+            raise ValueError(f"{name}.selected_source_work_ids must preserve unique selected sources")
+        if type(self.expected_waves) is not tuple or len(self.expected_waves) < 2:
+            raise ValueError(f"{name}.expected_waves requires at least two retained waves")
+        if not all(type(wave) is TimelineHistoryCompositionExpectedWave for wave in self.expected_waves):
+            raise TypeError(f"{name}.expected_waves must contain exact source expectations")
+        if type(self.waves) is not tuple or not all(
+            type(wave) is TimelineHistoryCompositionWaveEvidence for wave in self.waves
+        ):
+            raise TypeError(f"{name}.waves must contain exact process evidence")
+        if len(self.waves) != len(self.expected_waves):
+            raise ValueError(f"{name} must retain one actual return per expected wave")
+        positions: list[int] = []
+        for index, (expected, wave) in enumerate(
+            zip(self.expected_waves, self.waves, strict=True)
+        ):
+            if wave.source_subject_root != expected.source_subject_root:
+                raise ValueError(f"{name}.waves[{index}] differs from its pre-outcome expectation")
+            matches = tuple(
+                position
+                for position, selected_id in enumerate(self.selected_source_work_ids)
+                if selected_id == expected.affecting_work_id
+            )
+            if len(matches) != 1:
+                raise ValueError(f"{name}.expected_waves[{index}] does not join one selected source")
+            positions.append(matches[0])
+        if positions != sorted(positions) or len(positions) != len(set(positions)):
+            raise ValueError(f"{name}.expected_waves must preserve selected source-run order")
+        _require_root(self.initial_state_root, f"{name}.initial_state_root")
+        _require_root(self.final_state_root, f"{name}.final_state_root")
+        _require_int(self.initial_revision, f"{name}.initial_revision")
+        _require_int(self.final_revision, f"{name}.final_revision")
+        object.__setattr__(
+            self,
+            "source_run_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.checked_history_composition_source_run.v1",
+                    "selected_source_work_ids": list(self.selected_source_work_ids),
+                    "source_subject_roots": [
+                        wave.source_subject_root for wave in self.expected_waves
+                    ],
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineHistoryCompositionOrdinaryInterval:
+    """Owned ordinary operation interval between observed process checkpoints."""
+
+    before_source_subject_root: str | None
+    after_source_subject_root: str | None
+    before_state_root: str
+    after_state_root: str
+    before_revision: int
+    after_revision: int
+    operation_occurrence_roots: tuple[str, ...]
+    temporal_event_occurrence_roots: tuple[str, ...]
+    migration_event_occurrence_roots: tuple[str, ...]
+    interval_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        name = "TimelineHistoryCompositionOrdinaryInterval"
+        for field_name, root in (
+            ("before_source_subject_root", self.before_source_subject_root),
+            ("after_source_subject_root", self.after_source_subject_root),
+        ):
+            if root is not None:
+                _require_root(root, f"{name}.{field_name}")
+        if self.before_source_subject_root is None and self.after_source_subject_root is None:
+            raise ValueError(f"{name} must join at least one selected wave")
+        _require_root(self.before_state_root, f"{name}.before_state_root")
+        _require_root(self.after_state_root, f"{name}.after_state_root")
+        _require_int(self.before_revision, f"{name}.before_revision")
+        _require_int(self.after_revision, f"{name}.after_revision")
+        for field_name, roots in (
+            ("operation_occurrence_roots", self.operation_occurrence_roots),
+            ("temporal_event_occurrence_roots", self.temporal_event_occurrence_roots),
+            ("migration_event_occurrence_roots", self.migration_event_occurrence_roots),
+        ):
+            if type(roots) is not tuple:
+                raise TypeError(f"{name}.{field_name} must be an exact tuple")
+            for index, root in enumerate(roots):
+                _require_root(root, f"{name}.{field_name}[{index}]")
+            if len(roots) != len(set(roots)):
+                raise ValueError(
+                    f"{name}.{field_name} must preserve unique occurrences"
+                )
+        if (
+            not self.operation_occurrence_roots
+            and not self.temporal_event_occurrence_roots
+            and (
+                self.before_state_root != self.after_state_root
+                or self.before_revision != self.after_revision
+            )
+        ):
+            raise ValueError(f"{name} cannot change state without an ordinary input occurrence")
+        object.__setattr__(
+            self,
+            "interval_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.history_composition_ordinary_interval.v1",
+                    "before_source_subject_root": self.before_source_subject_root,
+                    "after_source_subject_root": self.after_source_subject_root,
+                    "before_state_root": self.before_state_root,
+                    "after_state_root": self.after_state_root,
+                    "before_revision": self.before_revision,
+                    "after_revision": self.after_revision,
+                    "operation_occurrence_roots": list(self.operation_occurrence_roots),
+                    "temporal_event_occurrence_roots": list(self.temporal_event_occurrence_roots),
+                    "migration_event_occurrence_roots": list(self.migration_event_occurrence_roots),
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistoryCompositionExpectedPopulation:
+    """Independently retained source denominator and actual base anchor."""
+
+    affected_work_id: str
+    source_run_root: str
+    compiler_input_account_root: str
+    base_value_root: str
+    base_snapshot_root: str
+    base_revision: int
+    final_snapshot_root: str
+    final_revision: int
+    waves: tuple[TimelineHistoryCompositionExpectedWave, ...]
+    ordinary_intervals: tuple[TimelineHistoryCompositionOrdinaryInterval, ...]
+    selected_source_subject_root: str = field(init=False)
+    expected_population_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        name = "TimelineCheckedHistoryCompositionExpectedPopulation"
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        for field_name, root in (
+            ("source_run_root", self.source_run_root),
+            ("compiler_input_account_root", self.compiler_input_account_root),
+            ("base_value_root", self.base_value_root),
+            ("base_snapshot_root", self.base_snapshot_root),
+            ("final_snapshot_root", self.final_snapshot_root),
+        ):
+            _require_root(root, f"{name}.{field_name}")
+        _require_int(self.base_revision, f"{name}.base_revision")
+        _require_int(self.final_revision, f"{name}.final_revision")
+        if type(self.waves) is not tuple or len(self.waves) < 2:
+            raise ValueError(f"{name}.waves requires at least two exact waves")
+        if not all(type(wave) is TimelineHistoryCompositionExpectedWave for wave in self.waves):
+            raise TypeError(f"{name}.waves must contain exact expected waves")
+        if type(self.ordinary_intervals) is not tuple or not all(
+            type(interval) is TimelineHistoryCompositionOrdinaryInterval
+            for interval in self.ordinary_intervals
+        ):
+            raise TypeError(f"{name}.ordinary_intervals must be an exact tuple")
+        if len(self.ordinary_intervals) != len(self.waves) + 1:
+            raise ValueError(
+                f"{name}.ordinary_intervals must include prefix, every inter-wave bridge, and suffix"
+            )
+        if any(wave.affected_work_id != self.affected_work_id for wave in self.waves):
+            raise ValueError(f"{name}.waves must join the affected work")
+        subjects = tuple(wave.source_subject_root for wave in self.waves)
+        if len(subjects) != len(set(subjects)):
+            raise ValueError(f"{name}.waves contains a duplicate source subject")
+        for index, interval in enumerate(self.ordinary_intervals):
+            expected_before = subjects[index - 1] if index > 0 else None
+            expected_after = subjects[index] if index < len(subjects) else None
+            if (
+                interval.before_source_subject_root != expected_before
+                or interval.after_source_subject_root != expected_after
+            ):
+                raise ValueError(
+                    f"{name}.ordinary_intervals[{index}] must be the exact prefix, between, or suffix bridge"
+                )
+        object.__setattr__(
+            self,
+            "selected_source_subject_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.history_composition_selected_source_population.v1",
+                    "affected_work_id": self.affected_work_id,
+                    "source_run_root": self.source_run_root,
+                    "source_subject_roots": list(subjects),
+                }
+            ),
+        )
+        object.__setattr__(
+            self,
+            "expected_population_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.checked_history_composition_expected_population.v1",
+                    "affected_work_id": self.affected_work_id,
+                    "source_run_root": self.source_run_root,
+                    "compiler_input_account_root": self.compiler_input_account_root,
+                    "base_value_root": self.base_value_root,
+                    "base_snapshot_root": self.base_snapshot_root,
+                    "base_revision": self.base_revision,
+                    "final_snapshot_root": self.final_snapshot_root,
+                    "final_revision": self.final_revision,
+                    "selected_source_subject_root": self.selected_source_subject_root,
+                    "source_subject_roots": list(subjects),
+                    "ordinary_interval_roots": [
+                        interval.interval_root for interval in self.ordinary_intervals
+                    ],
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistoryComposition:
+    """Intact checked waves plus their retained process and ordinary intervals."""
+
+    expected_population: TimelineCheckedHistoryCompositionExpectedPopulation
+    waves: tuple[TimelineHistoryCompositionWaveEvidence, ...]
+    ordinary_intervals: tuple[TimelineHistoryCompositionOrdinaryInterval, ...]
+    parent_receiving_input: "TimelineParentCompositionReceivingInput | None" = None  # pep649-forward-ref: same-module class defined later
+    composition_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        if type(self.expected_population) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+            raise TypeError("composition requires exact independently retained expectations")
+        if type(self.waves) is not tuple or not all(
+            type(wave) is TimelineHistoryCompositionWaveEvidence for wave in self.waves
+        ):
+            raise TypeError("composition.waves must be an exact tuple of wave evidence")
+        if type(self.ordinary_intervals) is not tuple or not all(
+            type(interval) is TimelineHistoryCompositionOrdinaryInterval
+            for interval in self.ordinary_intervals
+        ):
+            raise TypeError("composition.ordinary_intervals must be an exact tuple")
+        if self.parent_receiving_input is not None:
+            if type(self.parent_receiving_input) is not TimelineParentCompositionReceivingInput:
+                raise TypeError("composition parent subject must be exact Core-neutral custody")
+            checked_terminals = tuple(
+                terminal
+                for terminal in self.parent_receiving_input.source_terminals
+                if terminal.source_formula_request_present
+            )
+            if tuple(
+                terminal.expected_source_wave for terminal in checked_terminals
+            ) != self.expected_population.waves or tuple(
+                terminal.checked_wave_evidence for terminal in checked_terminals
+            ) != self.waves:
+                raise ValueError(
+                    "parent-bound composition waves differ from its actual checked source terminals"
+                )
+            if self.parent_receiving_input.prepared_input_relation is None:
+                raise ValueError(
+                    "parent-bound composition requires the exact prepared input relation"
+                )
+        composition_preimage: dict[str, JsonValue] = {
+            "schema": "timeline.checked_history_composition.internal.v1",
+            "expected_population_root": self.expected_population.expected_population_root,
+            "wave_execution_roots": [
+                wave.execution_evidence_root for wave in self.waves
+            ],
+            "ordinary_interval_roots": [
+                interval.interval_root for interval in self.ordinary_intervals
+            ],
+        }
+        object.__setattr__(
+            self,
+            "composition_root",
+            _identity_hash(composition_preimage),
+        )
+
+
+class TimelineCheckedHistoryCompositionDisagreementCode(Enum):
+    """Closed refusal species for a malformed or unsupported composition."""
+
+    POPULATION = "population"
+    WAVE = "wave"
+    MEMBER = "member"
+    PRESTATE = "prestate"
+    REVISION = "revision"
+    CONSUMER = "consumer"
+    DEPENDENCY = "dependency"
+    ORDINARY_INTERVAL = "ordinary_interval"
+    COMPILER_INPUT = "compiler_input"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistoryCompositionAgreement:
+    """Non-authorizing check result bound to one exact composition root."""
+
+    composition_root: str
+    checked_wave_count: int
+    checked_terminal_count: int
+    checked_committed_count: int
+    checked_influence_count: int
+    agreement_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        _require_root(self.composition_root, "composition agreement root")
+        for name, value in (
+            ("checked_wave_count", self.checked_wave_count),
+            ("checked_terminal_count", self.checked_terminal_count),
+            ("checked_committed_count", self.checked_committed_count),
+            ("checked_influence_count", self.checked_influence_count),
+        ):
+            _require_int(value, f"composition agreement.{name}")
+        object.__setattr__(
+            self,
+            "agreement_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.checked_history_composition_agreement.v1",
+                    "composition_root": self.composition_root,
+                    "checked_wave_count": self.checked_wave_count,
+                    "checked_terminal_count": self.checked_terminal_count,
+                    "checked_committed_count": self.checked_committed_count,
+                    "checked_influence_count": self.checked_influence_count,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistoryCompositionDisagreement:
+    """Typed refusal which leaves every submitted wave and bridge available."""
+
+    code: TimelineCheckedHistoryCompositionDisagreementCode
+    path: str
+    detail: str
+    composition_root: str
+    composition: TimelineCheckedHistoryComposition
+    supplied_expected_population: (
+        TimelineCheckedHistoryCompositionExpectedPopulation | None
+    )
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not TimelineCheckedHistoryCompositionDisagreementCode:
+            raise TypeError("composition disagreement requires its exact refusal code")
+        if type(self.composition) is not TimelineCheckedHistoryComposition:
+            raise TypeError("composition disagreement requires its exact submitted body")
+        if self.supplied_expected_population is not None and type(
+            self.supplied_expected_population
+        ) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+            raise TypeError("composition disagreement requires an exact optional expectation")
+        if self.composition_root != self.composition.composition_root:
+            raise ValueError("composition disagreement names a different submitted body")
+
+
+class TimelineParentCompositionRefusalCode(Enum):
+    """Reasons a private parent receiving candidate must remain unqualified."""
+
+    SOURCE_POPULATION_CARDINALITY = "parent_source_population_cardinality"
+    SOURCE_POPULATION_ORDER = "parent_source_population_order"
+    SOURCE_TERMINAL = "parent_source_terminal"
+    PROCESS_JOIN = "parent_source_process_join"
+    COMPILER_BASE = "parent_compiler_base"
+    REPLAY_PROFILE = "parent_replay_profile"
+    COMPOSITION_UNREPRESENTABLE = "parent_composition_unrepresentable"
+    ORDINARY_PROOF_ABSENT = "parent_ordinary_proof_absent"
+    COMPILER_INPUT_MEMBERSHIP = "parent_compiler_input_membership"
+    COMPILER_INPUT_PREPARATION = "parent_compiler_input_preparation"
+    COMPILER_CONTEXT = "parent_compiler_context"
+    FINALIZATION_BODY_LOSS = "parent_finalization_body_loss"
+    FINALIZATION_INSTALLATION = "parent_finalization_installation"
+    OUTPUT_BINDING = "parent_output_binding"
+    CHECKED_COMPOSITION = "parent_checked_composition_missing_or_foreign"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCompositionSourceSlot:
+    """One exact selected source subject, with order stored separately."""
+
+    source_work_id: str
+    order_index: int
+    source_parent_id: str
+    effective_date: str
+    edge_kind: str
+    checked_source_formula_requested: bool
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("source_work_id", self.source_work_id),
+            ("source_parent_id", self.source_parent_id),
+            ("edge_kind", self.edge_kind),
+        ):
+            if type(value) is not str or not value:
+                raise ValueError(f"parent source slot {name} must be non-empty text")
+        if type(self.order_index) is not int or self.order_index < 0:
+            raise ValueError("parent source slot order index must be non-negative")
+        if type(self.effective_date) is not str:
+            raise TypeError("parent source slot effective date must be exact text")
+        if type(self.checked_source_formula_requested) is not bool:
+            raise TypeError("parent source request marker must be exact bool")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentSelectionResidual:
+    """Neutral copy of one retained source-selection residual."""
+
+    source_work_id: str
+    rule_id: str
+    blocking: bool
+
+    def __post_init__(self) -> None:
+        if type(self.source_work_id) is not str or not self.source_work_id:
+            raise ValueError("parent selection residual requires its source id")
+        if type(self.rule_id) is not str or not self.rule_id:
+            raise ValueError("parent selection residual requires its rule id")
+        if type(self.blocking) is not bool:
+            raise TypeError("parent selection residual blocking marker must be exact bool")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCompositionSourcePopulation:
+    """Independent selected-plan population, retained before outcomes."""
+
+    parent_id: str
+    replay_mode: str
+    cutoff_date: str
+    synthesize_repeal_placeholders: bool
+    replace_same_numbered_section_insert: bool
+    replace_same_numbered_container_insert: bool
+    normalize_replay_text: bool
+    allows_context_dependent_anchor_resolution: bool
+    source_slots: tuple[TimelineParentCompositionSourceSlot, ...]
+    selection_residuals: tuple[TimelineParentSelectionResidual, ...]
+    initial_state: ImmutableIRStateSnapshot
+    initial_revision: int
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.parent_id) is not str or not self.parent_id:
+            raise ValueError("parent source population requires its parent id")
+        if type(self.replay_mode) is not str or not self.replay_mode:
+            raise ValueError("parent source population requires the replay mode")
+        if type(self.cutoff_date) is not str:
+            raise TypeError("parent source population cutoff must be exact text")
+        for field_name, value in (
+            ("synthesize_repeal_placeholders", self.synthesize_repeal_placeholders),
+            ("replace_same_numbered_section_insert", self.replace_same_numbered_section_insert),
+            ("replace_same_numbered_container_insert", self.replace_same_numbered_container_insert),
+            ("normalize_replay_text", self.normalize_replay_text),
+            ("allows_context_dependent_anchor_resolution", self.allows_context_dependent_anchor_resolution),
+        ):
+            if type(value) is not bool:
+                raise TypeError(f"parent source population {field_name} must be exact bool")
+        if type(self.source_slots) is not tuple or not all(
+            type(slot) is TimelineParentCompositionSourceSlot
+            for slot in self.source_slots
+        ):
+            raise TypeError("parent source population requires exact ordered slots")
+        if tuple(slot.order_index for slot in self.source_slots) != tuple(
+            range(len(self.source_slots))
+        ):
+            raise ValueError("parent source population order must be contiguous")
+        if type(self.selection_residuals) is not tuple or not all(
+            type(row) is TimelineParentSelectionResidual
+            for row in self.selection_residuals
+        ):
+            raise TypeError("parent source population residuals must be exact")
+        if type(self.initial_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent source population requires a complete initial body")
+        if type(self.initial_revision) is not int or self.initial_revision < 0:
+            raise ValueError("parent source population revision must be non-negative")
+
+
+class TimelineParentProcessTerminalKind(Enum):
+    """Closed actual per-source process dispositions at the parent boundary."""
+
+    CHECKED = "checked"
+    ORDINARY = "ordinary"
+    ZERO_OUTPUT = "zero_output"
+    UNAVAILABLE = "unavailable"
+    REJECTED = "rejected"
+    UNRESOLVED = "unresolved"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentAppliedPathState:
+    """One detached before/after path observation from an actual apply member."""
+
+    path: tuple[tuple[str, str], ...]
+    before_node: IRNode | None
+    after_node: IRNode | None
+
+    def __post_init__(self) -> None:
+        if type(self.path) is not tuple or not self.path or any(
+            type(part) is not tuple
+            or len(part) != 2
+            or any(type(value) is not str or not value for value in part)
+            for part in self.path
+        ):
+            raise TypeError("parent applied path state requires an exact non-empty path")
+        for name, node in (("before_node", self.before_node), ("after_node", self.after_node)):
+            if node is not None and type(node) is not IRNode:
+                raise TypeError(f"parent applied path {name} must be an exact IRNode or None")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentAppliedMemberEvidence:
+    """Neutral custody for one resolved FI member and its actual apply facts."""
+
+    source_operation: LegalOperation | None
+    normalized_operation: LegalOperation | None
+    disposition: str
+    write_receipt: WriteReceipt | None
+    write_audit: ObservedWriteAudit | None
+    boundary_disposition: str
+    boundary_diagnostic_code: str
+    out_of_scope_paths: tuple[tuple[tuple[str, str], ...], ...]
+    path_states: tuple[TimelineParentAppliedPathState, ...]
+    exact_target_state: TimelineParentAppliedPathState | None
+    migration_events: tuple[MigrationEvent, ...]
+    apply_sequence: int
+    process_before_revision: int | None
+    process_after_revision: int | None
+    full_tree_before: ImmutableIRStateSnapshot | None
+    full_tree_after: ImmutableIRStateSnapshot | None
+    complete_section_replace_audit_refinement: (
+        ObservedCompleteSectionReplaceAuditRefinement | None
+    ) = None
+
+    def __post_init__(self) -> None:
+        for name, operation in (
+            ("source_operation", self.source_operation),
+            ("normalized_operation", self.normalized_operation),
+        ):
+            if operation is not None and type(operation) is not LegalOperation:
+                raise TypeError(f"parent applied member {name} must be exact LegalOperation or None")
+        if type(self.disposition) is not str or self.disposition not in {
+            "APPLIED", "APPLY_FAILED", "NO_APPLY_PASS"
+        }:
+            raise ValueError("parent applied member disposition is unsupported")
+        if (self.write_receipt is None) != (self.write_audit is None):
+            raise ValueError("parent applied member receipt and audit must travel together")
+        if self.write_receipt is not None and type(self.write_receipt) is not WriteReceipt:
+            raise TypeError("parent applied member receipt must be exact")
+        if self.write_audit is not None and type(self.write_audit) is not ObservedWriteAudit:
+            raise TypeError("parent applied member audit must be exact")
+        if type(self.boundary_disposition) is not str or self.boundary_disposition not in {
+            "clear", "violation"
+        }:
+            raise ValueError("parent applied member boundary disposition is unsupported")
+        if type(self.boundary_diagnostic_code) is not str:
+            raise TypeError("parent applied member boundary code must be exact text")
+        if type(self.out_of_scope_paths) is not tuple or any(
+            type(path) is not tuple or not path
+            or any(type(part) is not tuple or len(part) != 2 for part in path)
+            for path in self.out_of_scope_paths
+        ):
+            raise TypeError("parent applied member boundary paths must be exact")
+        if type(self.path_states) is not tuple or any(
+            type(row) is not TimelineParentAppliedPathState for row in self.path_states
+        ):
+            raise TypeError("parent applied member path states must be exact")
+        if self.exact_target_state is not None and type(
+            self.exact_target_state
+        ) is not TimelineParentAppliedPathState:
+            raise TypeError("parent applied member target state must be exact")
+        if type(self.migration_events) is not tuple or any(
+            type(row) is not MigrationEvent for row in self.migration_events
+        ):
+            raise TypeError("parent applied member migration rows must be exact")
+        if type(self.apply_sequence) is not int or self.apply_sequence < 0:
+            raise ValueError("parent applied member sequence must be non-negative")
+        if (self.process_before_revision is None) != (self.process_after_revision is None):
+            raise ValueError("parent applied member revisions must be jointly present")
+        for revision in (self.process_before_revision, self.process_after_revision):
+            if revision is not None and (type(revision) is not int or revision < 0):
+                raise ValueError("parent applied member revisions must be non-negative")
+        if self.full_tree_before is not None and type(
+            self.full_tree_before
+        ) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent applied member before tree must be an exact snapshot")
+        if self.full_tree_after is not None and type(
+            self.full_tree_after
+        ) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent applied member after tree must be an exact snapshot")
+        if (self.full_tree_before is None) != (self.full_tree_after is None):
+            raise ValueError("parent applied member full tree endpoints must travel together")
+        if (
+            self.complete_section_replace_audit_refinement is not None
+            and type(self.complete_section_replace_audit_refinement)
+            is not ObservedCompleteSectionReplaceAuditRefinement
+        ):
+            raise TypeError(
+                "parent applied member complete-section audit refinement must be exact"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCandidateRejection:
+    """One retained candidate identity rejection, including its exact input."""
+
+    candidate_position: int
+    reason_code: str
+    operation: LegalOperation
+
+    def __post_init__(self) -> None:
+        if type(self.candidate_position) is not int or self.candidate_position < 0:
+            raise ValueError("parent candidate rejection position must be non-negative")
+        if type(self.reason_code) is not str or not self.reason_code:
+            raise ValueError("parent candidate rejection requires its reason code")
+        if type(self.operation) is not LegalOperation:
+            raise TypeError("parent candidate rejection requires its exact operation")
+
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ExactSectionPayloadCorrespondence:
+    """Finite exact whole-section payload correspondence for one member emission."""
+
+    payload_completeness: PayloadCompletenessWitness
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError("exact section payload correspondence requires its completeness witness")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class CarriedSectionHeadingCorrespondence:
+    """Finite carried-heading correspondence locating one unchanged heading after NUM."""
+
+    payload_completeness: PayloadCompletenessWitness
+    heading_position: int
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError("carried heading correspondence requires its completeness witness")
+        if type(self.heading_position) is not int or self.heading_position < 0:
+            raise ValueError("carried heading correspondence position must be non-negative")
+
+
+TimelineParentPayloadCorrespondence = (
+    ExactSectionPayloadCorrespondence | CarriedSectionHeadingCorrespondence
+)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentMemberEmissionRelation:
+    """Finite proposed member-to-emitted-operation relation for one process occurrence."""
+
+    member: TimelineParentAppliedMemberEvidence
+    emitted_operation: LegalOperation
+    payload_correspondence: TimelineParentPayloadCorrespondence
+    storage_root_prefix: TreePath | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.member) is not TimelineParentAppliedMemberEvidence:
+            raise TypeError("member emission relation requires exact applied-member evidence")
+        if type(self.emitted_operation) is not LegalOperation:
+            raise TypeError("member emission relation requires the exact emitted LegalOperation")
+        if type(self.payload_correspondence) not in (
+            ExactSectionPayloadCorrespondence,
+            CarriedSectionHeadingCorrespondence,
+        ):
+            raise TypeError("member emission relation requires a closed payload correspondence")
+        if self.storage_root_prefix is not None:
+            if type(self.storage_root_prefix) is not tuple:
+                raise TypeError("member emission storage prefix must be an exact TreePath or None")
+            for index, step in enumerate(self.storage_root_prefix):
+                if (
+                    type(step) is not tuple
+                    or len(step) != 2
+                    or type(step[0]) is not str
+                    or type(step[1]) is not str
+                ):
+                    raise TypeError(
+                        f"member emission storage prefix step {index} must be an exact string pair"
+                    )
+                if not step[0] or step[0] != step[0].strip():
+                    raise ValueError(
+                        f"member emission storage prefix kind at step {index} must be canonical"
+                    )
+                if step[1] != step[1].strip():
+                    raise ValueError(
+                        f"member emission storage prefix label at step {index} must be canonical"
+                    )
+
+
+class TimelineParentUnresolvedMemberEmissionReason(Enum):
+    """Closed missing-proof reasons for an unresolved member-emission population."""
+
+    ABSENT_ORIGINALS = "absent_originals"
+    AMBIGUOUS_OCCURRENCE_JOIN = "ambiguous_occurrence_join"
+    UNSUPPORTED_PAYLOAD_PROFILE = "unsupported_payload_profile"
+    UNSUPPORTED_POPULATION_TRANSFORMATION = "unsupported_population_transformation"
+    COPY_MISMATCH = "copy_mismatch"
+    STRUCTURAL_MISMATCH = "structural_mismatch"
+    EMPTY_CAPTURE_NOT_ZERO = "empty_capture_not_zero_effect"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentUnresolvedMemberEmissionPopulation:
+    """Retain full member/emission populations without claiming a qualified join."""
+
+    applied_members: tuple[TimelineParentAppliedMemberEvidence, ...]
+    coalescence_input_operations: tuple[LegalOperation, ...]
+    emitted_operations: tuple[LegalOperation, ...]
+    reason: TimelineParentUnresolvedMemberEmissionReason
+    detail: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.applied_members) is not tuple or any(
+            type(member) is not TimelineParentAppliedMemberEvidence
+            for member in self.applied_members
+        ):
+            raise TypeError("unresolved member-emission population requires exact members")
+        for name, rows in (
+            ("coalescence_input_operations", self.coalescence_input_operations),
+            ("emitted_operations", self.emitted_operations),
+        ):
+            if type(rows) is not tuple or any(type(row) is not LegalOperation for row in rows):
+                raise TypeError(f"unresolved member-emission {name} must retain exact operations")
+        if type(self.reason) is not TimelineParentUnresolvedMemberEmissionReason:
+            raise TypeError("unresolved member-emission population requires a closed reason")
+        if type(self.detail) is not str:
+            raise TypeError("unresolved member-emission detail must be exact text")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentProcessExecutionEvidence:
+    """Finite neutral projection of resolved, applied, coalesced, and admitted facts."""
+
+    resolved_source_operations: tuple[LegalOperation | None, ...]
+    applied_members: tuple[TimelineParentAppliedMemberEvidence, ...]
+    coalescence_input_operations: tuple[LegalOperation, ...]
+    coalesced_candidate_operations: tuple[LegalOperation, ...]
+    admission_input_operations: tuple[LegalOperation, ...]
+    admission_accepted_operations: tuple[LegalOperation, ...]
+    admission_rejections: tuple[TimelineParentCandidateRejection, ...]
+    emitted_operations: tuple[LegalOperation, ...]
+    member_emission_relations: tuple[TimelineParentMemberEmissionRelation, ...] = ()
+    unresolved_member_emission_population: (
+        TimelineParentUnresolvedMemberEmissionPopulation | None
+    ) = None
+
+    def __post_init__(self) -> None:
+        if type(self.resolved_source_operations) is not tuple or any(
+            operation is not None and type(operation) is not LegalOperation
+            for operation in self.resolved_source_operations
+        ):
+            raise TypeError("parent resolved source operation rows must be exact or retained absent")
+        if type(self.applied_members) is not tuple or any(
+            type(member) is not TimelineParentAppliedMemberEvidence
+            for member in self.applied_members
+        ):
+            raise TypeError("parent process applied member rows must be exact")
+        for name, rows in (
+            ("coalescence_input_operations", self.coalescence_input_operations),
+            ("coalesced_candidate_operations", self.coalesced_candidate_operations),
+            ("admission_input_operations", self.admission_input_operations),
+            ("admission_accepted_operations", self.admission_accepted_operations),
+            ("emitted_operations", self.emitted_operations),
+        ):
+            if type(rows) is not tuple or any(type(row) is not LegalOperation for row in rows):
+                raise TypeError(f"parent process {name} must retain exact operations")
+        if type(self.admission_rejections) is not tuple or any(
+            type(row) is not TimelineParentCandidateRejection
+            for row in self.admission_rejections
+        ):
+            raise TypeError("parent candidate rejection rows must be exact")
+        if type(self.member_emission_relations) is not tuple or any(
+            type(row) is not TimelineParentMemberEmissionRelation
+            for row in self.member_emission_relations
+        ):
+            raise TypeError("parent member emission relations must be exact")
+        if self.unresolved_member_emission_population is not None and type(
+            self.unresolved_member_emission_population
+        ) is not TimelineParentUnresolvedMemberEmissionPopulation:
+            raise TypeError("parent unresolved member-emission population must be exact")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCompositionProcessTerminal:
+    """Neutral full-body process custody for one selected source slot."""
+
+    source_work_id: str
+    order_index: int
+    terminal_kind: TimelineParentProcessTerminalKind
+    source_formula_request_present: bool
+    input_state: ImmutableIRStateSnapshot
+    input_revision: int
+    returned_state: ImmutableIRStateSnapshot | None
+    returned_revision: int | None
+    process_evidence_present: bool
+    process_initial_state: ImmutableIRStateSnapshot | None
+    process_before_apply_state: ImmutableIRStateSnapshot | None
+    process_before_apply_revision: int | None
+    process_attempted_state: ImmutableIRStateSnapshot | None
+    process_attempted_revision: int | None
+    process_returned_state: ImmutableIRStateSnapshot | None
+    process_returned_revision: int | None
+    expected_source_wave: TimelineHistoryCompositionExpectedWave | None
+    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None
+    operations: tuple[LegalOperation, ...]
+    write_receipts: tuple[WriteReceipt, ...]
+    temporal_events: tuple[TemporalEvent, ...]
+    migration_events: tuple[MigrationEvent, ...]
+    rollback_present: bool
+    unresolved_detail: str = ""
+    attempted_write_receipts: tuple[WriteReceipt, ...] = ()
+    attempted_temporal_events: tuple[TemporalEvent, ...] = ()
+    attempted_migration_events: tuple[MigrationEvent, ...] = ()
+    mutation_events: tuple[MutationEvent, ...] = ()
+    attempted_mutation_events: tuple[MutationEvent, ...] = ()
+    write_audits: tuple[ObservedWriteAudit, ...] = ()
+    attempted_write_audits: tuple[ObservedWriteAudit, ...] = ()
+    execution_evidence: TimelineParentProcessExecutionEvidence | None = None
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.source_work_id) is not str or not self.source_work_id:
+            raise ValueError("parent process terminal requires its source id")
+        if type(self.order_index) is not int or self.order_index < 0:
+            raise ValueError("parent process order index must be non-negative")
+        if type(self.terminal_kind) is not TimelineParentProcessTerminalKind:
+            raise TypeError("parent process terminal kind is unsupported")
+        if type(self.source_formula_request_present) is not bool:
+            raise TypeError("parent process source request marker must be exact bool")
+        if type(self.input_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent process terminal requires its full input body")
+        if type(self.input_revision) is not int or self.input_revision < 0:
+            raise ValueError("parent process input revision must be non-negative")
+        if (self.returned_state is None) != (self.returned_revision is None):
+            raise ValueError("parent process return body and revision must join")
+        if self.returned_state is not None and type(self.returned_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent process return body must be an exact snapshot")
+        if self.returned_revision is not None and (
+            type(self.returned_revision) is not int or self.returned_revision < 0
+        ):
+            raise ValueError("parent process returned revision must be non-negative")
+        if type(self.process_evidence_present) is not bool:
+            raise TypeError("parent process evidence marker must be exact bool")
+        process_snapshots = (
+            self.process_initial_state,
+            self.process_before_apply_state,
+            self.process_attempted_state,
+            self.process_returned_state,
+        )
+        if self.process_evidence_present != all(
+            type(snapshot) is ImmutableIRStateSnapshot for snapshot in process_snapshots
+        ):
+            raise ValueError("parent process full evidence snapshots are incomplete")
+        process_revisions = (
+            self.process_before_apply_revision,
+            self.process_attempted_revision,
+            self.process_returned_revision,
+        )
+        if self.process_evidence_present != all(
+            type(revision) is int and revision >= 0 for revision in process_revisions
+        ):
+            raise ValueError("parent process full evidence revisions are incomplete")
+        if self.expected_source_wave is not None and type(
+            self.expected_source_wave
+        ) is not TimelineHistoryCompositionExpectedWave:
+            raise TypeError("parent expected source wave must be exact Core evidence")
+        if self.checked_wave_evidence is not None and type(
+            self.checked_wave_evidence
+        ) is not TimelineHistoryCompositionWaveEvidence:
+            raise TypeError("parent checked wave must be exact Core evidence")
+        if (self.expected_source_wave is None) != (
+            self.checked_wave_evidence is None
+        ):
+            raise ValueError("parent expected and checked source wave evidence must join")
+        if type(self.operations) is not tuple or any(
+            type(operation) is not LegalOperation for operation in self.operations
+        ):
+            raise TypeError("parent process operations must be exact typed rows")
+        for name, rows, member_type in (
+            ("write_receipts", self.write_receipts, WriteReceipt),
+            ("temporal_events", self.temporal_events, TemporalEvent),
+            ("migration_events", self.migration_events, MigrationEvent),
+            ("attempted_write_receipts", self.attempted_write_receipts, WriteReceipt),
+            ("attempted_temporal_events", self.attempted_temporal_events, TemporalEvent),
+            ("attempted_migration_events", self.attempted_migration_events, MigrationEvent),
+            ("mutation_events", self.mutation_events, MutationEvent),
+            ("attempted_mutation_events", self.attempted_mutation_events, MutationEvent),
+            ("write_audits", self.write_audits, ObservedWriteAudit),
+            ("attempted_write_audits", self.attempted_write_audits, ObservedWriteAudit),
+        ):
+            if type(rows) is not tuple or any(type(row) is not member_type for row in rows):
+                raise TypeError(f"parent process {name} must be exact typed rows")
+        if type(self.rollback_present) is not bool:
+            raise TypeError("parent process rollback marker must be exact bool")
+        if self.execution_evidence is not None and type(
+            self.execution_evidence
+        ) is not TimelineParentProcessExecutionEvidence:
+            raise TypeError("parent process execution projection must be exact")
+        if self.process_evidence_present != (self.execution_evidence is not None):
+            raise ValueError("parent process evidence marker and member custody must join")
+        if type(self.unresolved_detail) is not str or len(self.unresolved_detail) > 400:
+            raise ValueError("parent process unresolved detail must be bounded text")
+
+
+class TimelineParentInputOccurrenceDisposition(Enum):
+    """Proposed disposition of one captured parent compiler input occurrence."""
+
+    FORWARDED_UNCHANGED = "forwarded_unchanged"
+    REJECTED_CITED_SNAPSHOT = "rejected_cited_snapshot"
+    UNSUPPORTED_TRANSFORMATION = "unsupported_transformation"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentOperationInputOccurrence:
+    """One source operation occurrence and its proposed compiler-input row."""
+
+    source_terminal_index: int
+    source_occurrence_index: int
+    prepared_occurrence_index: int | None
+    source_operation: LegalOperation
+    prepared_operation: LegalOperation | None
+    disposition: TimelineParentInputOccurrenceDisposition
+    rule_id: str
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("source_terminal_index", self.source_terminal_index),
+            ("source_occurrence_index", self.source_occurrence_index),
+        ):
+            if type(value) is not int or value < 0:
+                raise ValueError(f"parent operation occurrence {name} must be non-negative")
+        if self.prepared_occurrence_index is not None and (
+            type(self.prepared_occurrence_index) is not int
+            or self.prepared_occurrence_index < 0
+        ):
+            raise ValueError("parent prepared operation coordinate must be non-negative")
+        if type(self.source_operation) is not LegalOperation:
+            raise TypeError("parent operation occurrence requires its exact source operation")
+        if self.prepared_operation is not None and type(self.prepared_operation) is not LegalOperation:
+            raise TypeError("parent operation occurrence prepared value must be exact")
+        if type(self.disposition) is not TimelineParentInputOccurrenceDisposition:
+            raise TypeError("parent operation occurrence disposition must be exact")
+        if type(self.rule_id) is not str:
+            raise TypeError("parent operation occurrence rule id must be exact text")
+        if (self.prepared_occurrence_index is None) != (self.prepared_operation is None):
+            raise ValueError("parent prepared operation coordinate and value must join")
+        if self.disposition is TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED:
+            if self.prepared_operation != self.source_operation or self.rule_id:
+                raise ValueError("unchanged parent operation row must preserve its full value")
+        elif self.disposition is TimelineParentInputOccurrenceDisposition.REJECTED_CITED_SNAPSHOT:
+            if self.prepared_occurrence_index is not None or not self.rule_id:
+                raise ValueError("rejected parent operation row requires its named receipt")
+        elif self.disposition is TimelineParentInputOccurrenceDisposition.UNSUPPORTED_TRANSFORMATION:
+            if self.prepared_occurrence_index is None:
+                raise ValueError("unsupported operation transform must retain its actual output row")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentTemporalEventInputOccurrence:
+    """One direct event occurrence joined to its actual prepared coordinate."""
+
+    source_terminal_index: int | None
+    source_occurrence_index: int | None
+    prepared_occurrence_index: int
+    source_event: TemporalEvent
+    prepared_event: TemporalEvent
+    disposition: TimelineParentInputOccurrenceDisposition
+
+    def __post_init__(self) -> None:
+        if (self.source_terminal_index is None) != (self.source_occurrence_index is None):
+            raise ValueError("parent source event coordinates must be jointly present")
+        for name, value in (
+            ("source_terminal_index", self.source_terminal_index),
+            ("source_occurrence_index", self.source_occurrence_index),
+            ("prepared_occurrence_index", self.prepared_occurrence_index),
+        ):
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError(f"parent event occurrence {name} must be non-negative")
+        if type(self.prepared_occurrence_index) is not int:
+            raise TypeError("parent event prepared coordinate must be exact")
+        if type(self.source_event) is not TemporalEvent or type(self.prepared_event) is not TemporalEvent:
+            raise TypeError("parent event occurrence requires exact before and after events")
+        if type(self.disposition) is not TimelineParentInputOccurrenceDisposition:
+            raise TypeError("parent event occurrence disposition must be exact")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentMigrationInputOccurrence:
+    """One semantic migration occurrence and its prepared Core input row."""
+
+    source_terminal_index: int | None
+    source_occurrence_index: int | None
+    prepared_occurrence_index: int
+    source_event: MigrationEvent
+    prepared_event: MigrationEvent
+    disposition: TimelineParentInputOccurrenceDisposition
+
+    def __post_init__(self) -> None:
+        if (self.source_terminal_index is None) != (self.source_occurrence_index is None):
+            raise ValueError("parent source migration coordinates must be jointly present")
+        for name, value in (
+            ("source_terminal_index", self.source_terminal_index),
+            ("source_occurrence_index", self.source_occurrence_index),
+            ("prepared_occurrence_index", self.prepared_occurrence_index),
+        ):
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError(f"parent migration occurrence {name} must be non-negative")
+        if type(self.prepared_occurrence_index) is not int:
+            raise TypeError("parent migration prepared coordinate must be exact")
+        if type(self.source_event) is not MigrationEvent or type(self.prepared_event) is not MigrationEvent:
+            raise TypeError("parent migration occurrence requires exact before and after events")
+        if type(self.disposition) is not TimelineParentInputOccurrenceDisposition:
+            raise TypeError("parent migration occurrence disposition must be exact")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCompilerInputRelation:
+    """Actual prepared tuples and ordered occurrence crosswalks for one run."""
+
+    source_operations: tuple[LegalOperation, ...]
+    operations_before_preparation: tuple[LegalOperation, ...]
+    prepared_operations: tuple[LegalOperation, ...]
+    operation_occurrences: tuple[TimelineParentOperationInputOccurrence, ...]
+    temporal_events_before_preparation: tuple[TemporalEvent, ...]
+    prepared_temporal_events: tuple[TemporalEvent, ...]
+    temporal_event_occurrences: tuple[TimelineParentTemporalEventInputOccurrence, ...]
+    migrations_before_preparation: tuple[MigrationEvent, ...]
+    prepared_migrations: tuple[MigrationEvent, ...]
+    migration_occurrences: tuple[TimelineParentMigrationInputOccurrence, ...]
+    base_state: ImmutableIRStateSnapshot
+    base_date: str
+    base_enacted_date: str
+    authority_context: BranchContext
+    authorizations: tuple[ExecutionAuthorization, ...]
+    label_normalization_policy_id: str | None
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        for name, rows, member_type in (
+            ("source_operations", self.source_operations, LegalOperation),
+            ("operations_before_preparation", self.operations_before_preparation, LegalOperation),
+            ("prepared_operations", self.prepared_operations, LegalOperation),
+            ("temporal_events_before_preparation", self.temporal_events_before_preparation, TemporalEvent),
+            ("prepared_temporal_events", self.prepared_temporal_events, TemporalEvent),
+            ("migrations_before_preparation", self.migrations_before_preparation, MigrationEvent),
+            ("prepared_migrations", self.prepared_migrations, MigrationEvent),
+            ("authorizations", self.authorizations, ExecutionAuthorization),
+        ):
+            if type(rows) is not tuple or any(type(row) is not member_type for row in rows):
+                raise TypeError(f"parent compiler relation {name} must contain exact typed rows")
+        for name, rows, member_type in (
+            ("operation_occurrences", self.operation_occurrences, TimelineParentOperationInputOccurrence),
+            ("temporal_event_occurrences", self.temporal_event_occurrences, TimelineParentTemporalEventInputOccurrence),
+            ("migration_occurrences", self.migration_occurrences, TimelineParentMigrationInputOccurrence),
+        ):
+            if type(rows) is not tuple or any(type(row) is not member_type for row in rows):
+                raise TypeError(f"parent compiler relation {name} must contain exact occurrence rows")
+        if type(self.base_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent compiler relation requires the complete actual base body")
+        if type(self.base_date) is not str or type(self.base_enacted_date) is not str:
+            raise TypeError("parent compiler relation dates must be exact text")
+        if type(self.authority_context) is not BranchContext:
+            raise TypeError("parent compiler relation requires the actual authority context")
+        if self.label_normalization_policy_id is not None and type(self.label_normalization_policy_id) is not str:
+            raise TypeError("parent compiler relation policy id must be exact text or None")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentFinalizationCustody:
+    """One actual complete-body finalizer call and its installed parent return."""
+
+    before_state: ImmutableIRStateSnapshot
+    before_revision: int
+    returned_state: ImmutableIRStateSnapshot
+    returned_revision: int
+    installed_state: ImmutableIRStateSnapshot
+    installed_revision: int
+    raw_parent_return: ImmutableIRStateSnapshot
+    raw_parent_return_revision: int
+    replay_mode: str
+    normalize_replay_text: bool
+    invocation_count: int
+    operations_before: tuple[LegalOperation, ...]
+    operations_after: tuple[LegalOperation, ...]
+    temporal_events_before: tuple[TemporalEvent, ...]
+    temporal_events_after: tuple[TemporalEvent, ...]
+    migration_events_before: tuple[MigrationEvent, ...]
+    migration_events_after: tuple[MigrationEvent, ...]
+    write_receipts_before: tuple[WriteReceipt, ...]
+    write_receipts_after: tuple[WriteReceipt, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        for name, snapshot in (
+            ("before_state", self.before_state),
+            ("returned_state", self.returned_state),
+            ("installed_state", self.installed_state),
+            ("raw_parent_return", self.raw_parent_return),
+        ):
+            if type(snapshot) is not ImmutableIRStateSnapshot:
+                raise TypeError(f"parent finalization {name} must be a full snapshot")
+        for name, revision in (
+            ("before_revision", self.before_revision),
+            ("returned_revision", self.returned_revision),
+            ("installed_revision", self.installed_revision),
+            ("raw_parent_return_revision", self.raw_parent_return_revision),
+        ):
+            if type(revision) is not int or revision < 0:
+                raise ValueError(f"parent finalization {name} must be non-negative")
+        if type(self.replay_mode) is not str or not self.replay_mode:
+            raise ValueError("parent finalization must retain the replay mode")
+        if type(self.normalize_replay_text) is not bool:
+            raise TypeError("parent finalization normalization input must be exact bool")
+        if type(self.invocation_count) is not int or self.invocation_count != 1:
+            raise ValueError("parent finalization custody requires exactly one call")
+        for name, rows, member_type in (
+            ("operations_before", self.operations_before, LegalOperation),
+            ("operations_after", self.operations_after, LegalOperation),
+            ("temporal_events_before", self.temporal_events_before, TemporalEvent),
+            ("temporal_events_after", self.temporal_events_after, TemporalEvent),
+            ("migration_events_before", self.migration_events_before, MigrationEvent),
+            ("migration_events_after", self.migration_events_after, MigrationEvent),
+            ("write_receipts_before", self.write_receipts_before, WriteReceipt),
+            ("write_receipts_after", self.write_receipts_after, WriteReceipt),
+        ):
+            if type(rows) is not tuple or any(type(row) is not member_type for row in rows):
+                raise TypeError(f"parent finalization {name} must be exact typed rows")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCompositionReceivingInput:
+    """Core-neutral originals for same-invocation parent receiving."""
+
+    expected_population: TimelineParentCompositionSourcePopulation
+    source_terminals: tuple[TimelineParentCompositionProcessTerminal, ...]
+    pre_process_state: ImmutableIRStateSnapshot
+    pre_process_revision: int
+    finalization: TimelineParentFinalizationCustody
+    prepared_input_relation: TimelineParentCompilerInputRelation | None = None
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.expected_population) is not TimelineParentCompositionSourcePopulation:
+            raise TypeError("parent receiving input requires the separate source population")
+        if type(self.source_terminals) is not tuple or not all(
+            type(terminal) is TimelineParentCompositionProcessTerminal
+            for terminal in self.source_terminals
+        ):
+            raise TypeError("parent receiving input requires exact source terminals")
+        if type(self.pre_process_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent receiving input requires the pre-process body")
+        if type(self.pre_process_revision) is not int or self.pre_process_revision < 0:
+            raise ValueError("parent receiving pre-process revision must be non-negative")
+        if type(self.finalization) is not TimelineParentFinalizationCustody:
+            raise TypeError("parent receiving input requires actual finalization custody")
+        if self.prepared_input_relation is not None and type(
+            self.prepared_input_relation
+        ) is not TimelineParentCompilerInputRelation:
+            raise TypeError("parent receiving input requires exact prepared-input custody")
+
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCompositionAgreement:
+    """Independent Core agreement over the actual compiler input tuples."""
+
+    parent_receiving_input: TimelineParentCompositionReceivingInput
+    actual_input_account: TimelineCompilationInputAccount
+    operation_occurrence_refs: tuple[TimelineInputOccurrenceRef, ...]
+    temporal_event_occurrence_refs: tuple[TimelineInputOccurrenceRef, ...]
+    migration_occurrence_refs: tuple[TimelineInputOccurrenceRef, ...]
+    checked_history_composition: TimelineCheckedHistoryComposition | None = None
+    checked_history_expected_population: (
+        TimelineCheckedHistoryCompositionExpectedPopulation | None
+    ) = None
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.parent_receiving_input) is not TimelineParentCompositionReceivingInput:
+            raise TypeError("Core parent agreement requires its exact original input")
+        if type(self.actual_input_account) is not TimelineCompilationInputAccount:
+            raise TypeError("Core parent agreement requires the rebuilt input account")
+        for name, rows in (
+            ("operation_occurrence_refs", self.operation_occurrence_refs),
+            ("temporal_event_occurrence_refs", self.temporal_event_occurrence_refs),
+            ("migration_occurrence_refs", self.migration_occurrence_refs),
+        ):
+            if type(rows) is not tuple or any(
+                type(row) is not TimelineInputOccurrenceRef for row in rows
+            ):
+                raise TypeError(f"Core parent agreement {name} must be exact refs")
+        if (self.checked_history_composition is None) != (
+            self.checked_history_expected_population is None
+        ):
+            raise ValueError("Core parent agreement composition and population must join")
+        if self.checked_history_composition is not None and type(
+            self.checked_history_composition
+        ) is not TimelineCheckedHistoryComposition:
+            raise TypeError("Core parent agreement composition must be exact")
+        if self.checked_history_expected_population is not None and type(
+            self.checked_history_expected_population
+        ) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+            raise TypeError("Core parent agreement population must be exact")
+        if self.checked_history_composition is not None:
+            if (
+                self.checked_history_composition.parent_receiving_input
+                is not self.parent_receiving_input
+            ):
+                raise ValueError(
+                    "Core parent agreement composition changed the exact original input"
+                )
+            if (
+                self.checked_history_expected_population
+                is not self.checked_history_composition.expected_population
+            ):
+                raise ValueError(
+                    "Core parent agreement changed the separate history expectation"
+                )
+class TimelineParentOutputBindingDisagreementCode(Enum):
+    FOREIGN_PRODUCT = "parent_output_foreign_product"
+    OUTPUT_VERIFICATION = "parent_output_verification_mismatch"
+    INPUT_RELATION = "parent_output_input_relation_mismatch"
+    SERVING_OUTPUT = "parent_output_serving_map_mismatch"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCompositionOutputBindingAgreement:
+    """External binding of the same receiving relation to one finished product."""
+
+    parent_agreement: TimelineParentCompositionAgreement
+    input_account: TimelineCompilationInputAccount
+    finished_product: TimelineFrozenOutputProduct
+    bound_product: TimelineFrozenOutputProduct
+    output_verification: TimelineOutputVerificationAgreement
+    checked_history_output_binding: TimelineCheckedHistoryOutputBindingAgreement | None
+    finish_bundle: "TimelineMapWorkspaceFinishBundle"  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
+    returned_timelines: Mapping[LegalAddress, ProvisionTimeline]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_finish_bundle_consistency: Callable[
+            ["TimelineMapWorkspaceFinishBundle"], None
+        ] = _require_timeline_finish_bundle_frozen_consistency,
+    ) -> None:
+        if type(self.parent_agreement) is not TimelineParentCompositionAgreement:
+            raise TypeError("parent output binding requires its Core input agreement")
+        if type(self.input_account) is not TimelineCompilationInputAccount:
+            raise TypeError("parent output binding requires the actual input account")
+        if self.input_account is not self.parent_agreement.actual_input_account:
+            raise ValueError("parent output binding changed the agreed input account")
+        if type(self.finished_product) is not TimelineFrozenOutputProduct or type(
+            self.bound_product
+        ) is not TimelineFrozenOutputProduct:
+            raise TypeError("parent output binding requires exact frozen products")
+        if self.finished_product is not self.bound_product:
+            raise ValueError("parent output binding substituted a foreign finished product")
+        if type(self.output_verification) is not TimelineOutputVerificationAgreement:
+            raise TypeError("parent output binding requires independent frozen verification")
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
+
+        if type(self.finish_bundle) is not TimelineMapWorkspaceFinishBundle:
+            raise TypeError("parent output binding requires the actual one-finish bundle")
+        if type(self.returned_timelines) not in (dict, MappingProxyType):
+            raise TypeError("parent output binding requires the actual returned serving map")
+        composition = self.parent_agreement.checked_history_composition
+        expected_population = self.parent_agreement.checked_history_expected_population
+        if composition is None or expected_population is None:
+            raise ValueError("parent output binding requires the retained checked composition")
+        if (
+            composition.parent_receiving_input
+            is not self.parent_agreement.parent_receiving_input
+            or composition.expected_population is not expected_population
+        ):
+            raise ValueError("parent output binding changed the original composition subject")
+        if type(self.checked_history_output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+            raise TypeError("parent output binding requires the verified checked-history relation")
+        if (
+            self.checked_history_output_binding.expected_history_composition_root
+            != composition.composition_root
+            or self.checked_history_output_binding.output_account_root
+            != self.finished_product.root_inventory.output_account.baseline_root
+        ):
+            raise ValueError("parent output binding does not join the checked composition to the finished product")
+        if self.finish_bundle.frozen_product is not self.finished_product:
+            raise ValueError("parent output binding changed the product returned by finish")
+        _require_finish_bundle_consistency(self.finish_bundle)
+        if len(self.returned_timelines) != len(self.finish_bundle.timelines) or any(
+            address not in self.returned_timelines
+            or self.returned_timelines[address] is not timeline
+            for address, timeline in self.finish_bundle.timelines.items()
+        ):
+            raise ValueError("parent output binding changed the serving map returned by finish")
+        if (
+            self.output_verification.output_account_root
+            != self.finished_product.root_inventory.output_account.baseline_root
+            or self.output_verification.value_map_root
+            != self.finished_product.root_inventory.value_map.baseline_root
+            or self.output_verification.occurrence_mapping_root
+            != self.finished_product.root_inventory.occurrence_mapping.baseline_root
+        ):
+            raise ValueError("parent output binding does not join the verified product")
+        if self.checked_history_output_binding is not None and type(
+            self.checked_history_output_binding
+        ) is not TimelineCheckedHistoryOutputBindingAgreement:
+            raise TypeError("parent output binding history receipt must be exact")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCompositionOutputBindingDisagreement:
+    code: TimelineParentOutputBindingDisagreementCode
+    path: str
+    detail: str
+    parent_agreement: TimelineParentCompositionAgreement
+    input_account: TimelineCompilationInputAccount
+    finished_product: TimelineFrozenOutputProduct
+    submitted_product: TimelineFrozenOutputProduct
+    output_verification: TimelineOutputVerificationAgreement
+    finish_bundle: "TimelineMapWorkspaceFinishBundle"  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
+    returned_timelines: Mapping[LegalAddress, ProvisionTimeline]
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not TimelineParentOutputBindingDisagreementCode:
+            raise TypeError("parent output disagreement requires an exact code")
+        if type(self.path) is not str or not self.path:
+            raise ValueError("parent output disagreement requires a path")
+        if type(self.detail) is not str or len(self.detail) > 400:
+            raise ValueError("parent output disagreement detail must be bounded")
+        if type(self.parent_agreement) is not TimelineParentCompositionAgreement:
+            raise TypeError("parent output disagreement requires its input agreement")
+        if type(self.input_account) is not TimelineCompilationInputAccount:
+            raise TypeError("parent output disagreement requires its exact input account")
+        if type(self.finished_product) is not TimelineFrozenOutputProduct or type(
+            self.submitted_product
+        ) is not TimelineFrozenOutputProduct:
+            raise TypeError("parent output disagreement requires exact frozen products")
+        if type(self.output_verification) is not TimelineOutputVerificationAgreement:
+            raise TypeError("parent output disagreement requires verifier evidence")
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
+
+        if type(self.finish_bundle) is not TimelineMapWorkspaceFinishBundle:
+            raise TypeError("parent output disagreement requires the actual finish bundle")
+        if type(self.returned_timelines) not in (dict, MappingProxyType):
+            raise TypeError("parent output disagreement requires the returned serving map")
+
+
+TimelineParentCompositionOutputBindingResult = (
+    TimelineParentCompositionOutputBindingAgreement
+    | TimelineParentCompositionOutputBindingDisagreement
+)
+
+
+def bind_timeline_parent_composition_to_frozen_output(
+    *,
+    parent_agreement: TimelineParentCompositionAgreement,
+    input_account: TimelineCompilationInputAccount,
+    finished_product: TimelineFrozenOutputProduct,
+    submitted_product: TimelineFrozenOutputProduct,
+    output_verification: TimelineOutputVerificationAgreement,
+    checked_history_output_binding: TimelineCheckedHistoryOutputBindingAgreement | None,
+    finish_bundle: "TimelineMapWorkspaceFinishBundle",  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
+    returned_timelines: Mapping[LegalAddress, ProvisionTimeline],
+    _require_finish_bundle_consistency: Callable[
+        ["TimelineMapWorkspaceFinishBundle"], None
+    ] = _require_timeline_finish_bundle_frozen_consistency,
+) -> TimelineParentCompositionOutputBindingResult:
+    """Bind one checked parent input relation to the exact verified finish."""
+
+    if type(parent_agreement) is not TimelineParentCompositionAgreement:
+        raise TypeError("parent output binder requires an exact Core agreement")
+    if type(input_account) is not TimelineCompilationInputAccount:
+        raise TypeError("parent output binder requires the actual input account")
+    if type(finished_product) is not TimelineFrozenOutputProduct or type(
+        submitted_product
+    ) is not TimelineFrozenOutputProduct:
+        raise TypeError("parent output binder requires exact frozen products")
+    if type(output_verification) is not TimelineOutputVerificationAgreement:
+        raise TypeError("parent output binder requires independent verifier agreement")
+    from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
+
+    if type(finish_bundle) is not TimelineMapWorkspaceFinishBundle:
+        raise TypeError("parent output binder requires the actual finish bundle")
+    if type(returned_timelines) not in (dict, MappingProxyType):
+        raise TypeError("parent output binder requires the actual returned serving map")
+
+    def disagreement(
+        code: TimelineParentOutputBindingDisagreementCode,
+        path: str,
+        detail: str,
+    ) -> TimelineParentCompositionOutputBindingDisagreement:
+        return TimelineParentCompositionOutputBindingDisagreement(
+            code=code,
+            path=path,
+            detail=detail,
+            parent_agreement=parent_agreement,
+            input_account=input_account,
+            finished_product=finished_product,
+            submitted_product=submitted_product,
+            output_verification=output_verification,
+            finish_bundle=finish_bundle,
+            returned_timelines=returned_timelines,
+        )
+
+    if input_account is not parent_agreement.actual_input_account:
+        return disagreement(
+            TimelineParentOutputBindingDisagreementCode.INPUT_RELATION,
+            "input_account",
+            "returned binder input account differs from the checked parent subject",
+        )
+    if submitted_product is not finished_product:
+        return disagreement(
+            TimelineParentOutputBindingDisagreementCode.FOREIGN_PRODUCT,
+            "frozen_product",
+            "the submitted frozen product is not the exact product returned by finish",
+        )
+    if finish_bundle.frozen_product is not finished_product:
+        return disagreement(
+            TimelineParentOutputBindingDisagreementCode.FOREIGN_PRODUCT,
+            "finish_bundle.frozen_product",
+            "the submitted product differs from the product emitted by the actual finish bundle",
+        )
+    try:
+        _require_finish_bundle_consistency(finish_bundle)
+    except (TypeError, ValueError):
+        return disagreement(
+            TimelineParentOutputBindingDisagreementCode.SERVING_OUTPUT,
+            "finish_bundle.serving_map",
+            "the actual finish bundle serving rows do not reproduce its frozen serving projection",
+        )
+    if len(returned_timelines) != len(finish_bundle.timelines) or any(
+        address not in returned_timelines
+        or returned_timelines[address] is not timeline
+        for address, timeline in finish_bundle.timelines.items()
+    ):
+        return disagreement(
+            TimelineParentOutputBindingDisagreementCode.SERVING_OUTPUT,
+            "returned_timelines",
+            "the returned serving map differs from the actual finish bundle rows",
+        )
+    if (
+        output_verification.output_account_root
+        != finished_product.root_inventory.output_account.baseline_root
+        or output_verification.value_map_root
+        != finished_product.root_inventory.value_map.baseline_root
+        or output_verification.occurrence_mapping_root
+        != finished_product.root_inventory.occurrence_mapping.baseline_root
+    ):
+        return disagreement(
+            TimelineParentOutputBindingDisagreementCode.OUTPUT_VERIFICATION,
+            "output_verification",
+            "independent verification belongs to a different finished product",
+        )
+    return TimelineParentCompositionOutputBindingAgreement(
+        parent_agreement=parent_agreement,
+        input_account=input_account,
+        finished_product=finished_product,
+        bound_product=submitted_product,
+        output_verification=output_verification,
+        checked_history_output_binding=checked_history_output_binding,
+        finish_bundle=finish_bundle,
+        returned_timelines=returned_timelines,
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCompositionRefusalFinding:
+    code: TimelineParentCompositionRefusalCode
+    path: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not TimelineParentCompositionRefusalCode:
+            raise TypeError("parent composition refusal finding requires exact code")
+        if type(self.path) is not str or not self.path:
+            raise ValueError("parent composition refusal finding requires its path")
+        if type(self.detail) is not str or len(self.detail) > 400:
+            raise ValueError("parent composition refusal detail must be bounded text")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCompositionDisagreement:
+    """Independent Core refusal over the actual compiler boundary inputs."""
+
+    code: TimelineParentCompositionRefusalCode
+    path: str
+    detail: str
+    findings: tuple[TimelineParentCompositionRefusalFinding, ...]
+    parent_receiving_input: TimelineParentCompositionReceivingInput
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not TimelineParentCompositionRefusalCode:
+            raise TypeError("parent composition disagreement requires exact code")
+        if type(self.path) is not str or not self.path:
+            raise ValueError("parent composition disagreement requires its path")
+        if type(self.detail) is not str or len(self.detail) > 400:
+            raise ValueError("parent composition disagreement detail must be bounded")
+        if type(self.findings) is not tuple or not self.findings or not all(
+            type(finding) is TimelineParentCompositionRefusalFinding
+            for finding in self.findings
+        ):
+            raise TypeError("parent composition disagreement requires typed findings")
+        if self.findings[0].code is not self.code or self.findings[0].path != self.path:
+            raise ValueError("parent composition primary disagreement must be its first finding")
+        if type(self.parent_receiving_input) is not TimelineParentCompositionReceivingInput:
+            raise TypeError("parent composition disagreement lost original receiving input")
+
+
+TimelineParentCompositionCheckResult = (
+    TimelineParentCompositionAgreement | TimelineParentCompositionDisagreement
+)
+
+
+
+def _parent_member_emission_operation_riders_agree(
+    left: LegalOperation,
+    right: LegalOperation,
+) -> bool:
+    """Compare equality-excluded riders the dataclass equality omits."""
+
+    return left.producer_occurrence_derivation == right.producer_occurrence_derivation
+
+
+def _parent_member_emission_transport_agrees(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+) -> tuple[bool, str]:
+    """Require exact riders except proved payload and observed output labels."""
+
+    if normalized.action is not emitted.action:
+        return False, "emitted action differs from the normalized typed action"
+    if normalized.target != emitted.target:
+        return False, "emitted target differs from the normalized typed target"
+    if emitted.sequence != member.apply_sequence:
+        return False, "emitted sequence does not equal the actual member sequence"
+    if not _parent_member_emission_operation_riders_agree(normalized, emitted):
+        return False, "equality-excluded operation riders differ without a proved transport rule"
+    if normalized.anchor != emitted.anchor:
+        return False, "operation rider anchor changed without a proved transport rule"
+    if normalized.destination != emitted.destination:
+        return False, "operation rider destination changed without a proved transport rule"
+    if normalized.source != emitted.source:
+        return False, "operation rider source changed without a proved transport rule"
+    if normalized.applicability != emitted.applicability:
+        return False, "operation rider applicability changed without a proved transport rule"
+    if normalized.text_patch != emitted.text_patch:
+        return False, "operation rider text_patch changed without a proved transport rule"
+    if normalized.witness_rule_id != emitted.witness_rule_id:
+        return False, "operation rider witness_rule_id changed without a proved transport rule"
+    if normalized.parse_witness != emitted.parse_witness:
+        return False, "operation rider parse_witness changed without a proved transport rule"
+    if normalized.scope_confidence != emitted.scope_confidence:
+        return False, "operation rider scope_confidence changed without a proved transport rule"
+    if normalized.move_destination != emitted.move_destination:
+        return False, "operation rider move_destination changed without a proved transport rule"
+    if normalized.raw_text != emitted.raw_text:
+        return False, "operation rider raw_text changed without a proved transport rule"
+    if normalized.execution_authorization != emitted.execution_authorization:
+        return False, "operation rider execution_authorization changed without a proved transport rule"
+    if normalized.target_version_dependency != emitted.target_version_dependency:
+        return False, "operation rider target_version_dependency changed without a proved transport rule"
+    if normalized.text_split != emitted.text_split:
+        return False, "operation rider text_split changed without a proved transport rule"
+    if normalized.parameter_update != emitted.parameter_update:
+        return False, "operation rider parameter_update changed without a proved transport rule"
+    if normalized.insert_order != emitted.insert_order:
+        return False, "operation rider insert_order changed without a proved transport rule"
+    if normalized.range_migration != emitted.range_migration:
+        return False, "operation rider range_migration changed without a proved transport rule"
+    if normalized.snapshot_ownership != emitted.snapshot_ownership:
+        return False, "operation rider snapshot_ownership changed without a proved transport rule"
+    unsupported_ok, unsupported_detail = _parent_member_emission_unsupported_riders_absent(
+        normalized
+    )
+    if not unsupported_ok:
+        return False, unsupported_detail
+    unsupported_ok, unsupported_detail = _parent_member_emission_unsupported_riders_absent(
+        emitted
+    )
+    if not unsupported_ok:
+        return False, unsupported_detail
+    return True, ""
+
+
+def _parent_member_emission_unsupported_riders_absent(
+    operation: LegalOperation,
+) -> tuple[bool, str]:
+    """Reject semantic riders the member-emission profile does not admit."""
+
+    if operation.text_patch is not None:
+        return False, "text_patch rider is unsupported for the member-emission profile"
+    if operation.move_destination is not None:
+        return False, "move_destination rider is unsupported for the member-emission profile"
+    if operation.text_split is not None:
+        return False, "text_split rider is unsupported for the member-emission profile"
+    if operation.range_migration is not None:
+        return False, "range_migration rider is unsupported for the member-emission profile"
+    if operation.parameter_update is not None:
+        return False, "parameter_update rider is unsupported for the member-emission profile"
+    return True, ""
+
+
+def _parent_member_emission_completeness_supported(
+    witness: PayloadCompletenessWitness,
+) -> bool:
+    return (
+        type(witness) is PayloadCompletenessWitness
+        and witness.kind == "complete"
+        and witness.tail_policy == "replace_if_target_scope_requires"
+    )
+
+
+def _parent_member_emission_exact_payload_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: ExactSectionPayloadCorrespondence,
+) -> tuple[bool, str]:
+    if not _parent_member_emission_completeness_supported(correspondence.payload_completeness):
+        return False, "exact payload correspondence lacks the complete receiving completeness witness"
+    target = member.exact_target_state
+    if target is None or target.after_node is None:
+        return False, "exact payload correspondence lacks the actual after target node"
+    if normalized.payload is None or emitted.payload is None:
+        return False, "exact payload correspondence requires both normalized and emitted payloads"
+    if (
+        normalized.payload != target.after_node
+        or emitted.payload != target.after_node
+        or normalized.payload != emitted.payload
+    ):
+        return False, "exact payload correspondence requires normalized, landed, and emitted payloads equal"
+    if normalized.action not in (StructuralAction.INSERT, StructuralAction.REPLACE):
+        return False, "exact payload profile admits only whole-section INSERT or REPLACE"
+    if normalized.target.leaf_kind() != "section":
+        return False, "exact payload profile requires a whole-section target"
+    return True, ""
+
+
+def _parent_member_emission_carried_heading_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: CarriedSectionHeadingCorrespondence,
+) -> tuple[bool, str]:
+    if not _parent_member_emission_completeness_supported(correspondence.payload_completeness):
+        return False, "carried heading correspondence lacks the complete receiving completeness witness"
+    if normalized.action is not StructuralAction.REPLACE:
+        return False, "carried heading profile admits only REPLACE"
+    if normalized.target.leaf_kind() != "section":
+        return False, "carried heading profile requires a whole-section target"
+    target = member.exact_target_state
+    if (
+        target is None
+        or target.before_node is None
+        or target.after_node is None
+        or type(target.before_node) is not IRNode
+        or type(target.after_node) is not IRNode
+    ):
+        return False, "carried heading correspondence lacks exact before/after section nodes"
+    before = target.before_node
+    after = target.after_node
+    if before.kind is not IRNodeKind.SECTION or after.kind is not IRNodeKind.SECTION:
+        return False, "carried heading before/after targets must be sections"
+    if normalized.payload is None or type(normalized.payload) is not IRNode:
+        return False, "carried heading requires the normalized section payload"
+    if any(child.kind is IRNodeKind.HEADING for child in normalized.payload.children):
+        return False, "carried heading canonical payload must not retain a heading child"
+    position = correspondence.heading_position
+    if position >= len(before.children) or position >= len(after.children):
+        return False, "carried heading position is outside the before/after children"
+    before_headings = tuple(
+        (index, child)
+        for index, child in enumerate(before.children)
+        if child.kind is IRNodeKind.HEADING
+    )
+    after_headings = tuple(
+        (index, child)
+        for index, child in enumerate(after.children)
+        if child.kind is IRNodeKind.HEADING
+    )
+    if len(before_headings) != 1 or len(after_headings) != 1:
+        return False, "carried heading profile requires exactly one heading before and after"
+    if before_headings[0] != after_headings[0]:
+        return False, "carried heading must be unchanged at the same position"
+    if before_headings[0][0] != position or after_headings[0][0] != position:
+        return False, "carried heading position does not match the unique heading child"
+    num_indices = tuple(
+        index for index, child in enumerate(after.children) if child.kind is IRNodeKind.NUM
+    )
+    if num_indices and position != num_indices[0] + 1:
+        return False, "carried heading must sit immediately after NUM"
+    from dataclasses import replace as dc_replace
+
+    projected = dc_replace(
+        after,
+        children=tuple(
+            child for index, child in enumerate(after.children) if index != position
+        ),
+    )
+    if projected != normalized.payload:
+        return False, "removing only the carried heading does not recover the exact normalized payload"
+    if emitted.payload != after:
+        return False, "emitted payload must equal the actual after target including the carried heading"
+    return True, ""
+
+
+def _parent_member_emission_occupancy_and_complement_hold(
+    *,
+    normalized: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    storage_root_prefix: TreePath | None,
+) -> tuple[bool, str]:
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "member emission relation requires complete before/after trees"
+    target_state = member.exact_target_state
+    if target_state is None:
+        return False, "member emission relation requires the exact target path state"
+    from lawvm.core.mutation_boundary import (
+        diff_ir_paths_identity_pruned,
+        operation_storage_boundary_prefixes,
+        partition_changed_paths,
+        project_tree_paths_through_prefix,
+        tree_path_from_legal_address,
+    )
+
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    typed_path = tree_path_from_legal_address(normalized.target)
+    if target_state.path != typed_path:
+        return False, "exact target path does not equal the normalized typed target"
+    if storage_root_prefix is None:
+        return False, "member emission relation lacks a proved storage root prefix"
+    if normalized.action is not StructuralAction.REPLACE:
+        return False, "member emission storage correspondence admits only whole-section REPLACE"
+    if (
+        normalized.target.special is not None
+        or normalized.target.ordinals
+        or normalized.target.root is not None
+        or normalized.target.leaf_kind() != "section"
+        or not typed_path
+    ):
+        return False, "member emission storage correspondence requires an unqualified body section target"
+    before_node = target_state.before_node
+    after_node = target_state.after_node
+    if before_node is None or after_node is None:
+        return False, "REPLACE occupancy requires presence before and after"
+    storage_ok, storage_detail = _parent_member_emission_storage_prefix_proves(
+        normalized=normalized,
+        member=member,
+        storage_root_prefix=storage_root_prefix,
+    )
+    if not storage_ok:
+        return False, storage_detail
+    changed_paths = tuple(diff_ir_paths_identity_pruned(before_tree, after_tree))
+    storage_path = storage_root_prefix + typed_path
+    outside = tuple(
+        path
+        for path in changed_paths
+        if path != storage_path and not _path_starts_with(path, storage_path)
+    )
+    if outside:
+        return False, "full-tree diff changes paths outside the proved storage target region"
+    projection = project_tree_paths_through_prefix(
+        changed_paths,
+        storage_root_prefix,
+        before=before_tree,
+        after=after_tree,
+    )
+    if len(projection.projected_paths) + len(projection.unprojectable_paths) != len(
+        changed_paths
+    ):
+        return False, "full-tree path projection does not account for every raw changed path"
+    if projection.unprojectable_paths:
+        return False, "full-tree path projection retains an unprojectable raw changed path"
+    expected_projected_paths = tuple(
+        path[len(storage_root_prefix) :]
+        if _path_starts_with(path, storage_root_prefix)
+        else path
+        for path in changed_paths
+    )
+    if projection.projected_paths != expected_projected_paths:
+        return False, "full-tree path projection does not preserve every ordered changed path"
+    declared_prefixes = operation_storage_boundary_prefixes(normalized)
+    if declared_prefixes != (typed_path,):
+        return False, "whole-section REPLACE does not have the exact canonical target boundary"
+    storage_prefixes = tuple(
+        storage_root_prefix + prefix for prefix in declared_prefixes
+    )
+    boundary_partition = partition_changed_paths(changed_paths, storage_prefixes)
+    if boundary_partition.unexplained_changed_paths:
+        return False, "full-tree diff exceeds the canonical target boundary in storage coordinates"
+    if member.migration_events:
+        return False, "member emission profile admits no migration events"
+    if member.boundary_disposition != "clear" or member.out_of_scope_paths:
+        return False, "member emission profile requires a clear mutation boundary"
+    return True, ""
+
+
+def _parent_normalized_route_node(
+    root: IRNode,
+    path: TreePath,
+    *,
+    storage_root_prefix: TreePath = (),
+) -> IRNode | None:
+    """Join one supplied storage route when every admitted edge is unique and literal.
+
+    Strict unique-literal walk is the default. Duplicate edges are admitted only
+    when callers already supplied an exact one-step ``storage_root_prefix`` that
+    is the leading step of ``path``. Complete-route uniqueness then selects the
+    one literal occurrence; every legal suffix edge stays unique and literal.
+    """
+
+    from lawvm.core.tree_ops import find_all, normalized_label_key
+
+    if not path:
+        return root
+
+    def strict_unique_literal_walk(
+        start: IRNode,
+        steps: TreePath,
+    ) -> IRNode | None:
+        frontier = (start,)
+        for kind, label in steps:
+            candidates = tuple(
+                child
+                for parent in frontier
+                for child in parent.children
+                if child.kind.value == kind
+                and normalized_label_key(child.label)
+                == normalized_label_key(label)
+            )
+            if len(candidates) != 1:
+                return None
+            candidate = candidates[0]
+            if (candidate.kind.value, candidate.label or "") != (kind, label):
+                return None
+            frontier = (candidate,)
+        return frontier[0]
+
+    if storage_root_prefix == ():
+        return strict_unique_literal_walk(root, path)
+
+    if len(storage_root_prefix) != 1 or path[:1] != storage_root_prefix:
+        return None
+
+    strict = strict_unique_literal_walk(root, path)
+    if strict is not None:
+        return strict
+
+    # Duplicate admission only at the already-declared one-step prefix.
+    frontier = (root,)
+    kind, label = storage_root_prefix[0]
+    candidates = tuple(
+        child
+        for parent in frontier
+        for child in parent.children
+        if child.kind.value == kind
+        and normalized_label_key(child.label)
+        == normalized_label_key(label)
+    )
+    prefix_candidates = tuple(
+        child
+        for child in candidates
+        if (child.kind.value, child.label or "") == (kind, label)
+    )
+    if len(prefix_candidates) < 2:
+        return None
+    final_kind, final_label = path[-1]
+    all_paths = tuple(find_all(root, final_kind, final_label))
+    literal_complete = tuple(
+        candidate for candidate in all_paths if candidate == path
+    )
+    normalized_complete = tuple(
+        candidate
+        for candidate in all_paths
+        if len(candidate) == len(path)
+        and all(
+            step_kind == wanted_kind
+            and normalized_label_key(step_label)
+            == normalized_label_key(wanted_label)
+            for (step_kind, step_label), (wanted_kind, wanted_label) in zip(
+                candidate, path, strict=True
+            )
+        )
+    )
+    if (
+        len(literal_complete) != 1
+        or len(normalized_complete) != 1
+        or literal_complete[0] != path
+        or normalized_complete[0] != path
+    ):
+        return None
+    selected: IRNode | None = None
+    for child in prefix_candidates:
+        hosted = strict_unique_literal_walk(child, path[1:])
+        if hosted is None:
+            continue
+        if selected is not None:
+            return None
+        selected = hosted
+    return selected
+
+
+def _parent_normalized_route_has_candidate_or_duplicate(
+    root: IRNode,
+    path: TreePath,
+) -> bool:
+    """Find direct aliases, including normalized-only and duplicate ancestors."""
+
+    from lawvm.core.tree_ops import normalized_label_key
+
+    frontier = (root,)
+    for kind, label in path:
+        candidates = tuple(
+            child
+            for parent in frontier
+            for child in parent.children
+            if child.kind.value == kind
+            and normalized_label_key(child.label) == normalized_label_key(label)
+        )
+        if len(candidates) > 1:
+            return True
+        if not candidates:
+            return False
+        frontier = candidates
+    return bool(frontier)
+
+
+def _parent_member_emission_storage_path_node(
+    root: IRNode,
+    *,
+    storage_root_prefix: TreePath,
+    canonical_path: TreePath,
+) -> IRNode | None:
+    """Join one canonical receipt path to its unique full-tree storage route."""
+
+    if storage_root_prefix and _parent_normalized_route_has_candidate_or_duplicate(
+        root, canonical_path
+    ):
+        return None
+    return _parent_normalized_route_node(
+        root,
+        storage_root_prefix + canonical_path,
+        storage_root_prefix=storage_root_prefix,
+    )
+
+
+def _parent_member_emission_storage_prefix_proves(
+    *,
+    normalized: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    storage_root_prefix: TreePath | None,
+) -> tuple[bool, str]:
+    """Prove one supplied prefix maps the canonical whole-section target."""
+
+    if storage_root_prefix is None:
+        return False, "member emission relation lacks a proved storage root prefix"
+    if len(storage_root_prefix) > 1:
+        return False, (
+            "member emission storage prefix must be empty or one declared step"
+        )
+    target_state = member.exact_target_state
+    if target_state is None:
+        return False, "storage correspondence requires the exact target path state"
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "storage correspondence requires complete before/after trees"
+    if normalized.action is not StructuralAction.REPLACE:
+        return False, "storage correspondence admits only whole-section REPLACE"
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    typed_path = tree_path_from_legal_address(normalized.target)
+    if (
+        not typed_path
+        or target_state.path != typed_path
+        or normalized.target.special is not None
+        or normalized.target.ordinals
+        or normalized.target.root is not None
+        or normalized.target.leaf_kind() != "section"
+    ):
+        return False, "storage correspondence requires an unqualified body section target"
+    storage_path = storage_root_prefix + typed_path
+    if storage_path[-len(typed_path) :] != typed_path:
+        return False, "supplied storage path does not retain the exact canonical target suffix"
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    before_node = _parent_member_emission_storage_path_node(
+        before_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=typed_path,
+    )
+    after_node = _parent_member_emission_storage_path_node(
+        after_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=typed_path,
+    )
+    if before_node is None or after_node is None:
+        return False, (
+            "supplied storage prefix has a missing, ambiguous, aliased, or "
+            "non-literal normalized route at a full snapshot"
+        )
+    if before_node != target_state.before_node or after_node != target_state.after_node:
+        return False, "proved storage target endpoints differ from the retained exact target values"
+    return True, ""
+
+
+def check_complete_section_replace_audit_refinement_relation(
+    *,
+    refinement: ObservedCompleteSectionReplaceAuditRefinement,
+    before: IRNode,
+    after: IRNode,
+    refined_receipt: WriteReceipt,
+    refined_audit: ObservedWriteAudit,
+    storage_root_prefix: TreePath | None = None,
+    enclosing_source_operation: LegalOperation | None = None,
+) -> str | None:
+    """Check the generic complete-section raw-to-target audit relation.
+
+    Reconstructs the structural relation from the neutral member's retained
+    inputs and the existing storage-prefix / path-node machinery. Returns
+    ``None`` when the relation holds. Does not interpret FI ResolvedOp rules,
+    recognizer tags, or wrapper conventions. Does not convert a physical
+    violation into clean. Record presence alone is not admission.
+    """
+
+    from lawvm.core.mutation_boundary import (
+        dedupe_tree_paths,
+        diff_ir_paths_identity_pruned,
+        partition_changed_paths,
+        project_tree_paths_through_prefix,
+        tree_path_from_legal_address,
+    )
+
+    if type(refinement) is not ObservedCompleteSectionReplaceAuditRefinement:
+        return "refinement witness must be the exact complete-section record"
+    if type(before) is not IRNode or type(after) is not IRNode:
+        return "refinement endpoints must be exact IRNode trees"
+    if type(refined_receipt) is not WriteReceipt:
+        return "refined receipt must be exact WriteReceipt"
+    if type(refined_audit) is not ObservedWriteAudit:
+        return "refined audit must be exact ObservedWriteAudit"
+    if storage_root_prefix is not None and type(storage_root_prefix) is not tuple:
+        return "storage root prefix must be an exact TreePath or None"
+
+    if (
+        enclosing_source_operation is None
+        or type(enclosing_source_operation) is not LegalOperation
+    ):
+        return (
+            "complete-section refinement requires the enclosing member "
+            "source_operation"
+        )
+    if refinement.original_operation is not enclosing_source_operation:
+        return (
+            "refinement original operation is not the enclosing member "
+            "source_operation reference"
+        )
+
+    operation = refinement.original_operation
+    if operation.action is not StructuralAction.REPLACE:
+        return "complete-section refinement requires an exact REPLACE operation"
+    payload = operation.payload
+    if type(payload) is not IRNode or payload.kind is not IRNodeKind.SECTION:
+        return "complete-section refinement requires an exact section payload"
+
+    selected = refinement.refinement_selected_paths
+    if len(selected) != 1 or not selected[0] or selected[0][-1][0] != "section":
+        return "refinement-selected paths must be exactly one section target"
+    selected_path = selected[0]
+    operation_target = tree_path_from_legal_address(operation.target)
+    if not operation_target:
+        return "complete-section refinement requires a present operation target"
+    if (
+        len(selected_path) < len(operation_target)
+        or selected_path[-len(operation_target) :] != operation_target
+    ):
+        return "refinement-selected target does not preserve the operation target suffix"
+
+    producer = refinement.producer_observed_paths
+    canonicalized = refinement.canonicalized_observed_paths
+    if not producer:
+        return "producer-observed paths are absent"
+    if len(set(producer)) != len(producer):
+        return "producer-observed paths omit or repeat coordinates"
+    if not canonicalized:
+        return "canonicalized observed paths are absent"
+
+    physical_diff = dedupe_tree_paths(diff_ir_paths_identity_pruned(before, after))
+    if dedupe_tree_paths(producer) != physical_diff:
+        return (
+            "producer source-witness projected diff must equal the complete "
+            "physical diff before normalization"
+        )
+
+    prefix = () if storage_root_prefix is None else storage_root_prefix
+    selected_storage_path = prefix + selected_path
+    if any(
+        len(path) <= len(selected_storage_path)
+        or path[: len(selected_storage_path)] != selected_storage_path
+        for path in producer
+    ):
+        return "producer-observed paths are not strict descendants of the selected section"
+
+    projection = project_tree_paths_through_prefix(
+        producer,
+        prefix,
+        before=before,
+        after=after,
+    )
+    if projection.unprojectable_paths:
+        return "canonicalized path projection retains unprojectable physical residue"
+    if len(projection.projected_paths) != len(producer):
+        return "canonicalized path projection omits or repeats physical coordinates"
+    if projection.projected_paths != canonicalized:
+        return (
+            "canonicalized observed paths do not equal the ordered physical "
+            "projection through the proved storage prefix"
+        )
+
+    before_target = _parent_member_emission_storage_path_node(
+        before,
+        storage_root_prefix=prefix,
+        canonical_path=selected_path,
+    )
+    after_target = _parent_member_emission_storage_path_node(
+        after,
+        storage_root_prefix=prefix,
+        canonical_path=selected_path,
+    )
+    if before_target is None or after_target is None:
+        return "selected section endpoints are absent from the original trees"
+    if after_target != payload:
+        return "selected after-node does not equal the typed section payload"
+    if (
+        before_target.kind != after_target.kind
+        or before_target.label != after_target.label
+    ):
+        return "selected section identity changed outside the REPLACE payload"
+
+    partition = partition_changed_paths(physical_diff, (selected_storage_path,))
+    if partition.unexplained_changed_paths:
+        return "actual tree diff changes paths outside the selected section complement"
+    if dedupe_tree_paths(partition.covered_changed_paths) != physical_diff:
+        return "selected-section boundary and complete physical diff disagree"
+
+    pre = refinement.pre_refinement_receipt
+    if type(pre) is not WriteReceipt:
+        return "pre-refinement receipt must be exact WriteReceipt"
+    if pre.op_id != operation.op_id:
+        return "pre-refinement receipt names a different original operation"
+    if pre.action != "replace":
+        return "pre-refinement receipt action is not the REPLACE recipe"
+    if refined_receipt.action != "replace":
+        return "refined receipt action is not the REPLACE recipe"
+    if pre.helper != refined_receipt.helper:
+        return "pre-to-final rewrite changed helper identity"
+    if pre.source_anchor is not refined_receipt.source_anchor:
+        return "pre-to-final rewrite changed source-anchor identity"
+    if pre.bound_target_path != operation_target:
+        return "pre-refinement bound target is not the original operation target"
+    if pre.landed_primary_path != canonicalized[0]:
+        return "pre-refinement landed path is not the first canonicalized descendant"
+    if pre.replaced_paths != canonicalized:
+        return (
+            "pre-refinement replaced paths are not the checked canonicalized "
+            "descendants"
+        )
+    if (
+        pre.created_paths
+        or pre.removed_paths
+        or pre.consumed_paths
+        or pre.placeholder_created_paths
+        or pre.placeholder_consumed_paths
+        or pre.renumbered_paths
+    ):
+        return "pre-refinement receipt carries unexpected footprint populations"
+    if pre.pre_hashes or pre.post_hashes:
+        return "pre-refinement receipt hash maps must remain empty"
+    if pre.divergence_kind is not None:
+        return (
+            "pre-refinement divergence_kind must remain absent at the "
+            "complete-section retention point"
+        )
+    if (
+        pre.recovery_rule_ids
+        or pre.migration_rule_ids
+        or pre.fallback_rule_ids
+        or refined_receipt.recovery_rule_ids
+        or refined_receipt.migration_rule_ids
+        or refined_receipt.fallback_rule_ids
+    ):
+        return (
+            "complete-section refinement refuses unsupported recovery, "
+            "migration, or fallback riders"
+        )
+    if (
+        pre.recovery_rule_ids != refined_receipt.recovery_rule_ids
+        or pre.migration_rule_ids != refined_receipt.migration_rule_ids
+        or pre.fallback_rule_ids != refined_receipt.fallback_rule_ids
+    ):
+        return "pre-to-final rewrite changed rider populations or order"
+
+    if refined_receipt.op_id != operation.op_id:
+        return "refined receipt names a different original operation"
+    if refined_audit.op_id != operation.op_id:
+        return "refined audit names a different original operation"
+    if refined_receipt.declared_footprint != selected:
+        return "refined receipt footprint is not the refinement-selected section"
+    if (
+        refined_receipt.bound_target_path != selected_path
+        or refined_receipt.landed_primary_path != selected_path
+        or refined_receipt.replaced_paths != selected
+    ):
+        return "refined receipt paths are not the refinement-selected section"
+    if refined_receipt.divergence_kind is not DivergenceKind.EXACT_MATCH:
+        return (
+            "refined receipt divergence_kind must be EXACT_MATCH after proved "
+            "equal nonempty bound/landed paths and empty no-recovery riders"
+        )
+
+    if (
+        refined_receipt.created_paths
+        or refined_receipt.removed_paths
+        or refined_receipt.consumed_paths
+        or refined_receipt.placeholder_created_paths
+        or refined_receipt.placeholder_consumed_paths
+        or refined_receipt.renumbered_paths
+    ):
+        return "refined receipt carries unexpected footprint populations"
+
+    # Rebuild both audits only after recipe and conservation proof.
+    # An arbitrary receipt with a self-consistent rebuilt audit is not proof.
+    rebuilt_physical = build_observed_write_audit(
+        before,
+        after,
+        pre,
+    )
+    physical_detail = _parent_observed_write_audit_fields_disagree(
+        rebuilt_physical,
+        refinement.complete_physical_audit,
+        account="complete physical",
+    )
+    if physical_detail is not None:
+        return physical_detail
+
+    expected_refined = build_observed_write_audit(
+        before,
+        after,
+        refined_receipt,
+        observed_paths=selected,
+    )
+    refined_detail = _parent_observed_write_audit_fields_disagree(
+        expected_refined,
+        refined_audit,
+        account="refined",
+    )
+    if refined_detail is not None:
+        return refined_detail
+    if refinement.complete_physical_audit.audit_status == "violation" and (
+        refined_audit.audit_status == "clean"
+        and refinement.complete_physical_audit.observed_changed_paths
+        == refined_audit.observed_changed_paths
+    ):
+        return "physical audit violation must remain distinct from the refined account"
+    return None
+
+
+def _parent_observed_write_audit_fields_disagree(
+    expected: ObservedWriteAudit,
+    actual: ObservedWriteAudit,
+    *,
+    account: str,
+) -> str | None:
+    """Compare every ObservedWriteAudit field after recipe proof."""
+
+    if type(expected) is not ObservedWriteAudit or type(actual) is not ObservedWriteAudit:
+        return f"{account} audit must be exact ObservedWriteAudit"
+    field_pairs = (
+        ("op_id", expected.op_id, actual.op_id),
+        (
+            "observed_changed_paths",
+            expected.observed_changed_paths,
+            actual.observed_changed_paths,
+        ),
+        (
+            "receipt_declared_paths",
+            expected.receipt_declared_paths,
+            actual.receipt_declared_paths,
+        ),
+        ("undeclared_paths", expected.undeclared_paths, actual.undeclared_paths),
+        (
+            "unobserved_declared_paths",
+            expected.unobserved_declared_paths,
+            actual.unobserved_declared_paths,
+        ),
+        ("audit_status", expected.audit_status, actual.audit_status),
+        ("matched_rule_ids", expected.matched_rule_ids, actual.matched_rule_ids),
+    )
+    for field_name, left, right in field_pairs:
+        if left != right:
+            if account == "complete physical":
+                return (
+                    "complete physical audit differs from an independent "
+                    f"full-tree rebuild ({field_name})"
+                )
+            return (
+                "refined audit fields do not equal the checked complete-section "
+                f"relation ({field_name})"
+            )
+    return None
+
+
+def _path_starts_with(
+    path: tuple[tuple[str, str], ...],
+    prefix: tuple[tuple[str, str], ...],
+) -> bool:
+    return len(path) >= len(prefix) and path[: len(prefix)] == prefix
+
+
+def _path_is_prefix(
+    prefix: tuple[tuple[str, str], ...],
+    path: tuple[tuple[str, str], ...],
+) -> bool:
+    return _path_starts_with(path, prefix)
+
+
+def _parent_checked_empty_ordinary_interval_is_proven(
+    terminal: TimelineParentCompositionProcessTerminal | None,
+    execution: TimelineParentProcessExecutionEvidence,
+) -> bool:
+    """Prove an empty ordinary interval after a retained checked transition."""
+
+    if (
+        terminal is None
+        or type(terminal) is not TimelineParentCompositionProcessTerminal
+        or type(execution) is not TimelineParentProcessExecutionEvidence
+        or terminal.terminal_kind is not TimelineParentProcessTerminalKind.CHECKED
+        or not terminal.source_formula_request_present
+        or terminal.expected_source_wave is None
+        or terminal.checked_wave_evidence is None
+        or not terminal.process_evidence_present
+        or terminal.process_initial_state is None
+        or terminal.process_before_apply_state is None
+        or terminal.process_before_apply_revision is None
+        or terminal.process_attempted_state is None
+        or terminal.process_attempted_revision is None
+        or terminal.process_returned_state is None
+        or terminal.process_returned_revision is None
+        or terminal.returned_state is None
+        or terminal.returned_revision is None
+        or terminal.rollback_present
+    ):
+        return False
+
+    wave = terminal.checked_wave_evidence
+    if (
+        terminal.process_initial_state.to_ir_node()
+        != terminal.input_state.to_ir_node()
+        or wave.process_pre_state_root != terminal.input_state.snapshot_root
+        or wave.process_pre_revision != terminal.input_revision
+        or wave.process_post_state_root
+        != terminal.process_before_apply_state.snapshot_root
+        or wave.process_post_revision != terminal.process_before_apply_revision
+        or terminal.process_attempted_state.to_ir_node()
+        != terminal.process_before_apply_state.to_ir_node()
+        or terminal.process_returned_state.to_ir_node()
+        != terminal.process_attempted_state.to_ir_node()
+        or terminal.returned_state.to_ir_node()
+        != terminal.process_returned_state.to_ir_node()
+        or terminal.process_attempted_revision
+        != terminal.process_before_apply_revision
+        or terminal.process_returned_revision != terminal.process_attempted_revision
+        or terminal.returned_revision != terminal.process_returned_revision
+        or wave.process_post_state_root != terminal.returned_state.snapshot_root
+        or wave.process_post_revision != terminal.returned_revision
+    ):
+        return False
+
+    return not any(
+        (
+            execution.resolved_source_operations,
+            execution.applied_members,
+            execution.coalescence_input_operations,
+            execution.coalesced_candidate_operations,
+            execution.admission_input_operations,
+            execution.admission_accepted_operations,
+            execution.admission_rejections,
+            execution.emitted_operations,
+            execution.member_emission_relations,
+            terminal.operations,
+            terminal.write_receipts,
+            terminal.write_audits,
+            terminal.temporal_events,
+            terminal.migration_events,
+            terminal.mutation_events,
+            terminal.attempted_write_receipts,
+            terminal.attempted_write_audits,
+            terminal.attempted_temporal_events,
+            terminal.attempted_migration_events,
+            terminal.attempted_mutation_events,
+        )
+    ) and execution.unresolved_member_emission_population is None
+
+
+def check_timeline_parent_member_emission_relations(
+    execution: TimelineParentProcessExecutionEvidence,
+    *,
+    path: str,
+    refuse: Callable[[TimelineParentCompositionRefusalCode, str, str], None],
+    terminal: TimelineParentCompositionProcessTerminal | None = None,
+) -> None:
+    """Canonical ordinary member-to-emission receiving owner.
+
+    Binds complete ordered original source/member/emission relations, riders,
+    exact emitted payload to the actual retained target, and full-tree
+    complement. Representation differences require the declared typed
+    correspondence and its independently checked structural evidence.
+    """
+
+    if type(execution) is not TimelineParentProcessExecutionEvidence:
+        raise TypeError("member emission checker requires exact process execution evidence")
+    relations = execution.member_emission_relations
+    unresolved = execution.unresolved_member_emission_population
+    joined_members: list[TimelineParentAppliedMemberEvidence] = []
+    joined_emissions: list[LegalOperation] = []
+    for relation_index, relation in enumerate(relations):
+        relation_path = f"{path}.member_emission_relations[{relation_index}]"
+        member_matches = tuple(
+            member for member in execution.applied_members if member is relation.member
+        )
+        if len(member_matches) != 1:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.member",
+                "member emission relation member is missing or ambiguously repeated",
+            )
+            continue
+        emission_matches = tuple(
+            operation
+            for operation in execution.coalescence_input_operations
+            if operation is relation.emitted_operation
+        )
+        if len(emission_matches) != 1:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.emitted_operation",
+                "member emission relation emitted operation is missing or ambiguous in coalescence input",
+            )
+            continue
+        process_emission_matches = tuple(
+            operation
+            for operation in execution.emitted_operations
+            if operation is relation.emitted_operation
+        )
+        if len(process_emission_matches) != 1:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.emitted_operation",
+                "member emission relation emitted operation is missing or ambiguous in process emissions",
+            )
+            continue
+        joined_members.append(relation.member)
+        joined_emissions.append(relation.emitted_operation)
+        member = relation.member
+        normalized = member.normalized_operation
+        source = member.source_operation
+        emitted = relation.emitted_operation
+        if normalized is None or source is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.operations",
+                "member emission relation lacks source or normalized LegalOperation",
+            )
+            continue
+        if source != normalized:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.source_to_normalized",
+                "member emission profile requires source and normalized LegalOperation values to agree",
+            )
+            continue
+        if not _parent_member_emission_operation_riders_agree(source, normalized):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.source_to_normalized.excluded_riders",
+                "equality-excluded operation riders differ on source-to-normalized without a proved transport rule",
+            )
+            continue
+        unsupported_ok, unsupported_detail = _parent_member_emission_unsupported_riders_absent(
+            source
+        )
+        if not unsupported_ok:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.source_to_normalized.unsupported_riders",
+                unsupported_detail,
+            )
+            continue
+        transport_ok, transport_detail = _parent_member_emission_transport_agrees(
+            normalized=normalized,
+            emitted=emitted,
+            member=member,
+        )
+        if not transport_ok:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.transport",
+                transport_detail,
+            )
+            continue
+        correspondence = relation.payload_correspondence
+        if type(correspondence) is ExactSectionPayloadCorrespondence:
+            ok, detail = _parent_member_emission_exact_payload_holds(
+                normalized=normalized,
+                emitted=emitted,
+                member=member,
+                correspondence=correspondence,
+            )
+        elif type(correspondence) is CarriedSectionHeadingCorrespondence:
+            ok, detail = _parent_member_emission_carried_heading_holds(
+                normalized=normalized,
+                emitted=emitted,
+                member=member,
+                correspondence=correspondence,
+            )
+        else:
+            ok, detail = False, "payload correspondence variant is unsupported"
+        if not ok:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.payload_correspondence",
+                detail,
+            )
+            continue
+        occupancy_ok, occupancy_detail = _parent_member_emission_occupancy_and_complement_hold(
+            normalized=normalized,
+            member=member,
+            storage_root_prefix=relation.storage_root_prefix,
+        )
+        if not occupancy_ok:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.occupancy",
+                occupancy_detail,
+            )
+            continue
+        if member.write_receipt is None or member.write_audit is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.receipt_audit",
+                "member emission relation requires the original receipt and audit",
+            )
+            continue
+        if member.exact_target_state is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.exact_target_state",
+                "member emission relation requires the exact target path state",
+            )
+            continue
+        if member.write_receipt.action != normalized.action.value:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.write_receipt.action",
+                "receipt action differs from the normalized typed operation",
+            )
+            continue
+        if member.write_receipt.bound_target_path != member.exact_target_state.path:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.write_receipt.target",
+                "receipt bound path differs from the exact target path",
+            )
+            continue
+        if member.write_receipt.landed_primary_path != member.exact_target_state.path:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{relation_path}.write_receipt.landed_target",
+                "receipt landed path differs from the exact target path",
+            )
+            continue
+    if relations:
+        # Order/multiplicity after occurrence joins: relations must preserve
+        # applied-member order and coalescence-input order among joined rows.
+        # Compare length and same REFERENCE after unique joins — never value
+        # equality, which erases equal-valued distinct occurrence reversals.
+        expected_members = tuple(
+            member
+            for member in execution.applied_members
+            if any(member is joined for joined in joined_members)
+        )
+        if len(joined_members) != len(expected_members) or not all(
+            left is right
+            for left, right in zip(joined_members, expected_members, strict=True)
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.member_emission_relations.order",
+                "member emission relation order does not preserve applied-member occurrence order",
+            )
+        expected_coalescence = tuple(
+            operation
+            for operation in execution.coalescence_input_operations
+            if any(operation is joined for joined in joined_emissions)
+        )
+        if len(joined_emissions) != len(expected_coalescence) or not all(
+            left is right
+            for left, right in zip(joined_emissions, expected_coalescence, strict=True)
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.member_emission_relations.emission_order",
+                "member emission relation order does not preserve coalescence-input occurrence order",
+            )
+        expected_process_emissions = tuple(
+            operation
+            for operation in execution.emitted_operations
+            if any(operation is joined for joined in joined_emissions)
+        )
+        if len(joined_emissions) != len(expected_process_emissions) or not all(
+            left is right
+            for left, right in zip(
+                joined_emissions, expected_process_emissions, strict=True
+            )
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.member_emission_relations.process_emission_order",
+                "member emission relation order does not preserve process-emitted occurrence order",
+            )
+    unmatched_members = tuple(
+        member
+        for member in execution.applied_members
+        if not any(member is joined for joined in joined_members)
+    )
+    unmatched_coalescence = tuple(
+        operation
+        for operation in execution.coalescence_input_operations
+        if not any(operation is joined for joined in joined_emissions)
+    )
+    unmatched_emitted = tuple(
+        operation
+        for operation in execution.emitted_operations
+        if not any(operation is joined for joined in joined_emissions)
+    )
+    if not relations:
+        # Empty or otherwise uncovered populations are not a successful
+        # coverage proof; retain any unresolved account and still block.
+        # Reverse coverage of emitted_operations is included: a nonempty
+        # emitted-only population without members/coalescence/relations/
+        # account must refuse here, not fall through as bare success.
+        if unresolved is None:
+            if (
+                execution.applied_members
+                or execution.coalescence_input_operations
+                or execution.emitted_operations
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.unresolved_member_emission_population",
+                    "nonempty member or emission population lacks relations and a typed unresolved account",
+                )
+            elif not _parent_checked_empty_ordinary_interval_is_proven(
+                terminal,
+                execution,
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.unresolved_member_emission_population",
+                    "empty member and emission populations require a typed unresolved account unless the checked source proves its complete empty ordinary interval",
+                )
+        else:
+            if not (
+                len(unresolved.applied_members) == len(execution.applied_members)
+                and all(
+                    left is right
+                    for left, right in zip(
+                        unresolved.applied_members,
+                        execution.applied_members,
+                        strict=True,
+                    )
+                )
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.unresolved_member_emission_population.applied_members",
+                    "unresolved account must retain the full original applied-member population",
+                )
+            if not (
+                len(unresolved.coalescence_input_operations)
+                == len(execution.coalescence_input_operations)
+                and all(
+                    left is right
+                    for left, right in zip(
+                        unresolved.coalescence_input_operations,
+                        execution.coalescence_input_operations,
+                        strict=True,
+                    )
+                )
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.unresolved_member_emission_population.coalescence_input_operations",
+                    "unresolved account must retain the full coalescence-input population",
+                )
+            if not (
+                len(unresolved.emitted_operations) == len(execution.emitted_operations)
+                and all(
+                    left is right
+                    for left, right in zip(
+                        unresolved.emitted_operations,
+                        execution.emitted_operations,
+                        strict=True,
+                    )
+                )
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.unresolved_member_emission_population.emitted_operations",
+                    "unresolved account must retain the full emitted population",
+                )
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.unresolved_member_emission_population",
+                "member-emission population remains unqualified; "
+                "the retained unresolved account does not admit a successful relation",
+            )
+    elif unmatched_members or unmatched_coalescence or unmatched_emitted:
+        if unresolved is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.unresolved_member_emission_population",
+                "unmatched member or emission population lacks a typed unresolved account",
+            )
+        else:
+            if not (
+                len(unresolved.applied_members) == len(execution.applied_members)
+                and all(
+                    left is right
+                    for left, right in zip(
+                        unresolved.applied_members,
+                        execution.applied_members,
+                        strict=True,
+                    )
+                )
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.unresolved_member_emission_population.applied_members",
+                    "unresolved account must retain the full original applied-member population",
+                )
+            if not (
+                len(unresolved.coalescence_input_operations)
+                == len(execution.coalescence_input_operations)
+                and all(
+                    left is right
+                    for left, right in zip(
+                        unresolved.coalescence_input_operations,
+                        execution.coalescence_input_operations,
+                        strict=True,
+                    )
+                )
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.unresolved_member_emission_population.coalescence_input_operations",
+                    "unresolved account must retain the full coalescence-input population",
+                )
+            if not (
+                len(unresolved.emitted_operations) == len(execution.emitted_operations)
+                and all(
+                    left is right
+                    for left, right in zip(
+                        unresolved.emitted_operations,
+                        execution.emitted_operations,
+                        strict=True,
+                    )
+                )
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.unresolved_member_emission_population.emitted_operations",
+                    "unresolved account must retain the full emitted population",
+                )
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.unresolved_member_emission_population",
+                "unmatched member or emission population remains unqualified; "
+                "the retained unresolved account does not admit the missing relation",
+            )
+    if unresolved is not None and relations and not (
+        unmatched_members or unmatched_coalescence or unmatched_emitted
+    ):
+        # Relations already cover the populations; an unresolved account must
+        # not silently claim a competing complement.
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.unresolved_member_emission_population",
+            "unresolved member-emission account is present after a complete qualified join",
+        )
+
+
+def check_timeline_parent_composition_receiving(
+    receiving_input: TimelineParentCompositionReceivingInput,
+    *,
+    actual_base: IRStatute,
+    actual_input_account: TimelineCompilationInputAccount,
+    actual_operations: tuple[LegalOperation, ...] | None = None,
+    actual_temporal_events: tuple[TemporalEvent, ...] | None = None,
+    actual_migration_events: tuple[MigrationEvent, ...] | None = None,
+    actual_authority_context: BranchContext | None = None,
+    actual_authorizations: tuple[ExecutionAuthorization, ...] | None = None,
+    actual_base_date: str | None = None,
+    actual_base_enacted_date: str | None = None,
+    actual_label_normalization_policy_id: str | None = None,
+    actual_checked_history_composition: TimelineCheckedHistoryComposition | None = None,
+    actual_checked_history_expected_population: (
+        TimelineCheckedHistoryCompositionExpectedPopulation | None
+    ) = None,
+    _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
+        TimelineCompilationInputAccount.account_root.fget
+    ),
+    _temporal_event_occurrence_root: Callable[[TemporalEvent], str] = (
+        timeline_temporal_event_occurrence_root
+    ),
+) -> TimelineParentCompositionCheckResult:
+    """Independently refuse unsupported parent custody before timeline writes."""
+
+    if type(receiving_input) is not TimelineParentCompositionReceivingInput:
+        raise TypeError("Core parent receiver requires exact neutral custody")
+    if type(actual_base) is not IRStatute:
+        raise TypeError("Core parent receiver requires the actual compiler base")
+    if type(actual_input_account) is not TimelineCompilationInputAccount:
+        raise TypeError("Core parent receiver requires the actual compiler input account")
+    actual_populations = (
+        ("operations", actual_operations, LegalOperation),
+        ("temporal_events", actual_temporal_events, TemporalEvent),
+        ("migration_events", actual_migration_events, MigrationEvent),
+        ("authorizations", actual_authorizations, ExecutionAuthorization),
+    )
+    for name, population, member_type in actual_populations:
+        if population is not None and (
+            type(population) is not tuple
+            or any(type(row) is not member_type for row in population)
+        ):
+            raise TypeError(f"Core parent receiver requires exact actual {name}")
+    if actual_authority_context is not None and type(actual_authority_context) is not BranchContext:
+        raise TypeError("Core parent receiver requires the exact actual authority context")
+    if actual_base_date is not None and type(actual_base_date) is not str:
+        raise TypeError("Core parent receiver base date must be exact text")
+    if actual_base_enacted_date is not None and type(actual_base_enacted_date) is not str:
+        raise TypeError("Core parent receiver enacted date must be exact text")
+    if actual_label_normalization_policy_id is not None and type(
+        actual_label_normalization_policy_id
+    ) is not str:
+        raise TypeError("Core parent receiver normalization policy must be exact text")
+    if (actual_checked_history_composition is None) != (
+        actual_checked_history_expected_population is None
+    ):
+        raise ValueError("Core parent receiver composition and expectation must join")
+    if actual_checked_history_composition is not None and type(
+        actual_checked_history_composition
+    ) is not TimelineCheckedHistoryComposition:
+        raise TypeError("Core parent receiver composition must be exact")
+    if actual_checked_history_expected_population is not None and type(
+        actual_checked_history_expected_population
+    ) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+        raise TypeError("Core parent receiver expected population must be exact")
+    actual_ops = actual_operations if actual_operations is not None else ()
+    actual_events = (
+        actual_temporal_events if actual_temporal_events is not None else ()
+    )
+    actual_migrations = (
+        actual_migration_events if actual_migration_events is not None else ()
+    )
+    actual_auths = actual_authorizations if actual_authorizations is not None else ()
+    findings: list[TimelineParentCompositionRefusalFinding] = []
+
+    def refuse(
+        code: TimelineParentCompositionRefusalCode,
+        path: str,
+        detail: str,
+    ) -> None:
+        findings.append(
+            TimelineParentCompositionRefusalFinding(
+                code=code,
+                path=path,
+                detail=detail[:400],
+            )
+        )
+
+    population = receiving_input.expected_population
+    slots = population.source_slots
+    terminals = receiving_input.source_terminals
+    if len(slots) != len(terminals):
+        refuse(
+            TimelineParentCompositionRefusalCode.SOURCE_POPULATION_CARDINALITY,
+            "source_terminals",
+            "actual source terminal count differs from the separate selected-plan population",
+        )
+    selected_ids = tuple(slot.source_work_id for slot in slots)
+    terminal_ids = tuple(terminal.source_work_id for terminal in terminals)
+    if selected_ids != terminal_ids or len(selected_ids) != len(set(selected_ids)):
+        refuse(
+            TimelineParentCompositionRefusalCode.SOURCE_POPULATION_ORDER,
+            "source_terminals.source_work_id",
+            "actual source order, multiplicity, or identity differs from the frozen population",
+        )
+    if population.parent_id != actual_base.statute_id:
+        refuse(
+            TimelineParentCompositionRefusalCode.COMPILER_BASE,
+            "compiler_base.statute_id",
+            "the selected parent subject differs from the actual compiler base",
+        )
+    if (
+        receiving_input.finalization.replay_mode != population.replay_mode
+        or receiving_input.finalization.normalize_replay_text
+        != population.normalize_replay_text
+    ):
+        refuse(
+            TimelineParentCompositionRefusalCode.REPLAY_PROFILE,
+            "finalization.replay_profile",
+            "actual finalizer mode or normalization input differs from the frozen replay profile",
+        )
+    if receiving_input.expected_population.initial_state.to_ir_node() != actual_base.body:
+        refuse(
+            TimelineParentCompositionRefusalCode.COMPILER_BASE,
+            "compiler_base.body",
+            "the frozen initial parent body differs from the actual compiler base body",
+        )
+    if (
+        actual_input_account.base_statute_id != actual_base.statute_id
+        or actual_input_account.operation_count < 0
+        or actual_input_account.temporal_event_count < 0
+        or actual_input_account.migration_event_count < 0
+    ):
+        refuse(
+            TimelineParentCompositionRefusalCode.COMPILER_BASE,
+            "compiler_input_account",
+            "the compiler input account does not name the actual parent base",
+        )
+    if len(slots) < 2:
+        refuse(
+            TimelineParentCompositionRefusalCode.COMPOSITION_UNREPRESENTABLE,
+            "source_slots",
+            "the retained composition relation cannot represent a singleton parent run",
+        )
+    if population.selection_residuals:
+        refuse(
+            TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
+            "selection_residuals",
+            "the selected parent population retains unresolved source-selection residuals",
+        )
+    if (
+        receiving_input.pre_process_state.to_ir_node()
+        != population.initial_state.to_ir_node()
+        or receiving_input.pre_process_revision != population.initial_revision
+    ):
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            "pre_process_state",
+            "pre-loop state differs from the separately retained initial parent state",
+        )
+
+    previous_state = receiving_input.pre_process_state
+    previous_revision = receiving_input.pre_process_revision
+    for index, (slot, terminal) in enumerate(zip(slots, terminals, strict=False)):
+        path = f"source_terminals[{index}]"
+        if terminal.order_index != slot.order_index or (
+            terminal.source_formula_request_present
+            != slot.checked_source_formula_requested
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.SOURCE_POPULATION_ORDER,
+                f"{path}.subject",
+                "actual process slot differs from its independent source/request subject",
+            )
+        if slot.checked_source_formula_requested:
+            expected_wave = terminal.expected_source_wave
+            wave_evidence = terminal.checked_wave_evidence
+            if expected_wave is None or wave_evidence is None:
+                refuse(
+                    TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
+                    f"{path}.checked_wave_evidence",
+                    "exact checked-family source request has no retained expected wave and neutral evidence",
+                )
+            elif (
+                expected_wave.affecting_work_id != slot.source_work_id
+                or expected_wave.affected_work_id != population.parent_id
+                or wave_evidence.source_subject_root
+                != expected_wave.source_subject_root
+                or wave_evidence.account.affecting_work_id != slot.source_work_id
+                or wave_evidence.account.affected_work_id != population.parent_id
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.checked_wave_evidence",
+                    "neutral checked-wave subject does not join the frozen source slot",
+                )
+        elif (
+            terminal.expected_source_wave is not None
+            or terminal.checked_wave_evidence is not None
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.SOURCE_POPULATION_ORDER,
+                f"{path}.checked_wave_evidence",
+                "checked wave evidence has no exact predeclared source request",
+            )
+        if terminal.input_state.to_ir_node() != previous_state.to_ir_node() or (
+            terminal.input_revision != previous_revision
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.input_state",
+                "actual process input does not join the preceding returned parent state",
+            )
+        if terminal.terminal_kind in {
+            TimelineParentProcessTerminalKind.UNAVAILABLE,
+            TimelineParentProcessTerminalKind.REJECTED,
+            TimelineParentProcessTerminalKind.UNRESOLVED,
+        } or terminal.returned_state is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
+                f"{path}.terminal_kind",
+                f"selected source has no complete returned process terminal ({terminal.terminal_kind.value})",
+            )
+            continue
+        if terminal.source_formula_request_present != (
+            terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
+                f"{path}.terminal_kind",
+                "checked source route and actual terminal kind do not join",
+            )
+        if terminal.process_evidence_present:
+            if (
+                terminal.process_initial_state is None
+                or terminal.process_returned_state is None
+                or terminal.process_returned_revision is None
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.process_evidence",
+                    "process evidence is marked present but lacks an original or returned snapshot/revision",
+                )
+            elif (
+                terminal.process_initial_state.to_ir_node()
+                != terminal.input_state.to_ir_node()
+                or terminal.process_returned_state.to_ir_node()
+                != terminal.returned_state.to_ir_node()
+                or terminal.process_returned_revision != terminal.returned_revision
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.process_evidence",
+                    "full process-owned body or revision differs from the actual terminal",
+                )
+            if terminal.process_before_apply_revision is None or (
+                terminal.process_attempted_revision is None
+                or terminal.process_returned_revision is None
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.process_revisions",
+                    "process initial/pre-apply/attempted/returned revisions are incomplete",
+                )
+            if (
+                terminal.checked_wave_evidence is None
+                and terminal.process_initial_state is not None
+                and terminal.process_before_apply_state is not None
+                and (
+                    terminal.process_initial_state.to_ir_node()
+                    != terminal.process_before_apply_state.to_ir_node()
+                    or terminal.process_before_apply_revision
+                    != terminal.input_revision
+                )
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.process_initial_to_pre_apply",
+                    "the actual process initial body/revision does not join its pre-apply body/revision",
+                )
+            if terminal.checked_wave_evidence is not None:
+                checked_wave = terminal.checked_wave_evidence
+                if checked_wave.process_pre_state_root != terminal.input_state.snapshot_root:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.checked_wave_evidence.process_pre_state_root",
+                        "checked-wave process prestate does not join the selected source input",
+                    )
+                if checked_wave.process_pre_revision != terminal.input_revision:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.checked_wave_evidence.process_pre_revision",
+                        "checked-wave process prerevision does not join the selected source revision",
+                    )
+                if (
+                    terminal.process_before_apply_state is None
+                    or checked_wave.process_post_state_root
+                    != terminal.process_before_apply_state.snapshot_root
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.checked_wave_evidence.process_post_state_root",
+                        "checked-wave poststate does not join the process pre-ordinary-apply snapshot",
+                    )
+                if (
+                    terminal.process_before_apply_revision is None
+                    or checked_wave.process_post_revision
+                    != terminal.process_before_apply_revision
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.checked_wave_evidence.process_post_revision",
+                        "checked-wave postrevision does not join the process pre-ordinary-apply revision",
+                    )
+                if checked_wave.process_post_state_root != terminal.returned_state.snapshot_root:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.checked_wave_evidence.returned_state_root",
+                        "checked-wave poststate does not join the actual process return",
+                    )
+                if checked_wave.process_post_revision != terminal.returned_revision:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.checked_wave_evidence.returned_revision",
+                        "checked-wave postrevision does not join the actual process return",
+                    )
+            execution = terminal.execution_evidence
+            if execution is None:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.execution_evidence",
+                    "process capture omitted resolved-member, apply, coalescence, or admission facts",
+                )
+            else:
+                from lawvm.core.ir_helpers import structural_subtree_hash
+                from lawvm.core.mutation_boundary import (
+                    build_mutation_boundary_report,
+                    build_operation_mutation_boundary_report,
+                    diff_ir_paths_identity_pruned,
+                    operation_storage_boundary_prefixes,
+                    tree_path_from_legal_address,
+                )
+                from lawvm.core.observed_write_audit import build_observed_write_audit
+                from lawvm.core.write_receipt import receipt_address_string
+
+                if terminal.operations != execution.emitted_operations:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.emitted_operations",
+                        "emitted operations differ from the exact outer process terminal tuple",
+                    )
+                member_source_operations = tuple(
+                    member.source_operation for member in execution.applied_members
+                )
+                if (
+                    any(operation is None for operation in execution.resolved_source_operations)
+                    or any(operation is None for operation in member_source_operations)
+                    or execution.resolved_source_operations != member_source_operations
+                    or len(execution.resolved_source_operations)
+                    != len(execution.applied_members)
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.applied_members",
+                        "resolved source operations do not join every exact member in order and multiplicity",
+                    )
+                check_timeline_parent_member_emission_relations(
+                    execution,
+                    path=f"{path}.execution_evidence",
+                    refuse=refuse,
+                    terminal=terminal,
+                )
+                normalized_member_operations = tuple(
+                    member.normalized_operation
+                    for member in execution.applied_members
+                )
+                if any(operation is None for operation in normalized_member_operations):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.normalized_operations",
+                        "an original resolved member has no normalized semantic operation",
+                    )
+                for member_index, member in enumerate(execution.applied_members):
+                    member_path = f"{path}.execution_evidence.applied_members[{member_index}]"
+                    operation = member.source_operation
+                    normalized = member.normalized_operation
+                    if member.apply_sequence != member_index + 1:
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{member_path}.apply_sequence",
+                            "member sequence does not preserve the exact one-based process order",
+                        )
+                    if operation is None or normalized is None:
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{member_path}.source_to_normalized_operation",
+                            "the actual source or normalized operation is absent",
+                        )
+                    elif operation != normalized:
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{member_path}.source_to_normalized_operation",
+                            "the current Core relation cannot explain a source-to-normalized semantic change",
+                        )
+                member_receipts = tuple(
+                    member.write_receipt
+                    for member in execution.applied_members
+                    if member.write_receipt is not None
+                )
+                member_audits = tuple(
+                    member.write_audit
+                    for member in execution.applied_members
+                    if member.write_audit is not None
+                )
+                if member_receipts != terminal.write_receipts or member_audits != terminal.write_audits:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.receipts_and_audits",
+                        "per-member receipts/audits do not conserve the original process output tuples",
+                    )
+                if (
+                    member_receipts != terminal.attempted_write_receipts
+                    or member_audits != terminal.attempted_write_audits
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.attempted_receipts_and_audits",
+                        "per-member landed receipts/audits do not conserve the original attempted process slices",
+                    )
+                member_migrations = tuple(
+                    event
+                    for member in execution.applied_members
+                    for event in member.migration_events
+                )
+                if member_migrations != terminal.attempted_migration_events:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.attempted_migrations",
+                        "per-member migration evidence does not conserve the original attempted process slice",
+                    )
+                for member_index, member in enumerate(execution.applied_members):
+                    member_path = f"{path}.execution_evidence.applied_members[{member_index}]"
+                    if (
+                        member.boundary_disposition != "clear"
+                        or member.boundary_diagnostic_code
+                        or member.out_of_scope_paths
+                    ):
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{member_path}.mutation_boundary",
+                            "an ordinary process member has an unresolved or violating mutation boundary",
+                        )
+                    operation = member.source_operation
+                    if operation is not None:
+                        if member.write_receipt is not None and (
+                            member.write_receipt.op_id != operation.op_id
+                        ):
+                            refuse(
+                                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                f"{member_path}.write_receipt",
+                                "member receipt names a different original operation subject",
+                            )
+                        if member.write_audit is not None and (
+                            member.write_audit.op_id != operation.op_id
+                        ):
+                            refuse(
+                                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                f"{member_path}.write_audit",
+                                "member audit names a different original operation subject",
+                            )
+                    normalized = member.normalized_operation
+                    if member.disposition == "APPLIED" and normalized is not None:
+                        member_storage_prefix: TreePath | None = None
+                        relation_matches = tuple(
+                            relation
+                            for relation in execution.member_emission_relations
+                            if relation.member is member
+                        )
+                        if len(relation_matches) == 1:
+                            proposed_prefix = relation_matches[0].storage_root_prefix
+                            storage_proved, _storage_detail = (
+                                _parent_member_emission_storage_prefix_proves(
+                                    normalized=normalized,
+                                    member=member,
+                                    storage_root_prefix=proposed_prefix,
+                                )
+                            )
+                            if storage_proved:
+                                member_storage_prefix = proposed_prefix
+                        if (
+                            member.write_receipt is None
+                            or member.write_audit is None
+                            or member.full_tree_before is None
+                            or member.full_tree_after is None
+                        ):
+                            refuse(
+                                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                f"{member_path}.applied_state",
+                                "an applied member lacks its complete operation, receipt, audit, or before/after trees",
+                            )
+                        else:
+                            receipt = member.write_receipt
+                            audit = member.write_audit
+                            before_tree = member.full_tree_before.to_ir_node()
+                            after_tree = member.full_tree_after.to_ir_node()
+                            target_path = tree_path_from_legal_address(
+                                normalized.target
+                            )
+                            changed_paths = diff_ir_paths_identity_pruned(
+                                before_tree,
+                                after_tree,
+                            )
+                            try:
+                                if member_storage_prefix is None:
+                                    boundary_report = build_operation_mutation_boundary_report(
+                                        before_tree,
+                                        after_tree,
+                                        normalized,
+                                    )
+                                else:
+                                    canonical_prefixes = operation_storage_boundary_prefixes(
+                                        normalized
+                                    )
+                                    if canonical_prefixes != (target_path,):
+                                        refuse(
+                                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                            f"{member_path}.actual_write_boundary.canonical_scope",
+                                            "whole-section REPLACE does not declare exactly its canonical target boundary",
+                                        )
+                                    storage_prefixes = tuple(
+                                        member_storage_prefix + prefix
+                                        for prefix in canonical_prefixes
+                                    )
+                                    boundary_report = build_mutation_boundary_report(
+                                        before_tree,
+                                        after_tree,
+                                        storage_prefixes,
+                                    )
+                            except (TypeError, ValueError, KeyError) as error:
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{member_path}.actual_write_boundary",
+                                    "the typed operation cannot be joined to its actual tree diff: "
+                                    f"{type(error).__name__}: {error}",
+                                )
+                            else:
+                                if boundary_report.unexplained_changed_paths:
+                                    refuse(
+                                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                        f"{member_path}.actual_write_boundary.complement",
+                                        "the actual member diff changes paths outside its typed operation boundary",
+                                    )
+                                if boundary_report.changed_paths != changed_paths:
+                                    refuse(
+                                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                        f"{member_path}.actual_write_boundary.diff",
+                                        "the operation boundary and identity-pruned member diff disagree",
+                                    )
+                            refinement = member.complete_section_replace_audit_refinement
+                            if refinement is None:
+                                try:
+                                    rebuilt_audit = build_observed_write_audit(
+                                        before_tree,
+                                        after_tree,
+                                        receipt,
+                                        strip_root_prefix=(
+                                            member_storage_prefix
+                                            if member_storage_prefix is not None
+                                            else ()
+                                        ),
+                                    )
+                                except (TypeError, ValueError, KeyError) as error:
+                                    refuse(
+                                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                        f"{member_path}.write_audit.rebuild",
+                                        "the original receipt audit could not be rebuilt from complete trees: "
+                                        f"{type(error).__name__}: {error}",
+                                    )
+                                else:
+                                    if audit != rebuilt_audit:
+                                        refuse(
+                                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                            f"{member_path}.write_audit.rebuilt",
+                                            "the complete retained write audit differs from an independent full-tree rebuild",
+                                        )
+                            else:
+                                refinement_detail = (
+                                    check_complete_section_replace_audit_refinement_relation(
+                                        refinement=refinement,
+                                        before=before_tree,
+                                        after=after_tree,
+                                        refined_receipt=receipt,
+                                        refined_audit=audit,
+                                        storage_root_prefix=member_storage_prefix,
+                                        enclosing_source_operation=member.source_operation,
+                                    )
+                                )
+                                if refinement_detail is not None:
+                                    refuse(
+                                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                        f"{member_path}.complete_section_replace_audit_refinement",
+                                        refinement_detail,
+                                    )
+                            if (
+                                audit.audit_status != "clean"
+                                or audit.receipt_declared_paths
+                                != receipt.declared_footprint
+                                or audit.undeclared_paths
+                                or audit.unobserved_declared_paths
+                                or not receipt.divergence_explained
+                            ):
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{member_path}.write_audit.receipt_relation",
+                                    "the original audit does not establish a clean exact receipt-to-diff relation",
+                                )
+                            if tuple(state.path for state in member.path_states) != (
+                                receipt.declared_footprint
+                            ):
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{member_path}.path_states",
+                                    "captured path states do not preserve the exact declared receipt paths",
+                                )
+                            receipt_addresses = tuple(
+                                receipt_address_string(state.path)
+                                for state in member.path_states
+                            )
+                            expected_receipt_addresses = frozenset(receipt_addresses)
+                            if (
+                                len(receipt_addresses) != len(expected_receipt_addresses)
+                                or len(receipt.pre_hashes) != len(receipt_addresses)
+                                or len(receipt.post_hashes) != len(receipt_addresses)
+                                or frozenset(receipt.pre_hashes) != expected_receipt_addresses
+                                or frozenset(receipt.post_hashes) != expected_receipt_addresses
+                            ):
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{member_path}.write_receipt.hash_population",
+                                    "receipt pre/post hash populations do not exactly cover the original canonical path-state keys",
+                                )
+                            for path_state in member.path_states:
+                                state_prefix = (
+                                    member_storage_prefix
+                                    if member_storage_prefix is not None
+                                    else ()
+                                )
+                                before_node = _parent_member_emission_storage_path_node(
+                                    before_tree,
+                                    storage_root_prefix=state_prefix,
+                                    canonical_path=path_state.path,
+                                )
+                                after_node = _parent_member_emission_storage_path_node(
+                                    after_tree,
+                                    storage_root_prefix=state_prefix,
+                                    canonical_path=path_state.path,
+                                )
+                                if normalized.action is StructuralAction.REPLACE and (
+                                    before_node is None
+                                    or after_node is None
+                                    or path_state.before_node is None
+                                    or path_state.after_node is None
+                                ):
+                                    refuse(
+                                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                        f"{member_path}.path_states.endpoint_presence",
+                                        "bounded REPLACE receipt paths require present original before/after endpoints",
+                                    )
+                                    continue
+                                if (
+                                    before_node != path_state.before_node
+                                    or after_node != path_state.after_node
+                                ):
+                                    refuse(
+                                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                        f"{member_path}.path_states.actual_tree",
+                                        "captured path nodes do not equal the original complete before/after trees",
+                                    )
+                                address = receipt_address_string(path_state.path)
+                                before_hash = receipt.pre_hashes.get(address)
+                                after_hash = receipt.post_hashes.get(address)
+                                if normalized.action is StructuralAction.REPLACE and (
+                                    before_hash is None or after_hash is None
+                                ):
+                                    refuse(
+                                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                        f"{member_path}.path_states.receipt_hash_presence",
+                                        "bounded REPLACE receipt paths require present original before/after hashes",
+                                    )
+                                    continue
+                                if (
+                                    before_hash
+                                    != structural_subtree_hash(path_state.before_node)
+                                    or after_hash
+                                    != structural_subtree_hash(path_state.after_node)
+                                ):
+                                    refuse(
+                                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                        f"{member_path}.path_states.receipt_hashes",
+                                        "the original receipt hashes do not match their captured actual path states",
+                                    )
+                            target_state = member.exact_target_state
+                            if (
+                                target_state is None
+                                or target_state.path != target_path
+                            ):
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{member_path}.exact_target_state",
+                                    "the exact captured target path does not equal the normalized operation target",
+                                )
+                            elif (
+                                _parent_member_emission_storage_path_node(
+                                    before_tree,
+                                    storage_root_prefix=(
+                                        member_storage_prefix
+                                        if member_storage_prefix is not None
+                                        else ()
+                                    ),
+                                    canonical_path=target_path,
+                                )
+                                != target_state.before_node
+                                or _parent_member_emission_storage_path_node(
+                                    after_tree,
+                                    storage_root_prefix=(
+                                        member_storage_prefix
+                                        if member_storage_prefix is not None
+                                        else ()
+                                    ),
+                                    canonical_path=target_path,
+                                )
+                                != target_state.after_node
+                            ):
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{member_path}.exact_target_state.actual_tree",
+                                    "the exact target nodes do not equal the original complete before/after trees",
+                                )
+                            if receipt.bound_target_path != target_path:
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{member_path}.write_receipt.target",
+                                    "the receipt bound path does not equal the normalized typed target",
+                                )
+                            if receipt.landed_primary_path != target_path:
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{member_path}.write_receipt.landed_target",
+                                    "the receipt landed path is not the exact normalized typed target",
+                                )
+                            if receipt.action != normalized.action.value:
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{member_path}.write_receipt.action",
+                                    "the receipt action differs from the normalized typed operation",
+                                )
+                    if member.disposition == "APPLIED" and (
+                        member.write_receipt is None
+                        or member.full_tree_before is None
+                        or member.full_tree_after is None
+                    ):
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{member_path}.applied_state",
+                            "an applied member lacks its exact receipt or complete before/after tree",
+                        )
+                    if member.disposition == "APPLIED" and not member.path_states:
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{member_path}.path_states",
+                            "an applied member omits the actual states for its declared receipt paths",
+                        )
+                    if member.disposition == "APPLIED" and member.exact_target_state is None:
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{member_path}.exact_target_state",
+                            "an applied member omits its exact target before/after state",
+                        )
+                if (
+                    execution.coalescence_input_operations
+                    != execution.coalesced_candidate_operations
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.coalescence",
+                        "coalescence changed the ordinary source population without a neutral member relation",
+                    )
+                if execution.admission_input_operations != execution.coalesced_candidate_operations:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.admission_input",
+                        "candidate admission input does not join the retained coalescence output",
+                    )
+                rejected_by_position = {
+                    row.candidate_position: row
+                    for row in execution.admission_rejections
+                }
+                if len(rejected_by_position) != len(execution.admission_rejections) or any(
+                    position >= len(execution.admission_input_operations)
+                    for position in rejected_by_position
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.admission_rejections",
+                        "candidate admission rejection coordinates are duplicate or outside the original population",
+                    )
+                accepted_cursor = 0
+                for candidate_position, operation in enumerate(
+                    execution.admission_input_operations
+                ):
+                    rejection = rejected_by_position.get(candidate_position)
+                    if rejection is not None:
+                        if rejection.operation != operation:
+                            refuse(
+                                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                f"{path}.execution_evidence.admission_rejections[{candidate_position}]",
+                                "rejection does not retain the exact original candidate",
+                            )
+                    elif (
+                        accepted_cursor >= len(execution.admission_accepted_operations)
+                        or execution.admission_accepted_operations[accepted_cursor]
+                        != operation
+                    ):
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{path}.execution_evidence.admission_accepted",
+                            "accepted candidates do not preserve original order and multiplicity",
+                        )
+                    else:
+                        accepted_cursor += 1
+                if accepted_cursor != len(execution.admission_accepted_operations):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.admission_accepted",
+                        "admission retains accepted rows without original candidate coordinates",
+                    )
+                if execution.admission_accepted_operations != execution.emitted_operations:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.emitted_operations",
+                        "emitted compiler operations differ from the actual admitted candidate population",
+                    )
+                if terminal.rollback_present:
+                    if not execution.admission_rejections:
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{path}.execution_evidence.rollback_cause",
+                            "the captured rollback has no original candidate rejection to join its process outcome",
+                        )
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.rollback",
+                        "the checked ordinary composition grammar does not represent rolled-back attempted writes",
+                    )
+                    if (
+                        terminal.process_before_apply_state is None
+                        or terminal.process_returned_state is None
+                        or terminal.process_before_apply_state.to_ir_node()
+                        != terminal.process_returned_state.to_ir_node()
+                        or terminal.process_before_apply_revision
+                        != terminal.process_returned_revision
+                        or terminal.write_receipts
+                        or terminal.write_audits
+                        or terminal.mutation_events
+                        or terminal.temporal_events
+                        or terminal.migration_events
+                    ):
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{path}.execution_evidence.rollback_return",
+                            "the actual rollback does not return the complete pre-apply state with cleared output slices",
+                        )
+                elif (
+                    terminal.process_attempted_state is None
+                    or terminal.process_returned_state is None
+                    or terminal.process_attempted_state.to_ir_node()
+                    != terminal.process_returned_state.to_ir_node()
+                    or terminal.process_attempted_revision
+                    != terminal.process_returned_revision
+                    or terminal.attempted_temporal_events
+                    != terminal.temporal_events
+                    or terminal.attempted_migration_events
+                    != terminal.migration_events
+                    or terminal.attempted_mutation_events
+                    != terminal.mutation_events
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.attempted_to_returned",
+                        "the actual non-rollback return does not preserve its attempted body, revision, and event slices",
+                    )
+                if execution.admission_rejections and not terminal.rollback_present:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.rollback",
+                        "rejected candidates lack the original process rollback terminal",
+                    )
+                if execution.applied_members:
+                    member_states = execution.applied_members
+                    if any(
+                        member.full_tree_before is None or member.full_tree_after is None
+                        for member in member_states
+                    ):
+                        refuse(
+                            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                            f"{path}.execution_evidence.member_states",
+                            "the applied-member population omits complete before/after trees",
+                        )
+                    else:
+                        first_member = member_states[0]
+                        first_before = first_member.full_tree_before
+                        if (
+                            terminal.process_before_apply_state is None
+                            or first_before is None
+                            or first_before.to_ir_node()
+                            != terminal.process_before_apply_state.to_ir_node()
+                        ):
+                            refuse(
+                                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                f"{path}.execution_evidence.first_before_state",
+                                "first apply member does not start at the actual pre-apply snapshot",
+                            )
+                        if member_states[0].process_before_revision != (
+                            terminal.process_before_apply_revision
+                        ):
+                            refuse(
+                                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                f"{path}.execution_evidence.first_before_revision",
+                                "first apply member revision differs from actual pre-apply revision",
+                            )
+                        for member_index, (before_member, after_member) in enumerate(
+                            zip(member_states, member_states[1:], strict=False)
+                        ):
+                            if before_member.full_tree_after != after_member.full_tree_before:
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{path}.execution_evidence.member_states[{member_index + 1}]",
+                                    "member before/after snapshots do not preserve the actual apply sequence",
+                                )
+                            if before_member.process_after_revision != (
+                                after_member.process_before_revision
+                            ):
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                    f"{path}.execution_evidence.member_revisions[{member_index + 1}]",
+                                    "member revision endpoints do not preserve the actual apply sequence",
+                                )
+                        last_after = member_states[-1].full_tree_after
+                        if terminal.process_attempted_state is None or (
+                            last_after is None
+                            or last_after.to_ir_node()
+                            != terminal.process_attempted_state.to_ir_node()
+                        ):
+                            refuse(
+                                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                f"{path}.execution_evidence.attempted_state",
+                                "actual attempted process snapshot differs from the final applied-member afterstate",
+                            )
+                        if member_states[-1].process_after_revision != (
+                            terminal.process_attempted_revision
+                        ):
+                            refuse(
+                                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                f"{path}.execution_evidence.attempted_revision",
+                                "actual attempted revision differs from the final applied-member revision",
+                            )
+                elif terminal.process_before_apply_state is not None and (
+                    terminal.process_attempted_state is None
+                    or terminal.process_before_apply_state.to_ir_node()
+                    != terminal.process_attempted_state.to_ir_node()
+                    or terminal.process_before_apply_revision
+                    != terminal.process_attempted_revision
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.execution_evidence.attempted_state",
+                        "attempted body or revision changed without any captured apply member",
+                    )
+        elif terminal.terminal_kind in {
+            TimelineParentProcessTerminalKind.ORDINARY,
+            TimelineParentProcessTerminalKind.ZERO_OUTPUT,
+        }:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.process_evidence",
+                "ordinary source terminal lacks its complete original process, apply, and admission evidence",
+            )
+        elif terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED:
+            refuse(
+                TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
+                f"{path}.process_evidence",
+                "checked process terminal lacks its complete retained process evidence",
+            )
+        if terminal.returned_state is not None and terminal.returned_revision is not None:
+            unchanged_body = (
+                terminal.returned_state.to_ir_node()
+                == terminal.input_state.to_ir_node()
+            )
+            unchanged_revision = terminal.returned_revision == terminal.input_revision
+            has_neutral_output = any(
+                (
+                    terminal.operations,
+                    terminal.write_receipts,
+                    terminal.temporal_events,
+                    terminal.migration_events,
+                    terminal.rollback_present,
+                )
+            )
+            observed_zero_output = (
+                unchanged_body and unchanged_revision and not has_neutral_output
+            )
+            if (
+                terminal.terminal_kind is TimelineParentProcessTerminalKind.ZERO_OUTPUT
+                and not observed_zero_output
+            ) or (
+                terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+                and observed_zero_output
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.terminal_kind",
+                    "ordinary versus zero-output terminal does not match neutral body, revision, and receipt evidence",
+                )
+        previous_state = terminal.returned_state
+        if terminal.returned_revision is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
+                f"{path}.returned_revision",
+                "actual process return lacks its revision",
+            )
+        else:
+            previous_revision = terminal.returned_revision
+
+    relation = receiving_input.prepared_input_relation
+    operation_refs: tuple[TimelineInputOccurrenceRef, ...] = ()
+    event_refs: tuple[TimelineInputOccurrenceRef, ...] = ()
+    migration_refs: tuple[TimelineInputOccurrenceRef, ...] = ()
+    if relation is None:
+        refuse(
+            TimelineParentCompositionRefusalCode.ORDINARY_PROOF_ABSENT,
+            "ordinary_refinement",
+            "no independently checked ordinary-input refinement was supplied",
+        )
+    else:
+        if any(
+            population is None
+            for population in (
+                actual_operations,
+                actual_temporal_events,
+                actual_migration_events,
+                actual_authority_context,
+                actual_authorizations,
+                actual_base_date,
+                actual_base_enacted_date,
+            )
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.COMPILER_CONTEXT,
+                "actual_compiler_arguments",
+                "the Core entry did not supply every actual tuple and context value",
+            )
+        else:
+            if actual_base.body != relation.base_state.to_ir_node():
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_BASE,
+                    "prepared_input_relation.base_state",
+                    "the prepared relation's full base body differs from the actual compiler base",
+                )
+            if (
+                actual_ops != relation.prepared_operations
+                or actual_events != relation.prepared_temporal_events
+                or actual_migrations != relation.prepared_migrations
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                    "prepared_input_relation.actual_population",
+                    "the prepared ordered tuples differ from the actual compiler arguments",
+                )
+            if (
+                actual_authority_context != relation.authority_context
+                or actual_auths != relation.authorizations
+                or actual_base_date != relation.base_date
+                or actual_base_enacted_date != relation.base_enacted_date
+                or actual_label_normalization_policy_id
+                != relation.label_normalization_policy_id
+                or actual_input_account.base_date != actual_base_date
+                or actual_input_account.base_enacted_date != actual_base_enacted_date
+                or actual_input_account.label_normalization_policy_id
+                != actual_label_normalization_policy_id
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_CONTEXT,
+                    "prepared_input_relation.context",
+                    "actual authority, authorization, date, or normalization context differs from its retained original",
+                )
+
+            source_operations = tuple(
+                operation
+                for terminal in terminals
+                for operation in terminal.operations
+            )
+            if (
+                relation.source_operations != source_operations
+                or relation.operations_before_preparation != source_operations
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                    "prepared_input_relation.source_operations",
+                    "the process operation population does not join its ordered pre-preparation tuple",
+                )
+            expected_operation_sources = tuple(
+                (terminal_index, occurrence_index, operation)
+                for terminal_index, terminal in enumerate(terminals)
+                for occurrence_index, operation in enumerate(terminal.operations)
+            )
+            actual_operation_sources = tuple(
+                (
+                    row.source_terminal_index,
+                    row.source_occurrence_index,
+                    row.source_operation,
+                )
+                for row in relation.operation_occurrences
+            )
+            if actual_operation_sources != expected_operation_sources:
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                    "prepared_input_relation.operation_occurrences",
+                    "the operation crosswalk omits, duplicates, reorders, or changes a process occurrence",
+                )
+            accepted_operation_coordinates: list[int] = []
+            for row_index, row in enumerate(relation.operation_occurrences):
+                if row.disposition is TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED:
+                    if row.prepared_occurrence_index is None or row.prepared_operation is None:
+                        refuse(
+                            TimelineParentCompositionRefusalCode.COMPILER_INPUT_PREPARATION,
+                            f"prepared_input_relation.operation_occurrences[{row_index}]",
+                            "forwarded operation row lost its prepared occurrence",
+                        )
+                    else:
+                        accepted_operation_coordinates.append(row.prepared_occurrence_index)
+                        if (
+                            row.prepared_operation != row.source_operation
+                            or row.prepared_occurrence_index >= len(actual_ops)
+                            or actual_ops[row.prepared_occurrence_index]
+                            != row.prepared_operation
+                        ):
+                            refuse(
+                                TimelineParentCompositionRefusalCode.COMPILER_INPUT_PREPARATION,
+                                f"prepared_input_relation.operation_occurrences[{row_index}]",
+                                "the declared unchanged operation row differs from its actual compiler occurrence",
+                            )
+                elif row.disposition is TimelineParentInputOccurrenceDisposition.REJECTED_CITED_SNAPSHOT:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.COMPILER_INPUT_PREPARATION,
+                        f"prepared_input_relation.operation_occurrences[{row_index}]",
+                        "this input was filtered and has no independently checked neutral rejection receipt",
+                    )
+                else:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.COMPILER_INPUT_PREPARATION,
+                        f"prepared_input_relation.operation_occurrences[{row_index}]",
+                        "the operation preparation change is retained but unsupported by this relation",
+                    )
+            if tuple(accepted_operation_coordinates) != tuple(range(len(actual_ops))):
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                    "prepared_input_relation.prepared_operations",
+                    "accepted operation coordinates do not conserve the actual tuple in order and multiplicity",
+                )
+
+            if relation.temporal_events_before_preparation != tuple(
+                row.source_event for row in relation.temporal_event_occurrences
+            ) or relation.prepared_temporal_events != tuple(
+                row.prepared_event for row in relation.temporal_event_occurrences
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                    "prepared_input_relation.temporal_event_occurrences",
+                    "temporal event occurrence rows do not conserve their ordered before and after tuples",
+                )
+            expected_event_coordinates: list[int] = []
+            source_event_coordinates: list[tuple[int, int]] = []
+            for row_index, row in enumerate(relation.temporal_event_occurrences):
+                if row.prepared_occurrence_index != row_index:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                        f"prepared_input_relation.temporal_event_occurrences[{row_index}]",
+                        "temporal event occurrence coordinates are reordered or duplicated",
+                    )
+                expected_event_coordinates.append(row.prepared_occurrence_index)
+                if row.source_terminal_index is not None and row.source_occurrence_index is not None:
+                    source_event_coordinates.append(
+                        (row.source_terminal_index, row.source_occurrence_index)
+                    )
+                    if (
+                        row.source_terminal_index >= len(terminals)
+                        or row.source_occurrence_index
+                        >= len(terminals[row.source_terminal_index].temporal_events)
+                        or terminals[row.source_terminal_index].temporal_events[
+                            row.source_occurrence_index
+                        ]
+                        != row.source_event
+                    ):
+                        refuse(
+                            TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                            f"prepared_input_relation.temporal_event_occurrences[{row_index}].source",
+                            "temporal event row differs from its source process occurrence",
+                        )
+                if (
+                    row.disposition is not TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED
+                    or row.prepared_event != row.source_event
+                    or row.prepared_occurrence_index >= len(actual_events)
+                    or actual_events[row.prepared_occurrence_index]
+                    != row.prepared_event
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.COMPILER_INPUT_PREPARATION,
+                        f"prepared_input_relation.temporal_event_occurrences[{row_index}]",
+                        "the temporal event preparation row is changed, absent, or foreign",
+                    )
+            if tuple(expected_event_coordinates) != tuple(range(len(actual_events))):
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                    "prepared_input_relation.prepared_temporal_events",
+                    "temporal event coordinates do not conserve the actual tuple",
+                )
+            expected_source_event_coordinates = tuple(
+                (terminal_index, occurrence_index)
+                for terminal_index, terminal in enumerate(terminals)
+                for occurrence_index, _event in enumerate(terminal.temporal_events)
+            )
+            if tuple(source_event_coordinates) != expected_source_event_coordinates:
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                    "prepared_input_relation.source_temporal_events",
+                    "process event occurrences are missing, duplicated, or reordered in the direct input crosswalk",
+                )
+
+            if relation.migrations_before_preparation != tuple(
+                row.source_event for row in relation.migration_occurrences
+            ) or relation.prepared_migrations != tuple(
+                row.prepared_event for row in relation.migration_occurrences
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                    "prepared_input_relation.migration_occurrences",
+                    "migration occurrence rows do not conserve their ordered before and after tuples",
+                )
+            expected_migration_coordinates: list[int] = []
+            source_migration_coordinates: list[tuple[int, int]] = []
+            for row_index, row in enumerate(relation.migration_occurrences):
+                if row.prepared_occurrence_index != row_index:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                        f"prepared_input_relation.migration_occurrences[{row_index}]",
+                        "migration occurrence coordinates are reordered or duplicated",
+                    )
+                expected_migration_coordinates.append(row.prepared_occurrence_index)
+                if row.source_terminal_index is not None and row.source_occurrence_index is not None:
+                    source_migration_coordinates.append(
+                        (row.source_terminal_index, row.source_occurrence_index)
+                    )
+                    if (
+                        row.source_terminal_index >= len(terminals)
+                        or row.source_occurrence_index
+                        >= len(terminals[row.source_terminal_index].migration_events)
+                        or terminals[row.source_terminal_index].migration_events[
+                            row.source_occurrence_index
+                        ]
+                        != row.source_event
+                    ):
+                        refuse(
+                            TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                            f"prepared_input_relation.migration_occurrences[{row_index}].source",
+                            "migration event row differs from its source process occurrence",
+                        )
+                if (
+                    row.disposition is not TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED
+                    or row.prepared_event != row.source_event
+                    or row.prepared_occurrence_index >= len(actual_migrations)
+                    or actual_migrations[row.prepared_occurrence_index]
+                    != row.prepared_event
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.COMPILER_INPUT_PREPARATION,
+                        f"prepared_input_relation.migration_occurrences[{row_index}]",
+                        "the migration preparation row is changed, absent, or foreign",
+                    )
+            if tuple(expected_migration_coordinates) != tuple(range(len(actual_migrations))):
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                    "prepared_input_relation.prepared_migrations",
+                    "migration coordinates do not conserve the actual tuple",
+                )
+            expected_source_migration_coordinates = tuple(
+                (terminal_index, occurrence_index)
+                for terminal_index, terminal in enumerate(terminals)
+                for occurrence_index, _event in enumerate(terminal.migration_events)
+            )
+            if tuple(source_migration_coordinates) != expected_source_migration_coordinates:
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPILER_INPUT_MEMBERSHIP,
+                    "prepared_input_relation.source_migrations",
+                    "process migration occurrences are missing, duplicated, or reordered in the direct input crosswalk",
+                )
+            if relation.prepared_migrations:
+                refuse(
+                    TimelineParentCompositionRefusalCode.COMPOSITION_UNREPRESENTABLE,
+                    "prepared_input_relation.prepared_migrations",
+                    "the current ordinary interval grammar has no approved migration occurrence commitment; original migration rows remain retained",
+                )
+
+            if not findings:
+                from lawvm.core.timeline_occurrence import bind_timeline_input_occurrence
+
+                operation_refs = tuple(
+                    bind_timeline_input_occurrence(
+                        input_account_root=_input_account_root(actual_input_account),
+                        population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                        population=actual_ops,
+                        occurrence_coordinate=index,
+                        occurrence=operation,
+                    )
+                    for index, operation in enumerate(actual_ops)
+                )
+                event_refs = tuple(
+                    bind_timeline_input_occurrence(
+                        input_account_root=_input_account_root(actual_input_account),
+                        population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+                        population=actual_events,
+                        occurrence_coordinate=index,
+                        occurrence=event,
+                    )
+                    for index, event in enumerate(actual_events)
+                )
+                migration_refs = tuple(
+                    bind_timeline_input_occurrence(
+                        input_account_root=_input_account_root(actual_input_account),
+                        population_kind=TimelineInputPopulationKind.MIGRATION_EVENT,
+                        population=actual_migrations,
+                        occurrence_coordinate=index,
+                        occurrence=event,
+                    )
+                    for index, event in enumerate(actual_migrations)
+                )
+
+    checked_composition: TimelineCheckedHistoryComposition | None = (
+        actual_checked_history_composition
+    )
+    checked_expected: TimelineCheckedHistoryCompositionExpectedPopulation | None = (
+        actual_checked_history_expected_population
+    )
+    if checked_composition is None or checked_expected is None:
+        refuse(
+            TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+            "checked_history_composition",
+            "the actual parent receiver did not receive both the typed composition and its separate expected population",
+        )
+    else:
+        if checked_composition.parent_receiving_input is not receiving_input:
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                "checked_history_composition.parent_receiving_input",
+                "lower composition subject is missing or differs from the exact original parent input",
+            )
+        if checked_expected is not checked_composition.expected_population:
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                "checked_history_composition.expected_population",
+                "the independently retained parent composition population is not the exact population bound into the composition",
+            )
+        if (
+            checked_expected.affected_work_id != actual_base.statute_id
+            or checked_expected.compiler_input_account_root
+            != _input_account_root(actual_input_account)
+            or checked_expected.base_value_root != actual_input_account.base_root
+            or checked_expected.base_snapshot_root
+            != population.initial_state.snapshot_root
+            or checked_expected.base_revision != population.initial_revision
+            or checked_expected.final_snapshot_root
+            != receiving_input.finalization.before_state.snapshot_root
+            or checked_expected.final_revision
+            != receiving_input.finalization.before_revision
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                "checked_history_composition.expected_population",
+                "checked population compiler, base, initial, or pre-finalizer source-run final endpoint differs from the actual parent invocation",
+            )
+        checked_terminals = tuple(
+            terminal
+            for terminal in terminals
+            if terminal.source_formula_request_present
+        )
+        expected_waves = tuple(
+            terminal.expected_source_wave for terminal in checked_terminals
+        )
+        checked_waves = tuple(
+            terminal.checked_wave_evidence for terminal in checked_terminals
+        )
+        if (
+            any(wave is None for wave in expected_waves)
+            or any(wave is None for wave in checked_waves)
+            or tuple(wave for wave in expected_waves if wave is not None)
+            != checked_expected.waves
+            or tuple(wave for wave in checked_waves if wave is not None)
+            != checked_composition.waves
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                "checked_history_composition.waves",
+                "actual checked source terminals do not preserve the original selected checked-wave population",
+            )
+        else:
+            exact_expected_waves = tuple(
+                wave for wave in expected_waves if wave is not None
+            )
+            exact_waves = tuple(wave for wave in checked_waves if wave is not None)
+            checked_slot_indexes = tuple(
+                index
+                for index, terminal in enumerate(terminals)
+                if terminal.source_formula_request_present
+            )
+            selected_ids = frozenset(
+                terminal.source_work_id for terminal in checked_terminals
+            )
+            if checked_slot_indexes != tuple(sorted(checked_slot_indexes)):
+                refuse(
+                    TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                    "checked_history_composition.wave_order",
+                    "selected checked source waves are not in original plan order",
+                )
+            if relation is not None and all(
+                value is not None
+                for value in (
+                    actual_operations,
+                    actual_temporal_events,
+                    actual_migration_events,
+                )
+            ):
+                from bisect import bisect_right
+
+                from lawvm.core.operation_calculus import (
+                    project_operation_identity_population,
+                )
+                slot_indexes = {
+                    slot.source_work_id: slot.order_index for slot in slots
+                }
+                wave_dates = tuple(wave.effective_date for wave in exact_expected_waves)
+                if any(date is None for date in wave_dates):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                        "checked_history_composition.wave_dates",
+                        "an original checked source wave has no fixed effective date",
+                    )
+                else:
+                    typed_wave_dates = tuple(
+                        date for date in wave_dates if date is not None
+                    )
+
+                    def ordinary_interval_index(
+                        source_work_id: str | None,
+                        effective: str,
+                    ) -> int:
+                        if effective:
+                            return bisect_right(typed_wave_dates, effective)
+                        if source_work_id is None or source_work_id not in slot_indexes:
+                            raise ValueError(
+                                "ordinary event lacks both its original source slot and effective date"
+                            )
+                        source_slot = slot_indexes[source_work_id]
+                        return sum(index < source_slot for index in checked_slot_indexes)
+
+                    interval_operation_roots: list[list[str]] = [
+                        [] for _ in range(len(exact_waves) + 1)
+                    ]
+                    core_operations = tuple(
+                        build_legal_operation_without_scope_confidence(operation)
+                        for operation in actual_ops
+                    )
+                    identity_rows = project_operation_identity_population(
+                        core_operations
+                    ).rows
+                    if len(identity_rows) != len(actual_ops):
+                        refuse(
+                            TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                            "checked_history_composition.operation_occurrences",
+                            "the actual prepared operation tuple does not have one identity row per occurrence",
+                        )
+                    else:
+                        for coordinate, operation in enumerate(actual_ops):
+                            if operation.source is None:
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                                    f"prepared_operations[{coordinate}].source",
+                                    "ordinary compiler operation lost its exact original source subject",
+                                )
+                                continue
+                            source_id = operation.source.statute_id
+                            source_slot = slot_indexes.get(source_id)
+                            if source_slot is None or source_id in selected_ids:
+                                refuse(
+                                    TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                                    f"prepared_operations[{coordinate}].source",
+                                    "ordinary compiler operation is foreign or re-emits an original checked selected source",
+                                )
+                                continue
+                            interval_index = sum(
+                                index < source_slot for index in checked_slot_indexes
+                            )
+                            interval_operation_roots[interval_index].append(
+                                identity_rows[coordinate]
+                                .producer_identity.producer_occurrence_root
+                            )
+
+                    interval_event_roots: list[list[str]] = [
+                        [] for _ in range(len(exact_waves) + 1)
+                    ]
+                    for row in relation.temporal_event_occurrences:
+                        event = row.prepared_event
+                        source_id = (
+                            slots[row.source_terminal_index].source_work_id
+                            if row.source_terminal_index is not None
+                            else event.source.statute_id
+                            if event.source is not None
+                            else None
+                        )
+                        try:
+                            interval_index = ordinary_interval_index(
+                                source_id, event.effective
+                            )
+                        except ValueError as exc:
+                            refuse(
+                                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                                "prepared_temporal_events",
+                                str(exc),
+                            )
+                        else:
+                            interval_event_roots[interval_index].append(
+                                _temporal_event_occurrence_root(event)
+                            )
+
+                    interval_migration_roots: list[list[str]] = [
+                        [] for _ in range(len(exact_waves) + 1)
+                    ]
+
+                    expected_intervals: list[
+                        TimelineHistoryCompositionOrdinaryInterval
+                    ] = []
+                    for interval_index in range(len(exact_waves) + 1):
+                        before_wave = (
+                            exact_waves[interval_index - 1]
+                            if interval_index > 0
+                            else None
+                        )
+                        after_wave = (
+                            exact_waves[interval_index]
+                            if interval_index < len(exact_waves)
+                            else None
+                        )
+                        operation_occurrence_roots = tuple(
+                            interval_operation_roots[interval_index]
+                        )
+                        temporal_event_occurrence_roots = tuple(
+                            interval_event_roots[interval_index]
+                        )
+                        migration_event_occurrence_roots = tuple(
+                            interval_migration_roots[interval_index]
+                        )
+                        duplicate_occurrence_field = next(
+                            (
+                                field_name
+                                for field_name, roots in (
+                                    (
+                                        "operation_occurrence_roots",
+                                        operation_occurrence_roots,
+                                    ),
+                                    (
+                                        "temporal_event_occurrence_roots",
+                                        temporal_event_occurrence_roots,
+                                    ),
+                                    (
+                                        "migration_event_occurrence_roots",
+                                        migration_event_occurrence_roots,
+                                    ),
+                                )
+                                if len(roots) != len(set(roots))
+                            ),
+                            None,
+                        )
+                        if duplicate_occurrence_field is not None:
+                            refuse(
+                                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                                (
+                                    "checked_history_composition.ordinary_intervals"
+                                    f"[{interval_index}].{duplicate_occurrence_field}"
+                                ),
+                                (
+                                    "ordinary interval occurrence roots must preserve "
+                                    "unique occurrences before interval construction"
+                                ),
+                            )
+                            continue
+                        expected_intervals.append(
+                            TimelineHistoryCompositionOrdinaryInterval(
+                                before_source_subject_root=(
+                                    None
+                                    if before_wave is None
+                                    else before_wave.source_subject_root
+                                ),
+                                after_source_subject_root=(
+                                    None
+                                    if after_wave is None
+                                    else after_wave.source_subject_root
+                                ),
+                                before_state_root=(
+                                    population.initial_state.snapshot_root
+                                    if before_wave is None
+                                    else before_wave.process_post_state_root
+                                ),
+                                after_state_root=(
+                                    receiving_input.finalization.before_state.snapshot_root
+                                    if after_wave is None
+                                    else after_wave.process_pre_state_root
+                                ),
+                                before_revision=(
+                                    population.initial_revision
+                                    if before_wave is None
+                                    else before_wave.process_post_revision
+                                ),
+                                after_revision=(
+                                    receiving_input.finalization.before_revision
+                                    if after_wave is None
+                                    else after_wave.process_pre_revision
+                                ),
+                                operation_occurrence_roots=operation_occurrence_roots,
+                                temporal_event_occurrence_roots=(
+                                    temporal_event_occurrence_roots
+                                ),
+                                migration_event_occurrence_roots=(
+                                    migration_event_occurrence_roots
+                                ),
+                            )
+                        )
+                    if tuple(expected_intervals) != checked_composition.ordinary_intervals:
+                        refuse(
+                            TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                            "checked_history_composition.ordinary_intervals",
+                            "retained ordinary interval endpoints and occurrence roots do not reconstruct from this invocation's parent checkpoints and prepared tuples",
+                        )
+
+        composition_result = check_timeline_checked_history_composition(
+            checked_composition,
+            expected_population=checked_expected,
+        )
+        if type(composition_result) is not TimelineCheckedHistoryCompositionAgreement:
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                "checked_history_composition",
+                f"the independent Core checked-composition relation refused: {composition_result.code.value}:{composition_result.path}",
+            )
+
+    finalization = receiving_input.finalization
+    if (
+        finalization.before_state.to_ir_node() != previous_state.to_ir_node()
+        or finalization.before_revision != previous_revision
+    ):
+        refuse(
+            TimelineParentCompositionRefusalCode.FINALIZATION_INSTALLATION,
+            "finalization.before_state",
+            "actual finalizer input does not join the last parent process return",
+        )
+    if finalization.returned_state.to_ir_node() != finalization.before_state.to_ir_node():
+        refuse(
+            TimelineParentCompositionRefusalCode.FINALIZATION_BODY_LOSS,
+            "finalization.returned_state",
+            "actual finalizer changed the complete canonical parent body",
+        )
+    if (
+        finalization.installed_state.to_ir_node()
+        != finalization.returned_state.to_ir_node()
+        or finalization.raw_parent_return.to_ir_node()
+        != finalization.installed_state.to_ir_node()
+        or finalization.installed_revision != finalization.before_revision + 1
+        or finalization.returned_revision != finalization.installed_revision
+        or finalization.raw_parent_return_revision != finalization.installed_revision
+    ):
+        refuse(
+            TimelineParentCompositionRefusalCode.FINALIZATION_INSTALLATION,
+            "finalization.installed_state",
+            "finalizer result, actual installation, and raw parent return do not join",
+        )
+    if (
+        finalization.operations_before != finalization.operations_after
+        or finalization.temporal_events_before != finalization.temporal_events_after
+        or finalization.migration_events_before != finalization.migration_events_after
+        or finalization.write_receipts_before != finalization.write_receipts_after
+    ):
+        refuse(
+            TimelineParentCompositionRefusalCode.FINALIZATION_INSTALLATION,
+            "finalization.process_populations",
+            "finalizer changed an operation, event, migration, or write-receipt population",
+        )
+    if not findings:
+        return TimelineParentCompositionAgreement(
+            parent_receiving_input=receiving_input,
+            actual_input_account=actual_input_account,
+            operation_occurrence_refs=operation_refs,
+            temporal_event_occurrence_refs=event_refs,
+            migration_occurrence_refs=migration_refs,
+            checked_history_composition=checked_composition,
+            checked_history_expected_population=checked_expected,
+        )
+    return TimelineParentCompositionDisagreement(
+        code=findings[0].code,
+        path=findings[0].path,
+        detail=findings[0].detail,
+        findings=tuple(findings),
+        parent_receiving_input=receiving_input,
+    )
+
+
+TimelineCheckedHistoryCompositionCheckResult = (
+    TimelineCheckedHistoryCompositionAgreement
+    | TimelineCheckedHistoryCompositionDisagreement
+)
+
+
+def check_timeline_checked_history_composition(
+    composition: TimelineCheckedHistoryComposition,
+    *,
+    expected_population: TimelineCheckedHistoryCompositionExpectedPopulation | None = None,
+) -> TimelineCheckedHistoryCompositionCheckResult:
+    """Reconstruct the prestate sequence and whole-population joins.
+
+    This checker consumes intact per-wave accounts.  It never creates an
+    aggregate history account, selects a precedence order, or writes a
+    timeline.  Expected source members and process checkpoints are separate
+    immutable inputs captured before this candidate relation is assembled.
+    """
+
+    if type(composition) is not TimelineCheckedHistoryComposition:
+        raise TypeError("composition checker requires an exact composition carrier")
+
+    def disagreement(
+        code: TimelineCheckedHistoryCompositionDisagreementCode,
+        path: str,
+        detail: str,
+    ) -> TimelineCheckedHistoryCompositionDisagreement:
+        return TimelineCheckedHistoryCompositionDisagreement(
+            code=code,
+            path=path,
+            detail=detail[:400],
+            composition_root=composition.composition_root,
+            composition=composition,
+            supplied_expected_population=expected_population,
+        )
+
+    if expected_population is not None and type(
+        expected_population
+    ) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+        raise TypeError("composition receiver requires an exact retained expectation")
+    expected = (
+        composition.expected_population
+        if expected_population is None
+        else expected_population
+    )
+    if composition.expected_population != expected:
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+            "expected_population",
+            "returned composition differs from the separately retained source and interval expectation",
+        )
+    if len(composition.waves) != len(expected.waves):
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+            "waves",
+            "returned wave count differs from the independently retained source population",
+        )
+    # Establish exact retained account/source joins before date admission.  A
+    # mandatory wave consumer claim cannot be admitted when its owned
+    # disposition account is absent; this refusal does not supply a date or
+    # discard the independently retained source population.
+    for wave_index, (wave, source_expectation) in enumerate(
+        zip(composition.waves, expected.waves, strict=True)
+    ):
+        path = f"waves[{wave_index}]"
+        account = wave.account
+        core1 = check_timeline_complete_history_input_account(account)
+        if type(core1) is not TimelineCompleteHistoryInputAgreement:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.WAVE,
+                f"{path}.account",
+                "wave account does not independently satisfy CORE-1 closure",
+            )
+        source_roots = account.source_account_roots
+        if (
+            wave.source_subject_root != source_expectation.source_subject_root
+            or account.affecting_work_id != source_expectation.affecting_work_id
+            or account.affected_work_id != source_expectation.affected_work_id
+            or source_roots.checked_input_account_root
+            != source_expectation.checked_input_account_root
+            or source_roots.checked_closure_root
+            != source_expectation.checked_closure_root
+            or source_roots.checked_plan_account_root
+            != source_expectation.checked_plan_account_root
+            or source_roots.plan_value_root != source_expectation.plan_value_root
+        ):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.WAVE,
+                path,
+                "wave source/plan subject differs from its pre-outcome expectation",
+            )
+        if source_roots.checked_disposition_root is None:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.CONSUMER,
+                f"{path}.consumer_result_root",
+                "mandatory wave consumer claim lacks its retained checked disposition account",
+            )
+    effective_dates = tuple(wave.effective_date for wave in expected.waves)
+    if any(date is None for date in effective_dates):
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.WAVE,
+            "waves.effective_date",
+            "composition requires a known fixed date for every checked wave",
+        )
+    typed_effective_dates = tuple(
+        date for date in effective_dates if date is not None
+    )
+    if any(
+        earlier >= later
+        for earlier, later in zip(
+            typed_effective_dates, typed_effective_dates[1:], strict=False
+        )
+    ):
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+            "waves.effective_date",
+            "checked waves have equal or reversed execution dates",
+        )
+    if composition.ordinary_intervals != expected.ordinary_intervals:
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+            "ordinary_intervals",
+            "ordinary bridge population differs from the independently retained intervals",
+        )
+    all_terminal_count = 0
+    committed_count = 0
+    influence_count = 0
+    blocked_private_positive_seen = False
+    expected_wave_subjects = tuple(
+        wave.source_subject_root for wave in expected.waves
+    )
+    for wave_index, (wave, source_expectation) in enumerate(
+        zip(composition.waves, expected.waves, strict=True)
+    ):
+        path = f"waves[{wave_index}]"
+        account = wave.account
+        core1 = check_timeline_complete_history_input_account(account)
+        if type(core1) is not TimelineCompleteHistoryInputAgreement:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.WAVE,
+                f"{path}.account",
+                "wave account does not independently satisfy CORE-1 closure",
+            )
+        source_roots = account.source_account_roots
+        if (
+            wave.source_subject_root != source_expectation.source_subject_root
+            or account.affecting_work_id != source_expectation.affecting_work_id
+            or account.affected_work_id != source_expectation.affected_work_id
+            or source_roots.checked_input_account_root
+            != source_expectation.checked_input_account_root
+            or source_roots.checked_closure_root != source_expectation.checked_closure_root
+            or source_roots.checked_plan_account_root
+            != source_expectation.checked_plan_account_root
+            or source_roots.plan_value_root != source_expectation.plan_value_root
+        ):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.WAVE,
+                path,
+                "wave source/plan subject differs from its pre-outcome expectation",
+            )
+        checked_disposition_root = account.source_account_roots.checked_disposition_root
+        if wave.consumer_result_root != checked_disposition_root:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.CONSUMER,
+                f"{path}.consumer_result_root",
+                "consumer result differs from the checked source-account disposition",
+            )
+        terminals = (*account.member_terminals, *account.account_residual_terminals)
+        all_terminal_count += len(terminals)
+        committed_count += account.committed_version_terminal_count
+        influence_count += account.influence_count
+        if len(wave.members) != len(terminals):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
+                f"{path}.members",
+                "sequence evidence does not account for every member and residual terminal",
+            )
+        terminal_by_key: dict[tuple[str, str | None, str], TimelineHistoryInputTerminal] = {}
+        for terminal in terminals:
+            key = (
+                terminal.source_terminal_kind.value,
+                _terminal_input_owner_ref(terminal),
+                terminal.input_unit_ref,
+            )
+            if key in terminal_by_key:
+                return disagreement(
+                    TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
+                    f"{path}.account",
+                    "duplicate typed source unit within wave account",
+                )
+            terminal_by_key[key] = terminal
+        evidence_by_key: dict[tuple[str, str | None, str], TimelineHistoryCompositionMemberEvidence] = {}
+        for member in wave.members:
+            key = (
+                member.source_terminal_kind.value,
+                member.input_owner_ref,
+                member.input_unit_ref,
+            )
+            if key in evidence_by_key:
+                return disagreement(
+                    TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
+                    f"{path}.members",
+                    "duplicate sequence evidence for a source unit",
+                )
+            evidence_by_key[key] = member
+        if set(evidence_by_key) != set(terminal_by_key):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
+                f"{path}.members",
+                "sequence rows do not join the exact terminal population",
+            )
+        source_members_by_order: dict[int, str] = {}
+        unpositioned_source_refs: list[str] = []
+        member_unit_keys = frozenset(
+            _terminal_unit_key(terminal) for terminal in account.member_terminals
+        )
+        for key, terminal in terminal_by_key.items():
+            member = evidence_by_key[key]
+            if member.terminal_root != terminal.terminal_root:
+                return disagreement(
+                    TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
+                    f"{path}.members.{terminal.input_unit_ref}",
+                    "sequence row is bound to a different terminal root",
+                )
+            source_member_order = _terminal_source_member_order(terminal)
+            if _terminal_unit_key(terminal) in member_unit_keys:
+                if source_member_order is None:
+                    unpositioned_source_refs.append(terminal.input_unit_ref)
+                elif source_member_order in source_members_by_order:
+                    return disagreement(
+                        TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                        f"{path}.source_member_refs",
+                        "source member order is duplicated within the retained denominator",
+                    )
+                else:
+                    source_members_by_order[source_member_order] = terminal.input_unit_ref
+            expected_plan_ref: str | None = None
+            expected_outcome_root: str | None = None
+            if (
+                type(terminal) is TimelineCommittedVersionInput
+                or type(terminal) is TimelineBenignNoWriteInput
+            ):
+                expected_plan_ref = terminal.plan_member_ref
+                expected_outcome_root = terminal.checked_transition_outcome_root
+            elif type(terminal) is TimelineRequiredEffectUnresolvedInput:
+                expected_plan_ref = terminal.plan_member_ref
+                expected_outcome_root = terminal.checked_transition_outcome_root
+            expected_disposition = (
+                TimelineCompositionMemberDisposition.APPLIED
+                if type(terminal) is TimelineCommittedVersionInput
+                else TimelineCompositionMemberDisposition.BENIGN
+                if type(terminal) is TimelineBenignNoWriteInput
+                else TimelineCompositionMemberDisposition.NEGATIVE
+                if expected_plan_ref is not None and expected_outcome_root is not None
+                else TimelineCompositionMemberDisposition.NOT_ATTEMPTED
+            )
+            if (
+                member.source_member_order
+                != _terminal_source_member_order(terminal)
+                or member.plan_member_ref != expected_plan_ref
+                or member.checked_transition_outcome_root != expected_outcome_root
+                or member.disposition is not expected_disposition
+            ):
+                return disagreement(
+                    TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
+                    f"{path}.members.{terminal.input_unit_ref}",
+                    "sequence row species or intrinsic member reference differs from its terminal",
+                )
+            if expected_plan_ref is not None:
+                if (
+                    member.sequence_index is not None
+                    and (
+                        type(terminal) is TimelineCommittedVersionInput
+                        or type(terminal) is TimelineBenignNoWriteInput
+                    )
+                    and member.private_pre_attempt_revision != terminal.state_revision
+                ):
+                    return disagreement(
+                        TimelineCheckedHistoryCompositionDisagreementCode.REVISION,
+                        f"{path}.members.{terminal.input_unit_ref}.private_pre_attempt_revision",
+                        "private revision differs from the retained terminal revision",
+                    )
+                if (
+                    (
+                        type(terminal) is TimelineCommittedVersionInput
+                        or type(terminal) is TimelineBenignNoWriteInput
+                    )
+                    and terminal.transition_instant != source_expectation.effective_date
+                ):
+                    return disagreement(
+                        TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
+                        f"{path}.members.{terminal.input_unit_ref}.transition_instant",
+                        "terminal legal instant differs from the retained plan date",
+                    )
+                if (
+                    type(terminal) is TimelineRequiredEffectUnresolvedInput
+                    and type(terminal.activation) is KnownEffectiveInstant
+                    and terminal.activation.value != source_expectation.effective_date
+                ):
+                    return disagreement(
+                        TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
+                        f"{path}.members.{terminal.input_unit_ref}.transition_instant",
+                        "unresolved terminal legal instant differs from the retained plan date",
+                    )
+                if (
+                    type(terminal) is TimelineCommittedVersionInput
+                    and member.private_after_state_root
+                    != terminal.returned_afterstate_root
+                ):
+                    return disagreement(
+                        TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
+                        f"{path}.members.{terminal.input_unit_ref}.private_after_state_root",
+                        "applied private successor differs from the terminal returned afterstate",
+                    )
+        ordered_source_refs = tuple(
+            source_members_by_order[index]
+            for index in sorted(source_members_by_order)
+        )
+        if ordered_source_refs != source_expectation.source_member_refs:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                f"{path}.source_member_refs",
+                "account membership differs from the retained pre-outcome source denominator",
+            )
+        if tuple(sorted(unpositioned_source_refs)) != source_expectation.unpositioned_source_member_refs:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                f"{path}.unpositioned_source_member_refs",
+                "unpositioned source members differ from their pre-outcome denominator",
+            )
+        residual_refs = tuple(
+            terminal.input_unit_ref for terminal in account.account_residual_terminals
+        )
+        if set(residual_refs) != set(source_expectation.account_residual_refs):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                f"{path}.account_residual_refs",
+                "account-only residuals differ from their pre-outcome source denominator",
+            )
+        sequence_members = tuple(
+            member
+            for member in wave.members
+            if member.sequence_index is not None
+        )
+        sequence_members = tuple(
+            sorted(sequence_members, key=lambda member: member.sequence_index)
+        )
+        if tuple(member.plan_member_ref for member in sequence_members) != source_expectation.plan_member_refs:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                f"{path}.plan_member_refs",
+                "private sequence differs from the independently retained plan-member order",
+            )
+        if tuple(member.input_unit_ref for member in sequence_members) != source_expectation.plan_member_source_refs:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                f"{path}.plan_member_source_refs",
+                "private plan members do not join their independently retained source units",
+            )
+        expected_before = wave.process_pre_state_root
+        applied_before = 0
+        for sequence_index, member in enumerate(sequence_members):
+            row_path = f"{path}.sequence[{sequence_index}]"
+            if member.sequence_index != sequence_index:
+                return disagreement(
+                    TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
+                    row_path,
+                    "private sequence index is not contiguous",
+                )
+            if member.private_before_state_root != expected_before:
+                return disagreement(
+                    TimelineCheckedHistoryCompositionDisagreementCode.PRESTATE,
+                    row_path,
+                    "private predecessor root does not join the preceding whole-state root",
+                )
+            if member.private_pre_attempt_revision != wave.process_pre_revision + applied_before:
+                return disagreement(
+                    TimelineCheckedHistoryCompositionDisagreementCode.REVISION,
+                    row_path,
+                    "private revision does not equal process pre revision plus prior applied members",
+                )
+            if member.disposition is TimelineCompositionMemberDisposition.APPLIED:
+                if member.private_after_state_root == member.private_before_state_root:
+                    return disagreement(
+                        TimelineCheckedHistoryCompositionDisagreementCode.PRESTATE,
+                        row_path,
+                        "an applied private member must witness a changed whole state",
+                    )
+                expected_before = member.private_after_state_root
+                applied_before += 1
+            else:
+                if member.private_after_state_root != member.private_before_state_root:
+                    return disagreement(
+                        TimelineCheckedHistoryCompositionDisagreementCode.PRESTATE,
+                        row_path,
+                        "non-applied private member must preserve its whole-state root",
+                    )
+        process_changed = wave.process_post_state_root != wave.process_pre_state_root
+        if wave.consumer_disposition is TimelineCompositionConsumerDisposition.BLOCKED:
+            if process_changed or wave.process_post_revision != wave.process_pre_revision:
+                return disagreement(
+                    TimelineCheckedHistoryCompositionDisagreementCode.CONSUMER,
+                    f"{path}.process_post",
+                    "blocked consumer must retain private positives without installing process state",
+                )
+        elif wave.consumer_disposition is TimelineCompositionConsumerDisposition.INSTALLED_CHANGED:
+            if (
+                not process_changed
+                or wave.process_post_state_root != expected_before
+                or wave.process_post_revision != wave.process_pre_revision + 1
+            ):
+                return disagreement(
+                    TimelineCheckedHistoryCompositionDisagreementCode.CONSUMER,
+                    f"{path}.process_post",
+                    "changed consumer installation must equal the complete private fold at one process revision",
+                )
+        elif (
+            process_changed
+            or wave.process_post_revision != wave.process_pre_revision
+            or expected_before != wave.process_pre_state_root
+        ):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.CONSUMER,
+                f"{path}.process_post",
+                "unchanged consumer result must install no process state",
+            )
+        current_private_positives = tuple(
+            terminal
+            for key, terminal in terminal_by_key.items()
+            if type(terminal) is TimelineCommittedVersionInput
+            and evidence_by_key[key].disposition
+            is TimelineCompositionMemberDisposition.APPLIED
+        )
+        if blocked_private_positive_seen and current_private_positives:
+            later_terminal = current_private_positives[0]
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.DEPENDENCY,
+                f"{path}.members.{later_terminal.input_unit_ref}",
+                "later positive follows private positive history from a blocked wave whose process state was not installed, and no retained typed prestate sufficiency relation supports that sequence",
+            )
+        if (
+            wave.consumer_disposition is TimelineCompositionConsumerDisposition.BLOCKED
+            and current_private_positives
+        ):
+            blocked_private_positive_seen = True
+    if tuple(wave.source_subject_root for wave in composition.waves) != expected_wave_subjects:
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.WAVE,
+            "waves.source_subject_root",
+            "process wave order differs from the retained source/run order",
+        )
+    previous_source: str | None = None
+    previous_state = expected.base_snapshot_root
+    previous_revision = expected.base_revision
+    if expected.ordinary_intervals[0].before_state_root != previous_state:
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+            "ordinary_intervals[0].before_state_root",
+            "ordinary prefix does not begin at the retained initial snapshot",
+        )
+    if expected.ordinary_intervals[0].before_revision != previous_revision:
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+            "ordinary_intervals[0].before_revision",
+            "ordinary prefix does not begin at the retained initial revision",
+        )
+    for index, wave in enumerate(composition.waves):
+        interval = expected.ordinary_intervals[index]
+        if (
+            interval.before_source_subject_root != previous_source
+            or interval.after_source_subject_root != wave.source_subject_root
+            or interval.before_state_root != previous_state
+            or interval.after_state_root != wave.process_pre_state_root
+            or interval.before_revision != previous_revision
+            or interval.after_revision != wave.process_pre_revision
+        ):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+                f"ordinary_intervals[{index}]",
+                "ordinary interval endpoints do not join the actual process checkpoint",
+            )
+        previous_source = wave.source_subject_root
+        previous_state = wave.process_post_state_root
+        previous_revision = wave.process_post_revision
+    suffix = expected.ordinary_intervals[-1]
+    if (
+        suffix.before_source_subject_root != previous_source
+        or suffix.after_source_subject_root is not None
+        or suffix.before_state_root != previous_state
+        or suffix.after_state_root != expected.final_snapshot_root
+        or suffix.before_revision != previous_revision
+        or suffix.after_revision != expected.final_revision
+    ):
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+            f"ordinary_intervals[{len(expected.ordinary_intervals) - 1}]",
+            "ordinary suffix does not join the last actual process checkpoint",
+        )
+    if len(composition.ordinary_intervals) != len(expected.ordinary_intervals):
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+            "ordinary_intervals",
+            "ordinary interval count differs from the independently retained input population",
+        )
+    return TimelineCheckedHistoryCompositionAgreement(
+        composition_root=composition.composition_root,
+        checked_wave_count=len(composition.waves),
+        checked_terminal_count=all_terminal_count,
+        checked_committed_count=committed_count,
+        checked_influence_count=influence_count,
+    )
+
+
+def timeline_checked_history_composition_output_projection(
+    composition: TimelineCheckedHistoryComposition,
+    *,
+    expected_population: TimelineCheckedHistoryCompositionExpectedPopulation,
+) -> dict[str, JsonValue]:
+    """Capture the intact per-wave history and interval input before Core writes."""
+
+    if type(composition) is not TimelineCheckedHistoryComposition:
+        raise TypeError("composition output projection requires an exact composition")
+    if type(expected_population) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+        raise TypeError("composition output projection requires exact retained expectations")
+    if composition.expected_population != expected_population:
+        raise ValueError("composition does not join the separately retained expectation")
+    checked = check_timeline_checked_history_composition(
+        composition,
+        expected_population=expected_population,
+    )
+    if type(checked) is not TimelineCheckedHistoryCompositionAgreement:
+        raise ValueError(
+            "composition output projection requires an independently checked composition: "
+            f"{checked.path}: {checked.detail}"
+        )
+
+    wave_rows: list[JsonValue] = []
+    for wave in composition.waves:
+        account = wave.account
+        history_input = contribution_checked_transition_history_input_projection(
+            account,
+            _schema="timeline.checked_transition_history_input.frozen.v4",
+        )
+        zero_terminals = contribution_zero_output_terminals_from_account(account)
+        zero_receipts = contribution_zero_output_receipts_from_terminals(
+            zero_terminals
+        )
+        wave_rows.append(
+            {
+                "schema": "timeline.checked_history_composition_output_wave.v1",
+                "source_subject_root": wave.source_subject_root,
+                "execution_evidence_root": wave.execution_evidence_root,
+                "sequence_evidence_root": wave.sequence_evidence_root,
+                "process_pre_state_root": wave.process_pre_state_root,
+                "process_pre_revision": wave.process_pre_revision,
+                "process_post_state_root": wave.process_post_state_root,
+                "process_post_revision": wave.process_post_revision,
+                "consumer_disposition": wave.consumer_disposition.value,
+                "consumer_result_root": wave.consumer_result_root,
+                "history_input_account_root": account.history_input_account_root,
+                "history_input": history_input,
+                "zero_output_receipts": contribution_zero_output_receipts_projection(
+                    zero_receipts
+                ),
+                "members": [
+                    {
+                        "source_terminal_kind": member.source_terminal_kind.value,
+                        "input_unit_ref": member.input_unit_ref,
+                        "input_owner_ref": member.input_owner_ref,
+                        "source_member_order": member.source_member_order,
+                        "terminal_root": member.terminal_root,
+                        "plan_member_ref": member.plan_member_ref,
+                        "checked_transition_outcome_root": (
+                            member.checked_transition_outcome_root
+                        ),
+                        "disposition": member.disposition.value,
+                        "sequence_index": member.sequence_index,
+                        "private_before_state_root": member.private_before_state_root,
+                        "private_after_state_root": member.private_after_state_root,
+                        "private_pre_attempt_revision": (
+                            member.private_pre_attempt_revision
+                        ),
+                        "evidence_root": member.evidence_root,
+                    }
+                    for member in wave.members
+                ],
+            }
+        )
+    interval_rows: list[JsonValue] = []
+    for interval in composition.ordinary_intervals:
+        interval_rows.append(
+            {
+                "schema": "timeline.checked_history_composition_output_interval.v1",
+                "before_source_subject_root": interval.before_source_subject_root,
+                "after_source_subject_root": interval.after_source_subject_root,
+                "before_state_root": interval.before_state_root,
+                "after_state_root": interval.after_state_root,
+                "before_revision": interval.before_revision,
+                "after_revision": interval.after_revision,
+                "operation_occurrence_roots": list(
+                    interval.operation_occurrence_roots
+                ),
+                "temporal_event_occurrence_roots": list(
+                    interval.temporal_event_occurrence_roots
+                ),
+                "migration_event_occurrence_roots": list(
+                    interval.migration_event_occurrence_roots
+                ),
+                "interval_root": interval.interval_root,
+            }
+        )
+    return {
+        "schema": "timeline.checked_history_composition_output.v1",
+        "composition_root": composition.composition_root,
+        "expected_population_root": expected_population.expected_population_root,
+        "affected_work_id": expected_population.affected_work_id,
+                "source_run_root": expected_population.source_run_root,
+                "compiler_input_account_root": expected_population.compiler_input_account_root,
+        "selected_source_subject_root": expected_population.selected_source_subject_root,
+        "base_value_root": expected_population.base_value_root,
+        "base_snapshot_root": expected_population.base_snapshot_root,
+        "base_revision": expected_population.base_revision,
+        "final_snapshot_root": expected_population.final_snapshot_root,
+        "final_revision": expected_population.final_revision,
+        "waves": wave_rows,
+        "ordinary_intervals": interval_rows,
+    }
 
 
 # --- CORE-1: closed-account checker ----------------------------------------

@@ -26,8 +26,17 @@ from lawvm.finland.effect_terminal_account import (
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.identity_ledger import IdentityLedger
+from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
+)
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    build_legal_operation_without_scope_confidence,
+)
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.ir import LegalOperation
 from lawvm.core.ir import ProvisionTimeline
@@ -61,6 +70,16 @@ from lawvm.core.timeline_results import (
     MaterializationLineagePlan,
     TimelineAbsenceAdmissionContext,
     TimelineCheckedTransitionHistoryInputAccount,
+    TimelineCheckedHistoryComposition,
+    TimelineCheckedHistoryCompositionExpectedPopulation,
+    TimelineCheckedHistoryCompositionRunInput,
+    TimelineHistoryCompositionOrdinaryInterval,
+    TimelineParentCompositionReceivingInput,
+    TimelineParentCompilerInputRelation,
+    TimelineParentInputOccurrenceDisposition,
+    TimelineParentOperationInputOccurrence,
+    TimelineParentTemporalEventInputOccurrence,
+    TimelineParentMigrationInputOccurrence,
     TimelineIssue,
     TimelineRequiredEffectInfluenceAccount,
     Timelines,
@@ -121,6 +140,13 @@ if TYPE_CHECKING:
         FoldTimelineAuthorityResidual,
     )
     from lawvm.finland.statute import ReplayState, StatuteContext
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentCompositionReceivingCandidate,
+        FinlandParentSourcePopulation,
+    )
+    from lawvm.finland.checked_transition_history_ingress_check import (
+        FinlandParentCompositionReceivingCheckResult,
+    )
 
 _FI_LABEL_NORMALIZER_NAME = "fi_label_norm_v1"
 _FI_SLOT_IDENTITY_NORMALIZER_NAME = "fi_slot_identity_norm_v1"
@@ -2919,6 +2945,378 @@ def _project_fi_migration_events_to_ir_storage(
     return tuple(projected)
 
 
+def _build_parent_compiler_input_relation(
+    *,
+    candidate: "FinlandParentCompositionReceivingCandidate",
+    source_operations: tuple[LegalOperation, ...],
+    operations_before_preparation: tuple[LegalOperation, ...],
+    prepared_operations: tuple[LegalOperation, ...],
+    temporal_events_before_preparation: tuple[TemporalEvent, ...],
+    prepared_temporal_events: tuple[TemporalEvent, ...],
+    migrations_before_preparation: tuple[MigrationEvent, ...],
+    prepared_migrations: tuple[MigrationEvent, ...],
+    base_state: ImmutableIRStateSnapshot,
+    base_enacted_date: str,
+) -> TimelineParentCompilerInputRelation:
+    """Retain exact compiler populations and only proved identity rows.
+
+    The current positive relation is deliberately finite: it admits an
+    operation, event, or migration row only when the complete ordered tuple is
+    unchanged across preparation.  If a preparation owner filters,
+    coalesces, or changes an occurrence, the relation still retains both full
+    tuples but leaves that crosswalk unqualified for the independent FI/Core
+    checkers to refuse.
+    """
+    process_operation_rows = tuple(
+        (terminal_index, occurrence_index, operation)
+        for terminal_index, terminal in enumerate(candidate.source_terminals)
+        for occurrence_index, operation in enumerate(terminal.operations)
+    )
+    operation_rows: tuple[TimelineParentOperationInputOccurrence, ...] = ()
+    if (
+        source_operations == tuple(row[2] for row in process_operation_rows)
+        and operations_before_preparation == source_operations
+        and prepared_operations == source_operations
+    ):
+        operation_rows = tuple(
+            TimelineParentOperationInputOccurrence(
+                source_terminal_index=terminal_index,
+                source_occurrence_index=occurrence_index,
+                prepared_occurrence_index=prepared_index,
+                source_operation=operation,
+                prepared_operation=operation,
+                disposition=TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED,
+                rule_id="",
+            )
+            for prepared_index, (terminal_index, occurrence_index, operation)
+            in enumerate(process_operation_rows)
+        )
+
+    def identity_event_rows(
+        *,
+        before: tuple[TemporalEvent, ...],
+        prepared: tuple[TemporalEvent, ...],
+        process_events: tuple[tuple[int, int, TemporalEvent], ...],
+    ) -> tuple[TimelineParentTemporalEventInputOccurrence, ...]:
+        source_events = tuple(
+            event
+            for _terminal_index, _occurrence_index, event in process_events
+        )
+        if source_events != before or before != prepared:
+            return ()
+        return tuple(
+            TimelineParentTemporalEventInputOccurrence(
+                source_terminal_index=terminal_index,
+                source_occurrence_index=occurrence_index,
+                prepared_occurrence_index=index,
+                source_event=event,
+                prepared_event=prepared[index],
+                disposition=TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED,
+            )
+            for index, (event, (terminal_index, occurrence_index, _source_event))
+            in enumerate(zip(before, process_events, strict=True))
+        )
+
+    def identity_migration_rows(
+        *,
+        before: tuple[MigrationEvent, ...],
+        prepared: tuple[MigrationEvent, ...],
+        process_events: tuple[tuple[int, int, MigrationEvent], ...],
+    ) -> tuple[TimelineParentMigrationInputOccurrence, ...]:
+        source_events = tuple(
+            event
+            for _terminal_index, _occurrence_index, event in process_events
+        )
+        if source_events != before or before != prepared:
+            return ()
+        return tuple(
+            TimelineParentMigrationInputOccurrence(
+                source_terminal_index=terminal_index,
+                source_occurrence_index=occurrence_index,
+                prepared_occurrence_index=index,
+                source_event=event,
+                prepared_event=prepared[index],
+                disposition=TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED,
+            )
+            for index, (event, (terminal_index, occurrence_index, _source_event))
+            in enumerate(zip(before, process_events, strict=True))
+        )
+
+    process_temporal_events = tuple(
+        (terminal_index, occurrence_index, event)
+        for terminal_index, terminal in enumerate(candidate.source_terminals)
+        for occurrence_index, event in enumerate(terminal.temporal_events)
+    )
+    process_migration_events = tuple(
+        (terminal_index, occurrence_index, event)
+        for terminal_index, terminal in enumerate(candidate.source_terminals)
+        for occurrence_index, event in enumerate(terminal.migration_events)
+    )
+    return TimelineParentCompilerInputRelation(
+        source_operations=source_operations,
+        operations_before_preparation=operations_before_preparation,
+        prepared_operations=prepared_operations,
+        operation_occurrences=operation_rows,
+        temporal_events_before_preparation=temporal_events_before_preparation,
+        prepared_temporal_events=prepared_temporal_events,
+        temporal_event_occurrences=identity_event_rows(
+            before=temporal_events_before_preparation,
+            prepared=prepared_temporal_events,
+            process_events=process_temporal_events,
+        ),
+        migrations_before_preparation=migrations_before_preparation,
+        prepared_migrations=prepared_migrations,
+        migration_occurrences=identity_migration_rows(
+            before=migrations_before_preparation,
+            prepared=prepared_migrations,
+            process_events=process_migration_events,
+        ),
+        base_state=base_state,
+        base_date="",
+        base_enacted_date=base_enacted_date,
+        authority_context=DEFAULT_ENACTED_CONTEXT,
+        authorizations=(),
+        label_normalization_policy_id=None,
+    )
+
+
+class _ParentOrdinaryOccurrenceRefusal(ValueError):
+    """Typed internal refusal before an invalid interval is constructed."""
+
+    __slots__ = ("path",)
+
+    def __init__(self, *, interval_index: int, field_name: str) -> None:
+        self.path = (
+            "prepared_input_relation.ordinary_intervals"
+            f"[{interval_index}].{field_name}"
+        )
+        super().__init__(
+            "ordinary interval occurrence roots must preserve unique occurrences "
+            "before interval construction"
+        )
+
+
+def _build_parent_checked_history_composition(
+    *,
+    parent_input: TimelineParentCompositionReceivingInput,
+    base: IRStatute,
+    operations: tuple[LegalOperation, ...],
+    temporal_events: tuple[TemporalEvent, ...],
+    migrations: tuple[MigrationEvent, ...],
+    base_enacted_date: str,
+) -> tuple[
+    TimelineCheckedHistoryComposition,
+    TimelineCheckedHistoryCompositionExpectedPopulation,
+]:
+    """Join the actual checked waves to prepared ordinary compiler occurrences."""
+
+    from bisect import bisect_right
+
+    from lawvm.core.operation_calculus import project_operation_identity_population
+    from lawvm.core.timeline import _build_timeline_compilation_input_account
+    from lawvm.core.timeline_occurrence import (
+        timeline_temporal_event_occurrence_root,
+    )
+
+    relation = parent_input.prepared_input_relation
+    if relation is None:
+        raise ValueError("parent checked composition requires prepared-input custody")
+    slots = parent_input.expected_population.source_slots
+    slot_indexes = {
+        slot.source_work_id: slot.order_index
+        for slot in slots
+    }
+    if len(slot_indexes) != len(slots):
+        raise ValueError("parent checked composition source slots are not unique")
+    checked_terminals = tuple(
+        terminal
+        for terminal in parent_input.source_terminals
+        if terminal.source_formula_request_present
+    )
+    if len(checked_terminals) < 2:
+        raise ValueError("parent checked composition requires at least two original checked waves")
+    expected_waves = tuple(
+        terminal.expected_source_wave for terminal in checked_terminals
+    )
+    waves = tuple(terminal.checked_wave_evidence for terminal in checked_terminals)
+    if any(wave is None for wave in expected_waves) or any(
+        wave is None for wave in waves
+    ):
+        raise ValueError("parent checked composition has an incomplete original checked wave")
+    exact_expected_waves = tuple(
+        wave for wave in expected_waves if wave is not None
+    )
+    exact_waves = tuple(wave for wave in waves if wave is not None)
+    checked_slot_indexes = tuple(
+        slot_indexes[terminal.source_work_id] for terminal in checked_terminals
+    )
+    if checked_slot_indexes != tuple(sorted(checked_slot_indexes)):
+        raise ValueError("parent checked waves do not preserve frozen source order")
+    if any(wave.effective_date is None for wave in exact_expected_waves):
+        raise ValueError("parent checked composition requires retained fixed wave dates")
+    wave_dates = tuple(
+        wave.effective_date for wave in exact_expected_waves if wave.effective_date is not None
+    )
+
+    compiler_account = _build_timeline_compilation_input_account(
+        base,
+        operations,
+        base_date=relation.base_date,
+        base_enacted_date=base_enacted_date,
+        label_norm=fi_label_norm,
+        label_normalization_policy_id=relation.label_normalization_policy_id,
+        temporal_events=temporal_events,
+        authority_context=relation.authority_context,
+        authorizations=relation.authorizations,
+        migration_events=migrations,
+    )
+
+    interval_operation_roots: list[list[str]] = [
+        [] for _ in range(len(exact_waves) + 1)
+    ]
+    core_operations = tuple(
+        build_legal_operation_without_scope_confidence(operation)
+        for operation in operations
+    )
+    operation_identity_rows = project_operation_identity_population(
+        core_operations
+    ).rows
+    if len(operation_identity_rows) != len(operations):
+        raise ValueError("parent checked composition operation identity rows are incomplete")
+    selected_source_ids = frozenset(
+        terminal.source_work_id for terminal in checked_terminals
+    )
+    for coordinate, operation in enumerate(operations):
+        if operation.source is None:
+            raise ValueError("parent checked composition operation lost its source subject")
+        source_id = operation.source.statute_id
+        slot_index = slot_indexes.get(source_id)
+        if slot_index is None:
+            raise ValueError(
+                f"parent checked composition operation has foreign source subject {source_id!r}"
+            )
+        if source_id in selected_source_ids:
+            raise ValueError(
+                "checked selected source operation was re-emitted as an ordinary compiler operation"
+            )
+        interval_index = sum(index < slot_index for index in checked_slot_indexes)
+        interval_operation_roots[interval_index].append(
+            operation_identity_rows[coordinate].producer_identity.producer_occurrence_root
+        )
+
+    def interval_for_event(source_id: str | None, effective: str) -> int:
+        if effective:
+            return bisect_right(wave_dates, effective)
+        if source_id is None or source_id not in slot_indexes:
+            raise ValueError("parent checked composition event lacks a source/date join")
+        slot_index = slot_indexes[source_id]
+        return sum(index < slot_index for index in checked_slot_indexes)
+
+    interval_event_roots: list[list[str]] = [
+        [] for _ in range(len(exact_waves) + 1)
+    ]
+    for row in relation.temporal_event_occurrences:
+        event = row.prepared_event
+        source_id = (
+            slots[row.source_terminal_index].source_work_id
+            if row.source_terminal_index is not None
+            else event.source.statute_id
+            if event.source is not None
+            else None
+        )
+        interval_event_roots[interval_for_event(source_id, event.effective)].append(
+            timeline_temporal_event_occurrence_root(event)
+        )
+
+    interval_migration_roots: list[list[str]] = [
+        [] for _ in range(len(exact_waves) + 1)
+    ]
+
+    initial = parent_input.expected_population.initial_state
+    finalization = parent_input.finalization
+    intervals: list[TimelineHistoryCompositionOrdinaryInterval] = []
+    for index in range(len(exact_waves) + 1):
+        before_wave = exact_waves[index - 1] if index > 0 else None
+        after_wave = exact_waves[index] if index < len(exact_waves) else None
+        operation_occurrence_roots = tuple(interval_operation_roots[index])
+        temporal_event_occurrence_roots = tuple(interval_event_roots[index])
+        migration_event_occurrence_roots = tuple(interval_migration_roots[index])
+        for field_name, roots in (
+            ("operation_occurrence_roots", operation_occurrence_roots),
+            ("temporal_event_occurrence_roots", temporal_event_occurrence_roots),
+            ("migration_event_occurrence_roots", migration_event_occurrence_roots),
+        ):
+            if len(roots) != len(set(roots)):
+                raise _ParentOrdinaryOccurrenceRefusal(
+                    interval_index=index,
+                    field_name=field_name,
+                )
+        intervals.append(
+            TimelineHistoryCompositionOrdinaryInterval(
+                before_source_subject_root=(
+                    None if before_wave is None else before_wave.source_subject_root
+                ),
+                after_source_subject_root=(
+                    None if after_wave is None else after_wave.source_subject_root
+                ),
+                before_state_root=(
+                    initial.snapshot_root
+                    if before_wave is None
+                    else before_wave.process_post_state_root
+                ),
+                after_state_root=(
+                    finalization.before_state.snapshot_root
+                    if after_wave is None
+                    else after_wave.process_pre_state_root
+                ),
+                before_revision=(
+                    parent_input.expected_population.initial_revision
+                    if before_wave is None
+                    else before_wave.process_post_revision
+                ),
+                after_revision=(
+                    finalization.before_revision
+                    if after_wave is None
+                    else after_wave.process_pre_revision
+                ),
+                operation_occurrence_roots=operation_occurrence_roots,
+                temporal_event_occurrence_roots=temporal_event_occurrence_roots,
+                migration_event_occurrence_roots=migration_event_occurrence_roots,
+            )
+        )
+
+    run_input = TimelineCheckedHistoryCompositionRunInput(
+        selected_source_work_ids=tuple(
+            terminal.source_work_id for terminal in checked_terminals
+        ),
+        expected_waves=exact_expected_waves,
+        waves=exact_waves,
+        initial_state_root=initial.snapshot_root,
+        initial_revision=parent_input.expected_population.initial_revision,
+        final_state_root=finalization.before_state.snapshot_root,
+        final_revision=finalization.before_revision,
+    )
+    expected_population = TimelineCheckedHistoryCompositionExpectedPopulation(
+        affected_work_id=parent_input.expected_population.parent_id,
+        source_run_root=run_input.source_run_root,
+        compiler_input_account_root=compiler_account.account_root,
+        base_value_root=compiler_account.base_root,
+        base_snapshot_root=initial.snapshot_root,
+        base_revision=parent_input.expected_population.initial_revision,
+        final_snapshot_root=finalization.before_state.snapshot_root,
+        final_revision=finalization.before_revision,
+        waves=exact_expected_waves,
+        ordinary_intervals=tuple(intervals),
+    )
+    composition = TimelineCheckedHistoryComposition(
+        expected_population=expected_population,
+        waves=exact_waves,
+        ordinary_intervals=tuple(intervals),
+        parent_receiving_input=parent_input,
+    )
+    return composition, expected_population
+
+
 def _rekey_timelines_with_migration_events(
     timelines: dict["LegalAddress", ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
@@ -3499,6 +3897,17 @@ def build_replay_products(
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None,
+    parent_composition_receiving_input: (
+        TimelineParentCompositionReceivingInput | None
+    ) = None,
+    finland_parent_expected_population: "FinlandParentSourcePopulation | None" = None,
+    finland_parent_candidate: "FinlandParentCompositionReceivingCandidate | None" = None,
+    parent_receiving_check_result_out: list[
+        "FinlandParentCompositionReceivingCheckResult"
+    ] | None = None,
+    parent_receiving_input_out: list[
+        TimelineParentCompositionReceivingInput
+    ] | None = None,
 ) -> ReplayProducts:
     """Build typed PIT materialization artifacts from a replay fold state.
 
@@ -3512,6 +3921,39 @@ def build_replay_products(
     replay-owned structural ops until the producer path is fully migrated.
     """
     direct_temporal_events = tuple(temporal_events)
+    parent_custody_requested = any(
+        value is not None
+        for value in (
+            parent_composition_receiving_input,
+            finland_parent_expected_population,
+            finland_parent_candidate,
+        )
+    )
+    if parent_composition_receiving_input is not None and type(
+        parent_composition_receiving_input
+    ) is not TimelineParentCompositionReceivingInput:
+        raise TypeError(
+            "parent_composition_receiving_input must be exact neutral custody"
+        )
+    if (
+        parent_custody_requested
+        and build_full_products is not True
+    ):
+        raise ValueError(
+            "FI_PARENT_RECEIVING_CUSTODY_REQUIRES_FULL_PRODUCTS: "
+            "parent receiving custody cannot produce reduced replay products"
+        )
+    if parent_custody_requested and (
+        fold_backfill_preview_raw_timelines is not None
+        or fold_backfill_preview_cache is not None
+    ):
+        raise ValueError(
+            "parent receiving custody cannot be bypassed by a fold-backfill preview"
+        )
+    parent_checked_history_composition: TimelineCheckedHistoryComposition | None = None
+    parent_checked_history_expected_population: (
+        TimelineCheckedHistoryCompositionExpectedPopulation | None
+    ) = None
     resolved_temporal_events = _merge_temporal_events(
         direct_temporal_events,
         _lower_lifecycle_events_without_direct_temporal_duplicates(
@@ -3670,17 +4112,149 @@ def build_replay_products(
         statute_id=statute_id,
         cache=fold_backfill_preview_cache,
     )
+    if parent_custody_requested:
+        from lawvm.finland.checked_transition_history_ingress_check import (
+            FinlandParentCompositionReceivingAgreement,
+            adapt_finland_parent_receiving_to_core_input,
+            check_finland_parent_composition_receiving,
+            check_finland_parent_neutral_original_copy,
+        )
+        from lawvm.finland.checked_transition_history_ingress import (
+            FinlandParentCompositionReceivingCandidate,
+            FinlandParentCompositionReceivingDisagreement,
+            FinlandParentReceivingFinding,
+            FinlandParentReceivingFindingCode,
+            FinlandParentSourcePopulation,
+        )
+
+        if type(finland_parent_expected_population) is not FinlandParentSourcePopulation:
+            raise TypeError("parent compiler refinement requires the original FI selected population")
+        if type(finland_parent_candidate) is not FinlandParentCompositionReceivingCandidate:
+            raise TypeError("parent compiler refinement requires the actual FI process candidate")
+        if parent_composition_receiving_input is not None:
+            raise ValueError("parent compiler refinement must construct neutral custody from the original FI candidate")
+        if (
+            type(parent_receiving_check_result_out) is not list
+            or parent_receiving_check_result_out
+            or type(parent_receiving_input_out) is not list
+            or parent_receiving_input_out
+        ):
+            raise ValueError("parent compiler refinement requires empty run-local result sinks")
+        process_operations = tuple(
+            operation for terminal in finland_parent_candidate.source_terminals for operation in terminal.operations
+        )
+        prepared_input_relation = _build_parent_compiler_input_relation(
+            candidate=finland_parent_candidate,
+            source_operations=process_operations,
+            operations_before_preparation=tuple(original_lo_ops),
+            prepared_operations=tuple(lo_ops),
+            temporal_events_before_preparation=direct_temporal_events,
+            prepared_temporal_events=resolved_temporal_events,
+            migrations_before_preparation=tuple(migration_events),
+            prepared_migrations=storage_migration_events,
+            base_state=ImmutableIRStateSnapshot(exclusively_owned_root=base_ir.body),
+            base_enacted_date=_base_enacted_date,
+        )
+        parent_receiving_check_result = check_finland_parent_composition_receiving(
+            expected_population=finland_parent_expected_population,
+            candidate=finland_parent_candidate,
+            prepared_input_relation=prepared_input_relation,
+        )
+        parent_neutral_projection = adapt_finland_parent_receiving_to_core_input(
+            parent_receiving_check_result
+        )
+        parent_composition_receiving_input = parent_neutral_projection.receiving_input
+        neutral_copy_findings = check_finland_parent_neutral_original_copy(
+            expected_population=finland_parent_expected_population,
+            candidate=finland_parent_candidate,
+            receiver_result=parent_receiving_check_result,
+            prepared_input_relation=prepared_input_relation,
+            proposed_input=parent_composition_receiving_input,
+            emission_bindings=parent_neutral_projection.emission_bindings,
+        )
+        if neutral_copy_findings:
+            if type(parent_receiving_check_result) is FinlandParentCompositionReceivingAgreement:
+                parent_receiving_check_result = FinlandParentCompositionReceivingDisagreement(
+                    expected_population=finland_parent_expected_population,
+                    candidate=finland_parent_candidate,
+                    findings=neutral_copy_findings,
+                    prepared_input_relation=prepared_input_relation,
+                )
+            else:
+                if type(parent_receiving_check_result) is not FinlandParentCompositionReceivingDisagreement:
+                    raise TypeError("parent copy refusal requires an exact FI disagreement")
+                parent_receiving_check_result = dc_replace(
+                    parent_receiving_check_result,
+                    findings=(
+                        *parent_receiving_check_result.findings,
+                        *neutral_copy_findings,
+                    ),
+                )
+        parent_receiving_check_result_out.append(parent_receiving_check_result)
+        parent_receiving_input_out.append(parent_composition_receiving_input)
+
+        if type(parent_receiving_check_result) is FinlandParentCompositionReceivingDisagreement:
+            from lawvm.finland.replay_entrypoint import (
+                FinlandParentCompositionReceivingOutcomeRefusal,
+            )
+
+            raise FinlandParentCompositionReceivingOutcomeRefusal(
+                finland_disagreement=parent_receiving_check_result,
+                parent_receiving_input=parent_composition_receiving_input,
+            )
+        try:
+            (
+                parent_checked_history_composition,
+                parent_checked_history_expected_population,
+            ) = _build_parent_checked_history_composition(
+                parent_input=parent_composition_receiving_input,
+                base=base_ir,
+                operations=tuple(lo_ops),
+                temporal_events=resolved_temporal_events,
+                migrations=storage_migration_events,
+                base_enacted_date=_base_enacted_date,
+            )
+        except _ParentOrdinaryOccurrenceRefusal as refused:
+            if type(parent_receiving_check_result) is not FinlandParentCompositionReceivingAgreement:
+                raise TypeError(
+                    "ordinary occurrence refusal requires the exact original FI agreement"
+                ) from refused
+            if (
+                not parent_receiving_check_result_out
+                or parent_receiving_check_result_out[-1]
+                is not parent_receiving_check_result
+            ):
+                raise RuntimeError(
+                    "ordinary occurrence refusal lost the original FI result sink"
+                ) from refused
+            finland_disagreement = FinlandParentCompositionReceivingDisagreement(
+                expected_population=finland_parent_expected_population,
+                candidate=finland_parent_candidate,
+                findings=(
+                    FinlandParentReceivingFinding(
+                        code=FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
+                        path=refused.path,
+                        detail=str(refused),
+                    ),
+                ),
+                prepared_input_relation=prepared_input_relation,
+            )
+            parent_receiving_check_result_out[-1] = finland_disagreement
+            from lawvm.finland.replay_entrypoint import (
+                FinlandParentCompositionReceivingOutcomeRefusal,
+            )
+
+            raise FinlandParentCompositionReceivingOutcomeRefusal(
+                finland_disagreement=finland_disagreement,
+                parent_receiving_input=parent_composition_receiving_input,
+            ) from refused
     from lawvm.finland.replay_fold_timeline_audit import (
         audit_fold_timeline_authority,
     )
 
-    if (
-        checked_transition_history_input is not None
-        and fold_backfill_preview_raw_timelines is not None
-    ):
+    if checked_transition_history_input is not None and fold_backfill_preview_raw_timelines is not None:
         raise ValueError(
-            "cannot reuse fold-backfill preview timelines with an explicit "
-            "checked transition history input"
+            "cannot reuse fold-backfill preview timelines with an explicit checked transition history input"
         )
     preview_raw_timelines = fold_backfill_preview_raw_timelines
     preview_timeline_issues: tuple[TimelineIssue, ...] = ()
@@ -3730,6 +4304,11 @@ def build_replay_products(
             temporal_events=resolved_temporal_events,
             migration_events=storage_migration_events,
             checked_transition_history_input=checked_transition_history_input,
+            parent_composition_receiving_input=parent_composition_receiving_input,
+            checked_history_composition=parent_checked_history_composition,
+            checked_history_composition_expected_population=(
+                parent_checked_history_expected_population
+            ),
         )
         preview_raw_timelines = compiled_absence.timelines
         preview_timeline_issues = compiled_absence.issues
@@ -3784,6 +4363,11 @@ def build_replay_products(
             temporal_events=resolved_temporal_events,
             migration_events=storage_migration_events,
             checked_transition_history_input=checked_transition_history_input,
+            parent_composition_receiving_input=parent_composition_receiving_input,
+            checked_history_composition=parent_checked_history_composition,
+            checked_history_composition_expected_population=(
+                parent_checked_history_expected_population
+            ),
         )
     if compiled_absence.absence_admission_context is None:
         raise RuntimeError("FI timeline compile did not emit absence admission context")

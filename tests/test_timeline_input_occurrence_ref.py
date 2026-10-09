@@ -4976,7 +4976,10 @@ class TestDeclaredProducerPopulation:
             return None
 
         serving_calls: set[str] = set()
-        private_calls: set[str] = set()
+        private_calls_by_owner: dict[str, set[str]] = {
+            "_apply_checked_contribution_history": set(),
+            "_apply_checked_contribution_history_accounts": set(),
+        }
         for node in ast.walk(timeline_tree):
             if not (
                 isinstance(node, ast.Call)
@@ -4986,17 +4989,45 @@ class TestDeclaredProducerPopulation:
             ):
                 continue
             owner = enclosing_function(node)
-            if owner == "_apply_checked_contribution_history":
-                private_calls.add(node.func.attr)
+            if owner is not None and owner in private_calls_by_owner:
+                private_calls_by_owner[owner].add(node.func.attr)
             else:
                 serving_calls.add(node.func.attr)
-        assert private_calls == {
-            "declare_contribution_zero_output_terminals",
-            "land_committed_contribution_primary",
+        assert private_calls_by_owner == {
+            "_apply_checked_contribution_history": set(),
+            "_apply_checked_contribution_history_accounts": {
+                "declare_contribution_zero_output_terminal_accounts",
+                "land_committed_contribution_primary",
+            },
         }
+        singular_owner = next(
+            node
+            for node in timeline_tree.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "_apply_checked_contribution_history"
+        )
+        singular_delegations = [
+            node
+            for node in ast.walk(singular_owner)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_apply_checked_contribution_history_accounts"
+        ]
+        assert len(singular_delegations) == 1
+        (singular_delegation,) = singular_delegations
+        assert tuple(
+            ast.dump(argument, include_attributes=False)
+            for argument in singular_delegation.args
+        ) == (
+            "Name(id='map_workspace', ctx=Load())",
+            "Tuple(elts=[Name(id='account', ctx=Load())], ctx=Load())",
+            "Name(id='producers', ctx=Load())",
+        )
+        assert not singular_delegation.keywords
         assert serving_calls == {
             "apply_standalone_event_plan",
             "bind_standalone_event_input_population",
+            "bind_history_composition_projection",
             "build_standalone_event_planning_request",
             "contains_address",
             "declare_producer_population",
@@ -5851,9 +5882,15 @@ class TestDeclaredProducerPopulation:
                     producer=contribution_producer,
                 )
             ),
-            "declare_contribution_zero_output_terminals": (
-                lambda: workspace.declare_contribution_zero_output_terminals(
+            "declare_contribution_zero_output_terminal_accounts": (
+                lambda: workspace.declare_contribution_zero_output_terminal_accounts(
                     cast(Any, None)
+                )
+            ),
+            "bind_history_composition_projection": (
+                lambda: workspace.bind_history_composition_projection(
+                    projection=cast(Any, None),
+                    expectation=cast(Any, None),
                 )
             ),
             "enrich_landed_version": lambda: workspace.enrich_landed_version(
@@ -5890,6 +5927,10 @@ class TestDeclaredProducerPopulation:
         for call in calls.values():
             with pytest.raises(RuntimeError, match="finish"):
                 call()
+        with pytest.raises(RuntimeError, match="finish"):
+            workspace.declare_contribution_zero_output_terminals(
+                cast(Any, None)
+            )
 
         assert workspace.read_timelines() == bundle.timelines
         assert workspace.iter_timeline_items() == ()

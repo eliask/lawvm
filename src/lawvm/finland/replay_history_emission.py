@@ -2,7 +2,7 @@
 
 import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
-from typing import TYPE_CHECKING, Literal, assert_never
+from typing import TYPE_CHECKING, Literal, assert_never, final
 
 from lawvm.core.canonical_intent import (
     FacetTarget,
@@ -36,6 +36,7 @@ from lawvm.core.write_receipt import (
     receipt_address_string,
 )
 from lawvm.core.ir import LegalOperation as _LegalOperation
+from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalEventBindingMode
 from lawvm.core.timeline_temporal_events import (
@@ -118,6 +119,197 @@ if TYPE_CHECKING:
     from lawvm.finland.migration_ledger import MigrationLedger
     from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FiLandedMemberPayloadProjection:
+    """Exact whole-section payload projection retained at row construction."""
+
+    payload_completeness: PayloadCompletenessWitness
+    canonical_payload: IRNode
+    target_path: tuple[tuple[str, str], ...]
+    before_target: IRNode | None
+    after_target: IRNode
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError("payload completeness witness must be exact")
+        if type(self.canonical_payload) is not IRNode:
+            raise TypeError("canonical payload must be exact IRNode")
+        if type(self.target_path) is not tuple or not self.target_path:
+            raise TypeError("member projection target path must be a non-empty tuple")
+        if type(self.after_target) is not IRNode:
+            raise TypeError("member projection after target must be exact IRNode")
+        if self.before_target is not None and type(self.before_target) is not IRNode:
+            raise TypeError("member projection before target must be exact when present")
+        if self.canonical_payload != self.after_target:
+            raise ValueError("exact payload projection must retain equal payloads")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FiCarriedHeadingProjection:
+    """Typed inputs and carried heading checked for a complete section replace."""
+
+    payload_completeness: PayloadCompletenessWitness
+    canonical_payload: IRNode
+    target_path: tuple[tuple[str, str], ...]
+    before_target: IRNode
+    after_target: IRNode
+    heading_position: int
+    heading_before: IRNode
+    heading_after: IRNode
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError("payload completeness witness must be exact")
+        if type(self.canonical_payload) is not IRNode:
+            raise TypeError("canonical payload must be exact IRNode")
+        if type(self.target_path) is not tuple or not self.target_path:
+            raise TypeError("carried-heading target path must be a non-empty tuple")
+        if type(self.before_target) is not IRNode or type(self.after_target) is not IRNode:
+            raise TypeError("carried-heading targets must be exact IRNodes")
+        if type(self.heading_position) is not int or self.heading_position < 0:
+            raise ValueError("carried-heading position must be non-negative")
+        if type(self.heading_before) is not IRNode or type(self.heading_after) is not IRNode:
+            raise TypeError("carried headings must be exact IRNodes")
+        if self.heading_before != self.heading_after:
+            raise ValueError("carried heading must be unchanged")
+        if (
+            self.heading_position >= len(self.before_target.children)
+            or self.heading_position >= len(self.after_target.children)
+            or self.before_target.children[self.heading_position] != self.heading_before
+            or self.after_target.children[self.heading_position] != self.heading_after
+        ):
+            raise ValueError("carried heading must retain its checked position")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FiAppliedMemberEmissionCapture:
+    """Evidence-only capture of one applied member and its actual emitted row."""
+
+    applied_member: AppliedGroupMemberEvidence
+    source_operation: _LegalOperation
+    normalized_operation: _LegalOperation
+    emitted_operation: _LegalOperation
+    projection: FiLandedMemberPayloadProjection | FiCarriedHeadingProjection
+
+    def __post_init__(self) -> None:
+        if type(self.applied_member) is not AppliedGroupMemberEvidence:
+            raise TypeError("emission capture requires exact applied-member evidence")
+        if any(
+            type(operation) is not _LegalOperation
+            for operation in (
+                self.source_operation,
+                self.normalized_operation,
+                self.emitted_operation,
+            )
+        ):
+            raise TypeError("emission capture requires exact LegalOperation values")
+        if type(self.projection) not in (
+            FiLandedMemberPayloadProjection,
+            FiCarriedHeadingProjection,
+        ):
+            raise TypeError("emission capture requires a supported projection witness")
+        if self.emitted_operation.payload != self.projection.after_target:
+            raise ValueError("captured row payload must equal its retained after target")
+        if self.emitted_operation.target.path != self.projection.target_path:
+            raise ValueError("captured row target must equal its retained target path")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FiUnjoinedEmissionPopulationResidual:
+    """Retain full populations without claiming a member-row join.
+
+    These populations are context for unresolved crosswalk work, not the
+    complement of the captured rows and not a fabricated occurrence pairing.
+    """
+
+    applied_members: tuple[AppliedGroupMemberEvidence, ...]
+    emitted_operations: tuple[_LegalOperation, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.applied_members) is not tuple or not all(
+            type(member) is AppliedGroupMemberEvidence
+            for member in self.applied_members
+        ):
+            raise TypeError("unjoined member population must be exact evidence")
+        if type(self.emitted_operations) is not tuple or not all(
+            type(operation) is _LegalOperation
+            for operation in self.emitted_operations
+        ):
+            raise TypeError("unjoined emission population must be exact operations")
+
+
+def _member_emission_capture(
+    evidence: AppliedGroupMemberEvidence,
+    emitted_operation: _LegalOperation,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    canonical_payload: IRNode | None,
+    path_state: AppliedPathState,
+    carried_heading_projection: FiCarriedHeadingProjection | None,
+) -> FiAppliedMemberEmissionCapture | None:
+    """Retain only an exact or checked carried-heading section projection."""
+
+    source_rop = evidence.source_rop
+    source_operation = source_rop.op.lo if source_rop is not None else None
+    normalized_operation = evidence.rop.op.lo
+    payload_completeness = evidence.rop.payload_completeness
+    if (
+        source_operation is None
+        or normalized_operation is None
+        or type(source_operation) is not _LegalOperation
+        or type(normalized_operation) is not _LegalOperation
+        or type(payload_completeness) is not PayloadCompletenessWitness
+        or path_state.path != target_path
+        or path_state.after_node is None
+        or emitted_operation.payload != path_state.after_node
+        or not target_path
+        or target_path[-1][0] != "section"
+        or evidence.rop.resolved_action_type not in {"INSERT", "REPLACE"}
+        or not evidence.rop.targets_whole_unit("section")
+    ):
+        return None
+
+    if carried_heading_projection is not None:
+        projection: FiLandedMemberPayloadProjection | FiCarriedHeadingProjection = (
+            carried_heading_projection
+        )
+    else:
+        before_tree = evidence.full_tree_before
+        after_tree = evidence.full_tree_after
+        if (
+            canonical_payload is None
+            or canonical_payload != path_state.after_node
+            or before_tree is None
+            or after_tree is None
+            or not _proves_exact_full_tree_transition(
+                before_tree,
+                after_tree,
+                target_path=target_path,
+                action=evidence.rop.resolved_action_type,
+            )
+        ):
+            return None
+        projection = FiLandedMemberPayloadProjection(
+            payload_completeness=payload_completeness,
+            canonical_payload=canonical_payload,
+            target_path=target_path,
+            before_target=path_state.before_node,
+            after_target=path_state.after_node,
+        )
+
+    return FiAppliedMemberEmissionCapture(
+        applied_member=evidence,
+        source_operation=source_operation,
+        normalized_operation=normalized_operation,
+        emitted_operation=emitted_operation,
+        projection=projection,
+    )
 
 def _semantic_ir_equal(left: IRNode | None, right: IRNode | None) -> bool:
     """Compare payloads without treating source-only labels as legal state."""
@@ -8990,6 +9182,7 @@ def emit_landed_exact_timeline_ops(
     path_hint: tuple[tuple[str, str], ...] | None = None,
     skip_op_ids: frozenset[str] = frozenset(),
     source_model: "AmendmentSourceModel | None" = None,
+    member_emission_captures_out: list[FiAppliedMemberEmissionCapture] | None = None,
 ) -> frozenset[str]:
     """Project exact landed writes whose receipt path is their whole mutation."""
 
@@ -9764,7 +9957,7 @@ def emit_landed_exact_timeline_ops(
             reason = "landed_exact_action_unsupported"
         expired_slot_proof_valid = False
         permanent_reinsert_proof: _PermanentSectionReinsertProof | None = None
-        carried_heading_proof = False
+        carried_heading_projection: FiCarriedHeadingProjection | None = None
         fragmentary_tail_proof = False
         paired_source_payload_rule_id: str | None = None
         canonical_payload: IRNode | None = None
@@ -9830,7 +10023,7 @@ def emit_landed_exact_timeline_ops(
                 and path_state.after_node is not None
                 and not _semantic_ir_equal(canonical_payload, path_state.after_node)
             ):
-                carried_heading_proof = (
+                carried_heading_projection = (
                     _complete_payload_carried_heading_delta_is_proved(
                         rop,
                         evidence,
@@ -9838,7 +10031,7 @@ def emit_landed_exact_timeline_ops(
                         landed_payload=path_state.after_node,
                     )
                 )
-                if not carried_heading_proof:
+                if carried_heading_projection is None:
                     fragmentary_tail_proof = (
                         _fragmentary_section_shell_delta_is_proved(
                             rop,
@@ -9928,7 +10121,7 @@ def emit_landed_exact_timeline_ops(
                         path_state.after_node,
                     )
                 )
-                and not carried_heading_proof
+                and carried_heading_projection is None
                 and not fragmentary_tail_proof
                 and not heading_facet_insert
                 and paired_source_payload_rule_id is None
@@ -9975,8 +10168,7 @@ def emit_landed_exact_timeline_ops(
             )
             else rop.op.lo.snapshot_ownership
         )
-        rows.append(
-            dc_replace(
+        emitted_row = dc_replace(
                 rop.op.lo,
                 op_id=(
                     f"landed_exact_timeline_"
@@ -10030,7 +10222,7 @@ def emit_landed_exact_timeline_ops(
                             ),
                             *(
                                 (FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID,)
-                                if carried_heading_proof
+                                if carried_heading_projection is not None
                                 else ()
                             ),
                             *(
@@ -10061,7 +10253,18 @@ def emit_landed_exact_timeline_ops(
                 snapshot_ownership=named_export_ownership,
                 execution_authorization=rop.op.lo.execution_authorization,
             )
-        )
+        rows.append(emitted_row)
+        if member_emission_captures_out is not None:
+            capture = _member_emission_capture(
+                evidence,
+                emitted_row,
+                target_path=target_path,
+                canonical_payload=canonical_payload,
+                path_state=path_state,
+                carried_heading_projection=carried_heading_projection,
+            )
+            if capture is not None:
+                member_emission_captures_out.append(capture)
     if source_pathologies_out is not None:
         source_pathologies_out.extend(
             build_timeline_export_authority_unresolved_pathology(
@@ -11557,7 +11760,7 @@ def _complete_payload_carried_heading_delta_is_proved(
     *,
     target_path: tuple[tuple[str, str], ...],
     landed_payload: IRNode,
-) -> bool:
+) -> FiCarriedHeadingProjection | None:
     """Prove a complete section replace retained one pre-existing heading.
 
     ``apply_structure_ops`` deliberately carries a live section heading into a
@@ -11581,7 +11784,7 @@ def _complete_payload_carried_heading_delta_is_proved(
     if (
         rop.resolved_action_type != "REPLACE"
         or not rop.targets_whole_unit("section")
-        or witness is None
+        or type(witness) is not PayloadCompletenessWitness
         or witness.kind != "complete"
         or witness.tail_policy != "replace_if_target_scope_requires"
         or canonical_payload is None
@@ -11589,19 +11792,19 @@ def _complete_payload_carried_heading_delta_is_proved(
         or landed_payload.kind is not IRNodeKind.SECTION
         or any(child.kind is IRNodeKind.HEADING for child in canonical_payload.children)
     ):
-        return False
+        return None
 
     before_tree = evidence.full_tree_before
     after_tree = evidence.full_tree_after
     if before_tree is None or after_tree is None:
-        return False
+        return None
     if not _proves_exact_full_tree_transition(
         before_tree,
         after_tree,
         target_path=target_path,
         action="REPLACE",
     ):
-        return False
+        return None
     before = _resolve_canonical_receipt_path(before_tree, target_path)
     after = _resolve_canonical_receipt_path(after_tree, target_path)
     if (
@@ -11611,7 +11814,7 @@ def _complete_payload_carried_heading_delta_is_proved(
         or before.kind is not IRNodeKind.SECTION
         or after.kind is not IRNodeKind.SECTION
     ):
-        return False
+        return None
     before_headings = tuple(
         (index, child)
         for index, child in enumerate(before.children)
@@ -11623,9 +11826,9 @@ def _complete_payload_carried_heading_delta_is_proved(
         if child.kind is IRNodeKind.HEADING
     )
     if len(before_headings) != 1 or len(after_headings) != 1:
-        return False
+        return None
     if before_headings[0] != after_headings[0]:
-        return False
+        return None
     heading_index = after_headings[0][0]
     num_indices = tuple(
         index
@@ -11633,7 +11836,7 @@ def _complete_payload_carried_heading_delta_is_proved(
         if child.kind is IRNodeKind.NUM
     )
     if num_indices and heading_index != num_indices[0] + 1:
-        return False
+        return None
     projected_landed = dc_replace(
         landed_payload,
         children=tuple(
@@ -11642,7 +11845,18 @@ def _complete_payload_carried_heading_delta_is_proved(
             if index != heading_index
         ),
     )
-    return _complete_payload_marker_delta_is_proved(rop, projected_landed)
+    if not _complete_payload_marker_delta_is_proved(rop, projected_landed):
+        return None
+    return FiCarriedHeadingProjection(
+        payload_completeness=witness,
+        canonical_payload=canonical_payload,
+        target_path=target_path,
+        before_target=before,
+        after_target=after,
+        heading_position=heading_index,
+        heading_before=before_headings[0][1],
+        heading_after=after_headings[0][1],
+    )
 
 
 def _intro_list_tail_moment_split_attrs_are_proved(

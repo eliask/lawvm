@@ -29,8 +29,11 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.fi_substitutions_occurrence import FiOccurrenceResult
     from lawvm.finland.structural_replace_transition import (
+        FinlandStructuralReplaceTransitionContext,
         FinlandStructuralReplaceTransitionPopulation,
+        FinlandStructuralReplaceTransitionSealResult,
     )
+    from lawvm.core.timeline_results import TimelineHistoryCompositionExpectedWave
     from lawvm.finland.structural_replace_transition_consumer import (
         FinlandStructuralReplaceConsumerBlocked,
         FinlandStructuralReplaceConsumerResult,
@@ -85,9 +88,12 @@ from lawvm.finland.apply_ops_boundary import (
     ApplyOpsSinks,
 )
 from lawvm.finland.apply_loop_state import (
+    AppliedGroupMemberEvidence,
     AmendmentTransactionRollback,
     AmendmentOpIdPopulationAccount,
+    FinlandTimelineHistoryCoalescenceResult,
     PrimaryTimelineOwnership,
+    TimelineCandidateIdentityAdmission,
     admit_final_timeline_candidates,
     coalesce_final_timeline_history_candidates,
     timeline_history_coalescence_findings,
@@ -197,12 +203,15 @@ from lawvm.finland.process_precompile_selection import ProcessPrecompileSelectio
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import (
     FinlandCheckedCompiledExactSectionReplace,
+    FinlandCompositionProcessEvidence,
     FinlandCompiledExactSectionReplaceHandoffDisagreement,
     FinlandCompiledExactSectionReplaceUnknownVerificationResult,
     FinlandFixedDatePlanRouteAdmissionError,
     FinlandFixedDatePlanRouteBlockReason,
     FinlandFixedDatePlanRouteBlocked,
     FinlandFixedDatePlanRouteDisagreement,
+    FinlandCheckedTransitionHistoryProcessEvidence,
+    FinlandProcessPhaseResult,
     ProcessAmendmentSinks,
     ProcessResultBuilder,
 )
@@ -220,6 +229,8 @@ from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.replay_cache_scope import fi_amendment_cache_scope
 from lawvm.finland.replay_history_emission import (
+    FiAppliedMemberEmissionCapture,
+    FiUnjoinedEmissionPopulationResidual,
     sanitize_timeline_projection_operation,
 )
 from lawvm.finland.source_model import (
@@ -353,25 +364,43 @@ def _record_source_formula_cleanup_failure(
         boundary="cleanup",
         error=error,
     )
+    findings = (
+        *result.findings(),
+        Finding(
+            kind="ELAB.SOURCE_PATHOLOGY",
+            role="observation",
+            stage="source_formula_observation_cleanup",
+            source_statute=amendment_id,
+            detail={
+                "rule_id": "FI_SOURCE_FORMULA_CLEANUP_FAILURE",
+                "boundary": failure.boundary,
+                "exception_type": failure.exception_type,
+                "exception_message": failure.exception_message,
+                "detail": failure.detail,
+                "replay_authorized": False,
+            },
+        ),
+    )
+    if type(result) is FinlandProcessPhaseResult:
+        return FinlandProcessPhaseResult(
+            output=result.output,
+            findings=findings,
+            temporal_events=result.temporal_events,
+            migration_events=result.migration_events,
+            source_effects=result.source_effects,
+            effect_relations=result.effect_relations,
+            effect_lifecycle_events=result.effect_lifecycle_events,
+            expected_source_waves=result.expected_source_waves,
+            checked_transition_history_evidence=(
+                result.checked_transition_history_evidence
+            ),
+            composition_process_evidence=(
+                result.composition_process_evidence
+            ),
+        )
     return PhaseResult(
         output=result.output,
-        findings=(
-            *result.findings(),
-            Finding(
-                kind="ELAB.SOURCE_PATHOLOGY",
-                role="observation",
-                stage="source_formula_observation_cleanup",
-                source_statute=amendment_id,
-                detail={
-                    "rule_id": "FI_SOURCE_FORMULA_CLEANUP_FAILURE",
-                    "boundary": failure.boundary,
-                    "exception_type": failure.exception_type,
-                    "exception_message": failure.exception_message,
-                    "detail": failure.detail,
-                    "replay_authorized": False,
-                },
-            ),
-        ),
+        findings=findings,
         temporal_events=result.temporal_events,
         migration_events=result.migration_events,
         source_effects=result.source_effects,
@@ -681,6 +710,7 @@ def _raise_fixed_date_plan_route_block(
     detail: str,
     sealed_population: "FinlandStructuralReplaceTransitionPopulation | None" = None,
     consumer_blocked: "FinlandStructuralReplaceConsumerBlocked | None" = None,
+    history_evidence: "FinlandCheckedTransitionHistoryProcessEvidence | None" = None,
 ) -> NoReturn:
     """Raise the one typed refusal used by the fixed-date route gate."""
 
@@ -691,6 +721,7 @@ def _raise_fixed_date_plan_route_block(
             reason=reason,
             field_path=field_path,
             detail=detail,
+            history_evidence=history_evidence,
         )
     from lawvm.finland.structural_replace_transition import (
         FinlandStructuralReplaceTransitionPopulation,
@@ -712,6 +743,245 @@ def _raise_fixed_date_plan_route_block(
         detail=detail,
         sealed_population=sealed_population,
         consumer_blocked=consumer_blocked,
+        history_evidence=history_evidence,
+    )
+
+
+def _build_checked_transition_history_process_evidence(
+    *,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+    checked_plan: "FinlandCheckedActualEnactedFixedDatePlan",
+    expected_source_wave: "TimelineHistoryCompositionExpectedWave",
+    seal_result: "FinlandStructuralReplaceTransitionSealResult",
+    transition_context: "FinlandStructuralReplaceTransitionContext",
+    member_effect_population: "FinlandAmendmentMemberEffectPopulation",
+    consumer_result: "FinlandStructuralReplaceConsumerResult",
+    initial_snapshot: ImmutableIRStateSnapshot,
+    process_post_state: ReplayState,
+) -> FinlandCheckedTransitionHistoryProcessEvidence:
+    """Independently receive checked transitions against process-owned checkpoints."""
+
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandCheckedTransitionHistoryIngressInput,
+        FinlandCheckedTransitionOutcomeBodies,
+        HistoryIngressProcessCheckpointExpectation,
+        adapt_finland_checked_transitions_to_history_input,
+    )
+    from lawvm.finland.checked_transition_history_ingress_check import (
+        FinlandCheckedTransitionHistoryIngressAgreement,
+        FinlandCheckedTransitionHistoryIngressDisagreement,
+        check_finland_checked_transition_history_ingress,
+    )
+    from lawvm.finland.structural_replace_transition import (
+        FinlandStructuralReplaceTransitionSealResult,
+        FinlandStructuralReplaceTransitionContext,
+        TransitionApplied,
+        TransitionBenignNoWrite,
+        FinlandStructuralReplaceTransitionComputation,
+    )
+    from lawvm.finland.structural_replace_transition_consumer import (
+        FinlandStructuralReplaceConsumerAccount,
+        FinlandStructuralReplaceConsumerBlocked,
+    )
+    from lawvm.finland.amendment_member_effect import (
+        FinlandAmendmentMemberEffectPopulation,
+    )
+    from lawvm.core.timeline_results import (
+        TimelineCheckedTransitionHistoryInputAccount,
+        TimelineBenignNoWriteInput,
+        TimelineCommittedVersionInput,
+        TimelineCompositionConsumerDisposition,
+        TimelineCompositionMemberDisposition,
+        TimelineHistoryCompositionExpectedWave,
+        TimelineHistoryCompositionMemberEvidence,
+        TimelineHistoryCompositionWaveEvidence,
+        TimelineInvalidOrUnreadableInput,
+        TimelineProvedExclusionInput,
+        TimelineRequiredEffectUnresolvedInput,
+        _terminal_input_owner_ref,
+        _terminal_source_member_order,
+    )
+
+    if type(seal_result) is not FinlandStructuralReplaceTransitionSealResult:
+        raise TypeError("checked transition evidence requires the exact seal result")
+    if type(transition_context) is not FinlandStructuralReplaceTransitionContext:
+        raise TypeError("checked transition evidence requires the exact transition context")
+    if type(member_effect_population) is not FinlandAmendmentMemberEffectPopulation:
+        raise TypeError("checked transition evidence requires the exact member population")
+    if type(consumer_result) not in {
+        FinlandStructuralReplaceConsumerAccount,
+        FinlandStructuralReplaceConsumerBlocked,
+    }:
+        raise TypeError("checked transition evidence requires a checked consumer result")
+    if type(initial_snapshot) is not ImmutableIRStateSnapshot:
+        raise TypeError("checked transition evidence requires the exact initial snapshot")
+    if type(process_post_state) is not ReplayState:
+        raise TypeError("checked transition evidence requires the exact process poststate")
+    if type(expected_source_wave) is not TimelineHistoryCompositionExpectedWave:
+        raise TypeError("checked transition evidence requires the pre-outcome source/plan denominator")
+    process_post_snapshot = ImmutableIRStateSnapshot(
+        exclusively_owned_root=process_post_state.ir
+    )
+    checkpoint = HistoryIngressProcessCheckpointExpectation(
+        pre_w2c_state_root=initial_snapshot.snapshot_root,
+        pre_w2c_revision=transition_context.initial_state_revision,
+        post_w2c_state_root=process_post_snapshot.snapshot_root,
+        post_w2c_revision=process_post_state.revision,
+    )
+    ingress = FinlandCheckedTransitionHistoryIngressInput(
+        checked_handoff=checked_handoff,
+        checked_plan=checked_plan,
+        transition_bodies=FinlandCheckedTransitionOutcomeBodies(
+            transition_context=transition_context,
+            checked_population=seal_result.checked_population,
+            attempt_population=seal_result.attempt_population,
+            member_effect_population=member_effect_population,
+            consumer_result=consumer_result,
+            initial_snapshot=initial_snapshot,
+            final_private_fold_snapshot=(
+                None
+                if seal_result.fold_state is None
+                else ImmutableIRStateSnapshot(
+                    exclusively_owned_root=seal_result.fold_state
+                )
+            ),
+        ),
+        checkpoint=checkpoint,
+    )
+    account = adapt_finland_checked_transitions_to_history_input(ingress)
+    if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+        raise TypeError("checked transition adapter returned an unknown account species")
+    bodies = ingress.transition_bodies
+    if bodies is None:
+        raise RuntimeError("checked transition evidence lost its sealed bodies")
+    computations = bodies.checked_population.population.computations
+    ordered_computations = tuple(
+        sorted(computations, key=lambda computation: computation.attempt.attempt_order)
+    )
+    if tuple(
+        computation.attempt.attempt_order
+        for computation in ordered_computations
+    ) != tuple(range(len(ordered_computations))):
+        raise ValueError("checked transition attempts must retain their exact private order")
+    computation_by_plan_ref: dict[str, FinlandStructuralReplaceTransitionComputation] = {}
+    for computation in ordered_computations:
+        plan_ref = computation.subject.plan_member.member_ref
+        if plan_ref in computation_by_plan_ref:
+            raise ValueError("checked transition sequence duplicates a plan member")
+        computation_by_plan_ref[plan_ref] = computation
+
+    member_evidence: list[TimelineHistoryCompositionMemberEvidence] = []
+    terminal_rows = (*account.member_terminals, *account.account_residual_terminals)
+    for terminal in terminal_rows:
+        if type(terminal) is TimelineCommittedVersionInput:
+            plan_member_ref = terminal.plan_member_ref
+            checked_transition_outcome_root = (
+                terminal.checked_transition_outcome_root
+            )
+        elif type(terminal) is TimelineBenignNoWriteInput:
+            plan_member_ref = terminal.plan_member_ref
+            checked_transition_outcome_root = (
+                terminal.checked_transition_outcome_root
+            )
+        elif type(terminal) is TimelineRequiredEffectUnresolvedInput:
+            plan_member_ref = terminal.plan_member_ref
+            checked_transition_outcome_root = (
+                terminal.checked_transition_outcome_root
+            )
+        elif type(terminal) is TimelineProvedExclusionInput:
+            plan_member_ref = None
+            checked_transition_outcome_root = None
+        elif type(terminal) is TimelineInvalidOrUnreadableInput:
+            plan_member_ref = None
+            checked_transition_outcome_root = None
+        else:
+            raise TypeError("history terminal is outside the closed terminal union")
+        computation = (
+            None
+            if plan_member_ref is None
+            or checked_transition_outcome_root is None
+            else computation_by_plan_ref.get(plan_member_ref)
+        )
+        if computation is None:
+            disposition = TimelineCompositionMemberDisposition.NOT_ATTEMPTED
+            sequence_index = None
+            private_before_root = None
+            private_after_root = None
+            private_revision = None
+        else:
+            outcome = computation.result.outcome
+            if outcome.outcome_root != checked_transition_outcome_root:
+                raise ValueError("history terminal outcome differs from sealed computation")
+            if type(computation.result) is TransitionApplied:
+                disposition = TimelineCompositionMemberDisposition.APPLIED
+            elif type(computation.result) is TransitionBenignNoWrite:
+                disposition = TimelineCompositionMemberDisposition.BENIGN
+            else:
+                disposition = TimelineCompositionMemberDisposition.NEGATIVE
+            sequence_index = outcome.attempt_order
+            private_before_root = outcome.before_state_root
+            private_after_root = outcome.after_state_root
+            private_revision = outcome.state_revision
+        member_evidence.append(
+            TimelineHistoryCompositionMemberEvidence(
+                source_terminal_kind=terminal.source_terminal_kind,
+                input_unit_ref=terminal.input_unit_ref,
+                input_owner_ref=_terminal_input_owner_ref(terminal),
+                source_member_order=_terminal_source_member_order(terminal),
+                terminal_root=terminal.terminal_root,
+                plan_member_ref=plan_member_ref,
+                checked_transition_outcome_root=(
+                    checked_transition_outcome_root
+                ),
+                disposition=disposition,
+                sequence_index=sequence_index,
+                private_before_state_root=private_before_root,
+                private_after_state_root=private_after_root,
+                private_pre_attempt_revision=private_revision,
+            )
+        )
+    if type(consumer_result) is FinlandStructuralReplaceConsumerAccount:
+        consumer_result_root = consumer_result.account_root
+        consumer_disposition = (
+            TimelineCompositionConsumerDisposition.INSTALLED_CHANGED
+            if checkpoint.post_w2c_state_root != checkpoint.pre_w2c_state_root
+            else TimelineCompositionConsumerDisposition.INSTALLED_UNCHANGED
+        )
+    elif type(consumer_result) is FinlandStructuralReplaceConsumerBlocked:
+        consumer_result_root = consumer_result.blocked_root
+        consumer_disposition = TimelineCompositionConsumerDisposition.BLOCKED
+    else:
+        raise TypeError("checked transition evidence requires a checked consumer result")
+    wave_evidence = TimelineHistoryCompositionWaveEvidence(
+        source_subject_root=expected_source_wave.source_subject_root,
+        account=account,
+        process_pre_state_root=checkpoint.pre_w2c_state_root,
+        process_pre_revision=checkpoint.pre_w2c_revision,
+        process_post_state_root=checkpoint.post_w2c_state_root,
+        process_post_revision=checkpoint.post_w2c_revision,
+        consumer_disposition=consumer_disposition,
+        consumer_result_root=consumer_result_root,
+        members=tuple(member_evidence),
+    )
+    receiving = check_finland_checked_transition_history_ingress(
+        ingress=ingress,
+        account=account,
+        expected_source_wave=expected_source_wave,
+        proposed_wave_evidence=wave_evidence,
+    )
+    if type(receiving) is FinlandCheckedTransitionHistoryIngressDisagreement:
+        raise ValueError(
+            "FI_CHECKED_TRANSITION_HISTORY_INGRESS_DISAGREEMENT: "
+            f"{receiving.code.value}:{receiving.path}:{receiving.detail}"
+        )
+    if type(receiving) is not FinlandCheckedTransitionHistoryIngressAgreement:
+        raise TypeError("checked transition receiver returned an unknown result species")
+    return FinlandCheckedTransitionHistoryProcessEvidence(
+        expected_source_wave=expected_source_wave,
+        ingress=ingress,
+        account=account,
+        receiving_agreement=receiving,
+        wave_evidence=wave_evidence,
     )
 
 
@@ -1642,6 +1912,20 @@ def process_muutoslaki_resolved(
     amendment_id = process_call.amendment_id
     amendment_edge_kind = process_call.amendment_edge_kind
     state = process_call.state
+    retain_composition_process_evidence = (
+        process_call.retain_history_composition_process_evidence
+    )
+    composition_initial_snapshot = (
+        ImmutableIRStateSnapshot(exclusively_owned_root=state.ir)
+        if retain_composition_process_evidence
+        else None
+    )
+    composition_member_evidence: list[AppliedGroupMemberEvidence] | None = (
+        [] if retain_composition_process_evidence else None
+    )
+    composition_member_emission_captures: list[
+        FiAppliedMemberEmissionCapture
+    ] | None = ([] if retain_composition_process_evidence else None)
     ctx = process_call.ctx
     replay_mode = process_call.replay_mode
     compiled_ops_out = process_call.compiled_ops_out
@@ -3402,6 +3686,15 @@ def process_muutoslaki_resolved(
             qualification=qualification,
             temporal_authority=temporal_authority,
         )
+        from lawvm.finland.checked_transition_history_ingress import (
+            expected_history_composition_wave_from_checked_plan,
+        )
+
+        expected_source_wave = expected_history_composition_wave_from_checked_plan(
+            checked_handoff=checked_handoff,
+            checked_plan=checked_plan,
+        )
+        result_builder.expected_source_wave = expected_source_wave
         _check_fixed_date_plan_route_entry(
             checked_plan=checked_plan,
             checked_handoff=checked_handoff,
@@ -3520,6 +3813,17 @@ def process_muutoslaki_resolved(
             )
             e2_shadow_histories_out.append(shadow_history)
         if type(consumer_result) is FinlandStructuralReplaceConsumerBlocked:
+            history_evidence = _build_checked_transition_history_process_evidence(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                expected_source_wave=expected_source_wave,
+                seal_result=seal_result,
+                transition_context=transition_context,
+                member_effect_population=population,
+                consumer_result=consumer_result,
+                initial_snapshot=initial_snapshot,
+                process_post_state=state,
+            )
             _raise_fixed_date_plan_route_block(
                 checked_handoff=checked_handoff,
                 checked_plan=checked_plan,
@@ -3528,6 +3832,7 @@ def process_muutoslaki_resolved(
                 detail="checked transition dispositions retain unresolved required effects",
                 sealed_population=sealed_population,
                 consumer_blocked=consumer_result,
+                history_evidence=history_evidence,
             )
         if type(consumer_result) is not FinlandStructuralReplaceConsumerAccount:
             raise TypeError("checked positive consumer result has unknown species")
@@ -3544,6 +3849,19 @@ def process_muutoslaki_resolved(
             # Benign no-write fold: keep serving revision unchanged.
             # Selected-family ResolvedOp mint is already omitted.
             pass
+        result_builder.checked_transition_history_evidence = (
+            _build_checked_transition_history_process_evidence(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+                expected_source_wave=expected_source_wave,
+                seal_result=seal_result,
+                transition_context=transition_context,
+                member_effect_population=population,
+                consumer_result=consumer_result,
+                initial_snapshot=initial_snapshot,
+                process_post_state=state,
+            )
+        )
     resolved = compile_result.output
     if structural_replace_consumer_account is not None:
         from lawvm.finland.structural_replace_transition_consumer import (
@@ -3939,6 +4257,7 @@ def process_muutoslaki_resolved(
     migration_event_start = len(migration_events_out or ())
     migration_ledger_apply_start = len(migration_ledger)
     before_apply_ir = state.ir
+    before_apply_revision = state.revision
     draft_section_apply_observations: (
         "list[FiSectionApplyObservation] | None"
     ) = None
@@ -4102,6 +4421,10 @@ def process_muutoslaki_resolved(
                 else []
             ),
             fi_creation_observations_out=fi_creation_observations_out,
+            group_member_evidence_out=composition_member_evidence,
+            member_emission_captures_out=(
+                composition_member_emission_captures
+            ),
         ),
     )
     if draft_main_fold_publications is not None:
@@ -4498,6 +4821,7 @@ def process_muutoslaki_resolved(
         tuple(amendment_timeline_candidates),
         amendment_id=amendment_id,
     )
+    composition_attempted_state = final_state
     rollback_account = None
     if final_candidate_admission.rejected_items:
         attempted_state = final_state
@@ -4736,6 +5060,78 @@ def process_muutoslaki_resolved(
     append_draft_execution_terminal_if_unowned(
         "pilot process completed without producing the requested execution terminal"
     )
+    if retain_composition_process_evidence:
+        if (
+            composition_initial_snapshot is None
+            or composition_member_evidence is None
+            or composition_member_emission_captures is None
+        ):
+            raise RuntimeError(
+                "FI_COMPOSITION_PROCESS_CAPTURE_MISSING: opt-in capture was not initialized"
+            )
+        if type(timeline_history_coalescence) is not FinlandTimelineHistoryCoalescenceResult:
+            raise RuntimeError(
+                "FI_COMPOSITION_PROCESS_COALESCENCE_MISSING: completed process lacks its owner result"
+            )
+        if type(final_candidate_admission) is not TimelineCandidateIdentityAdmission:
+            raise RuntimeError(
+                "FI_COMPOSITION_PROCESS_ADMISSION_MISSING: completed process lacks its owner result"
+            )
+        attempted_snapshot = ImmutableIRStateSnapshot(
+            exclusively_owned_root=composition_attempted_state.ir
+        )
+        returned_snapshot = ImmutableIRStateSnapshot(
+            exclusively_owned_root=final_state.ir
+        )
+        result_builder.composition_process_evidence = FinlandCompositionProcessEvidence(
+            initial_state=composition_initial_snapshot,
+            before_apply_state=ImmutableIRStateSnapshot(
+                exclusively_owned_root=before_apply_ir
+            ),
+            before_apply_revision=before_apply_revision,
+            attempted_state=attempted_snapshot,
+            attempted_revision=composition_attempted_state.revision,
+            returned_state=returned_snapshot,
+            returned_revision=final_state.revision,
+            resolved_operations=tuple(resolved),
+            applied_members=tuple(composition_member_evidence),
+            coalescence=timeline_history_coalescence,
+            candidate_admission=final_candidate_admission,
+            emitted_operations=tuple(amendment_timeline_candidates),
+            member_emission_captures=tuple(
+                composition_member_emission_captures
+            ),
+            unjoined_emission_population=FiUnjoinedEmissionPopulationResidual(
+                applied_members=tuple(composition_member_evidence),
+                emitted_operations=tuple(amendment_timeline_candidates),
+            ),
+            attempted_mutation_events=(
+                rollback_account.mutation_events
+                if rollback_account is not None
+                else tuple(apply_mutation_events[mutation_event_start:])
+            ),
+            attempted_write_audits=(
+                rollback_account.write_audits
+                if rollback_account is not None
+                else tuple(apply_write_audits[write_audit_start:])
+            ),
+            attempted_write_receipts=(
+                rollback_account.write_receipts
+                if rollback_account is not None
+                else tuple(apply_write_receipts[write_receipt_start:])
+            ),
+            attempted_temporal_events=(
+                rollback_account.temporal_events
+                if rollback_account is not None
+                else tuple(amendment_temporal_events)
+            ),
+            attempted_migration_events=(
+                rollback_account.migration_events
+                if rollback_account is not None
+                else tuple(migration_ledger.events[migration_ledger_apply_start:])
+            ),
+            rollback=rollback_account,
+        )
     return _finish_process_amendment(
         final_state,
         result_builder=result_builder,

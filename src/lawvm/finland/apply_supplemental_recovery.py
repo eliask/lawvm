@@ -19,11 +19,18 @@ from lawvm.finland.amendment_chapter_precreate import (
     ChapterRef,
 )
 from lawvm.finland.apply_events import ApplyMutationEvent
-from lawvm.finland.apply_loop_state import PrimaryTimelineOwnership
+from lawvm.finland.apply_loop_state import (
+    AppliedGroupMemberEvidence,
+    PrimaryTimelineOwnership,
+)
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
     apply_resolved_op_with_audit,
+)
+from lawvm.finland.promotion_apply_occurrence import (
+    FiMutationBoundaryAccount,
+    FiMutationBoundaryDisposition,
 )
 from lawvm.finland.apply_runtime_support import _emit_section_snapshot
 from lawvm.finland.replay_history_emission import (
@@ -74,6 +81,7 @@ from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.target_version_recovery import TargetVersionRecoveryBindingSet
 from lawvm.finland.scoped_section_resolver import find_unique_part_path
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.source_normalize import project_source_semantic_resolved_op
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +141,7 @@ class ApplySupplementalRecoverySinks:
     observed_touch_results_out: list[MutationAccountingResult] | None = None
     write_audits_out: list[ObservedWriteAudit] | None = None
     write_receipts_out: list[WriteReceipt] | None = None
+    group_member_evidence_out: list[AppliedGroupMemberEvidence] | None = None
 
 
 @final
@@ -458,6 +467,7 @@ def run_apply_supplemental_recovery(
         replaced_labels: list[str] = []
         inserted_labels: list[str] = []
         for rop in uncov_rops:
+            state_before = state
             apply_result = apply_resolved_op_with_audit(
                 ApplyResolvedOpRequest(
                     state=state,
@@ -490,6 +500,109 @@ def run_apply_supplemental_recovery(
                     observed_touch_results_out=sinks.observed_touch_results_out,
                 ),
             )
+            if sinks.group_member_evidence_out is not None:
+                if type(sinks.group_member_evidence_out) is not list:
+                    raise TypeError(
+                        "group_member_evidence_out must be exactly list"
+                    )
+                landed = apply_result.landed_evidence
+                source_rop = rop
+                normalized_rop = project_source_semantic_resolved_op(
+                    source_rop
+                )
+                full_tree_before = (
+                    landed.full_tree_before
+                    if landed is not None
+                    else (
+                        state_before.ir
+                        if apply_result.disposition == "NO_APPLY_PASS"
+                        else None
+                    )
+                )
+                full_tree_after = (
+                    landed.full_tree_after
+                    if landed is not None
+                    else (
+                        apply_result.state.ir
+                        if apply_result.disposition == "NO_APPLY_PASS"
+                        else None
+                    )
+                )
+                sinks.group_member_evidence_out.append(
+                    AppliedGroupMemberEvidence(
+                        rop=normalized_rop,
+                        source_rop=source_rop,
+                        disposition=apply_result.disposition,
+                        write_receipt=(
+                            landed.receipt if landed is not None else None
+                        ),
+                        write_audit=landed.audit if landed is not None else None,
+                        boundary_account=(
+                            landed.boundary_account
+                            if landed is not None
+                            else FiMutationBoundaryAccount(
+                                FiMutationBoundaryDisposition.CLEAR
+                            )
+                        ),
+                        path_states=(
+                            landed.path_states if landed is not None else ()
+                        ),
+                        exact_target_state=(
+                            landed.exact_target_state
+                            if landed is not None
+                            else None
+                        ),
+                        migration_events=apply_result.migration_events,
+                        apply_sequence=len(sinks.group_member_evidence_out) + 1,
+                        process_before_revision=state_before.revision,
+                        process_after_revision=apply_result.state.revision,
+                        full_tree_before=full_tree_before,
+                        full_tree_after=full_tree_after,
+                        expired_temporary_section_insert_proof=(
+                            landed.expired_temporary_section_insert_proof
+                            if landed is not None
+                            else None
+                        ),
+                        expired_temporary_section_history_frame=(
+                            tuple(request.replay_history_ops or ())
+                            if landed is not None
+                            and landed.expired_temporary_section_insert_proof
+                            is not None
+                            else None
+                        ),
+                        expired_temporary_section_base_frame=(
+                            request.base_ir
+                            if landed is not None
+                            and landed.expired_temporary_section_insert_proof
+                            is not None
+                            else None
+                        ),
+                        expired_temporary_section_migration_frame=(
+                            tuple(request.migration_ledger.events)
+                            if landed is not None
+                            and landed.expired_temporary_section_insert_proof
+                            is not None
+                            and request.migration_ledger is not None
+                            else (
+                                ()
+                                if landed is not None
+                                and landed.expired_temporary_section_insert_proof
+                                is not None
+                                else None
+                            )
+                        ),
+                        expired_temporary_section_temporal_events_frame=(
+                            landed.expired_temporary_section_temporal_events_frame
+                            if landed is not None
+                            else None
+                        ),
+                        expired_temporary_section_temporal_selection_account=(
+                            landed.expired_temporary_section_temporal_selection_account
+                            if landed is not None
+                            else None
+                        ),
+                    )
+                )
             state = apply_result.state
             if sinks.observations_out is not None:
                 sinks.observations_out.append(

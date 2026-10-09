@@ -37,13 +37,16 @@ Four-way field freedom of the carriers owned here
 """
 
 from dataclasses import dataclass, field
-from typing import ClassVar, final
+from enum import Enum
+from typing import TYPE_CHECKING, ClassVar, final
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline_results import (
     ExactInfluenceScope,
     KnownEffectiveInstant,
@@ -52,14 +55,19 @@ from lawvm.core.timeline_results import (
     TimelineCheckedTransitionSourceAccountRoots,
     TimelineCommittedVersionInput,
     TimelineEffectiveInstantActivation,
+    TimelineHistoryCompositionExpectedWave,
     TimelineHistoryInputSourceTerminalKind,
     TimelineHistoryInputTerminal,
+    TimelineParentCompilerInputRelation,
     TimelineInfluenceScope,
     TimelineProvedExclusionInput,
     TimelineRequiredEffectUnresolvedInput,
     UnknownEffectiveInstant,
     UnknownInfluenceScope,
 )
+from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland.amendment_selection import AmendmentSourcePathology
+from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.actual_enacted_fixed_date_plan import (
     ContradictedFixedDateFact,
     ExcludedApplicability,
@@ -116,11 +124,89 @@ from lawvm.finland.structural_replace_transition_consumer import (
 )
 from lawvm.substrate.roots import leaf_hash
 
+if TYPE_CHECKING:
+    from lawvm.core.observed_write_audit import ObservedWriteAudit
+    from lawvm.finland.process_result_builder import (
+        FinlandCheckedTransitionHistoryProcessEvidence,
+        FinlandCompositionProcessEvidence,
+    )
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceRequest,
+        FinlandSourceFormulaOccurrenceResult,
+    )
+
 FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID = (
     "lawvm.fi.checked_transition_history_ingress.whole_section_replace.v1"
 )
 _CHECKPOINT_DOMAIN = "fi.history_ingress_process_checkpoint_expectation.v1"
 _K = TimelineHistoryInputSourceTerminalKind
+
+
+def expected_history_composition_wave_from_checked_plan(
+    *,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+) -> TimelineHistoryCompositionExpectedWave:
+    """Capture the exact source/plan denominator before any transition result."""
+
+    if type(checked_handoff) is not FinlandCheckedCompiledExactSectionReplace:
+        raise TypeError("source-wave expectation requires the exact checked handoff")
+    if type(checked_plan) is not FinlandCheckedActualEnactedFixedDatePlan:
+        raise TypeError("source-wave expectation requires the exact checked plan")
+    crosswalk = checked_plan.closed_input.input_crosswalk
+    residual_kinds = {
+        FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL,
+        FinlandPlanInputOwnerKind.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+    }
+    member_rows = tuple(row for row in crosswalk if row.owner_kind not in residual_kinds)
+    positioned_rows = tuple(
+        sorted(
+            (row for row in member_rows if row.source_member_order is not None),
+            key=lambda row: row.source_member_order,
+        )
+    )
+    unpositioned_rows = tuple(
+        sorted(
+            (row for row in member_rows if row.source_member_order is None),
+            key=lambda row: row.input_ref,
+        )
+    )
+    residual_refs = tuple(
+        sorted(
+            [row.input_ref for row in crosswalk if row.owner_kind in residual_kinds]
+            + [
+                residual.witness_commitment_root
+                for residual in checked_plan.closed_input.residuals
+            ]
+        )
+    )
+    product = checked_plan.product
+    plan_members = product.plan.members if type(product) is Produced else ()
+    plan_value_root = product.plan.plan_value_root if type(product) is Produced else None
+    effective_date = (
+        product.plan.waves[0].effective_dates[0]
+        if type(product) is Produced and product.plan.waves
+        else None
+    )
+    request = checked_handoff.account.source_population.request
+    return TimelineHistoryCompositionExpectedWave(
+        affecting_work_id=request.affecting_work_id,
+        affected_work_id=request.affected_work_id,
+        checked_input_account_root=checked_handoff.account.account_root,
+        checked_closure_root=checked_plan.closed_input.closed_input_root,
+        checked_plan_account_root=product.account.account_root,
+        plan_value_root=plan_value_root,
+        effective_date=effective_date,
+        source_member_refs=tuple(row.input_ref for row in positioned_rows),
+        unpositioned_source_member_refs=tuple(
+            row.input_ref for row in unpositioned_rows
+        ),
+        account_residual_refs=residual_refs,
+        plan_member_refs=tuple(member.member_ref for member in plan_members),
+        plan_member_source_refs=tuple(
+            member.occurrence_id for member in plan_members
+        ),
+    )
 
 
 def _require_hash(value: object, field_name: str) -> str:
@@ -1011,11 +1097,408 @@ def adapt_finland_checked_transitions_to_history_input(
     )
 
 
+class FinlandParentSourceTerminalKind(Enum):
+    """Observed disposition of one frozen parent-plan source slot."""
+
+    CHECKED = "checked"
+    ORDINARY = "ordinary"
+    ZERO_OUTPUT = "zero_output"
+    UNAVAILABLE = "unavailable"
+    REJECTED = "rejected"
+    UNRESOLVED = "unresolved"
+
+
+class FinlandParentReceivingFindingCode(Enum):
+    """Closed reasons the private parent receiving relation cannot qualify."""
+
+    POPULATION_CARDINALITY = "parent_source_population_cardinality"
+    POPULATION_ORDER = "parent_source_population_order"
+    SOURCE_TERMINAL_MISSING = "parent_source_terminal_missing"
+    SOURCE_TERMINAL_UNRESOLVED = "parent_source_terminal_unresolved"
+    SOURCE_PROCESS_JOIN = "parent_source_process_join"
+    CHECKED_WAVE_DISAGREEMENT = "parent_checked_wave_disagreement"
+    REPLAY_PROFILE_MISMATCH = "parent_replay_profile_mismatch"
+    COMPOSITION_UNREPRESENTABLE = "parent_composition_unrepresentable"
+    ORDINARY_PROOF_ABSENT = "parent_ordinary_proof_absent"
+    COMPILER_INPUT_MEMBERSHIP = "parent_compiler_input_membership"
+    COMPILER_INPUT_PREPARATION = "parent_compiler_input_preparation"
+    COMPILER_CONTEXT = "parent_compiler_context"
+    FINALIZATION_BODY_LOSS = "parent_finalization_body_loss"
+    FINALIZATION_INSTALLATION = "parent_finalization_installation_mismatch"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentSourcePlanSlot:
+    """One source-owned selection row frozen before any process outcome."""
+
+    source_work_id: str
+    order_index: int
+    source_parent_id: str
+    effective_date: str
+    edge_kind: str
+    source_formula_request: "FinlandSourceFormulaOccurrenceRequest | None"
+
+    def __post_init__(self) -> None:
+        if type(self.source_work_id) is not str or not self.source_work_id:
+            raise ValueError("parent plan slot requires an exact source work id")
+        if type(self.order_index) is not int or self.order_index < 0:
+            raise ValueError("parent plan slot order index must be non-negative")
+        if type(self.source_parent_id) is not str or not self.source_parent_id:
+            raise ValueError("parent plan slot requires its selected parent id")
+        if type(self.effective_date) is not str:
+            raise TypeError("parent plan slot effective date must be exact text")
+        if type(self.edge_kind) is not str or not self.edge_kind:
+            raise ValueError("parent plan slot requires its retained edge kind")
+        if self.source_formula_request is not None:
+            from lawvm.finland.source_formula_carriage import (
+                FinlandSourceFormulaOccurrenceRequest,
+                validate_finland_source_formula_occurrence_request,
+            )
+
+            if type(self.source_formula_request) is not FinlandSourceFormulaOccurrenceRequest:
+                raise TypeError("parent plan slot has an unsupported source request")
+            validate_finland_source_formula_occurrence_request(
+                self.source_formula_request
+            )
+            if not self.source_formula_request.matches_route(
+                amendment_id=self.source_work_id,
+                parent_id=self.source_parent_id,
+            ):
+                raise ValueError("parent plan slot request names a foreign source")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentSourcePopulation:
+    """Original selected parent population, captured before source outcomes."""
+
+    parent_id: str
+    replay_mode: str
+    cutoff_date: str
+    synthesize_repeal_placeholders: bool
+    replace_same_numbered_section_insert: bool
+    replace_same_numbered_container_insert: bool
+    normalize_replay_text: bool
+    allows_context_dependent_anchor_resolution: bool
+    source_slots: tuple[FinlandParentSourcePlanSlot, ...]
+    selection_residuals: tuple[AmendmentSourcePathology, ...]
+    initial_state: ImmutableIRStateSnapshot
+    initial_revision: int
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.parent_id) is not str or not self.parent_id:
+            raise ValueError("parent source population requires its parent id")
+        if type(self.replay_mode) is not str or not self.replay_mode:
+            raise ValueError("parent source population requires the actual replay mode")
+        if type(self.cutoff_date) is not str:
+            raise TypeError("parent source population cutoff must be exact text")
+        for field_name, value in (
+            ("synthesize_repeal_placeholders", self.synthesize_repeal_placeholders),
+            ("replace_same_numbered_section_insert", self.replace_same_numbered_section_insert),
+            ("replace_same_numbered_container_insert", self.replace_same_numbered_container_insert),
+            ("normalize_replay_text", self.normalize_replay_text),
+            ("allows_context_dependent_anchor_resolution", self.allows_context_dependent_anchor_resolution),
+        ):
+            if type(value) is not bool:
+                raise TypeError(f"parent source population {field_name} must be exact bool")
+        if type(self.source_slots) is not tuple or not all(
+            type(slot) is FinlandParentSourcePlanSlot for slot in self.source_slots
+        ):
+            raise TypeError("parent source population must retain exact ordered slots")
+        if tuple(slot.order_index for slot in self.source_slots) != tuple(
+            range(len(self.source_slots))
+        ):
+            raise ValueError("parent source population order must be contiguous")
+        if type(self.selection_residuals) is not tuple or not all(
+            type(residual) is AmendmentSourcePathology
+            for residual in self.selection_residuals
+        ):
+            raise TypeError("parent source population must retain selection residuals")
+        if type(self.initial_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent source population requires the complete initial body")
+        if type(self.initial_revision) is not int or self.initial_revision < 0:
+            raise ValueError("parent source population revision must be non-negative")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentSourceProcessTerminal:
+    """Actual process return and local receipts joined to one selected slot."""
+
+    source_work_id: str
+    order_index: int
+    terminal_kind: FinlandParentSourceTerminalKind
+    source_formula_request_present: bool
+    input_state: ImmutableIRStateSnapshot
+    input_revision: int
+    returned_state: ImmutableIRStateSnapshot | None
+    returned_revision: int | None
+    process_evidence: "FinlandCompositionProcessEvidence | None"
+    expected_source_wave: TimelineHistoryCompositionExpectedWave | None
+    checked_wave_evidence: "FinlandCheckedTransitionHistoryProcessEvidence | None"
+    source_formula_occurrence_result: "FinlandSourceFormulaOccurrenceResult | None"
+    operations: tuple[LegalOperation, ...]
+    mutation_events: tuple[ApplyMutationEvent, ...]
+    write_audits: tuple["ObservedWriteAudit", ...]
+    write_receipts: tuple[WriteReceipt, ...]
+    temporal_events: tuple[TemporalEvent, ...]
+    migration_events: tuple[MigrationEvent, ...]
+    source_formula_occurrence_results: tuple[
+        "FinlandSourceFormulaOccurrenceResult", ...
+    ] = ()
+    unresolved_detail: str = ""
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        from lawvm.core.observed_write_audit import ObservedWriteAudit
+        from lawvm.finland.process_result_builder import (
+            FinlandCheckedTransitionHistoryProcessEvidence,
+            FinlandCompositionProcessEvidence,
+        )
+        from lawvm.finland.source_formula_carriage import (
+            FinlandSourceFormulaOccurrenceResult,
+        )
+
+        if type(self.source_work_id) is not str or not self.source_work_id:
+            raise ValueError("parent process terminal requires its source work id")
+        if type(self.order_index) is not int or self.order_index < 0:
+            raise ValueError("parent process terminal order must be non-negative")
+        if type(self.terminal_kind) is not FinlandParentSourceTerminalKind:
+            raise TypeError("parent process terminal has an unsupported disposition")
+        if type(self.source_formula_request_present) is not bool:
+            raise TypeError("parent process source request marker must be exact bool")
+        if type(self.input_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent process terminal requires its full input body")
+        if type(self.input_revision) is not int or self.input_revision < 0:
+            raise ValueError("parent process input revision must be non-negative")
+        if (self.returned_state is None) != (self.returned_revision is None):
+            raise ValueError("parent process return body and revision must be retained together")
+        if self.returned_state is not None and type(self.returned_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent process return body must be an exact snapshot")
+        if self.returned_revision is not None and (
+            type(self.returned_revision) is not int or self.returned_revision < 0
+        ):
+            raise ValueError("parent process returned revision must be non-negative")
+        if self.process_evidence is not None and type(self.process_evidence) is not FinlandCompositionProcessEvidence:
+            raise TypeError("parent process terminal has foreign process evidence")
+        if self.expected_source_wave is not None and type(
+            self.expected_source_wave
+        ) is not TimelineHistoryCompositionExpectedWave:
+            raise TypeError("parent process terminal has a foreign wave expectation")
+        if self.checked_wave_evidence is not None and type(
+            self.checked_wave_evidence
+        ) is not FinlandCheckedTransitionHistoryProcessEvidence:
+            raise TypeError("parent process terminal has foreign checked evidence")
+        if self.source_formula_occurrence_result is not None and type(
+            self.source_formula_occurrence_result
+        ) is not FinlandSourceFormulaOccurrenceResult:
+            raise TypeError("parent process terminal has foreign source formula evidence")
+        if type(self.source_formula_occurrence_results) is not tuple or any(
+            type(result) is not FinlandSourceFormulaOccurrenceResult
+            for result in self.source_formula_occurrence_results
+        ):
+            raise TypeError("parent process terminal has inexact source formula result rows")
+        if len(self.source_formula_occurrence_results) == 1:
+            if self.source_formula_occurrence_result is not self.source_formula_occurrence_results[0]:
+                raise ValueError(
+                    "parent process singleton formula result lost its exact row"
+                )
+        elif self.source_formula_occurrence_result is not None:
+            raise ValueError(
+                "parent process singular formula result disagrees with its complete rows"
+            )
+        if (self.expected_source_wave is None) != (self.checked_wave_evidence is None):
+            raise ValueError("parent process wave expectation and checked return must join")
+        for field_name, rows, member_type in (
+            ("operations", self.operations, LegalOperation),
+            ("mutation_events", self.mutation_events, ApplyMutationEvent),
+            ("write_audits", self.write_audits, ObservedWriteAudit),
+            ("write_receipts", self.write_receipts, WriteReceipt),
+            ("temporal_events", self.temporal_events, TemporalEvent),
+            ("migration_events", self.migration_events, MigrationEvent),
+        ):
+            if type(rows) is not tuple or any(type(row) is not member_type for row in rows):
+                raise TypeError(f"parent process terminal.{field_name} is not exact")
+        if type(self.unresolved_detail) is not str or len(self.unresolved_detail) > 400:
+            raise ValueError("parent process unresolved detail must be bounded text")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentFinalizationObservation:
+    """One actual parent finalizer call, returned body, installation and raw return."""
+
+    before_state: ImmutableIRStateSnapshot
+    before_revision: int
+    returned_state: ImmutableIRStateSnapshot
+    returned_revision: int
+    installed_state: ImmutableIRStateSnapshot
+    installed_revision: int
+    raw_parent_return: ImmutableIRStateSnapshot
+    raw_parent_return_revision: int
+    replay_mode: str
+    normalize_replay_text: bool
+    invocation_count: int
+    operations_before: tuple[LegalOperation, ...]
+    operations_after: tuple[LegalOperation, ...]
+    temporal_events_before: tuple[TemporalEvent, ...]
+    temporal_events_after: tuple[TemporalEvent, ...]
+    migration_events_before: tuple[MigrationEvent, ...]
+    migration_events_after: tuple[MigrationEvent, ...]
+    write_receipts_before: tuple[WriteReceipt, ...]
+    write_receipts_after: tuple[WriteReceipt, ...]
+    mutation_events_before: tuple[ApplyMutationEvent, ...]
+    mutation_events_after: tuple[ApplyMutationEvent, ...]
+    write_audits_before: tuple["ObservedWriteAudit", ...]
+    write_audits_after: tuple["ObservedWriteAudit", ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        from lawvm.core.observed_write_audit import ObservedWriteAudit
+
+        for field_name, snapshot in (
+            ("before_state", self.before_state),
+            ("returned_state", self.returned_state),
+            ("installed_state", self.installed_state),
+            ("raw_parent_return", self.raw_parent_return),
+        ):
+            if type(snapshot) is not ImmutableIRStateSnapshot:
+                raise TypeError(f"parent finalization {field_name} must be a full snapshot")
+        for field_name, revision in (
+            ("before_revision", self.before_revision),
+            ("returned_revision", self.returned_revision),
+            ("installed_revision", self.installed_revision),
+            ("raw_parent_return_revision", self.raw_parent_return_revision),
+        ):
+            if type(revision) is not int or revision < 0:
+                raise ValueError(f"parent finalization {field_name} must be non-negative")
+        if type(self.replay_mode) is not str or not self.replay_mode:
+            raise ValueError("parent finalization must retain the actual replay mode")
+        if type(self.normalize_replay_text) is not bool:
+            raise TypeError("parent finalization normalization input must be exact bool")
+        if type(self.invocation_count) is not int or self.invocation_count != 1:
+            raise ValueError("parent finalization custody requires exactly one actual call")
+        for field_name, rows, member_type in (
+            ("operations_before", self.operations_before, LegalOperation),
+            ("operations_after", self.operations_after, LegalOperation),
+            ("temporal_events_before", self.temporal_events_before, TemporalEvent),
+            ("temporal_events_after", self.temporal_events_after, TemporalEvent),
+            ("migration_events_before", self.migration_events_before, MigrationEvent),
+            ("migration_events_after", self.migration_events_after, MigrationEvent),
+            ("write_receipts_before", self.write_receipts_before, WriteReceipt),
+            ("write_receipts_after", self.write_receipts_after, WriteReceipt),
+            ("mutation_events_before", self.mutation_events_before, ApplyMutationEvent),
+            ("mutation_events_after", self.mutation_events_after, ApplyMutationEvent),
+            ("write_audits_before", self.write_audits_before, ObservedWriteAudit),
+            ("write_audits_after", self.write_audits_after, ObservedWriteAudit),
+        ):
+            if type(rows) is not tuple or any(type(row) is not member_type for row in rows):
+                raise TypeError(f"parent finalization {field_name} is not exact")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentCompositionReceivingCandidate:
+    """Candidate built only from frozen plan and actual parent returns."""
+
+    source_terminals: tuple[FinlandParentSourceProcessTerminal, ...]
+    pre_process_state: ImmutableIRStateSnapshot
+    pre_process_revision: int
+    finalization: FinlandParentFinalizationObservation
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.source_terminals) is not tuple or not all(
+            type(terminal) is FinlandParentSourceProcessTerminal
+            for terminal in self.source_terminals
+        ):
+            raise TypeError("parent receiving candidate requires exact process terminals")
+        if type(self.pre_process_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent receiving candidate requires its pre-process body")
+        if type(self.pre_process_revision) is not int or self.pre_process_revision < 0:
+            raise ValueError("parent receiving candidate revision must be non-negative")
+        if type(self.finalization) is not FinlandParentFinalizationObservation:
+            raise TypeError("parent receiving candidate requires actual finalization custody")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentReceivingFinding:
+    code: FinlandParentReceivingFindingCode
+    path: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not FinlandParentReceivingFindingCode:
+            raise TypeError("parent receiving finding requires its exact code")
+        if type(self.path) is not str or not self.path:
+            raise ValueError("parent receiving finding requires its path")
+        if type(self.detail) is not str or len(self.detail) > 400:
+            raise ValueError("parent receiving finding detail must be bounded text")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentCompositionReceivingDisagreement:
+    """FI refusal preserving both pre-outcome subject and returned candidate."""
+
+    expected_population: FinlandParentSourcePopulation
+    candidate: FinlandParentCompositionReceivingCandidate
+    findings: tuple[FinlandParentReceivingFinding, ...]
+    prepared_input_relation: TimelineParentCompilerInputRelation | None = None
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.expected_population) is not FinlandParentSourcePopulation:
+            raise TypeError("parent receiving refusal requires original source population")
+        if type(self.candidate) is not FinlandParentCompositionReceivingCandidate:
+            raise TypeError("parent receiving refusal requires its submitted candidate")
+        if type(self.findings) is not tuple or not self.findings or not all(
+            type(finding) is FinlandParentReceivingFinding for finding in self.findings
+        ):
+            raise TypeError("parent receiving refusal requires typed disagreements")
+        if self.prepared_input_relation is not None and type(
+            self.prepared_input_relation
+        ) is not TimelineParentCompilerInputRelation:
+            raise TypeError("parent refusal must retain exact prepared-input originals")
+
+
 __all__ = [
     "FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID",
     "FinlandCheckedTransitionHistoryIngressInput",
     "FinlandCheckedTransitionOutcomeBodies",
     "HistoryIngressProcessCheckpointExpectation",
+    "FinlandParentSourceTerminalKind",
+    "FinlandParentReceivingFindingCode",
+    "FinlandParentSourcePlanSlot",
+    "FinlandParentSourcePopulation",
+    "FinlandParentSourceProcessTerminal",
+    "FinlandParentFinalizationObservation",
+    "FinlandParentCompositionReceivingCandidate",
+    "FinlandParentReceivingFinding",
+    "FinlandParentCompositionReceivingDisagreement",
     "adapt_finland_checked_transitions_to_history_input",
     "produced_plan_requires_transition_bodies",
 ]

@@ -184,6 +184,7 @@ class ResolvedProcessAmendmentCall:
         list["FinlandStructuralReplaceConsumerAccount"] | None
     ) = None
     e2_shadow_histories_out: list["FinlandE2ShadowHistory"] | None = None
+    retain_history_composition_process_evidence: bool = False
 
 
 def resolve_process_amendment_call(
@@ -193,6 +194,10 @@ def resolve_process_amendment_call(
     """Project the public typed boundary into the internal runtime carrier."""
     sinks = sinks or ProcessAmendmentSinks()
     source_formula_request = request.source_formula_occurrence_request
+    if type(request.retain_history_composition_process_evidence) is not bool:
+        raise TypeError(
+            "retain_history_composition_process_evidence must be exactly bool"
+        )
     source_formula_sink: _FinlandSourceFormulaOccurrenceSink | None = None
     if source_formula_request is not None:
         validate_finland_source_formula_occurrence_request(source_formula_request)
@@ -440,4 +445,7 @@ def resolve_process_amendment_call(
             sinks.structural_replace_consumer_accounts_out
         ),
         e2_shadow_histories_out=sinks.e2_shadow_histories_out,
+        retain_history_composition_process_evidence=(
+            request.retain_history_composition_process_evidence
+        ),
     )

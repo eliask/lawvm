@@ -67,6 +67,7 @@ if TYPE_CHECKING:
         FiFiReplayTransitionArtifactResidual,
         FiFiTransitionAccountRootResolution,
     )
+    from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -143,6 +144,9 @@ class ReplayXmlRequest:
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
+    # Private, exact per-source requests for the existing checked source-formula
+    # family. This bounded construction input does not select the parent plan.
+    _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +265,7 @@ class ResolvedReplayXmlCall:
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
+    _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = ()
 
 
 def _callable_accepts_typed_replay_call(fn: Callable[..., Any]) -> bool:
@@ -338,6 +343,7 @@ def _call_replay_xml_unsuppressed(
         or request.fi_transition_account_root_provider is not None
         or request.capture_policy != ReplayCapturePolicy()
         or request.checked_transition_history_input is not None
+        or request._parent_source_formula_routes
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -426,6 +432,32 @@ def resolve_replay_xml_request(
         raise TypeError(
             "FI transition artifact provider requires both typed output sinks"
         )
+    routes = request._parent_source_formula_routes
+    if type(routes) is not tuple:
+        raise TypeError("parent source-formula routes must be an exact tuple")
+    if routes and request.build_full_products is not True:
+        raise ValueError(
+            "FI_PARENT_SOURCE_FORMULA_ROUTES_REQUIRE_FULL_PRODUCTS: "
+            "parent source-formula routes require full replay products"
+        )
+    from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
+    from lawvm.finland.statute_id import engine_statute_id
+
+    route_source_ids: list[str] = []
+    canonical_parent_id = engine_statute_id(request.parent_id)
+    for route in routes:
+        if type(route) is not _ReplayParentSourceFormulaRoute:
+            raise TypeError("parent source-formula route has an unsupported type")
+        if not route.request.matches_route(
+            amendment_id=route.source_work_id,
+            parent_id=canonical_parent_id,
+        ):
+            raise ValueError(
+                "parent source-formula route does not bind this replay parent"
+            )
+        route_source_ids.append(route.source_work_id)
+    if len(route_source_ids) != len(set(route_source_ids)):
+        raise ValueError("parent source-formula routes contain a duplicate source")
     policy = request.capture_policy
     if (
         policy.source_group_bindings
@@ -588,4 +620,5 @@ def resolve_replay_xml_request(
             sinks.draft_timeline_pit_inclusions_out
         ),
         checked_transition_history_input=request.checked_transition_history_input,
+        _parent_source_formula_routes=routes,
     )

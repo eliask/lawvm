@@ -14,6 +14,7 @@ from lawvm.core.effect_lifecycle import (
 from lawvm.core.phase_result import Finding
 from lawvm.core.timeline_results import (
     TimelineCheckedTransitionHistoryInputAccount,
+    TimelineParentCompositionReceivingInput,
     timeline_issues_to_findings,
 )
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -41,6 +42,13 @@ from lawvm.finland.corpus import (
 from lawvm.finland.replay_capture import ReplayCaptureSinks
 from lawvm.finland.replay_horizon import ReplayHorizonRequest, choose_replay_horizon
 from lawvm.finland.replay_pipeline import ReplayPlan, ReplaySignalBuffers
+from lawvm.finland.checked_transition_history_ingress import (
+    FinlandParentCompositionReceivingDisagreement,
+)
+from lawvm.finland.checked_transition_history_ingress_check import (
+    FinlandParentCompositionReceivingAgreement,
+    FinlandParentCompositionReceivingCheckResult,
+)
 from lawvm.finland.replay_product_projection import (
     ReplayProductProjectionRequest,
     project_replay_products,
@@ -93,6 +101,9 @@ class ReplayProductAssemblyRequest:
     quiet: bool = True
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None
+    parent_composition_receiving_input: (
+        TimelineParentCompositionReceivingInput | None
     ) = None
 
 
@@ -219,26 +230,62 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         )
     )
     _project_final_cross_act_commencement_changes(request)
-    products = build_replay_products(
-        ctx=plan.ctx,
-        statute_id=request.parent_id,
-        replay_fold_state=request.replay_fold_state,
-        lo_ops_out=request.capture_sinks.legal_operations,
-        source_adjudication=source_adjudication,
-        as_of=horizon.materialize_as_of,
-        synthesize_repeal_placeholders=request.profile.synthesize_repeal_placeholders,
-        repeal_placeholder_normalizer=cast(Callable[[object], object], _consolidate_kumottu_range),
-        build_full_products=request.build_full_products,
-        temporal_events=tuple(request.signals.temporal_events),
-        strict_johto_temporal=request.strict_johto_temporal,
-        migration_events=tuple(request.signals.migration_events),
-        source_effects=tuple(request.signals.source_effects),
-        effect_relations=tuple(request.signals.effect_relations),
-        effect_lifecycle_events=tuple(request.signals.effect_lifecycle_events),
-        expires_as_of=horizon.expires_as_of,
-        oracle_reflected_section_versions=oracle_reflected_section_versions,
-        checked_transition_history_input=request.checked_transition_history_input,
-    )
+    parent_check_results: list[FinlandParentCompositionReceivingCheckResult] = []
+    parent_receiving_inputs: list[TimelineParentCompositionReceivingInput] = []
+    parent_expected_population = request.signals.parent_source_population
+    parent_candidate = request.signals.parent_receiving_candidate
+    try:
+        products = build_replay_products(
+            ctx=plan.ctx,
+            statute_id=request.parent_id,
+            replay_fold_state=request.replay_fold_state,
+            lo_ops_out=request.capture_sinks.legal_operations,
+            source_adjudication=source_adjudication,
+            as_of=horizon.materialize_as_of,
+            synthesize_repeal_placeholders=request.profile.synthesize_repeal_placeholders,
+            repeal_placeholder_normalizer=cast(Callable[[object], object], _consolidate_kumottu_range),
+            build_full_products=request.build_full_products,
+            temporal_events=tuple(request.signals.temporal_events),
+            strict_johto_temporal=request.strict_johto_temporal,
+            migration_events=tuple(request.signals.migration_events),
+            source_effects=tuple(request.signals.source_effects),
+            effect_relations=tuple(request.signals.effect_relations),
+            effect_lifecycle_events=tuple(request.signals.effect_lifecycle_events),
+            expires_as_of=horizon.expires_as_of,
+            oracle_reflected_section_versions=oracle_reflected_section_versions,
+            checked_transition_history_input=request.checked_transition_history_input,
+            parent_composition_receiving_input=(
+                request.parent_composition_receiving_input
+            ),
+            finland_parent_expected_population=(
+                parent_expected_population
+            ),
+            finland_parent_candidate=(
+                parent_candidate
+            ),
+            parent_receiving_check_result_out=parent_check_results,
+            parent_receiving_input_out=parent_receiving_inputs,
+        )
+    finally:
+        if parent_check_results or parent_receiving_inputs:
+            if len(parent_check_results) != 1 or len(parent_receiving_inputs) != 1:
+                raise RuntimeError(
+                    "parent compiler refinement produced partial result custody"
+                )
+            checked_parent_result = parent_check_results[0]
+            if type(checked_parent_result) not in {
+                FinlandParentCompositionReceivingAgreement,
+                FinlandParentCompositionReceivingDisagreement,
+            }:
+                raise TypeError("parent compiler refinement returned an unknown FI result")
+            request.signals.parent_receiving_check_result = checked_parent_result
+            request.signals.parent_receiving_disagreement = (
+                checked_parent_result
+                if type(checked_parent_result)
+                is FinlandParentCompositionReceivingDisagreement
+                else None
+            )
+            request.signals.parent_receiving_input = parent_receiving_inputs[0]
     request.signals.findings.extend(
         timeline_issues_to_findings(products.materialization_issues)
     )

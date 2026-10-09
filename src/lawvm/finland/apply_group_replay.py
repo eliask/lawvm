@@ -29,6 +29,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiMutationBoundaryDisposition,
 )
 from lawvm.finland.replay_history_emission import (
+    FiAppliedMemberEmissionCapture,
     emit_granular_subsection_timeline_ops,
     emit_landed_exact_timeline_ops,
     emit_landed_migration_timeline_ops,
@@ -82,6 +83,7 @@ class ApplyGroupSnapshotSinks:
     same_effective_target_partitions_out: list[
         "SameEffectiveTargetPartition"
     ] = field(default_factory=list)
+    member_emission_captures_out: list[FiAppliedMemberEmissionCapture] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -581,6 +583,11 @@ def emit_apply_group_snapshot_if_allowed(
             path_hint=group.group_path_hint,
             skip_op_ids=frozenset(owned_op_ids),
             source_model=source_model,
+            member_emission_captures_out=(
+                sinks.member_emission_captures_out
+                if sinks is not None
+                else None
+            ),
         )
     )
     unowned = {

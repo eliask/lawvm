@@ -584,6 +584,12 @@ def _mutated_account_product(
         TimelineFrozenOutputAccount,
         **section_fields,
         canonical_preimage=account_preimage,
+        checked_history_input_expectation=(
+            product.output_account.checked_history_input_expectation
+        ),
+        checked_history_composition_expectation=(
+            product.output_account.checked_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     old_account_entry = old_inventory.output_account
@@ -738,6 +744,12 @@ def _mutated_output_address_product(
         TimelineFrozenOutputAccount,
         **{name: _canonical_bytes(account[name]) for name in section_names},
         canonical_preimage=account_preimage,
+        checked_history_input_expectation=(
+            product.output_account.checked_history_input_expectation
+        ),
+        checked_history_composition_expectation=(
+            product.output_account.checked_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     forged_inventory = _raw_carrier(
@@ -969,6 +981,12 @@ def _mutated_final_version_product(
         TimelineFrozenOutputAccount,
         **{name: _canonical_bytes(account[name]) for name in section_names},
         canonical_preimage=account_preimage,
+        checked_history_input_expectation=(
+            product.output_account.checked_history_input_expectation
+        ),
+        checked_history_composition_expectation=(
+            product.output_account.checked_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     value_bytes = _canonical_bytes(value_preimage)
@@ -1037,6 +1055,12 @@ def _mutated_final_version_account_product(
         TimelineFrozenOutputAccount,
         **{name: _canonical_bytes(account[name]) for name in section_names},
         canonical_preimage=account_preimage,
+        checked_history_input_expectation=(
+            product.output_account.checked_history_input_expectation
+        ),
+        checked_history_composition_expectation=(
+            product.output_account.checked_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     forged_inventory = _raw_carrier(
@@ -1457,6 +1481,8 @@ def test_extraction_reads_each_byte_and_inventory_identity_exactly_once() -> Non
         "account.residual_commitments",
         "account.coverage",
         "account.canonical_preimage",
+        "account.checked_history_input_expectation",
+        "account.checked_history_composition_expectation",
         "inventory.value_map",
         "inventory.occurrence_mapping",
         "inventory.output_account",

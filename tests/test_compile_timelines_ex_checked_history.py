@@ -8,29 +8,81 @@ preserve that account through ``materialize_compiled_pit_ex``. Not serving,
 not maintained-route activation.
 """
 
+import dataclasses
+import json
+from hashlib import sha256
+from typing import Callable, cast
+
 import pytest
 
+import lawvm.core.timeline as timeline_module
+import lawvm.core.timeline_occurrence as timeline_occurrence
+import lawvm.core.timeline_results as timeline_results_module
+import lawvm.finland.checked_transition_history_ingress_check as parent_ingress_check
+import lawvm.finland.replay_products as parent_replay_products
 from lawvm.core.compile_facade import CompileDossier, CompilerService
 from lawvm.core.compile_result import CanonicalBundle
-from lawvm.core.ir import IRNode, IRNodeKind, IRStatute
+from lawvm.core.ir import IRNode, IRNodeKind, IRStatute, LegalOperation
 from lawvm.core.timeline import (
+    TimelineCheckedHistoryCompositionRefusal,
+    TimelineCheckedHistoryOutputBindingRefusal,
+    compile_timelines,
     compile_timelines_ex,
     materialize_compiled_pit_ex,
     materialize_pit_ex,
 )
-from lawvm.core.timeline_output_verification import TimelineOutputVerificationAgreement
+from lawvm.core.timeline_occurrence import (
+    TimelineFrozenOutputProduct,
+    TimelineMapWorkspace,
+    TimelineMapWorkspaceFinishBundle,
+    _freeze_timeline_output_product,
+)
+from lawvm.core.timeline_output_verification import (
+    TimelineCheckedHistoryOutputBindingAgreement,
+    TimelineCheckedHistoryOutputBindingDisagreementCode,
+    TimelineOutputVerificationAgreement,
+    TimelineOutputVerificationDisagreement,
+    TimelineOutputVerificationDisagreementCode,
+    verify_timeline_frozen_output,
+)
 from lawvm.core.timeline_results import (
+    CarriedSectionHeadingCorrespondence,
+    TimelineHistoryInputTerminal,
     TimelineCompilationResult,
     TimelineCompleteHistoryInputAccount,
+    TimelineCheckedHistoryComposition,
+    TimelineCheckedHistoryCompositionExpectedPopulation,
+    TimelineParentCompositionDisagreement,
+    TimelineParentCompositionReceivingInput,
+    TimelineParentCompositionRefusalCode,
 )
+from lawvm.finland.helpers import fi_label_norm
 from tests.test_timeline_history_input_account import (
     _AFFECTED,
     _account,
+    _benign,
     _positive_account,
     _tampered,
     _unresolved,
     _zero_output_account,
 )
+from tests.test_timeline_output_verification import _mutated_account_product
+from tests.test_fi_checked_transition_history_ingress_check import (
+    _ObservedParentCoreReceivingCall,
+    _ParentReceivingPositiveWitness,
+    _TwoWaveCompositionFixture,
+    _build_parent_mixed_five_positive_witness,
+    _build_parent_positive_two_wave_witness,
+    _compile_composition_fixture,
+    _relation_with_invalid_carried_heading_claim,
+    two_wave_composition,
+)
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
+
+
+@pytest.fixture(scope="session")
+def parent_mixed_five_positive_witness() -> _ParentReceivingPositiveWitness:
+    return _build_parent_mixed_five_positive_witness()
 
 
 def _statute(*, statute_id: str = "test/compile-checked-history") -> IRStatute:
@@ -49,6 +101,12 @@ def _complete_history(
     return history
 
 
+def _frozen_product(result: TimelineCompilationResult) -> TimelineFrozenOutputProduct:
+    product = result.frozen_output_product
+    assert product is not None
+    return product
+
+
 def test_default_compile_still_uses_empty_contribution_policy() -> None:
     result = compile_timelines_ex(_statute(), [])
     history = _complete_history(result)
@@ -64,6 +122,626 @@ def test_default_compile_still_uses_empty_contribution_policy() -> None:
     assert history.contribution_count == 0
     assert result.required_effect_influence_account is None
     assert type(result.output_verification_agreement) is TimelineOutputVerificationAgreement
+    assert type(
+        result.checked_history_output_binding_agreement
+    ) is TimelineCheckedHistoryOutputBindingAgreement
+    assert result.checked_history_output_binding_agreement.expected_history_input_account_root is None
+    assert "checked_history_output_binding_agreement" not in result.to_wire_artifact().payload
+
+
+def test_mixed_parent_member_emission_hostile_claim_refuses_at_both_core_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both compile entries reject an invalid carried-heading proof before writes."""
+
+    witness: _ParentReceivingPositiveWitness = (
+        _build_parent_mixed_five_positive_witness()
+    )
+    assert witness.replay_returned
+    assert len(witness.core_agreements) == 2
+    assert witness.compilation_result.parent_composition_output_binding_agreement is (
+        witness.output_binding
+    )
+    assert witness.returned_products is witness.products[-1]
+    original_call = witness.core_receiver_originals[0]
+    original_input = original_call.receiving_input
+    original_composition = original_call.actual_checked_history_composition
+    expected_population = original_call.actual_checked_history_expected_population
+    assert original_composition is not None
+    assert expected_population is not None
+    assert original_composition.parent_receiving_input is original_input
+    assert original_composition.expected_population is expected_population
+    assert original_call.actual_operations is not None
+    assert original_call.actual_temporal_events is not None
+    assert original_call.actual_migration_events is not None
+    assert original_call.actual_authority_context is not None
+    assert original_call.actual_authorizations is not None
+    assert original_call.actual_base_date is not None
+    assert original_call.actual_base_enacted_date is not None
+    assert original_call.actual_temporal_events
+
+    def reject_rebound_root_owner(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("parent receiving path read a rebound root owner")
+
+    with monkeypatch.context() as root_owner_rebinding:
+        root_owner_rebinding.setattr(
+            timeline_results_module.TimelineCompilationInputAccount,
+            "account_root",
+            property(reject_rebound_root_owner),
+        )
+        root_owner_rebinding.setattr(
+            timeline_occurrence,
+            "timeline_temporal_event_occurrence_root",
+            reject_rebound_root_owner,
+        )
+        root_owner_rebinding.setattr(
+            timeline_results_module,
+            "timeline_temporal_event_occurrence_root",
+            reject_rebound_root_owner,
+        )
+        retained_receiver = (
+            timeline_results_module.check_timeline_parent_composition_receiving(
+                original_call.receiving_input,
+                actual_base=original_call.actual_base,
+                actual_input_account=original_call.actual_input_account,
+                actual_operations=original_call.actual_operations,
+                actual_temporal_events=original_call.actual_temporal_events,
+                actual_migration_events=original_call.actual_migration_events,
+                actual_authority_context=original_call.actual_authority_context,
+                actual_authorizations=original_call.actual_authorizations,
+                actual_base_date=original_call.actual_base_date,
+                actual_base_enacted_date=original_call.actual_base_enacted_date,
+                actual_label_normalization_policy_id=(
+                    original_call.actual_label_normalization_policy_id
+                ),
+                actual_checked_history_composition=original_composition,
+                actual_checked_history_expected_population=expected_population,
+            )
+        )
+        assert (
+            type(retained_receiver)
+            is timeline_results_module.TimelineParentCompositionAgreement
+        )
+        assert len(retained_receiver.temporal_event_occurrence_refs) == len(
+            original_call.actual_temporal_events
+        )
+
+    output_binding = witness.output_binding
+    finish_bundle = output_binding.finish_bundle
+    assert witness.compilation_result.finish_bundle is finish_bundle
+
+    def reject_rebound_finish_checker(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("parent output binding read a rebound finish checker")
+
+    def bind_retained_output():
+        return (
+            timeline_results_module.bind_timeline_parent_composition_to_frozen_output(
+                parent_agreement=output_binding.parent_agreement,
+                input_account=output_binding.input_account,
+                finished_product=output_binding.finished_product,
+                submitted_product=output_binding.bound_product,
+                output_verification=output_binding.output_verification,
+                checked_history_output_binding=(
+                    output_binding.checked_history_output_binding
+                ),
+                finish_bundle=finish_bundle,
+                returned_timelines=output_binding.returned_timelines,
+            )
+        )
+
+    with monkeypatch.context() as finish_checker_rebinding:
+        finish_checker_rebinding.setattr(
+            timeline_occurrence,
+            "_require_timeline_finish_bundle_frozen_consistency",
+            reject_rebound_finish_checker,
+        )
+        finish_checker_rebinding.setattr(
+            timeline_results_module,
+            "_require_timeline_finish_bundle_frozen_consistency",
+            reject_rebound_finish_checker,
+        )
+        finish_checker_rebinding.setattr(
+            TimelineMapWorkspaceFinishBundle,
+            "require_frozen_consistency",
+            reject_rebound_finish_checker,
+        )
+        assert (
+            type(dataclasses.replace(witness.compilation_result))
+            is TimelineCompilationResult
+        )
+        assert (
+            type(dataclasses.replace(output_binding))
+            is timeline_results_module.TimelineParentCompositionOutputBindingAgreement
+        )
+        rebound_positive_binding = bind_retained_output()
+        assert (
+            type(rebound_positive_binding)
+            is timeline_results_module.TimelineParentCompositionOutputBindingAgreement
+        )
+        assert rebound_positive_binding.finish_bundle is finish_bundle
+
+        original_timelines = finish_bundle.timelines
+        object.__setattr__(finish_bundle, "timelines", {})
+        try:
+            malformed_bundle_result = bind_retained_output()
+        finally:
+            object.__setattr__(finish_bundle, "timelines", original_timelines)
+        assert (
+            type(malformed_bundle_result)
+            is timeline_results_module.TimelineParentCompositionOutputBindingDisagreement
+        )
+        assert (
+            malformed_bundle_result.code
+            is timeline_results_module.TimelineParentOutputBindingDisagreementCode.SERVING_OUTPUT
+        )
+
+    input_source_ids = tuple(
+        slot.source_work_id
+        for slot in original_input.expected_population.source_slots
+    )
+    finland_source_ids = tuple(
+        slot.source_work_id
+        for slot in witness.finland_agreement.expected_population.source_slots
+    )
+    assert input_source_ids == witness.selected_source_ids
+    assert finland_source_ids == witness.selected_source_ids
+    assert input_source_ids == finland_source_ids
+
+    terminal_rows = list(original_input.source_terminals)
+    selected_relation: tuple[int, int] | None = None
+    for terminal_index, terminal in enumerate(terminal_rows):
+        execution = terminal.execution_evidence
+        if execution is None:
+            continue
+        for relation_index, relation in enumerate(execution.member_emission_relations):
+            if type(relation.payload_correspondence) is CarriedSectionHeadingCorrespondence:
+                selected_relation = (terminal_index, relation_index)
+                break
+        if selected_relation is not None:
+            break
+    assert selected_relation is not None
+    terminal_index, relation_index = selected_relation
+    terminal = terminal_rows[terminal_index]
+    execution = terminal.execution_evidence
+    assert execution is not None
+    relations = list(execution.member_emission_relations)
+    original_relation = relations[relation_index]
+    assert type(
+        original_relation.payload_correspondence
+    ) is CarriedSectionHeadingCorrespondence
+    relations[relation_index] = _relation_with_invalid_carried_heading_claim(
+        original_relation
+    )
+    terminal_rows[terminal_index] = dataclasses.replace(
+        terminal,
+        execution_evidence=dataclasses.replace(
+            execution,
+            member_emission_relations=tuple(relations),
+        ),
+    )
+    hostile_input = dataclasses.replace(
+        original_input,
+        source_terminals=tuple(terminal_rows),
+    )
+    assert hostile_input.expected_population is original_input.expected_population
+    assert hostile_input.finalization is original_input.finalization
+    assert hostile_input.prepared_input_relation is original_input.prepared_input_relation
+    assert len(hostile_input.source_terminals) == len(original_input.source_terminals)
+    hostile_composition = dataclasses.replace(
+        original_composition,
+        parent_receiving_input=hostile_input,
+    )
+
+    class TimelineWriterMustNotRun:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            raise AssertionError("invalid member-emission proof reached timeline writes")
+
+    monkeypatch.setattr(timeline_module, "TimelineMapWorkspace", TimelineWriterMustNotRun)
+
+    for compile_entry in (compile_timelines_ex, compile_timelines):
+        with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as result:
+            compile_entry(
+                original_call.actual_base,
+                list(original_call.actual_operations),
+                base_date=original_call.actual_base_date,
+                base_enacted_date=original_call.actual_base_enacted_date,
+                label_norm=fi_label_norm,
+                temporal_events=original_call.actual_temporal_events,
+                authority_context=original_call.actual_authority_context,
+                authorizations=original_call.actual_authorizations,
+                migration_events=original_call.actual_migration_events,
+                label_normalization_policy_id=(
+                    original_call.actual_label_normalization_policy_id
+                ),
+                parent_composition_receiving_input=hostile_input,
+                checked_history_composition=hostile_composition,
+                checked_history_composition_expected_population=expected_population,
+            )
+        disagreement = result.value.evidence.disagreement
+        assert type(disagreement) is TimelineParentCompositionDisagreement
+        assert disagreement.code is TimelineParentCompositionRefusalCode.PROCESS_JOIN
+        assert result.value.evidence.parent_receiving_input is hostile_input
+        assert any(
+            finding.code is TimelineParentCompositionRefusalCode.PROCESS_JOIN
+            and finding.path.endswith(".payload_correspondence")
+            for finding in disagreement.findings
+        )
+
+
+def test_actual_parent_receiving_drop_refuses_at_both_core_compile_entries(
+    parent_mixed_five_positive_witness: _ParentReceivingPositiveWitness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core preserves source cardinality, ordinary proof, and occurrence joins."""
+
+    receiving_input = parent_mixed_five_positive_witness.core_inputs[0]
+    core_call = parent_mixed_five_positive_witness.core_receiver_originals[0]
+    dropped_input = dataclasses.replace(receiving_input, source_terminals=())
+    positive_witness = _build_parent_positive_two_wave_witness()
+    positive_call = positive_witness.core_receiver_originals[0]
+    positive_input = positive_call.receiving_input
+    positive_composition = positive_call.actual_checked_history_composition
+    positive_expected_population = (
+        positive_call.actual_checked_history_expected_population
+    )
+    assert positive_composition is not None
+    assert positive_expected_population is not None
+
+    def compile_parent_refusal(
+        compile_entry: Callable[..., object],
+        call: _ObservedParentCoreReceivingCall,
+        *,
+        parent_input: TimelineParentCompositionReceivingInput,
+        operations: tuple[LegalOperation, ...] | None = None,
+        composition: TimelineCheckedHistoryComposition | None = None,
+        expected_population: TimelineCheckedHistoryCompositionExpectedPopulation | None = None,
+    ) -> TimelineCheckedHistoryCompositionRefusal:
+        operation_population = call.actual_operations if operations is None else operations
+        assert operation_population is not None
+        assert call.actual_temporal_events is not None
+        assert call.actual_migration_events is not None
+        assert call.actual_authority_context is not None
+        assert call.actual_authorizations is not None
+        assert call.actual_base_date is not None
+        assert call.actual_base_enacted_date is not None
+        with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as result:
+            compile_entry(
+                call.actual_base,
+                list(operation_population),
+                base_date=call.actual_base_date,
+                base_enacted_date=call.actual_base_enacted_date,
+                label_norm=fi_label_norm,
+                temporal_events=call.actual_temporal_events,
+                authority_context=call.actual_authority_context,
+                authorizations=call.actual_authorizations,
+                migration_events=call.actual_migration_events,
+                label_normalization_policy_id=(
+                    call.actual_label_normalization_policy_id
+                ),
+                parent_composition_receiving_input=parent_input,
+                checked_history_composition=composition,
+                checked_history_composition_expected_population=(
+                    expected_population
+                ),
+            )
+        return result.value
+
+    def producer_must_not_run(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("Core declared producers before source-cardinality refusal")
+
+    class TimelineWriterMustNotRun:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            raise AssertionError("Core reached timeline writes before source-cardinality refusal")
+
+    monkeypatch.setattr(
+        timeline_module,
+        "derive_committed_contribution_version_producers",
+        producer_must_not_run,
+    )
+    monkeypatch.setattr(timeline_module, "TimelineMapWorkspace", TimelineWriterMustNotRun)
+
+    for compile_entry in (compile_timelines_ex, compile_timelines):
+        dropped_refusal = compile_parent_refusal(
+            compile_entry,
+            core_call,
+            parent_input=dropped_input,
+        )
+        assert (
+            dropped_refusal.evidence.disagreement.code
+            is TimelineParentCompositionRefusalCode.SOURCE_POPULATION_CARDINALITY
+        )
+        assert dropped_refusal.evidence.parent_receiving_input is dropped_input
+        assert dropped_refusal.evidence.composition is None
+        assert dropped_refusal.evidence.expected_population is None
+
+    missing_relation_input = dataclasses.replace(
+        positive_input,
+        prepared_input_relation=None,
+    )
+    for compile_entry in (compile_timelines_ex, compile_timelines):
+        missing_relation_refusal = compile_parent_refusal(
+            compile_entry,
+            positive_call,
+            parent_input=missing_relation_input,
+        )
+        missing_relation_disagreement = (
+            missing_relation_refusal.evidence.disagreement
+        )
+        assert type(missing_relation_disagreement) is TimelineParentCompositionDisagreement
+        assert any(
+            finding.code
+            is TimelineParentCompositionRefusalCode.ORDINARY_PROOF_ABSENT
+            and finding.path == "ordinary_refinement"
+            for finding in missing_relation_disagreement.findings
+        )
+
+    context_copy = dataclasses.replace(positive_input)
+    assert context_copy is not positive_input
+    context_bound_composition = dataclasses.replace(
+        positive_composition,
+        parent_receiving_input=context_copy,
+    )
+    assert positive_call.actual_operations is not None
+    assert positive_call.actual_temporal_events is not None
+    assert positive_call.actual_migration_events is not None
+    assert positive_call.actual_authority_context is not None
+    assert positive_call.actual_authorizations is not None
+    assert positive_call.actual_base_date is not None
+    assert positive_call.actual_base_enacted_date is not None
+    assert context_bound_composition.composition_root == (
+        positive_composition.composition_root
+    )
+    context_disagreement = timeline_module.check_timeline_parent_composition_receiving(
+        positive_input,
+        actual_base=positive_call.actual_base,
+        actual_input_account=positive_call.actual_input_account,
+        actual_operations=positive_call.actual_operations,
+        actual_temporal_events=positive_call.actual_temporal_events,
+        actual_migration_events=positive_call.actual_migration_events,
+        actual_authority_context=positive_call.actual_authority_context,
+        actual_authorizations=positive_call.actual_authorizations,
+        actual_base_date=positive_call.actual_base_date,
+        actual_base_enacted_date=positive_call.actual_base_enacted_date,
+        actual_label_normalization_policy_id=(
+            positive_call.actual_label_normalization_policy_id
+        ),
+        actual_checked_history_composition=context_bound_composition,
+        actual_checked_history_expected_population=positive_expected_population,
+    )
+    assert type(context_disagreement) is TimelineParentCompositionDisagreement
+    assert context_disagreement.code is (
+        TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION
+    )
+    assert context_disagreement.path == (
+        "checked_history_composition.parent_receiving_input"
+    )
+
+    positive_population = positive_input.expected_population
+    assert positive_population.initial_state.to_ir_node() != (
+        positive_input.finalization.before_state.to_ir_node()
+    )
+    substituted_finalization = dataclasses.replace(
+        positive_input.finalization,
+        returned_state=positive_population.initial_state,
+    )
+    substituted_input = dataclasses.replace(
+        positive_input,
+        finalization=substituted_finalization,
+    )
+    substituted_composition = dataclasses.replace(
+        positive_composition,
+        parent_receiving_input=substituted_input,
+    )
+    for compile_entry in (compile_timelines_ex, compile_timelines):
+        finalization_refusal = compile_parent_refusal(
+            compile_entry,
+            positive_call,
+            parent_input=substituted_input,
+            composition=substituted_composition,
+            expected_population=positive_expected_population,
+        )
+        finalization_disagreement = finalization_refusal.evidence.disagreement
+        assert type(finalization_disagreement) is TimelineParentCompositionDisagreement
+        assert any(
+            finding.code
+            is TimelineParentCompositionRefusalCode.FINALIZATION_BODY_LOSS
+            and finding.path == "finalization.returned_state"
+            for finding in finalization_disagreement.findings
+        )
+        assert not any(
+            finding.code
+            is TimelineParentCompositionRefusalCode.ORDINARY_PROOF_ABSENT
+            for finding in finalization_disagreement.findings
+        )
+
+    actual_operations = core_call.actual_operations
+    actual_composition = core_call.actual_checked_history_composition
+    actual_expected_population = (
+        core_call.actual_checked_history_expected_population
+    )
+    assert actual_operations
+    assert actual_composition is not None
+    assert actual_expected_population is not None
+    duplicated_operations = (*actual_operations, actual_operations[0])
+    for compile_entry in (compile_timelines_ex, compile_timelines):
+        duplicate_refusal = compile_parent_refusal(
+            compile_entry,
+            core_call,
+            parent_input=receiving_input,
+            operations=duplicated_operations,
+            composition=actual_composition,
+            expected_population=actual_expected_population,
+        )
+        duplicate_disagreement = duplicate_refusal.evidence.disagreement
+        assert type(duplicate_disagreement) is TimelineParentCompositionDisagreement
+        assert duplicate_refusal.evidence.parent_receiving_input is receiving_input
+        assert duplicate_refusal.evidence.compile_footing.operations == (
+            duplicated_operations
+        )
+        assert any(
+            finding.code
+            is TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION
+            and finding.path.startswith(
+                "checked_history_composition.ordinary_intervals["
+            )
+            and finding.path.endswith(".operation_occurrence_roots")
+            for finding in duplicate_disagreement.findings
+        )
+
+
+def test_parent_temporal_occurrence_duplicate_refuses_at_both_core_compile_entries(
+    parent_mixed_five_positive_witness: _ParentReceivingPositiveWitness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both Core entries reach the ordered temporal occurrence guard from a positive subject."""
+
+    witness = parent_mixed_five_positive_witness
+    agreement = witness.finland_agreement
+    candidate = agreement.candidate
+    relation = agreement.prepared_input_relation
+    assert relation.temporal_event_occurrences
+    original_call = witness.core_receiver_originals[0]
+    original_composition = original_call.actual_checked_history_composition
+    assert original_composition is not None
+    unique_event_roots = tuple(
+        timeline_occurrence.timeline_temporal_event_occurrence_root(event)
+        for event in relation.prepared_temporal_events
+    )
+    assert len(unique_event_roots) == len(set(unique_event_roots))
+    assert tuple(
+        root
+        for interval in original_composition.ordinary_intervals
+        for root in interval.temporal_event_occurrence_roots
+    ) == unique_event_roots
+    source_terminal_index = next(
+        index
+        for index, terminal in enumerate(candidate.source_terminals)
+        if terminal.temporal_events
+    )
+    terminal = candidate.source_terminals[source_terminal_index]
+    repeated_event = terminal.temporal_events[-1]
+    equal_repeated_event = dataclasses.replace(repeated_event)
+    assert repeated_event == equal_repeated_event
+    assert repeated_event is not equal_repeated_event
+    repeated_terminal = dataclasses.replace(
+        terminal,
+        temporal_events=(
+            *terminal.temporal_events,
+            repeated_event,
+            equal_repeated_event,
+        ),
+    )
+    repeated_candidate = dataclasses.replace(
+        candidate,
+        source_terminals=tuple(
+            repeated_terminal if index == source_terminal_index else source_terminal
+            for index, source_terminal in enumerate(candidate.source_terminals)
+        ),
+    )
+    repeated_source_events = tuple(
+        event
+        for source_terminal in repeated_candidate.source_terminals
+        for event in source_terminal.temporal_events
+    )
+    repeated_relation = parent_replay_products._build_parent_compiler_input_relation(
+        candidate=repeated_candidate,
+        source_operations=relation.source_operations,
+        operations_before_preparation=relation.operations_before_preparation,
+        prepared_operations=relation.prepared_operations,
+        temporal_events_before_preparation=repeated_source_events,
+        prepared_temporal_events=repeated_source_events,
+        migrations_before_preparation=relation.migrations_before_preparation,
+        prepared_migrations=relation.prepared_migrations,
+        base_state=relation.base_state,
+        base_enacted_date=relation.base_enacted_date,
+    )
+    fi_result = parent_ingress_check.check_finland_parent_composition_receiving(
+        expected_population=agreement.expected_population,
+        candidate=repeated_candidate,
+        prepared_input_relation=repeated_relation,
+    )
+    assert type(fi_result) is parent_ingress_check.FinlandParentCompositionReceivingAgreement
+    assert fi_result.expected_population is agreement.expected_population
+    assert fi_result.candidate is repeated_candidate
+    assert fi_result.prepared_input_relation is repeated_relation
+    receiving_input = parent_ingress_check.adapt_finland_parent_receiving_to_core_input(
+        fi_result
+    ).receiving_input
+
+    actual_operations = original_call.actual_operations
+    actual_temporal_events = original_call.actual_temporal_events
+    actual_migration_events = original_call.actual_migration_events
+    actual_authority_context = original_call.actual_authority_context
+    actual_authorizations = original_call.actual_authorizations
+    actual_base_date = original_call.actual_base_date
+    actual_base_enacted_date = original_call.actual_base_enacted_date
+    assert actual_operations is not None
+    assert actual_temporal_events == relation.prepared_temporal_events
+    assert actual_migration_events is not None
+    assert actual_authority_context is not None
+    assert actual_authorizations is not None
+    assert actual_base_date is not None
+    assert actual_base_enacted_date is not None
+    expected_population = original_call.actual_checked_history_expected_population
+    assert expected_population is not None
+    composition = dataclasses.replace(
+        original_composition,
+        parent_receiving_input=receiving_input,
+    )
+    assert composition.expected_population is expected_population
+
+    workspace_attempts: list[bool] = []
+
+    def workspace_must_not_run(*_args: object, **_kwargs: object) -> object:
+        workspace_attempts.append(True)
+        raise AssertionError("temporal occurrence refusal reached the timeline workspace")
+
+    monkeypatch.setattr(timeline_module, "TimelineMapWorkspace", workspace_must_not_run)
+    for compile_entry in (compile_timelines_ex, compile_timelines):
+        with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as caught:
+            compile_entry(
+                original_call.actual_base,
+                list(actual_operations),
+                base_date=actual_base_date,
+                base_enacted_date=actual_base_enacted_date,
+                label_norm=fi_label_norm,
+                temporal_events=repeated_relation.prepared_temporal_events,
+                authority_context=actual_authority_context,
+                authorizations=actual_authorizations,
+                migration_events=actual_migration_events,
+                label_normalization_policy_id=(
+                    original_call.actual_label_normalization_policy_id
+                ),
+                parent_composition_receiving_input=receiving_input,
+                checked_history_composition=composition,
+                checked_history_composition_expected_population=expected_population,
+            )
+        evidence = caught.value.evidence
+        disagreement = evidence.disagreement
+        assert type(disagreement) is TimelineParentCompositionDisagreement
+        assert evidence.parent_receiving_input is receiving_input
+        assert disagreement.parent_receiving_input is receiving_input
+        assert evidence.composition is None
+        assert evidence.expected_population is None
+        assert tuple(
+            slot.source_work_id
+            for slot in evidence.parent_receiving_input.expected_population.source_slots
+        ) == tuple(
+            terminal.source_work_id for terminal in receiving_input.source_terminals
+        )
+        assert evidence.compile_footing.operations == actual_operations
+        assert evidence.compile_footing.temporal_events == repeated_source_events
+        assert any(
+            finding.code is TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION
+            and finding.path.startswith("checked_history_composition.ordinary_intervals[")
+            and finding.path.endswith(".temporal_event_occurrence_roots")
+            for finding in disagreement.findings
+        ), tuple((finding.path, finding.detail) for finding in disagreement.findings)
+        assert any(
+            finding.code is TimelineParentCompositionRefusalCode.PROCESS_JOIN
+            for finding in disagreement.findings
+        )
+    assert workspace_attempts == []
 
 
 def test_core1_disagreement_refuses_before_contribution_producers() -> None:
@@ -94,6 +772,657 @@ def test_core1_account_lands_through_accepted_w1() -> None:
     assert history.contribution_occurrence_roots == account.contribution_occurrence_roots
     assert type(result.output_verification_agreement) is TimelineOutputVerificationAgreement
     assert result.required_effect_influence_account is account.influence_account
+
+
+@pytest.mark.parametrize(
+    ("terminal", "expected_species", "expected_influence_count"),
+    [
+        (_benign, "benign", 0),
+        (_unresolved, "unresolved", 1),
+    ],
+)
+def test_zero_only_checked_history_is_bound_and_product_self_consistent(
+    terminal: Callable[[], TimelineHistoryInputTerminal],
+    expected_species: str,
+    expected_influence_count: int,
+) -> None:
+    """Compile binds explicit history while the standalone checker checks the product."""
+
+    checked_input = _account((terminal(),), ())
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=checked_input,
+    )
+    product = _frozen_product(compiled)
+    frozen = json.loads(product.output_account.canonical_preimage)
+
+    assert frozen["profile"] == (
+        "timeline.output_account.complete_declared_output_account.checked_history_zero_only.v8"
+    )
+    assert frozen["coverage"]["declared_partition_counts"][
+        "committed_contribution"
+    ] == 0
+    assert "checked_history_input_expectation_root" in frozen
+    history = frozen["checked_transition_history_input"]
+    assert history["schema"] == "timeline.checked_transition_history_input.frozen.v5"
+    assert len(history["zero_output_terminals"]) == 1
+    receipts = frozen["checked_history_zero_output_receipts"]
+    assert receipts["schema"] == (
+        "timeline.checked_history_input_zero_output_receipts.internal.v1"
+    )
+    assert len(receipts["terminals"]) == 1
+    assert len(receipts["receipts"]) == 1
+    assert receipts["receipts"][0]["species"] == expected_species
+    assert receipts["influence_count"] == expected_influence_count
+    product_projection = product.output_account.checked_history_input_expectation
+    assert type(product_projection) is bytes
+    assert json.loads(product_projection) == history
+    assert compiled.required_effect_influence_account is not None
+    assert compiled.required_effect_influence_account.influence_count == expected_influence_count
+    assert type(compiled.output_verification_agreement) is TimelineOutputVerificationAgreement
+    binding = compiled.checked_history_output_binding_agreement
+    assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
+    assert binding.expected_history_input_account_root == checked_input.history_input_account_root
+
+
+@pytest.mark.parametrize(
+    "terminal",
+    (_benign, _unresolved),
+    ids=("benign", "unresolved"),
+)
+def test_zero_only_schema_dependencies_are_captured_through_compile(
+    monkeypatch: pytest.MonkeyPatch,
+    terminal: Callable[[], TimelineHistoryInputTerminal],
+) -> None:
+    """The production compile retains captured singular zero-only schemas."""
+
+    checked_input = _account((terminal(),), ())
+    original_result = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=checked_input,
+    )
+    original_product = _frozen_product(original_result)
+    original_output_account = original_product.output_account
+    original_output_preimage = original_output_account.canonical_preimage
+    original_history_expectation = (
+        original_output_account.checked_history_input_expectation
+    )
+    assert type(original_history_expectation) is bytes
+    original_account_preimage = cast(
+        dict[str, object],
+        json.loads(original_output_preimage),
+    )
+    original_history = cast(
+        dict[str, object],
+        original_account_preimage["checked_transition_history_input"],
+    )
+    original_receipts = cast(
+        dict[str, object],
+        original_account_preimage["checked_history_zero_output_receipts"],
+    )
+    assert original_history["schema"] == (
+        "timeline.checked_transition_history_input.frozen.v5"
+    )
+    assert original_receipts["schema"] == (
+        "timeline.checked_history_input_zero_output_receipts.internal.v1"
+    )
+    assert original_account_preimage["checked_history_input_expectation_root"]
+    assert (
+        type(original_result.output_verification_agreement)
+        is TimelineOutputVerificationAgreement
+    )
+    assert type(
+        original_result.checked_history_output_binding_agreement
+    ) is TimelineCheckedHistoryOutputBindingAgreement
+    assert (
+        type(verify_timeline_frozen_output(original_product))
+        is TimelineOutputVerificationAgreement
+    )
+    assert (
+        original_result.required_effect_influence_account
+        is checked_input.influence_account
+    )
+
+    monkeypatch.setattr(
+        timeline_results_module,
+        "TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA",
+        "timeline.checked_transition_history_input.rebound.invalid",
+    )
+    monkeypatch.setattr(
+        timeline_occurrence,
+        "TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA",
+        "timeline.checked_transition_history_input.occurrence_rebound.invalid",
+    )
+    monkeypatch.setattr(
+        timeline_results_module,
+        "TIMELINE_CHECKED_HISTORY_ZERO_OUTPUT_RECEIPTS_SCHEMA",
+        "timeline.checked_history_input_zero_output_receipts.rebound.invalid",
+    )
+    monkeypatch.setattr(
+        timeline_occurrence,
+        "TIMELINE_CHECKED_HISTORY_ZERO_OUTPUT_RECEIPTS_SCHEMA",
+        "timeline.checked_history_input_zero_output_receipts.occurrence_rebound.invalid",
+    )
+
+    rebound_result = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=checked_input,
+    )
+    rebound_product = _frozen_product(rebound_result)
+    assert rebound_product.root_inventory == original_product.root_inventory
+    assert rebound_product.output_account == original_output_account
+    assert rebound_product.output_account.canonical_preimage == original_output_preimage
+    assert (
+        rebound_product.output_account.checked_history_input_expectation
+        == original_history_expectation
+    )
+    assert (
+        type(rebound_result.output_verification_agreement)
+        is TimelineOutputVerificationAgreement
+    )
+    assert type(
+        verify_timeline_frozen_output(rebound_product)
+    ) is TimelineOutputVerificationAgreement
+    assert (
+        rebound_result.checked_history_output_binding_agreement
+        == original_result.checked_history_output_binding_agreement
+    )
+    assert (
+        rebound_result.required_effect_influence_account
+        is checked_input.influence_account
+    )
+
+
+def test_results_first_fresh_interpreter_compiles_zero_only_history() -> None:
+    """Results-first import can compile and independently verify zero-only output."""
+
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    child = """
+import lawvm.core.timeline_results as results_first
+assert (
+    results_first.TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA
+    == "timeline.checked_transition_history_input.frozen.v5"
+)
+assert (
+    results_first.TIMELINE_CHECKED_HISTORY_ZERO_OUTPUT_RECEIPTS_SCHEMA
+    == "timeline.checked_history_input_zero_output_receipts.internal.v1"
+)
+from lawvm.core.ir import IRNode, IRNodeKind, IRStatute
+from lawvm.core.timeline import compile_timelines_ex
+from lawvm.core.timeline_occurrence import TimelineFrozenOutputProduct
+from lawvm.core.timeline_output_verification import (
+    TimelineCheckedHistoryOutputBindingAgreement,
+    TimelineOutputVerificationAgreement,
+    verify_timeline_frozen_output,
+)
+from tests.test_timeline_history_input_account import _AFFECTED, _account, _benign
+
+base = IRStatute(
+    statute_id=_AFFECTED,
+    title="Results-first import regression",
+    body=IRNode(kind=IRNodeKind.BODY),
+)
+checked_input = _account((_benign(),), ())
+result = compile_timelines_ex(
+    base,
+    [],
+    checked_transition_history_input=checked_input,
+)
+product = result.frozen_output_product
+assert type(product) is TimelineFrozenOutputProduct
+assert (
+    type(result.output_verification_agreement)
+    is TimelineOutputVerificationAgreement
+)
+assert (
+    type(result.checked_history_output_binding_agreement)
+    is TimelineCheckedHistoryOutputBindingAgreement
+)
+assert (
+    type(verify_timeline_frozen_output(product))
+    is TimelineOutputVerificationAgreement
+)
+assert (
+    product.output_account.checked_history_input_expectation is not None
+)
+assert (
+    result.required_effect_influence_account is checked_input.influence_account
+)
+    """
+    subprocess.run(
+        [sys.executable, "-c", child],
+        cwd=Path(__file__).resolve().parents[1],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_explicit_empty_checked_history_stays_distinct_from_absence() -> None:
+    checked_input = _account((), ())
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=checked_input,
+    )
+    product = _frozen_product(compiled)
+    frozen = json.loads(product.output_account.canonical_preimage)
+
+    assert frozen["profile"] == (
+        "timeline.output_account.complete_declared_output_account.checked_history_zero_only.v8"
+    )
+    assert frozen["checked_transition_history_input"]["zero_output_terminals"] == []
+    binding = compiled.checked_history_output_binding_agreement
+    assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
+    assert binding.expected_history_input_account_root == checked_input.history_input_account_root
+
+
+@pytest.mark.parametrize("terminal", (_benign, _unresolved))
+def test_compile_refuses_finish_freezer_erasure_of_checked_history(monkeypatch, terminal) -> None:
+    """The compile return path binds checked input to the finished product."""
+
+    original_finish = TimelineMapWorkspace.finish
+
+    def omit_history_before_freeze(**kwargs):
+        kwargs["contribution_history_input_projection"] = None
+        kwargs["contribution_zero_output_receipts"] = ()
+        return _freeze_timeline_output_product(**kwargs)
+
+    def finish_with_erasing_freezer(self, *args, **kwargs):
+        return original_finish(
+            self,
+            *args,
+            _freeze_product=omit_history_before_freeze,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(
+        TimelineMapWorkspace,
+        "finish",
+        finish_with_erasing_freezer,
+    )
+    with pytest.raises(TimelineCheckedHistoryOutputBindingRefusal):
+        compile_timelines_ex(
+            _statute(statute_id=_AFFECTED),
+            [],
+            checked_transition_history_input=_account((terminal(),), ()),
+        )
+
+
+def test_compile_refuses_coherent_zero_only_history_substitution_at_finish(monkeypatch) -> None:
+    """A coherent producer-owned v8 product cannot replace checked input."""
+
+    benign_product = _frozen_product(
+        compile_timelines_ex(
+            _statute(statute_id=_AFFECTED),
+            [],
+            checked_transition_history_input=_account((_benign(),), ()),
+        )
+    )
+    assert type(verify_timeline_frozen_output(benign_product)) is TimelineOutputVerificationAgreement
+    original_finish = TimelineMapWorkspace.finish
+
+    def use_benign_product(**_kwargs):
+        return benign_product
+
+    def finish_with_coherent_substitution(self, *args, **kwargs):
+        return original_finish(
+            self,
+            *args,
+            _freeze_product=use_benign_product,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(
+        TimelineMapWorkspace,
+        "finish",
+        finish_with_coherent_substitution,
+    )
+    with pytest.raises(TimelineCheckedHistoryOutputBindingRefusal):
+        compile_timelines_ex(
+            _statute(statute_id=_AFFECTED),
+            [],
+            checked_transition_history_input=_account((_unresolved(),), ()),
+        )
+
+
+def test_compile_refuses_coherent_composition_substitution_at_finish(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real finish path cannot replace retained input with another verified product."""
+
+    fixture = cast(
+        _TwoWaveCompositionFixture,
+        request.getfixturevalue(two_wave_composition.__name__),
+    )
+    original_compiled = _compile_composition_fixture(
+        fixture,
+        fixture.composition,
+        fixture.expected_population,
+    )
+    original_product = _frozen_product(original_compiled)
+    assert type(original_compiled.output_verification_agreement) is TimelineOutputVerificationAgreement
+    assert type(
+        original_compiled.checked_history_output_binding_agreement
+    ) is TimelineCheckedHistoryOutputBindingAgreement
+
+    alternate_population = dataclasses.replace(
+        fixture.expected_population,
+        source_run_root="sha256:" + sha256(b"alternate composition source run").hexdigest(),
+    )
+    assert alternate_population.source_run_root != fixture.expected_population.source_run_root
+    alternate_composition = dataclasses.replace(
+        fixture.composition,
+        expected_population=alternate_population,
+    )
+    alternate_compiled = _compile_composition_fixture(
+        fixture,
+        alternate_composition,
+        alternate_population,
+    )
+    alternate_product = _frozen_product(alternate_compiled)
+    alternate_verification = alternate_compiled.output_verification_agreement
+    assert type(alternate_verification) is TimelineOutputVerificationAgreement
+    assert type(verify_timeline_frozen_output(alternate_product)) is TimelineOutputVerificationAgreement
+    assert (
+        alternate_product.output_account.checked_history_composition_expectation
+        != original_product.output_account.checked_history_composition_expectation
+    )
+
+    original_finish = TimelineMapWorkspace.finish
+    prewrite_projection_bytes: list[bytes] = []
+    prewrite_expectation_bytes: list[bytes] = []
+    prewrite_composition_roots: list[str] = []
+
+    def substitute_verified_product(**freeze_kwargs: object) -> TimelineFrozenOutputProduct:
+        projection = freeze_kwargs["contribution_history_composition_projection"]
+        expectation = freeze_kwargs["contribution_history_composition_expectation"]
+        assert type(projection) is dict
+        assert type(expectation) is bytes
+        projection_object = cast(dict[str, object], projection)
+        projection_bytes = canonical_json_bytes(cast(JsonValue, projection))
+        assert projection_bytes == expectation
+        composition_root = projection_object.get("composition_root")
+        assert type(composition_root) is str
+        prewrite_projection_bytes.append(projection_bytes)
+        prewrite_expectation_bytes.append(expectation)
+        prewrite_composition_roots.append(composition_root)
+        return alternate_product
+
+    def finish_with_coherent_substitution(
+        self: TimelineMapWorkspace,
+    ) -> TimelineMapWorkspaceFinishBundle:
+        return original_finish(
+            self,
+            _freeze_product=substitute_verified_product,
+        )
+
+    monkeypatch.setattr(
+        TimelineMapWorkspace,
+        "finish",
+        finish_with_coherent_substitution,
+    )
+    with pytest.raises(TimelineCheckedHistoryOutputBindingRefusal) as refusal:
+        _compile_composition_fixture(
+            fixture,
+            fixture.composition,
+            fixture.expected_population,
+        )
+
+    assert len(prewrite_projection_bytes) == 1
+    assert len(prewrite_expectation_bytes) == 1
+    assert len(prewrite_composition_roots) == 1
+    assert prewrite_projection_bytes[0] == prewrite_expectation_bytes[0]
+    assert prewrite_composition_roots[0] == fixture.composition.composition_root
+    assert prewrite_projection_bytes[0] == original_product.output_account.checked_history_composition_expectation
+    assert (
+        prewrite_expectation_bytes[0]
+        != alternate_product.output_account.checked_history_composition_expectation
+    )
+    assert refusal.value.disagreement.code is (
+        TimelineCheckedHistoryOutputBindingDisagreementCode.INPUT_OUTPUT_MISMATCH
+    )
+    assert refusal.value.disagreement.path == (
+        "output_account.checked_history_composition_expectation"
+    )
+    assert refusal.value.disagreement.detail == (
+        "finished product does not retain the exact prewrite composition bytes"
+    )
+
+
+def test_checked_composition_freezer_and_validators_capture_root_owners(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real composition output keeps its roots and PIT under global rebinding."""
+
+    fixture = cast(
+        _TwoWaveCompositionFixture,
+        request.getfixturevalue(two_wave_composition.__name__),
+    )
+    original_result = _compile_composition_fixture(
+        fixture,
+        fixture.composition,
+        fixture.expected_population,
+    )
+    original_product = _frozen_product(original_result)
+    assert (
+        type(original_result.output_verification_agreement)
+        is TimelineOutputVerificationAgreement
+    )
+    assert type(
+        original_result.checked_history_output_binding_agreement
+    ) is TimelineCheckedHistoryOutputBindingAgreement
+    original_output_entry = original_product.root_inventory.output_account
+    original_pit_date = fixture.expected_population.waves[1].effective_date
+    assert type(original_pit_date) is str
+    original_pit = materialize_compiled_pit_ex(
+        original_result,
+        original_pit_date,
+        base=fixture.base,
+    )
+
+    expected_profile_values = {
+        "TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_SCHEMA": (
+            timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_SCHEMA
+        ),
+        "TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_PROFILE": (
+            timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_PROFILE
+        ),
+        "TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA": (
+            timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA
+        ),
+        "TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE": (
+            timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE
+        ),
+    }
+
+    def rebound_account_root(_preimage: bytes) -> str:
+        raise AssertionError("frozen account owner performed an ambient root lookup")
+
+    monkeypatch.setattr(
+        timeline_occurrence,
+        "_timeline_output_account_zero_only_history_root",
+        rebound_account_root,
+    )
+    monkeypatch.setattr(
+        timeline_occurrence,
+        "_timeline_output_account_composition_root",
+        rebound_account_root,
+    )
+    for name in expected_profile_values:
+        monkeypatch.setattr(
+            timeline_occurrence,
+            name,
+            "timeline.output_account.rebound.invalid",
+        )
+
+    rebound_result = _compile_composition_fixture(
+        fixture,
+        fixture.composition,
+        fixture.expected_population,
+    )
+    rebound_product = _frozen_product(rebound_result)
+    rebound_output_entry = rebound_product.root_inventory.output_account
+    assert rebound_product.root_inventory == original_product.root_inventory
+    assert rebound_product.output_account == original_product.output_account
+    assert rebound_output_entry.schema == expected_profile_values[
+        "TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA"
+    ]
+    assert rebound_output_entry.profile == expected_profile_values[
+        "TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE"
+    ]
+    assert rebound_product.root_inventory.value_map.canonical_preimage == (
+        original_product.root_inventory.value_map.canonical_preimage
+    )
+    assert rebound_product.root_inventory.occurrence_mapping.canonical_preimage == (
+        original_product.root_inventory.occurrence_mapping.canonical_preimage
+    )
+    assert rebound_output_entry.canonical_preimage == (
+        original_output_entry.canonical_preimage
+    )
+    assert rebound_output_entry.baseline_root == original_output_entry.baseline_root
+    assert (
+        type(rebound_result.output_verification_agreement)
+        is TimelineOutputVerificationAgreement
+    )
+    assert type(
+        verify_timeline_frozen_output(rebound_product)
+    ) is TimelineOutputVerificationAgreement
+    assert (
+        rebound_result.checked_history_output_binding_agreement
+        == original_result.checked_history_output_binding_agreement
+    )
+
+    rebound_pit = materialize_compiled_pit_ex(
+        rebound_result,
+        original_pit_date,
+        base=fixture.base,
+    )
+    assert (
+        rebound_pit.materialization_status,
+        rebound_pit.statute,
+        rebound_pit.issues,
+    ) == (
+        original_pit.materialization_status,
+        original_pit.statute,
+        original_pit.issues,
+    )
+
+
+@pytest.mark.parametrize("mutation", ("drop", "reroot", "swap"))
+def test_zero_only_frozen_verifier_checks_product_self_consistency(mutation: str) -> None:
+    """The standalone verifier checks one product's internal history relations."""
+
+    checked_input = _account((_benign(),), ())
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=checked_input,
+    )
+    product = _frozen_product(compiled)
+    assert type(verify_timeline_frozen_output(product)) is TimelineOutputVerificationAgreement
+    unresolved_compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=_account((_unresolved(),), ()),
+    )
+    unresolved_product_projection = _frozen_product(
+        unresolved_compiled
+    ).output_account.checked_history_input_expectation
+    assert type(unresolved_product_projection) is bytes
+    unresolved_history = cast(dict[str, object], json.loads(unresolved_product_projection))
+    replacement_terminals = cast(
+        list[object], unresolved_history["zero_output_terminals"]
+    )
+    replacement_terminal = cast(dict[str, object], replacement_terminals[0])
+
+    def mutate(account: dict[str, object]) -> None:
+        if mutation == "drop":
+            account.pop("checked_history_zero_output_receipts")
+            account.pop("checked_transition_history_input")
+        elif mutation == "reroot":
+            history = cast(
+                dict[str, object], account["checked_transition_history_input"]
+            )
+            terminals = cast(list[object], history["zero_output_terminals"])
+            terminal = cast(dict[str, object], terminals[0])
+            terminal["input_unit_ref"] = "sha256:" + ("00" * 32)
+        elif mutation == "swap":
+            history = cast(
+                dict[str, object], account["checked_transition_history_input"]
+            )
+            terminals = cast(list[object], history["zero_output_terminals"])
+            terminals[0] = replacement_terminal
+        else:
+            raise AssertionError(f"unknown mutation {mutation!r}")
+
+    forged = _mutated_account_product(product, mutate=mutate)
+    verification = verify_timeline_frozen_output(forged)
+    assert type(verification) is TimelineOutputVerificationDisagreement
+    assert verification.code in {
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+        TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+    }
+
+
+def test_default_positive_and_mixed_frozen_roots_remain_unchanged() -> None:
+    """The additive zero-only profile leaves all historical W1 roots intact."""
+
+    base = _statute(statute_id=_AFFECTED)
+    cases = (
+        (
+            "default-empty",
+            None,
+            "7580e8f0a8dc422cee2db12f33873e4fa14923cd2be35644d59fc79ae1c6242b",
+            "sha256:6e46721e9eb4dee8ffa3ddb5590338052ce9078115df48a952b3fdcb75e7c267",
+            "sha256:81171148e0cdf4420344dd53dfd8b972eaaf174a0d9c63337e1b5c1443637b65",
+            "sha256:7580e8f0a8dc422cee2db12f33873e4fa14923cd2be35644d59fc79ae1c6242b",
+        ),
+        (
+            "positive",
+            _positive_account(),
+            "87da60a38fd9151a9e46e98f46a5f54e6741de08b29c7e8b46e9357173abb1bc",
+            "sha256:00ed3aa443c9ff9ba169a68d3ec57c090184deb5e86eb027ce20bde554c72627",
+            "sha256:382110bcfab5712ab15302d1ca06f44ad136b0c7b6acc30246729a7d54ba0d12",
+            "sha256:87da60a38fd9151a9e46e98f46a5f54e6741de08b29c7e8b46e9357173abb1bc",
+        ),
+        (
+            "mixed",
+            _zero_output_account(),
+            "26a846d598ae2042590a602f881d82c7d2c8cb114b38ab331b6d0cd76b6e123c",
+            "sha256:00ed3aa443c9ff9ba169a68d3ec57c090184deb5e86eb027ce20bde554c72627",
+            "sha256:382110bcfab5712ab15302d1ca06f44ad136b0c7b6acc30246729a7d54ba0d12",
+            "sha256:26a846d598ae2042590a602f881d82c7d2c8cb114b38ab331b6d0cd76b6e123c",
+        ),
+    )
+    for _label, checked_input, expected_bytes, value_root, occurrence_root, account_root in cases:
+        compiled = compile_timelines_ex(
+            base,
+            [],
+            checked_transition_history_input=checked_input,
+        )
+        product = _frozen_product(compiled)
+        assert sha256(product.output_account.canonical_preimage).hexdigest() == expected_bytes
+        assert product.root_inventory.value_map.baseline_root == value_root
+        assert product.root_inventory.occurrence_mapping.baseline_root == occurrence_root
+        assert product.root_inventory.output_account.baseline_root == account_root
+        assert product.root_inventory.output_account.profile == (
+            "timeline.output_account.complete_declared_output_account.v7"
+        )
+        binding = compiled.checked_history_output_binding_agreement
+        assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
+        assert binding.expected_history_input_account_root == (
+            None if checked_input is None else checked_input.history_input_account_root
+        )
 
 
 def test_default_pit_without_influence_stays_materialized() -> None:

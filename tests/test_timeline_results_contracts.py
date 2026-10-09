@@ -2041,6 +2041,9 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_timeline_enrichment_join_primitive",
             "_timeline_occurrence_mapping_root",
             "_timeline_output_account_root",
+            # Additive account profiles retain the same closed root owner.
+            "_timeline_output_account_zero_only_history_root",
+            "_timeline_output_account_composition_root",
             "_timeline_produced_output_primitive",
             "_timeline_production_join_primitive",
             "_timeline_reconciliation_receipt_primitive",
@@ -2141,6 +2144,12 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "committed-terminal CORE-4 facts, benign and exclusion CORE-1 "
             "preimages, staged terminal roots, and W1-4's exogenous denominator"
         ),
+        "timeline_checked_history_composition_output_projection": (
+            "prewrite CORE composition JSON at the existing workspace setup "
+            "waist; it composes the retained history-input and receipt "
+            "projections, then frozen-output verification reconstructs it and "
+            "checked-history binding compares the finished product"
+        ),
         "require_materialized_statute": "materialization result extraction",
     }
     independent_verifier_semantic_helpers = frozenset(
@@ -2149,6 +2158,8 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_history_input_population_root",
             "_reconstruct_benign_no_write_terminal_root",
             "_reconstruct_proved_exclusion_terminal_root",
+            # Exact root-shape check owned by the independent verifier.
+            "_require_binding_root",
             "_require_exact_primitive",
             "_require_scalar_string",
             "_require_sorted",
@@ -2225,6 +2236,11 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
         "TimelineCompilationResult.to_wire_artifact": (
             "non-reliance result transport projection after timeline output"
         ),
+        "TimelineMapWorkspace.bind_history_composition_projection": (
+            "prewrite workspace setup retains exact composition JSON for "
+            "finish; frozen-output verification reconstructs it and checked-"
+            "history binding compares the finished product"
+        ),
         "TimelineDiagnosticExplanation.to_wire": ("diagnose-phase presentation projection after timeline compilation"),
     }
     closed_projection_sweep_routes = frozenset(
@@ -2246,7 +2262,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     member_projection_sweep_route_owners = closed_projection_sweep_routes - module_projection_sweep_route_owners
     semantic_member_leaf_names = frozenset(
         member_name.rsplit(".", maxsplit=1)[1]
-        for member_name in (closed_semantic_members | non_step3_semantic_member_exclusions.keys())
+        for member_name in closed_semantic_members
     )
     callable_semantic_member_leaf_names = frozenset(
         {
@@ -2631,6 +2647,13 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             qualified_name = f"{node.value.id}.{node.attr}"
             if qualified_name in non_step3_semantic_member_exclusions:
                 return qualified_name
+        matching_exclusions = tuple(
+            member_name
+            for member_name in non_step3_semantic_member_exclusions
+            if member_name.rsplit(".", maxsplit=1)[1] == node.attr
+        )
+        if len(matching_exclusions) == 1:
+            return matching_exclusions[0]
         return None
 
     def _module_excluded_aliases(tree: ast.Module) -> dict[str, str]:
@@ -3166,6 +3189,48 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     )
     assert len(captured_exclusion_diagnostics) == 1
     assert "captures excluded dependency _validate_selection_query" in (captured_exclusion_diagnostics[0])
+
+    assert "account_root" in semantic_member_leaf_names
+    assert "require_frozen_consistency" in semantic_member_leaf_names
+    assert "bind_history_composition_projection" not in semantic_member_leaf_names
+    setup_member_outside_closed_owner = ast.parse(
+        "def compile_timelines(workspace, value):\n"
+        "    return workspace.bind_history_composition_projection(value)\n"
+    )
+    assert (
+        _direct_excluded_dependency_diagnostics(
+            setup_member_outside_closed_owner,
+            source_name="setup_member_outside_closed_owner.py",
+        )
+        == []
+    )
+    setup_member_inside_closed_owner = ast.parse(
+        "def _timeline_output_account_root(value, workspace):\n"
+        "    return workspace.bind_history_composition_projection(value)\n"
+    )
+    setup_member_diagnostics = _direct_excluded_dependency_diagnostics(
+        setup_member_inside_closed_owner,
+        source_name="setup_member_inside_closed_owner.py",
+    )
+    assert len(setup_member_diagnostics) == 1
+    assert (
+        "directly calls excluded dependency "
+        "TimelineMapWorkspace.bind_history_composition_projection"
+    ) in setup_member_diagnostics[0]
+    setup_member_alias_inside_closed_owner = ast.parse(
+        "def _timeline_output_account_root(value, workspace):\n"
+        "    setup = workspace.bind_history_composition_projection\n"
+        "    return setup(value)\n"
+    )
+    setup_member_alias_diagnostics = _direct_excluded_dependency_diagnostics(
+        setup_member_alias_inside_closed_owner,
+        source_name="setup_member_alias_inside_closed_owner.py",
+    )
+    assert len(setup_member_alias_diagnostics) == 1
+    assert (
+        "directly calls excluded dependency "
+        "TimelineMapWorkspace.bind_history_composition_projection"
+    ) in setup_member_alias_diagnostics[0]
 
     reclassified_dependency_control = ast.parse(
         "def admit_replay_bound_absences(\n"

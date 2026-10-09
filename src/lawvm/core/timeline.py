@@ -18,8 +18,8 @@ Executable temporal authority is carried by explicit temporal events.
 """
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Literal, NamedTuple, Never
-from collections.abc import Callable
+from typing import Literal, NamedTuple, Never, final
+from collections.abc import Callable, Sequence
 
 from lawvm.core.ir import (
     IRNode,
@@ -52,6 +52,7 @@ from lawvm.core.population_admission import require_unique_element
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import StructuralAction, is_text_patch_replace
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.core.statute_facets import is_statute_title_address, statute_title_address
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.temporal import TemporalEvent
@@ -126,6 +127,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
     TimelineFrozenOutputProduct,
+    TimelineMapWorkspaceFinishBundle,
     TimelineSnapshotOwnership,
     TimelineVersionIndexAccount,
     selected_timeline_snapshot_ownership,
@@ -158,8 +160,12 @@ from lawvm.core.timeline_occurrence import (
     unique_timeline_input_occurrence_ref,
 )
 from lawvm.core.timeline_output_verification import (
+    TimelineCheckedHistoryInputOutputExpectation,
+    TimelineCheckedHistoryOutputBindingAgreement,
+    TimelineCheckedHistoryOutputBindingDisagreement,
     TimelineOutputVerificationAgreement,
     TimelineOutputVerificationDisagreement,
+    bind_checked_history_input_to_frozen_output,
     verify_timeline_frozen_output,
 )
 from lawvm.core.timeline_results import (
@@ -174,6 +180,20 @@ from lawvm.core.timeline_results import (
     TimelineCompilationInputAccount,
     TimelineCompilationInputResidual,
     TimelineCheckedTransitionHistoryInputAccount,
+    TimelineCheckedHistoryComposition,
+    TimelineCheckedHistoryCompositionExpectedPopulation,
+    TimelineCheckedHistoryCompositionAgreement,
+    TimelineCheckedHistoryCompositionDisagreement,
+    TimelineCheckedHistoryCompositionDisagreementCode,
+    TimelineParentCompositionDisagreement,
+    TimelineParentCompositionReceivingInput,
+    TimelineParentCompositionAgreement,
+    TimelineParentCompositionOutputBindingAgreement,
+    TimelineParentCompositionOutputBindingDisagreement,
+    TimelineParentCompositionRefusalCode,
+    TimelineParentCompositionRefusalFinding,
+    bind_timeline_parent_composition_to_frozen_output,
+    check_timeline_parent_composition_receiving,
     TimelineCompleteHistoryInputAccount,
     TimelineCompleteHistoryInputAgreement,
     TimelineCommittedVersionInput,
@@ -189,6 +209,8 @@ from lawvm.core.timeline_results import (
     derive_committed_contribution_primary_output,
     derive_committed_contribution_version_producer,
     derive_committed_contribution_version_producers,
+    timeline_checked_history_composition_output_projection,
+    check_timeline_checked_history_composition,
     derive_committed_contribution_write_origin,
     TimelineInfluenceActivation,
     TimelineInfluenceQuery,
@@ -320,6 +342,23 @@ class TimelineOutputVerificationRefusal(RuntimeError):
             "timeline frozen output verification disagreed: "
             f"{disagreement.code.value}:{disagreement.path}:"
             f"{disagreement.detail}"
+        )
+
+
+class TimelineCheckedHistoryOutputBindingRefusal(RuntimeError):
+    """The compiler's checked history input does not join its finished output."""
+
+    __slots__ = ("disagreement",)
+
+    def __init__(self, *, disagreement: TimelineCheckedHistoryOutputBindingDisagreement) -> None:
+        if type(disagreement) is not TimelineCheckedHistoryOutputBindingDisagreement:
+            raise TypeError(
+                "disagreement must be TimelineCheckedHistoryOutputBindingDisagreement"
+            )
+        self.disagreement = disagreement
+        super().__init__(
+            "timeline checked-history output binding disagreed: "
+            f"{disagreement.code.value}:{disagreement.path}:{disagreement.detail}"
         )
 
 
@@ -1167,7 +1206,7 @@ def flattened_payload_descendants(
 
 def compile_timelines(
     base: IRStatute,
-    ops: list[LegalOperation],
+    ops: Sequence[LegalOperation],
     base_date: str = "",
     base_enacted_date: str = "",
     label_norm: Callable[[str], str] | None = None,
@@ -1197,6 +1236,7 @@ def compile_timelines(
     output_verification_agreement_out: (
         list[TimelineOutputVerificationAgreement] | None
     ) = None,
+    finish_bundle_out: list[TimelineMapWorkspaceFinishBundle] | None = None,
     complete_history_input_root: str = "",
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None,
     committed_contribution_producers: tuple[
@@ -1205,6 +1245,12 @@ def compile_timelines(
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None,
+    checked_history_composition: TimelineCheckedHistoryComposition | None = None,
+    checked_history_composition_expected_population: (
+        TimelineCheckedHistoryCompositionExpectedPopulation | None
+    ) = None,
+    checked_history_composition_projection: dict[str, JsonValue] | None = None,
+    checked_history_composition_expectation: bytes | None = None,
     label_normalization_policy_id: str | None = None,
     *,
     standalone_event_planning_out: (
@@ -1271,6 +1317,9 @@ def compile_timelines(
     _standalone_event_planner: Callable[
         [StandaloneEventPlanningRequest], StandaloneEventPlanningOutcome
     ] = plan_standalone_temporal_event,
+    parent_composition_receiving_input: (
+        TimelineParentCompositionReceivingInput | None
+    ) = None,
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -1357,7 +1406,298 @@ def compile_timelines(
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
 
     """
+    operation_population: tuple[LegalOperation, ...] = tuple(ops)
+    temporal_event_population = (
+        temporal_events if type(temporal_events) is tuple else tuple(temporal_events)
+    )
+    authorization_population = (
+        authorizations if type(authorizations) is tuple else tuple(authorizations)
+    )
+    migration_event_population = (
+        migration_events if type(migration_events) is tuple else tuple(migration_events)
+    )
+    ops = operation_population
+    temporal_events = temporal_event_population
+    authorizations = authorization_population
+    migration_events = migration_event_population
     emit_warnings = False
+    if (
+        checked_history_composition is not None
+        and checked_history_composition.parent_receiving_input is not None
+        and parent_composition_receiving_input is None
+    ):
+        bound_parent_input = checked_history_composition.parent_receiving_input
+        input_account_for_refusal = _build_input_account(
+            base,
+            operation_population,
+            base_date=base_date,
+            base_enacted_date=base_enacted_date,
+            label_norm=label_norm,
+            label_normalization_policy_id=label_normalization_policy_id,
+            temporal_events=temporal_event_population,
+            authority_context=authority_context,
+            authorizations=authorization_population,
+            migration_events=migration_event_population,
+        )
+        finding = TimelineParentCompositionRefusalFinding(
+            code=TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+            path="parent_composition_receiving_input",
+            detail="lower Core entry is missing the separate exact original parent receiving subject",
+        )
+        disagreement = TimelineParentCompositionDisagreement(
+            code=finding.code,
+            path=finding.path,
+            detail=finding.detail,
+            findings=(finding,),
+            parent_receiving_input=bound_parent_input,
+        )
+        raise TimelineCheckedHistoryCompositionRefusal(
+            TimelineCheckedHistoryCompositionRefusalEvidence(
+                disagreement=disagreement,
+                composition=None,
+                expected_population=None,
+                compile_footing=TimelineCheckedHistoryCompositionCompileFooting(
+                    input_account=input_account_for_refusal,
+                    base=base,
+                    operations=operation_population,
+                    temporal_events=temporal_event_population,
+                    migration_events=migration_event_population,
+                    authority_context=authority_context,
+                    authorizations=authorization_population,
+                    base_date=base_date,
+                    base_enacted_date=base_enacted_date,
+                    label_norm=label_norm,
+                    label_normalization_policy_id=label_normalization_policy_id,
+                ),
+                parent_receiving_input=bound_parent_input,
+            )
+        )
+    if parent_composition_receiving_input is not None:
+        parent_input_account = _build_input_account(
+            base,
+            operation_population,
+            base_date=base_date,
+            base_enacted_date=base_enacted_date,
+            label_norm=label_norm,
+            label_normalization_policy_id=label_normalization_policy_id,
+            temporal_events=temporal_event_population,
+            authority_context=authority_context,
+            authorizations=authorization_population,
+            migration_events=migration_event_population,
+        )
+        parent_disagreement = check_timeline_parent_composition_receiving(
+            parent_composition_receiving_input,
+            actual_base=base,
+            actual_input_account=parent_input_account,
+            actual_operations=operation_population,
+            actual_temporal_events=temporal_event_population,
+            actual_migration_events=migration_event_population,
+            actual_authority_context=authority_context,
+            actual_authorizations=authorization_population,
+            actual_base_date=base_date,
+            actual_base_enacted_date=base_enacted_date,
+            actual_label_normalization_policy_id=label_normalization_policy_id,
+            actual_checked_history_composition=checked_history_composition,
+            actual_checked_history_expected_population=(
+                checked_history_composition_expected_population
+            ),
+        )
+        if type(parent_disagreement) is TimelineParentCompositionDisagreement:
+            raise TimelineCheckedHistoryCompositionRefusal(
+                TimelineCheckedHistoryCompositionRefusalEvidence(
+                    disagreement=parent_disagreement,
+                    composition=None,
+                    expected_population=None,
+                    compile_footing=TimelineCheckedHistoryCompositionCompileFooting(
+                        input_account=parent_input_account,
+                        base=base,
+                        operations=operation_population,
+                        temporal_events=temporal_event_population,
+                        migration_events=migration_event_population,
+                        authority_context=authority_context,
+                        authorizations=authorization_population,
+                        base_date=base_date,
+                        base_enacted_date=base_enacted_date,
+                        label_norm=label_norm,
+                        label_normalization_policy_id=label_normalization_policy_id,
+                    ),
+                    parent_receiving_input=parent_composition_receiving_input,
+                )
+            )
+        if type(parent_disagreement) is not TimelineParentCompositionAgreement:
+            raise TypeError("Core parent receiver returned an unknown result")
+    if checked_transition_history_input is not None and checked_history_composition is not None:
+        raise ValueError(
+            "compile_timelines cannot combine a singular checked-history input "
+            "with a checked-history composition"
+        )
+    if (checked_history_composition is None) != (
+        checked_history_composition_expected_population is None
+    ):
+        raise ValueError(
+            "checked-history composition requires its independently retained population"
+        )
+    if checked_history_composition is None and (
+        checked_history_composition_projection is not None
+        or checked_history_composition_expectation is not None
+    ):
+        raise ValueError(
+            "checked-history composition projection requires its typed composition"
+        )
+    composition_accounts: tuple[TimelineCheckedTransitionHistoryInputAccount, ...] = ()
+    legacy_input_account_for_roots: TimelineCompilationInputAccount | None = None
+    rebuilt_complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
+    if checked_history_composition is not None:
+        if type(checked_history_composition) is not TimelineCheckedHistoryComposition:
+            raise TypeError("checked-history composition must be exact")
+        if type(
+            checked_history_composition_expected_population
+        ) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+            raise TypeError("checked-history retained population must be exact")
+        if complete_history_input_account is None:
+            raise ValueError(
+                "checked-history composition requires the exact compiler input account"
+            )
+        if type(complete_history_input_account) is not _complete_history_type:
+            raise TypeError(
+                "complete_history_input_account must be an exact "
+                "TimelineCompleteHistoryInputAccount"
+            )
+        legacy_input_account_for_roots = _build_input_account(
+            base,
+            operation_population,
+            base_date=base_date,
+            base_enacted_date=base_enacted_date,
+            label_norm=label_norm,
+            label_normalization_policy_id=label_normalization_policy_id,
+            temporal_events=temporal_event_population,
+            authority_context=authority_context,
+            authorizations=authorization_population,
+            migration_events=migration_event_population,
+        )
+        rebuilt_complete_history_input_account = _complete_history_builder(
+            legacy_input_account_for_roots,
+            ordered_temporal_event_root=_ordered_event_root(
+                temporal_event_population
+            ),
+        )
+
+        def refuse_composition(
+            disagreement: TimelineCheckedHistoryCompositionDisagreement,
+        ) -> Never:
+            if legacy_input_account_for_roots is None:
+                raise RuntimeError(
+                    "composition refusal lost its rebuilt compiler input account"
+                )
+            raise TimelineCheckedHistoryCompositionRefusal(
+                TimelineCheckedHistoryCompositionRefusalEvidence(
+                    disagreement=disagreement,
+                    composition=checked_history_composition,
+                    expected_population=checked_history_composition_expected_population,
+                    compile_footing=TimelineCheckedHistoryCompositionCompileFooting(
+                        input_account=legacy_input_account_for_roots,
+                        base=base,
+                        operations=operation_population,
+                        temporal_events=temporal_event_population,
+                        migration_events=migration_event_population,
+                        authority_context=authority_context,
+                        authorizations=authorization_population,
+                        base_date=base_date,
+                        base_enacted_date=base_enacted_date,
+                        label_norm=label_norm,
+                        label_normalization_policy_id=label_normalization_policy_id,
+                    ),
+                    supplied_complete_history_input_account=complete_history_input_account,
+                    rebuilt_complete_history_input_account=rebuilt_complete_history_input_account,
+                )
+            )
+
+        if complete_history_input_account != rebuilt_complete_history_input_account:
+            refuse_composition(
+                TimelineCheckedHistoryCompositionDisagreement(
+                    code=TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
+                    path="complete_history_input_account",
+                    detail=(
+                        "supplied complete history input differs from the account "
+                        "rebuilt for this compile_timelines invocation"
+                    ),
+                    composition_root=checked_history_composition.composition_root,
+                    composition=checked_history_composition,
+                    supplied_expected_population=(
+                        checked_history_composition_expected_population
+                    ),
+                ),
+            )
+
+        composition_check = check_timeline_checked_history_composition(
+            checked_history_composition,
+            expected_population=checked_history_composition_expected_population,
+        )
+        if type(composition_check) is not TimelineCheckedHistoryCompositionAgreement:
+            refuse_composition(composition_check)
+        expected_population = checked_history_composition_expected_population
+        if (
+            expected_population.compiler_input_account_root != plan_input_account_root
+            or expected_population.compiler_input_account_root
+            != _input_account_root(legacy_input_account_for_roots)
+            or expected_population.base_value_root
+            != legacy_input_account_for_roots.base_root
+        ):
+            refuse_composition(
+                TimelineCheckedHistoryCompositionDisagreement(
+                    code=TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
+                    path="compiler_input",
+                    detail=(
+                        "compiler input or timeline base value differs from retained expectation"
+                    ),
+                    composition_root=checked_history_composition.composition_root,
+                    composition=checked_history_composition,
+                    supplied_expected_population=(
+                        checked_history_composition_expected_population
+                    ),
+                )
+            )
+        composition_accounts = tuple(
+            wave.account for wave in checked_history_composition.waves
+        )
+        if not composition_accounts:
+            raise ValueError("checked-history composition has no intact wave accounts")
+        if any(
+            account.affected_work_id != base.statute_id
+            for account in composition_accounts
+        ):
+            raise ValueError(
+                "checked-history composition and compile base name different affected works"
+            )
+        retained_projection = timeline_checked_history_composition_output_projection(
+            checked_history_composition,
+            expected_population=expected_population,
+        )
+        retained_projection_bytes = canonical_json_bytes(retained_projection)
+        if (
+            type(checked_history_composition_projection) is not dict
+            or type(checked_history_composition_expectation) is not bytes
+            or checked_history_composition_projection != retained_projection
+            or checked_history_composition_expectation != retained_projection_bytes
+        ):
+            refuse_composition(
+                TimelineCheckedHistoryCompositionDisagreement(
+                    code=TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
+                    path="composition_output_projection",
+                    detail=(
+                        "composition output projection differs from its retained prewrite input"
+                    ),
+                    composition_root=checked_history_composition.composition_root,
+                    composition=checked_history_composition,
+                    supplied_expected_population=(
+                        checked_history_composition_expected_population
+                    ),
+                )
+            )
+    elif checked_history_composition_expected_population is not None:
+        raise ValueError(
+            "checked-history retained population requires a typed composition"
+        )
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     map_workspace = TimelineMapWorkspace(base_statute_id=base.statute_id)
     temporal_event_authority_bindings: tuple[
@@ -2524,26 +2864,26 @@ def compile_timelines(
     # base, operations, events, migrations, and policies for this invocation.
     # A caller-supplied typed account must equal that rebuilt account even
     # when no raw root is supplied; foreign-invocation accounts are rejected.
-    legacy_input_account_for_roots = _build_input_account(
-        base,
-        tuple(ops),
-        base_date=base_date,
-        base_enacted_date=base_enacted_date,
-        label_norm=label_norm,
-        label_normalization_policy_id=label_normalization_policy_id,
-        temporal_events=tuple(temporal_events),
-        authority_context=authority_context,
-        authorizations=tuple(authorizations),
-        migration_events=tuple(migration_events),
-    )
-    rebuilt_complete_history_input_account = (
-        _complete_history_builder(
+    if legacy_input_account_for_roots is None:
+        legacy_input_account_for_roots = _build_input_account(
+            base,
+            operation_population,
+            base_date=base_date,
+            base_enacted_date=base_enacted_date,
+            label_norm=label_norm,
+            label_normalization_policy_id=label_normalization_policy_id,
+            temporal_events=temporal_event_population,
+            authority_context=authority_context,
+            authorizations=authorization_population,
+            migration_events=migration_event_population,
+        )
+    if rebuilt_complete_history_input_account is None:
+        rebuilt_complete_history_input_account = _complete_history_builder(
             legacy_input_account_for_roots,
             ordered_temporal_event_root=_ordered_event_root(
-                tuple(temporal_events)
+                temporal_event_population
             ),
         )
-    )
     if complete_history_input_account is not None:
         if type(complete_history_input_account) is not _complete_history_type:
             raise TypeError(
@@ -2677,6 +3017,18 @@ def compile_timelines(
             committed_contribution=committed_contribution_producers,
         )
     )
+    if checked_history_composition is not None:
+        if (
+            checked_history_composition_projection is None
+            or checked_history_composition_expectation is None
+        ):
+            raise RuntimeError(
+                "checked-history composition lost its prewrite output projection"
+            )
+        map_workspace.bind_history_composition_projection(
+            projection=checked_history_composition_projection,
+            expectation=checked_history_composition_expectation,
+        )
     for planned_address, planned_version, planned_producer in base_seed_plan:
         map_workspace.seed_base_structural_version(
             address=planned_address,
@@ -2688,7 +3040,13 @@ def compile_timelines(
         version=title_version,
         producer=title_producer,
     )
-    if checked_transition_history_input is not None:
+    if checked_history_composition is not None:
+        _apply_checked_contribution_history_accounts(
+            map_workspace,
+            composition_accounts,
+            committed_contribution_producers,
+        )
+    elif checked_transition_history_input is not None:
         _apply_checked_contribution_history(
             map_workspace,
             checked_transition_history_input,
@@ -4967,6 +5325,8 @@ def compile_timelines(
         frozen_output_product_out.append(finish_bundle.frozen_product)
     if output_verification_agreement_out is not None:
         output_verification_agreement_out.append(verification_result)
+    if finish_bundle_out is not None:
+        finish_bundle_out.append(finish_bundle)
     version_index_account = _assemble_version_index(
         version_execution_account,
         versions_by_address=finish_bundle.timelines,
@@ -5068,46 +5428,55 @@ def _apply_checked_contribution_history(
     """Land CORE-1-agreed committed terminals onto the compile map.
 
     Default compile never calls this. Declaration already fixed the producer
-    denominator; this only accounts zero-output rows and lands each committed
-    terminal through the existing workspace writer. An influence-only
-    account (no committed terminals) is a no-op here: influence still
-    attaches on the compile result.
+    denominator; this accounts zero-output rows and lands each committed
+    terminal through the existing workspace writer. An explicit zero-only
+    account is retained without adding a synthetic producer.
     """
 
-    if not any(
-        type(terminal) is TimelineCommittedVersionInput
-        for terminal in (*account.member_terminals, *account.account_residual_terminals)
-    ):
-        return
-    map_workspace.declare_contribution_zero_output_terminals(account)
+    _apply_checked_contribution_history_accounts(
+        map_workspace,
+        (account,),
+        producers,
+    )
+
+
+def _apply_checked_contribution_history_accounts(
+    map_workspace: TimelineMapWorkspace,
+    accounts: tuple[TimelineCheckedTransitionHistoryInputAccount, ...],
+    producers: tuple[CommittedContributionVersionProducer, ...],
+) -> None:
+    """Land ordered, independently closed wave accounts through one writer."""
+
+    map_workspace.declare_contribution_zero_output_terminal_accounts(accounts)
     producer_by_occurrence = {
         producer.contribution_occurrence_root: producer for producer in producers
     }
-    for terminal in (*account.member_terminals, *account.account_residual_terminals):
-        if type(terminal) is not TimelineCommittedVersionInput:
-            continue
-        producer = producer_by_occurrence[terminal.contribution_occurrence_root]
-        producer_derivation = derive_committed_contribution_version_producer(terminal)
-        if producer_derivation.producer.producer_root != producer.producer_root:
-            raise ValueError("committed contribution producer does not rederive")
-        origin_derivation = derive_committed_contribution_write_origin(
-            terminal, producer_derivation
-        )
-        candidate_derivation = derive_committed_contribution_candidate(
-            terminal, producer_derivation, origin_derivation
-        )
-        address = LegalAddress(path=terminal.resolved_target_path)
-        qualified = derive_committed_contribution_primary_output(
-            producer=producer,
-            candidate_derivation=candidate_derivation,
-            address=address,
-        )
-        map_workspace.land_committed_contribution_primary(
-            qualified_output=qualified,
-            address=address,
-            version=candidate_derivation.candidate,
-            producer=producer,
-        )
+    for account in accounts:
+        for terminal in (*account.member_terminals, *account.account_residual_terminals):
+            if type(terminal) is not TimelineCommittedVersionInput:
+                continue
+            producer = producer_by_occurrence[terminal.contribution_occurrence_root]
+            producer_derivation = derive_committed_contribution_version_producer(terminal)
+            if producer_derivation.producer.producer_root != producer.producer_root:
+                raise ValueError("committed contribution producer does not rederive")
+            origin_derivation = derive_committed_contribution_write_origin(
+                terminal, producer_derivation
+            )
+            candidate_derivation = derive_committed_contribution_candidate(
+                terminal, producer_derivation, origin_derivation
+            )
+            address = LegalAddress(path=terminal.resolved_target_path)
+            qualified = derive_committed_contribution_primary_output(
+                producer=producer,
+                candidate_derivation=candidate_derivation,
+                address=address,
+            )
+            map_workspace.land_committed_contribution_primary(
+                qualified_output=qualified,
+                address=address,
+                version=candidate_derivation.candidate,
+                producer=producer,
+            )
 
 
 def _apply_pit1_influence_classification(
@@ -5232,6 +5601,33 @@ def materialize_compiled_pit_ex(
     if base is not None and compile_work != base.statute_id:
         raise ValueError("compile result and materialization base name different works")
     influence = compiled.required_effect_influence_account
+    composition = compiled.checked_history_composition
+    if composition is not None:
+        expected_influences = tuple(
+            sorted(
+                (
+                    row
+                    for wave in composition.waves
+                    for row in wave.account.influence_account.influences
+                ),
+                key=lambda row: row.history_input_terminal_root,
+            )
+        )
+        if influence is None:
+            raise ValueError(
+                "TIMELINE_CHECKED_HISTORY_INFLUENCE_REFUSED: "
+                "required_effect_influence_account is absent for a retained composition"
+            )
+        if (
+            influence.affected_work_id != compile_work
+            or influence.influences != expected_influences
+            or influence.influence_count != len(expected_influences)
+        ):
+            raise ValueError(
+                "TIMELINE_CHECKED_HISTORY_INFLUENCE_REFUSED: "
+                "required_effect_influence_account differs from the complete "
+                "retained wave influence population"
+            )
     if influence is not None and influence.affected_work_id != compile_work:
         raise ValueError(
             "influence account and compile result name different affected works"
@@ -5250,6 +5646,151 @@ def materialize_compiled_pit_ex(
         version_index_account=compiled.version_index_account,
         required_effect_influence_account=compiled.required_effect_influence_account,
     )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistoryCompositionCompileFooting:
+    """Exact compiler inputs retained when checked-history composition refuses."""
+
+    input_account: TimelineCompilationInputAccount
+    base: IRStatute
+    operations: tuple[LegalOperation, ...]
+    temporal_events: tuple[TemporalEvent, ...]
+    migration_events: tuple[MigrationEvent, ...]
+    authority_context: BranchContext
+    authorizations: tuple[ExecutionAuthorization, ...]
+    base_date: str
+    base_enacted_date: str
+    label_norm: Callable[[str], str] | None
+    label_normalization_policy_id: str | None
+
+    def __post_init__(self) -> None:
+        if type(self.input_account) is not TimelineCompilationInputAccount:
+            raise TypeError("composition compile footing requires its exact input account")
+        if type(self.base) is not IRStatute:
+            raise TypeError("composition compile footing requires an exact IRStatute")
+        for name, population, member_type in (
+            ("operations", self.operations, LegalOperation),
+            ("temporal_events", self.temporal_events, TemporalEvent),
+            ("migration_events", self.migration_events, MigrationEvent),
+            ("authorizations", self.authorizations, ExecutionAuthorization),
+        ):
+            if type(population) is not tuple or any(
+                type(member) is not member_type for member in population
+            ):
+                raise TypeError(
+                    f"composition compile footing.{name} must retain exact typed inputs"
+                )
+        if type(self.authority_context) is not BranchContext:
+            raise TypeError("composition compile footing requires an exact BranchContext")
+        if type(self.base_date) is not str or type(self.base_enacted_date) is not str:
+            raise TypeError("composition compile footing dates must be exact strings")
+        if self.label_normalization_policy_id is not None and type(
+            self.label_normalization_policy_id
+        ) is not str:
+            raise TypeError("composition compile footing policy id must be text or None")
+        account = self.input_account
+        if (
+            account.base_statute_id != self.base.statute_id
+            or account.base_date != self.base_date
+            or account.base_enacted_date != self.base_enacted_date
+            or account.operation_count != len(self.operations)
+            or account.temporal_event_count != len(self.temporal_events)
+            or account.migration_event_count != len(self.migration_events)
+            or account.authorization_count != len(self.authorizations)
+            or account.label_normalization_policy_id
+            != self.label_normalization_policy_id
+        ):
+            raise ValueError("composition compile footing does not join its input account")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistoryCompositionRefusalEvidence:
+    """Composition and exact compiler footing retained at refusal."""
+
+    disagreement: (
+        TimelineCheckedHistoryCompositionDisagreement
+        | TimelineParentCompositionDisagreement
+    )
+    composition: TimelineCheckedHistoryComposition | None
+    expected_population: TimelineCheckedHistoryCompositionExpectedPopulation | None
+    compile_footing: TimelineCheckedHistoryCompositionCompileFooting
+    parent_receiving_input: TimelineParentCompositionReceivingInput | None = None
+    supplied_complete_history_input_account: (
+        TimelineCompleteHistoryInputAccount | None
+    ) = None
+    rebuilt_complete_history_input_account: (
+        TimelineCompleteHistoryInputAccount | None
+    ) = None
+
+    def __post_init__(self) -> None:
+        if type(
+            self.compile_footing
+        ) is not TimelineCheckedHistoryCompositionCompileFooting:
+            raise TypeError("composition refusal evidence requires its exact compiler footing")
+        if type(self.disagreement) is TimelineCheckedHistoryCompositionDisagreement:
+            if type(self.composition) is not TimelineCheckedHistoryComposition:
+                raise TypeError("composition refusal requires its exact complete composition")
+            if type(
+                self.expected_population
+            ) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+                raise TypeError("composition refusal requires its exact complete population")
+            if self.disagreement.composition is not self.composition:
+                raise ValueError("composition refusal disagreement lost its submitted body")
+            if self.disagreement.supplied_expected_population is not self.expected_population:
+                raise ValueError("composition refusal disagreement lost its supplied expectation")
+            if self.disagreement.composition_root != self.composition.composition_root:
+                raise ValueError("composition refusal disagreement names a different composition")
+            if self.parent_receiving_input is not None and type(
+                self.parent_receiving_input
+            ) is not TimelineParentCompositionReceivingInput:
+                raise TypeError("composition refusal parent custody must be exact when present")
+        elif type(self.disagreement) is TimelineParentCompositionDisagreement:
+            if self.composition is not None or self.expected_population is not None:
+                raise ValueError(
+                    "unsupported parent refusal cannot invent a complete composition"
+                )
+            if type(self.parent_receiving_input) is not TimelineParentCompositionReceivingInput:
+                raise TypeError(
+                    "unsupported parent refusal requires its exact neutral custody"
+                )
+            if self.disagreement.parent_receiving_input is not self.parent_receiving_input:
+                raise ValueError("parent refusal lost its submitted receiving subject")
+        else:
+            raise TypeError("composition refusal evidence has an unsupported disagreement")
+        supplied = self.supplied_complete_history_input_account
+        rebuilt = self.rebuilt_complete_history_input_account
+        if (supplied is None) != (rebuilt is None):
+            raise ValueError(
+                "composition refusal must retain both supplied and rebuilt complete input accounts"
+            )
+        for account in (supplied, rebuilt):
+            if account is not None and type(account) is not TimelineCompleteHistoryInputAccount:
+                raise TypeError(
+                    "composition refusal complete input accounts must be exact typed bodies"
+                )
+
+
+@final
+class TimelineCheckedHistoryCompositionRefusal(ValueError):
+    """Fail-closed compile result carrying rejected composition or parent inputs."""
+
+    __slots__ = ("evidence",)
+
+    def __init__(
+        self,
+        evidence: TimelineCheckedHistoryCompositionRefusalEvidence,
+    ) -> None:
+        if type(evidence) is not TimelineCheckedHistoryCompositionRefusalEvidence:
+            raise TypeError("composition refusal requires exact retained evidence")
+        self.evidence = evidence
+        disagreement = evidence.disagreement
+        super().__init__(
+            "TIMELINE_CHECKED_HISTORY_COMPOSITION_REFUSED: "
+            f"{disagreement.code.value}:{disagreement.path}:{disagreement.detail}"
+        )
 
 
 def compile_timelines_ex(
@@ -5275,6 +5816,10 @@ def compile_timelines_ex(
     ) = None,
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
+    checked_history_composition: TimelineCheckedHistoryComposition | None = None,
+    checked_history_composition_expected_population: (
+        TimelineCheckedHistoryCompositionExpectedPopulation | None
     ) = None,
     *,
     _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
@@ -5306,6 +5851,9 @@ def compile_timelines_ex(
     _collect_absence_write_bindings: Callable[
         [Timelines], tuple[TimelineAbsenceWriteBinding, ...]
     ] = absence_write_bindings_from_timelines,
+    parent_composition_receiving_input: (
+        TimelineParentCompositionReceivingInput | None
+    ) = None,
 ) -> TimelineCompilationResult:
     """Explicit compile_timelines result with typed issues.
 
@@ -5326,27 +5874,134 @@ def compile_timelines_ex(
     ``include_plan`` and of whether any observation sink is supplied. They are
     attached to the returned ``TimelineCompilationResult``.
     The default compile still supplies the proved-empty contribution
-    population. A CORE-1-agreed ``checked_transition_history_input`` is the
-    private non-serving opt-in that declares contribution producers and lands
-    through accepted W1. Omitting it keeps the maintained empty route.
+    population. A CORE-1-agreed ``checked_transition_history_input`` retains
+    the single-wave private route. A checked composition retains intact
+    per-wave accounts and one ordered producer union through the same writer
+    and finish. Omitting both keeps the maintained empty route.
     ``complete_history_input_account_out`` is an additional optional
     observation sink; requesting or omitting it does not decide whether the
     owner exists, and callers that do not request it see byte-identical
     timelines/issues/wires.
     """
+    operation_population = tuple(ops)
+    temporal_event_population = tuple(temporal_events)
+    authorization_population = tuple(authorizations)
+    migration_event_population = tuple(migration_events)
     input_account = _build_input_account(
         base,
-        tuple(ops),
+        operation_population,
         base_date=base_date,
         base_enacted_date=base_enacted_date,
         label_norm=label_norm,
         label_normalization_policy_id=label_normalization_policy_id,
-        temporal_events=tuple(temporal_events),
+        temporal_events=temporal_event_population,
         authority_context=authority_context,
-        authorizations=tuple(authorizations),
-        migration_events=tuple(migration_events),
+        authorizations=authorization_population,
+        migration_events=migration_event_population,
     )
+    parent_composition_agreement: TimelineParentCompositionAgreement | None = None
+    if (
+        checked_history_composition is not None
+        and checked_history_composition.parent_receiving_input is not None
+        and parent_composition_receiving_input is None
+    ):
+        bound_parent_input = checked_history_composition.parent_receiving_input
+        finding = TimelineParentCompositionRefusalFinding(
+            code=TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+            path="parent_composition_receiving_input",
+            detail="lower Core entry is missing the separate exact original parent receiving subject",
+        )
+        disagreement = TimelineParentCompositionDisagreement(
+            code=finding.code,
+            path=finding.path,
+            detail=finding.detail,
+            findings=(finding,),
+            parent_receiving_input=bound_parent_input,
+        )
+        raise TimelineCheckedHistoryCompositionRefusal(
+            TimelineCheckedHistoryCompositionRefusalEvidence(
+                disagreement=disagreement,
+                composition=None,
+                expected_population=None,
+                compile_footing=TimelineCheckedHistoryCompositionCompileFooting(
+                    input_account=input_account,
+                    base=base,
+                    operations=operation_population,
+                    temporal_events=temporal_event_population,
+                    migration_events=migration_event_population,
+                    authority_context=authority_context,
+                    authorizations=authorization_population,
+                    base_date=base_date,
+                    base_enacted_date=base_enacted_date,
+                    label_norm=label_norm,
+                    label_normalization_policy_id=label_normalization_policy_id,
+                ),
+                parent_receiving_input=bound_parent_input,
+            )
+        )
+    if parent_composition_receiving_input is not None:
+        parent_disagreement = check_timeline_parent_composition_receiving(
+            parent_composition_receiving_input,
+            actual_base=base,
+            actual_input_account=input_account,
+            actual_operations=operation_population,
+            actual_temporal_events=temporal_event_population,
+            actual_migration_events=migration_event_population,
+            actual_authority_context=authority_context,
+            actual_authorizations=authorization_population,
+            actual_base_date=base_date,
+            actual_base_enacted_date=base_enacted_date,
+            actual_label_normalization_policy_id=label_normalization_policy_id,
+            actual_checked_history_composition=checked_history_composition,
+            actual_checked_history_expected_population=(
+                checked_history_composition_expected_population
+            ),
+        )
+        if type(parent_disagreement) is TimelineParentCompositionDisagreement:
+            raise TimelineCheckedHistoryCompositionRefusal(
+                TimelineCheckedHistoryCompositionRefusalEvidence(
+                    disagreement=parent_disagreement,
+                    composition=None,
+                    expected_population=None,
+                    compile_footing=TimelineCheckedHistoryCompositionCompileFooting(
+                        input_account=input_account,
+                        base=base,
+                        operations=operation_population,
+                        temporal_events=temporal_event_population,
+                        migration_events=migration_event_population,
+                        authority_context=authority_context,
+                        authorizations=authorization_population,
+                        base_date=base_date,
+                        base_enacted_date=base_enacted_date,
+                        label_norm=label_norm,
+                        label_normalization_policy_id=label_normalization_policy_id,
+                    ),
+                    parent_receiving_input=parent_composition_receiving_input,
+                ),
+            )
+        if type(parent_disagreement) is not TimelineParentCompositionAgreement:
+            raise TypeError("Core parent receiver returned an unknown result")
+        parent_composition_agreement = parent_disagreement
     contribution_producers: tuple[CommittedContributionVersionProducer, ...] = ()
+    checked_history_output_expectation: (
+        TimelineCheckedHistoryInputOutputExpectation | None
+    ) = None
+    composition_projection: dict[str, JsonValue] | None = None
+    composition_expectation: bytes | None = None
+    if checked_transition_history_input is not None and checked_history_composition is not None:
+        raise ValueError(
+            "compile_timelines_ex cannot combine a singular checked-history input "
+            "with a checked-history composition"
+        )
+    if checked_history_composition is None and (
+        checked_history_composition_expected_population is not None
+    ):
+        raise ValueError(
+            "checked_history_composition_expected_population requires a composition"
+        )
+    required_effect_influence_account: (
+        TimelineRequiredEffectInfluenceAccount | None
+    ) = None
     complete_history_builder = _complete_history_builder
     if checked_transition_history_input is not None:
         if (
@@ -5370,6 +6025,55 @@ def compile_timelines_ex(
                 "checked_transition_history_input and compile base name "
                 "different affected works"
             )
+        required_effect_influence_account = (
+            checked_transition_history_input.influence_account
+        )
+        source_roots = checked_transition_history_input.source_account_roots
+        checked_history_output_expectation = TimelineCheckedHistoryInputOutputExpectation(
+            history_input_account_root=checked_transition_history_input.history_input_account_root,
+            profile_id=checked_transition_history_input.profile_id,
+            affecting_work_id=checked_transition_history_input.affecting_work_id,
+            affected_work_id=checked_transition_history_input.affected_work_id,
+            member_terminal_roots=tuple(
+                terminal.terminal_root
+                for terminal in checked_transition_history_input.member_terminals
+            ),
+            account_residual_terminal_roots=tuple(
+                terminal.terminal_root
+                for terminal in checked_transition_history_input.account_residual_terminals
+            ),
+            contribution_occurrence_roots=(
+                checked_transition_history_input.contribution_occurrence_roots
+            ),
+            influence_account_root=(
+                checked_transition_history_input.influence_account.influence_account_root
+            ),
+            history_input_terminal_count=(
+                checked_transition_history_input.history_input_terminal_count
+            ),
+            committed_version_terminal_count=(
+                checked_transition_history_input.committed_version_terminal_count
+            ),
+            benign_no_write_terminal_count=(
+                checked_transition_history_input.benign_no_write_terminal_count
+            ),
+            proved_exclusion_terminal_count=(
+                checked_transition_history_input.proved_exclusion_terminal_count
+            ),
+            unresolved_required_effect_terminal_count=(
+                checked_transition_history_input.unresolved_required_effect_terminal_count
+            ),
+            invalid_or_unreadable_terminal_count=(
+                checked_transition_history_input.invalid_or_unreadable_terminal_count
+            ),
+            influence_count=checked_transition_history_input.influence_count,
+            checked_input_account_root=source_roots.checked_input_account_root,
+            checked_closure_root=source_roots.checked_closure_root,
+            checked_plan_account_root=source_roots.checked_plan_account_root,
+            plan_value_root=source_roots.plan_value_root,
+            checked_transition_root=source_roots.checked_transition_root,
+            checked_disposition_root=source_roots.checked_disposition_root,
+        )
         contribution_producers = tuple(
             item.producer
             for item in derive_committed_contribution_version_producers(
@@ -5390,10 +6094,147 @@ def compile_timelines_ex(
                 ordered_temporal_event_root=ordered_temporal_event_root,
                 contribution_occurrence_roots=contribution_roots,
             )
+    elif checked_history_composition is not None:
+        if type(checked_history_composition) is not TimelineCheckedHistoryComposition:
+            raise TypeError(
+                "checked_history_composition must be an exact composition"
+            )
+        if type(
+            checked_history_composition_expected_population
+        ) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+            raise TypeError(
+                "checked_history_composition requires its exact retained population"
+            )
+        composition_compile_footing = TimelineCheckedHistoryCompositionCompileFooting(
+            input_account=input_account,
+            base=base,
+            operations=operation_population,
+            temporal_events=temporal_event_population,
+            migration_events=migration_event_population,
+            authority_context=authority_context,
+            authorizations=authorization_population,
+            base_date=base_date,
+            base_enacted_date=base_enacted_date,
+            label_norm=label_norm,
+            label_normalization_policy_id=label_normalization_policy_id,
+        )
+
+        def refuse_composition(
+            disagreement: TimelineCheckedHistoryCompositionDisagreement,
+        ) -> Never:
+            raise TimelineCheckedHistoryCompositionRefusal(
+                TimelineCheckedHistoryCompositionRefusalEvidence(
+                    disagreement=disagreement,
+                    composition=checked_history_composition,
+                    expected_population=checked_history_composition_expected_population,
+                    compile_footing=composition_compile_footing,
+                )
+            )
+
+        composition_check = check_timeline_checked_history_composition(
+            checked_history_composition,
+            expected_population=checked_history_composition_expected_population,
+        )
+        if type(composition_check) is not TimelineCheckedHistoryCompositionAgreement:
+            refuse_composition(
+                composition_check
+            )
+        history_accounts = tuple(
+            wave.account for wave in checked_history_composition.waves
+        )
+        if not history_accounts:
+            raise ValueError("checked history composition has no intact wave accounts")
+        if any(account.affected_work_id != base.statute_id for account in history_accounts):
+            refuse_composition(
+                TimelineCheckedHistoryCompositionDisagreement(
+                    code=TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
+                    path="composition.affected_work_id",
+                    detail=(
+                        "retained wave accounts and the actual compiler base name "
+                        "different affected works"
+                    ),
+                    composition_root=checked_history_composition.composition_root,
+                    composition=checked_history_composition,
+                    supplied_expected_population=(
+                        checked_history_composition_expected_population
+                    ),
+                )
+            )
+        composition_influences = tuple(
+            sorted(
+                (
+                    influence
+                    for account in history_accounts
+                    for influence in account.influence_account.influences
+                ),
+                key=lambda influence: influence.history_input_terminal_root,
+            )
+        )
+        required_effect_influence_account = TimelineRequiredEffectInfluenceAccount(
+            affected_work_id=base.statute_id,
+            influences=composition_influences,
+        )
+        if (
+            checked_history_composition_expected_population.compiler_input_account_root
+            != _input_account_root(input_account)
+            or checked_history_composition_expected_population.base_value_root
+            != input_account.base_root
+        ):
+            refuse_composition(
+                TimelineCheckedHistoryCompositionDisagreement(
+                    code=TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
+                    path="compiler_input",
+                    detail=(
+                        "compiler input or timeline base value differs from retained expectation"
+                    ),
+                    composition_root=checked_history_composition.composition_root,
+                    composition=checked_history_composition,
+                    supplied_expected_population=(
+                        checked_history_composition_expected_population
+                    ),
+                )
+            )
+        contribution_roots = tuple(
+            occurrence_root
+            for account in history_accounts
+            for occurrence_root in account.contribution_occurrence_roots
+        )
+        if len(contribution_roots) != len(set(contribution_roots)):
+            raise ValueError(
+                "checked history composition contains duplicate contribution occurrences"
+            )
+        contribution_producers = tuple(
+            derivation.producer
+            for account in history_accounts
+            for derivation in derive_committed_contribution_version_producers(account)
+        )
+        composition_projection = timeline_checked_history_composition_output_projection(
+            checked_history_composition,
+            expected_population=checked_history_composition_expected_population,
+        )
+        composition_expectation = canonical_json_bytes(composition_projection)
+
+        def complete_history_builder(
+            legacy: TimelineCompilationInputAccount,
+            *,
+            ordered_temporal_event_root: str,
+        ) -> TimelineCompleteHistoryInputAccount:
+            return TimelineCompleteHistoryInputAccount.from_legacy_with_checked_contribution_population(
+                legacy,
+                ordered_temporal_event_root=ordered_temporal_event_root,
+                contribution_occurrence_roots=contribution_roots,
+            )
+    elif checked_history_composition_expected_population is not None:
+        raise ValueError(
+            "checked_history_composition_expected_population requires a composition"
+        )
+    else:
+        composition_projection = None
+        composition_expectation = None
 
     complete_history_input_account = complete_history_builder(
         input_account,
-        ordered_temporal_event_root=_ordered_event_root(tuple(temporal_events)),
+        ordered_temporal_event_root=_ordered_event_root(temporal_event_population),
     )
     if complete_history_input_account_out is not None:
         complete_history_input_account_out.append(complete_history_input_account)
@@ -5406,17 +6247,18 @@ def compile_timelines_ex(
         version_index_account_out = compiled_version_index_accounts
     frozen_output_products: list[TimelineFrozenOutputProduct] = []
     output_verification_agreements: list[TimelineOutputVerificationAgreement] = []
+    finish_bundles: list[TimelineMapWorkspaceFinishBundle] = []
     timelines = _compile(
         base,
-        ops,
+        operation_population,
         base_date=base_date,
         base_enacted_date=base_enacted_date,
         label_norm=label_norm,
-        temporal_events=temporal_events,
+        temporal_events=temporal_event_population,
         issue_sink=issues,
         authority_context=authority_context,
-        authorizations=authorizations,
-        migration_events=migration_events,
+        authorizations=authorization_population,
+        migration_events=migration_event_population,
         plan_out=plan_out,
         plan_input_account_root=_input_account_root(input_account),
         binding_seed_input_out=binding_seed_input_out,
@@ -5429,14 +6271,22 @@ def compile_timelines_ex(
         accepted_operations_out=accepted_operations_out,
         frozen_output_product_out=frozen_output_products,
         output_verification_agreement_out=output_verification_agreements,
+        finish_bundle_out=finish_bundles,
         complete_history_input_root=_complete_history_account_root(
             complete_history_input_account
         ),
         complete_history_input_account=complete_history_input_account,
         committed_contribution_producers=contribution_producers,
         checked_transition_history_input=checked_transition_history_input,
+        parent_composition_receiving_input=parent_composition_receiving_input,
+        checked_history_composition=checked_history_composition,
+        checked_history_composition_expected_population=(
+            checked_history_composition_expected_population
+        ),
         label_normalization_policy_id=label_normalization_policy_id,
         _complete_history_builder=complete_history_builder,
+        checked_history_composition_projection=composition_projection,
+        checked_history_composition_expectation=composition_expectation,
     )
     timeline_plan: TimelineCompilationPlan | None = plan_out[0] if plan_out else None
     if len(compile_context_root_out) != 1 or len(accepted_operations_out) != 1:
@@ -5556,6 +6406,77 @@ def compile_timelines_ex(
             "compile_timelines did not return exactly one positively verified "
             "frozen output"
         )
+    if len(finish_bundles) != 1:
+        raise RuntimeError("compile_timelines did not return its actual finish bundle")
+    output_binding = bind_checked_history_input_to_frozen_output(
+        expectation=checked_history_output_expectation,
+        composition_expectation=composition_expectation,
+        expected_composition_root=(
+            None
+            if checked_history_composition is None
+            else checked_history_composition.composition_root
+        ),
+        product=frozen_output_products[0],
+        output_verification=output_verification_agreements[0],
+    )
+    if type(output_binding) is TimelineCheckedHistoryOutputBindingDisagreement:
+        raise TimelineCheckedHistoryOutputBindingRefusal(
+            disagreement=output_binding
+        )
+    if type(output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+        raise TypeError("checked-history output binding returned an unknown carrier")
+    parent_output_binding = None
+    if parent_composition_receiving_input is not None:
+        if parent_composition_agreement is None:
+            raise RuntimeError("Core parent output binding lost its checked input agreement")
+        parent_binding_result = bind_timeline_parent_composition_to_frozen_output(
+            parent_agreement=parent_composition_agreement,
+            input_account=input_account,
+            finished_product=frozen_output_products[0],
+            submitted_product=frozen_output_products[0],
+            output_verification=output_verification_agreements[0],
+            checked_history_output_binding=output_binding,
+            finish_bundle=finish_bundles[0],
+            returned_timelines=timelines,
+        )
+        if type(parent_binding_result) is TimelineParentCompositionOutputBindingDisagreement:
+            parent_disagreement = TimelineParentCompositionDisagreement(
+                code=TimelineParentCompositionRefusalCode.OUTPUT_BINDING,
+                path=parent_binding_result.path,
+                detail=parent_binding_result.detail,
+                findings=(
+                    TimelineParentCompositionRefusalFinding(
+                        code=TimelineParentCompositionRefusalCode.OUTPUT_BINDING,
+                        path=parent_binding_result.path,
+                        detail=parent_binding_result.detail,
+                    ),
+                ),
+                parent_receiving_input=parent_composition_receiving_input,
+            )
+            raise TimelineCheckedHistoryCompositionRefusal(
+                TimelineCheckedHistoryCompositionRefusalEvidence(
+                    disagreement=parent_disagreement,
+                    composition=checked_history_composition,
+                    expected_population=checked_history_composition_expected_population,
+                    compile_footing=TimelineCheckedHistoryCompositionCompileFooting(
+                        input_account=input_account,
+                        base=base,
+                        operations=operation_population,
+                        temporal_events=temporal_event_population,
+                        migration_events=migration_event_population,
+                        authority_context=authority_context,
+                        authorizations=authorization_population,
+                        base_date=base_date,
+                        base_enacted_date=base_enacted_date,
+                        label_norm=label_norm,
+                        label_normalization_policy_id=label_normalization_policy_id,
+                    ),
+                    parent_receiving_input=parent_composition_receiving_input,
+                )
+            )
+        if type(parent_binding_result) is not TimelineParentCompositionOutputBindingAgreement:
+            raise TypeError("Core parent output binder returned an unknown result")
+        parent_output_binding = parent_binding_result
     return _result_type(
         timelines=timelines,
         issues=tuple(issues),
@@ -5568,11 +6489,11 @@ def compile_timelines_ex(
         complete_history_input_account=complete_history_input_account,
         frozen_output_product=frozen_output_products[0],
         output_verification_agreement=output_verification_agreements[0],
-        required_effect_influence_account=(
-            None
-            if checked_transition_history_input is None
-            else checked_transition_history_input.influence_account
-        ),
+        finish_bundle=finish_bundles[0],
+        checked_history_output_binding_agreement=output_binding,
+        checked_history_composition=checked_history_composition,
+        parent_composition_output_binding_agreement=parent_output_binding,
+        required_effect_influence_account=required_effect_influence_account,
     )
 
 

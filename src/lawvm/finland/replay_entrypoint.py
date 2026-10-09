@@ -16,6 +16,18 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 from lawvm.core.replay_contracts import ReplayCheckpoint
 from lawvm.core.tree_ops import check_invariants as _check_tree_invariants
+from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
+from lawvm.core.timeline_results import (
+    TimelineParentCompositionDisagreement,
+    TimelineParentCompositionReceivingInput,
+)
+from lawvm.finland.checked_transition_history_ingress import (
+    FinlandParentCompositionReceivingDisagreement,
+    FinlandParentSourcePlanSlot,
+    FinlandParentSourcePopulation,
+    FinlandParentSourceProcessTerminal,
+    FinlandParentSourceTerminalKind,
+)
 from lawvm.core.ir_helpers import (
     irnode_to_text,
     structural_subtree_hash,
@@ -100,6 +112,7 @@ from lawvm.finland.replay_products import (
     aggregate_structural_stage,
     FiSourceCompilationProduct,
 )
+from lawvm.finland.process_result_builder import FinlandFixedDatePlanRouteBlocked
 from lawvm.finland.fi_creation_population import (
     FiCreationApplyObservation,
     build_fi_creation_population_account,
@@ -136,6 +149,123 @@ FiTimelinePitInclusionVerified = _FiTimelinePitInclusionVerified
 verify_fi_draft_timeline_pit_inclusion = (
     _verify_fi_draft_timeline_pit_inclusion
 )
+
+
+class FinlandParentCompositionReceivingRefusal(ValueError):
+    """Retain the original FI disagreement beside the actual Core refusal."""
+
+    __slots__ = ("finland_disagreement", "core_refusal")
+
+    def __init__(
+        self,
+        *,
+        finland_disagreement: FinlandParentCompositionReceivingDisagreement,
+        core_refusal: TimelineCheckedHistoryCompositionRefusal,
+    ) -> None:
+        if type(finland_disagreement) is not FinlandParentCompositionReceivingDisagreement:
+            raise TypeError("FI receiving refusal requires its original typed disagreement")
+        if type(core_refusal) is not TimelineCheckedHistoryCompositionRefusal:
+            raise TypeError("FI receiving refusal requires the actual Core refusal")
+        if type(core_refusal.evidence.disagreement) is not TimelineParentCompositionDisagreement:
+            raise TypeError("FI receiving refusal requires the exact Core parent refusal")
+        if core_refusal.evidence.parent_receiving_input is None:
+            raise ValueError("Core refusal does not retain parent receiving footing")
+        self.finland_disagreement = finland_disagreement
+        self.core_refusal = core_refusal
+        super().__init__(
+            "FI_PARENT_COMPOSITION_RECEIVING_REFUSED: "
+            f"{core_refusal.evidence.disagreement.code.value}"
+        )
+
+
+class FinlandParentCompositionReceivingOutcomeRefusal(ValueError):
+    """Retain an FI-only parent disagreement before entering Core compilation."""
+
+    __slots__ = ("finland_disagreement", "parent_receiving_input")
+
+    def __init__(
+        self,
+        *,
+        finland_disagreement: FinlandParentCompositionReceivingDisagreement,
+        parent_receiving_input: TimelineParentCompositionReceivingInput,
+    ) -> None:
+        if type(finland_disagreement) is not FinlandParentCompositionReceivingDisagreement:
+            raise TypeError("FI outcome refusal requires the exact typed disagreement")
+        if type(parent_receiving_input) is not TimelineParentCompositionReceivingInput:
+            raise TypeError("FI outcome refusal requires the exact neutral original subject")
+        if not finland_disagreement.findings:
+            raise ValueError("FI outcome refusal requires its retained primary finding")
+        self.finland_disagreement = finland_disagreement
+        self.parent_receiving_input = parent_receiving_input
+        primary_finding = finland_disagreement.findings[0]
+        super().__init__(
+            "FI_PARENT_COMPOSITION_RECEIVING_OUTCOME_REFUSED: "
+            f"{primary_finding.code.value}:{primary_finding.path}"
+        )
+
+
+class FinlandParentCompositionProcessAbort(RuntimeError):
+    """Retain a failed source terminal and the unprocessed frozen suffix."""
+
+    __slots__ = (
+        "expected_population",
+        "source_terminals",
+        "unprocessed_source_slots",
+        "original_failure",
+    )
+
+    def __init__(
+        self,
+        *,
+        expected_population: FinlandParentSourcePopulation,
+        source_terminals: tuple[FinlandParentSourceProcessTerminal, ...],
+        unprocessed_source_slots: tuple[FinlandParentSourcePlanSlot, ...],
+        original_failure: FinlandFixedDatePlanRouteBlocked,
+    ) -> None:
+        if type(expected_population) is not FinlandParentSourcePopulation:
+            raise TypeError("parent process abort requires the frozen source population")
+        if type(source_terminals) is not tuple or not all(
+            type(terminal) is FinlandParentSourceProcessTerminal
+            for terminal in source_terminals
+        ):
+            raise TypeError("parent process abort requires exact actual source terminals")
+        if type(unprocessed_source_slots) is not tuple or not all(
+            type(slot) is FinlandParentSourcePlanSlot
+            for slot in unprocessed_source_slots
+        ):
+            raise TypeError("parent process abort requires exact unprocessed source slots")
+        if type(original_failure) is not FinlandFixedDatePlanRouteBlocked:
+            raise TypeError("parent process abort requires the original typed route failure")
+        processed_slots = expected_population.source_slots[: len(source_terminals)]
+        if len(processed_slots) != len(source_terminals) or any(
+            terminal.source_work_id != slot.source_work_id
+            or terminal.order_index != slot.order_index
+            for slot, terminal in zip(processed_slots, source_terminals, strict=True)
+        ):
+            raise ValueError("parent process abort terminals are not the frozen plan prefix")
+        expected_unprocessed = expected_population.source_slots[len(source_terminals) :]
+        if len(expected_unprocessed) != len(unprocessed_source_slots) or any(
+            actual is not expected
+            for actual, expected in zip(
+                unprocessed_source_slots,
+                expected_unprocessed,
+                strict=True,
+            )
+        ):
+            raise ValueError("parent process abort lost the exact unprocessed plan suffix")
+        if not source_terminals or (
+            source_terminals[-1].terminal_kind
+            is not FinlandParentSourceTerminalKind.UNRESOLVED
+        ):
+            raise ValueError("parent process abort has no retained failed source terminal")
+        self.expected_population = expected_population
+        self.source_terminals = source_terminals
+        self.unprocessed_source_slots = unprocessed_source_slots
+        self.original_failure = original_failure
+        super().__init__(
+            "FI_PARENT_PROCESS_ABORTED: "
+            f"{original_failure.reason.value}:{original_failure.field_path}"
+        )
 
 
 @with_separate_commencement_witness_batch_scope
@@ -440,39 +570,79 @@ def replay_xml(
             else None
         )
 
-        replay_fold_state = execute_replay_plan(
-            plan,
-            corpus=corpus,
-            process_muutoslaki=process_muutoslaki,
-            seed_missing_chapters=_seed_missing_chapters,
-            pre_scan_repeal_targets=_pre_scan_repeal_targets,
-            future_repeals_for_index=build_future_repeal_suffix,
-            post_process_tree=post_process_tree,
-            check_tree_invariants=_check_tree_invariants,
-            compiled_ops_out=capture_sinks.compiled_ops,
-            lo_ops_out=capture_sinks.legal_operations,
-            failed_ops_out=capture_sinks.failed_ops,
-            strict_profile=strict_profile,
-            logger=logger,
-            checkpoint_callback=effective_checkpoint_callback,
-            signal_buffers=signals,
-            draft_evidence_inputs=draft_execution_inputs,
-            capture_source_group_bindings=(
-                capture_source_group_bindings
-            ),
-            capture_ordinary_candidate_dossiers=(
-                capture_ordinary_candidate_dossiers
-            ),
-            capture_fi_member_slot_accounts=(
-                capture_fi_member_slot_accounts
-            ),
-            ordinary_apply_subject_crosswalk_rejections_out=(
-                signals.ordinary_apply_subject_crosswalk_rejections
-            ),
-            promotion_apply_terminal_residuals_out=(
-                signals.promotion_apply_terminal_residuals
-            ),
-        )
+        try:
+            replay_fold_state = execute_replay_plan(
+                plan,
+                corpus=corpus,
+                process_muutoslaki=process_muutoslaki,
+                seed_missing_chapters=_seed_missing_chapters,
+                pre_scan_repeal_targets=_pre_scan_repeal_targets,
+                future_repeals_for_index=build_future_repeal_suffix,
+                post_process_tree=post_process_tree,
+                check_tree_invariants=_check_tree_invariants,
+                compiled_ops_out=capture_sinks.compiled_ops,
+                lo_ops_out=capture_sinks.legal_operations,
+                failed_ops_out=capture_sinks.failed_ops,
+                strict_profile=strict_profile,
+                logger=logger,
+                checkpoint_callback=effective_checkpoint_callback,
+                signal_buffers=signals,
+                draft_evidence_inputs=draft_execution_inputs,
+                capture_source_group_bindings=(
+                    capture_source_group_bindings
+                ),
+                capture_ordinary_candidate_dossiers=(
+                    capture_ordinary_candidate_dossiers
+                ),
+                capture_fi_member_slot_accounts=(
+                    capture_fi_member_slot_accounts
+                ),
+                retain_history_composition_process_evidence=(
+                    replay_call.checked_transition_history_input is not None
+                    or bool(replay_call._parent_source_formula_routes)
+                ),
+                _parent_source_formula_routes=(
+                    replay_call._parent_source_formula_routes
+                ),
+                ordinary_apply_subject_crosswalk_rejections_out=(
+                    signals.ordinary_apply_subject_crosswalk_rejections
+                ),
+                promotion_apply_terminal_residuals_out=(
+                    signals.promotion_apply_terminal_residuals
+                ),
+            )
+        except FinlandFixedDatePlanRouteBlocked as error:
+            population = signals.parent_source_population
+            if population is None:
+                raise
+            terminals = tuple(signals.parent_source_terminals)
+            raise FinlandParentCompositionProcessAbort(
+                expected_population=population,
+                source_terminals=terminals,
+                unprocessed_source_slots=population.source_slots[len(terminals) :],
+                original_failure=error,
+            ) from error
+        if signals.parent_source_population is not None:
+            if (
+                signals.parent_pre_process_state is None
+                or signals.parent_pre_process_revision is None
+                or signals.parent_finalization_observation is None
+            ):
+                raise RuntimeError(
+                    "FI_PARENT_RECEIVING_CUSTODY_MISSING: the live parent run "
+                    "did not retain its pre-loop and one-call finalizer bodies"
+                )
+            from lawvm.finland.checked_transition_history_ingress import (
+                FinlandParentCompositionReceivingCandidate,
+            )
+            signals.parent_receiving_candidate = (
+                FinlandParentCompositionReceivingCandidate(
+                    source_terminals=tuple(signals.parent_source_terminals),
+                    pre_process_state=signals.parent_pre_process_state,
+                    pre_process_revision=signals.parent_pre_process_revision,
+                    finalization=signals.parent_finalization_observation,
+                )
+            )
         base_final_provisions_labels = base_final_provisions_section_labels(
             plan.ctx.base_ir
         )
@@ -486,30 +656,55 @@ def replay_xml(
                 base_final_provisions_labels=base_final_provisions_labels,
             )
         )
-        products = assemble_replay_products(
-            ReplayProductAssemblyRequest(
-                parent_id=parent_id,
-                mode=mode,
-                as_of=as_of,
-                profile=profile,
-                plan=plan,
-                corpus=corpus,
-                oracle_selector=oracle_selector,
-                replay_fold_state=replay_fold_state,
-                capture_sinks=capture_sinks,
-                signals=signals,
-                build_full_products=build_full_products,
-                strict_johto_temporal=strict_johto_temporal,
-                replay_meta_out=replay_meta_capture,
-                replay_print=_replay_print,
-                debug_enabled=logger.isEnabledFor(logging.DEBUG),
-                debug_log=logger.debug,
-                quiet=quiet,
-                checked_transition_history_input=(
-                    replay_call.checked_transition_history_input
-                ),
+        try:
+            products = assemble_replay_products(
+                ReplayProductAssemblyRequest(
+                    parent_id=parent_id,
+                    mode=mode,
+                    as_of=as_of,
+                    profile=profile,
+                    plan=plan,
+                    corpus=corpus,
+                    oracle_selector=oracle_selector,
+                    replay_fold_state=replay_fold_state,
+                    capture_sinks=capture_sinks,
+                    signals=signals,
+                    build_full_products=build_full_products,
+                    strict_johto_temporal=strict_johto_temporal,
+                    replay_meta_out=replay_meta_capture,
+                    replay_print=_replay_print,
+                    debug_enabled=logger.isEnabledFor(logging.DEBUG),
+                    debug_log=logger.debug,
+                    quiet=quiet,
+                    checked_transition_history_input=(
+                        replay_call.checked_transition_history_input
+                    ),
+                    parent_composition_receiving_input=(
+                        signals.parent_receiving_input
+                    ),
+                )
             )
-        )
+        except TimelineCheckedHistoryCompositionRefusal as error:
+            fi_disagreement = signals.parent_receiving_disagreement
+            if fi_disagreement is None:
+                raise
+            if type(error.evidence.disagreement) is not TimelineParentCompositionDisagreement:
+                raise
+            if signals.parent_receiving_input is None:
+                raise RuntimeError(
+                    "FI_PARENT_RECEIVING_REFUSAL_MISSING: neutral input was not retained"
+                ) from error
+            if (
+                error.evidence.parent_receiving_input
+                is not signals.parent_receiving_input
+            ):
+                raise RuntimeError(
+                    "FI_PARENT_RECEIVING_REFUSAL_JOIN: Core refused a foreign neutral input"
+                ) from error
+            raise FinlandParentCompositionReceivingRefusal(
+                finland_disagreement=fi_disagreement,
+                core_refusal=error,
+            ) from error
         # Evidence projection is the final replay-stage accounting seam. Product
         # assembly can emit typed timeline, lifecycle-authorization, and product
         # invariant findings, so projecting earlier would omit those final

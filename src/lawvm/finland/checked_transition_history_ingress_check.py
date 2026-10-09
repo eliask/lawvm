@@ -33,7 +33,7 @@ the process post pair is checked against the checkpoint expectation only.
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import ClassVar, final
+from typing import TYPE_CHECKING, ClassVar, TypeVar, final
 
 from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
@@ -45,7 +45,11 @@ from lawvm.core.timeline_results import (
     KnownEffectiveInstant,
     TimelineBenignNoWriteInput,
     TimelineCheckedTransitionHistoryInputAccount,
+    TimelineCompositionConsumerDisposition,
+    TimelineCompositionMemberDisposition,
     TimelineCommittedVersionInput,
+    TimelineHistoryCompositionExpectedWave,
+    TimelineHistoryCompositionWaveEvidence,
     TimelineHistoryInputSourceTerminalKind,
     TimelineHistoryInputTerminal,
     TimelineHistoryInputUnitKey,
@@ -56,7 +60,26 @@ from lawvm.core.timeline_results import (
     TimelineRequiredEffectUnresolvedInput,
     UnknownEffectiveInstant,
     UnknownInfluenceScope,
+    TimelineParentCompositionProcessTerminal,
+    TimelineParentCompositionReceivingInput,
+    TimelineParentCompositionSourcePopulation,
+    TimelineParentCompositionSourceSlot,
+    TimelineParentFinalizationCustody,
+    TimelineParentProcessTerminalKind,
+    TimelineParentSelectionResidual,
+    TimelineParentCompilerInputRelation,
+    TimelineParentInputOccurrenceDisposition,
+    TimelineParentAppliedPathState,
+    TimelineParentAppliedMemberEvidence,
+    TimelineParentCandidateRejection,
+    TimelineParentProcessExecutionEvidence,
+    TimelineParentMemberEmissionRelation,
+    TimelineParentUnresolvedMemberEmissionPopulation,
+    TimelineParentUnresolvedMemberEmissionReason,
+    ExactSectionPayloadCorrespondence,
+    CarriedSectionHeadingCorrespondence,
 )
+from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
 from lawvm.finland.actual_enacted_fixed_date_plan import (
     ContradictedFixedDateFact,
     ExcludedApplicability,
@@ -77,6 +100,12 @@ from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
 )
 from lawvm.finland.checked_transition_history_ingress import (
     FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID,
+    FinlandParentCompositionReceivingCandidate,
+    FinlandParentCompositionReceivingDisagreement,
+    FinlandParentReceivingFinding,
+    FinlandParentReceivingFindingCode,
+    FinlandParentSourcePopulation,
+    FinlandParentSourceTerminalKind,
     FinlandCheckedTransitionHistoryIngressInput,
     FinlandCheckedTransitionOutcomeBodies,
     FinlandPlanOccurrenceIdentity,
@@ -124,10 +153,96 @@ from lawvm.finland.structural_replace_transition_consumer_check import (
     FinlandStructuralReplaceConsumerAgreement,
     check_finland_structural_replace_consumer_result,
 )
+from lawvm.finland.source_formula_carriage import (
+    FinlandSourceFormulaOccurrenceResult,
+)
+from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandPhysicalOccurrenceDisposition,
+)
 from lawvm.substrate.roots import leaf_hash
 
 _CHECK_DOMAIN = "fi.checked_transition_history_ingress_check.v1"
 _K = TimelineHistoryInputSourceTerminalKind
+_ParentCopyRow = TypeVar("_ParentCopyRow")
+
+
+def _require_reference_population_copy(
+    *,
+    original: tuple[_ParentCopyRow, ...],
+    proposed: tuple[_ParentCopyRow, ...],
+    path: str,
+    findings: list[FinlandParentReceivingFinding],
+) -> None:
+    """Join copied reference rows by identity, then check their order.
+
+    The local indices are temporary accounting coordinates after each row has
+    been uniquely joined by object reference. They are never used as identity.
+    LegalOperation equality omits ``producer_occurrence_derivation``; requiring
+    the original reference therefore conserves that rider too.
+    """
+
+    if type(original) is not tuple or type(proposed) is not tuple:
+        findings.append(
+            FinlandParentReceivingFinding(
+                code=FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                path=f"neutral_original_copy.{path}",
+                detail="original and proposed populations must remain exact tuples",
+            )
+        )
+        return
+    if len(original) != len(proposed):
+        findings.append(
+            FinlandParentReceivingFinding(
+                code=FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                path=f"neutral_original_copy.{path}",
+                detail="proposed population omitted or duplicated original occurrences",
+            )
+        )
+        return
+
+    unmatched_originals = list(range(len(original)))
+    joined_original_positions: list[int] = []
+    for proposed_row in proposed:
+        matches = [
+            original_position
+            for original_position in unmatched_originals
+            if original[original_position] is proposed_row
+        ]
+        if len(matches) != 1:
+            detail = (
+                "proposed occurrence has no original reference"
+                if not matches
+                else "proposed occurrence ambiguously matches repeated original references"
+            )
+            findings.append(
+                FinlandParentReceivingFinding(
+                    code=FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                    path=f"neutral_original_copy.{path}",
+                    detail=detail,
+                )
+            )
+            return
+        original_position = matches[0]
+        unmatched_originals.remove(original_position)
+        joined_original_positions.append(original_position)
+
+    if unmatched_originals:
+        findings.append(
+            FinlandParentReceivingFinding(
+                code=FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                path=f"neutral_original_copy.{path}",
+                detail="original occurrences have no proposed reference copy",
+            )
+        )
+        return
+    if joined_original_positions != list(range(len(original))):
+        findings.append(
+            FinlandParentReceivingFinding(
+                code=FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                path=f"neutral_original_copy.{path}",
+                detail="proposed reference population changed original order",
+            )
+        )
 
 
 def _require_hash(value: object, field_name: str) -> str:
@@ -168,6 +283,7 @@ class FinlandCheckedTransitionHistoryIngressAgreement:
     checked_disposition_root: str | None
     committed_version_terminal_count: int
     influence_count: int
+    checked_sequence_evidence_root: str | None = None
     check_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -187,6 +303,7 @@ class FinlandCheckedTransitionHistoryIngressAgreement:
         for name, optional in (
             ("checked_transition_root", self.checked_transition_root),
             ("checked_disposition_root", self.checked_disposition_root),
+            ("checked_sequence_evidence_root", self.checked_sequence_evidence_root),
         ):
             if optional is not None:
                 _require_hash(optional, name)
@@ -196,27 +313,23 @@ class FinlandCheckedTransitionHistoryIngressAgreement:
         ):
             if type(count) is not int or count < 0:
                 raise ValueError(f"{name} must be a non-negative int")
-        object.__setattr__(
-            self,
-            "check_root",
-            leaf_hash(
-                _CHECK_DOMAIN,
-                {
-                    "disposition": "agreement",
-                    "history_input_account_root": self.history_input_account_root,
-                    "checkpoint_expectation_root": self.checkpoint_expectation_root,
-                    "checked_input_account_root": self.checked_input_account_root,
-                    "checked_closure_root": self.checked_closure_root,
-                    "checked_plan_account_root": self.checked_plan_account_root,
-                    "checked_transition_root": self.checked_transition_root,
-                    "checked_disposition_root": self.checked_disposition_root,
-                    "committed_version_terminal_count": (
-                        self.committed_version_terminal_count
-                    ),
-                    "influence_count": self.influence_count,
-                },
-            ),
-        )
+        preimage = {
+            "disposition": "agreement",
+            "history_input_account_root": self.history_input_account_root,
+            "checkpoint_expectation_root": self.checkpoint_expectation_root,
+            "checked_input_account_root": self.checked_input_account_root,
+            "checked_closure_root": self.checked_closure_root,
+            "checked_plan_account_root": self.checked_plan_account_root,
+            "checked_transition_root": self.checked_transition_root,
+            "checked_disposition_root": self.checked_disposition_root,
+            "committed_version_terminal_count": self.committed_version_terminal_count,
+            "influence_count": self.influence_count,
+        }
+        if self.checked_sequence_evidence_root is not None:
+            preimage["checked_sequence_evidence_root"] = (
+                self.checked_sequence_evidence_root
+            )
+        object.__setattr__(self, "check_root", leaf_hash(_CHECK_DOMAIN, preimage))
 
 
 @final
@@ -1206,11 +1319,31 @@ def check_finland_checked_transition_history_ingress(
     *,
     ingress: FinlandCheckedTransitionHistoryIngressInput,
     account: TimelineCheckedTransitionHistoryInputAccount,
+    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = None,
+    proposed_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = None,
 ) -> FinlandCheckedTransitionHistoryIngressCheckResult:
     """Return the typed Finland agreement/disagreement for one exact frame."""
 
     try:
         _check_ingress_or_raise(ingress=ingress, account=account)
+        if expected_source_wave is not None:
+            _check_expected_source_wave(
+                ingress=ingress,
+                expected=expected_source_wave,
+            )
+        if proposed_wave_evidence is not None:
+            if expected_source_wave is None:
+                raise _fail(
+                    _C.DENOMINATOR,
+                    "proposed_wave_evidence.source_subject_root",
+                    "sequence evidence requires the separately retained source/plan denominator",
+                )
+            _check_proposed_wave_evidence(
+                ingress=ingress,
+                account=account,
+                expected_source_wave=expected_source_wave,
+                proposed=proposed_wave_evidence,
+            )
     except _IngressCheckFailure as failure:
         return FinlandCheckedTransitionHistoryIngressDisagreement(
             code=failure.code,
@@ -1244,7 +1377,3405 @@ def check_finland_checked_transition_history_ingress(
         checked_disposition_root=disposition_root,
         committed_version_terminal_count=account.committed_version_terminal_count,
         influence_count=account.influence_count,
+        checked_sequence_evidence_root=(
+            None
+            if proposed_wave_evidence is None
+            else proposed_wave_evidence.sequence_evidence_root
+        ),
     )
+
+
+def _check_proposed_wave_evidence(
+    *,
+    ingress: FinlandCheckedTransitionHistoryIngressInput,
+    account: TimelineCheckedTransitionHistoryInputAccount,
+    expected_source_wave: TimelineHistoryCompositionExpectedWave,
+    proposed: TimelineHistoryCompositionWaveEvidence,
+) -> None:
+    """Join the neutral sequence projection to every retained FI body."""
+
+    if type(proposed) is not TimelineHistoryCompositionWaveEvidence:
+        raise _fail(
+            _C.SPECIES,
+            "proposed_wave_evidence",
+            "must be the exact Core-neutral wave evidence",
+        )
+    if proposed.account != account:
+        raise _fail(
+            _C.JOIN,
+            "proposed_wave_evidence.account",
+            "does not equal the independently received history account",
+        )
+    checkpoint = ingress.checkpoint
+    if proposed.source_subject_root != expected_source_wave.source_subject_root:
+        raise _fail(
+            _C.CHECKPOINT,
+            "proposed_wave_evidence.source_subject_root",
+            "does not equal the process-owned source/checkpoint fact",
+        )
+    if proposed.process_pre_state_root != checkpoint.pre_w2c_state_root:
+        raise _fail(
+            _C.CHECKPOINT,
+            "proposed_wave_evidence.process_pre_state_root",
+            "does not equal the process-owned source/checkpoint fact",
+        )
+    if proposed.process_pre_revision != checkpoint.pre_w2c_revision:
+        raise _fail(
+            _C.CHECKPOINT,
+            "proposed_wave_evidence.process_pre_revision",
+            "does not equal the process-owned source/checkpoint fact",
+        )
+    if proposed.process_post_state_root != checkpoint.post_w2c_state_root:
+        raise _fail(
+            _C.CHECKPOINT,
+            "proposed_wave_evidence.process_post_state_root",
+            "does not equal the process-owned source/checkpoint fact",
+        )
+    if proposed.process_post_revision != checkpoint.post_w2c_revision:
+        raise _fail(
+            _C.CHECKPOINT,
+            "proposed_wave_evidence.process_post_revision",
+            "does not equal the process-owned source/checkpoint fact",
+        )
+
+    bodies = ingress.transition_bodies
+    if bodies is None or account.source_account_roots.checked_disposition_root is None:
+        raise _fail(
+            _C.JOIN,
+            "proposed_wave_evidence.consumer_result_root",
+            "mandatory wave consumer claim lacks retained transition bodies and a checked disposition account",
+        )
+    consumer = bodies.consumer_result
+    if type(consumer) is FinlandStructuralReplaceConsumerAccount:
+        expected_consumer_root = consumer.account_root
+        expected_consumer_disposition = (
+            TimelineCompositionConsumerDisposition.INSTALLED_CHANGED
+            if checkpoint.post_w2c_state_root != checkpoint.pre_w2c_state_root
+            else TimelineCompositionConsumerDisposition.INSTALLED_UNCHANGED
+        )
+    elif type(consumer) is FinlandStructuralReplaceConsumerBlocked:
+        expected_consumer_root = consumer.blocked_root
+        expected_consumer_disposition = TimelineCompositionConsumerDisposition.BLOCKED
+    else:
+        raise _fail(
+            _C.SPECIES,
+            "transition_bodies.consumer_result",
+            "consumer result is outside the closed union",
+        )
+    if proposed.consumer_result_root != expected_consumer_root:
+        raise _fail(
+            _C.JOIN,
+            "proposed_wave_evidence.consumer_result_root",
+            "does not equal the retained consumer result root",
+        )
+    if proposed.consumer_disposition is not expected_consumer_disposition:
+        raise _fail(
+            _C.SPECIES,
+            "proposed_wave_evidence.consumer_disposition",
+            "does not equal the retained consumer result species/checkpoint relation",
+        )
+
+    terminals = (*account.member_terminals, *account.account_residual_terminals)
+    if len(proposed.members) != len(terminals):
+        raise _fail(
+            _C.DENOMINATOR,
+            "proposed_wave_evidence.members",
+            "does not retain every received member and residual terminal",
+        )
+    if tuple(member.terminal_root for member in proposed.members) != tuple(
+        terminal.terminal_root for terminal in terminals
+    ):
+        raise _fail(
+            _C.DENOMINATOR,
+            "proposed_wave_evidence.members",
+            "does not preserve exact terminal membership and order",
+        )
+
+    computations = bodies.checked_population.population.computations
+    computations_by_plan_ref: dict[
+        str, FinlandStructuralReplaceTransitionComputation
+    ] = {}
+    for computation in computations:
+        plan_member_ref = computation.subject.plan_member.member_ref
+        if plan_member_ref in computations_by_plan_ref:
+            raise _fail(
+                _C.DENOMINATOR,
+                "transition_bodies.computations",
+                "duplicates a retained plan-member computation",
+            )
+        computations_by_plan_ref[plan_member_ref] = computation
+
+    for index, (member, terminal) in enumerate(
+        zip(proposed.members, terminals, strict=True)
+    ):
+        path = f"proposed_wave_evidence.members[{index}]"
+        expected_plan_ref: str | None = None
+        expected_outcome_root: str | None = None
+        if type(terminal) is TimelineCommittedVersionInput:
+            expected_plan_ref = terminal.plan_member_ref
+            expected_outcome_root = terminal.checked_transition_outcome_root
+        elif type(terminal) is TimelineBenignNoWriteInput:
+            expected_plan_ref = terminal.plan_member_ref
+            expected_outcome_root = terminal.checked_transition_outcome_root
+        elif type(terminal) is TimelineRequiredEffectUnresolvedInput:
+            expected_plan_ref = terminal.plan_member_ref
+            expected_outcome_root = terminal.checked_transition_outcome_root
+
+        computation: FinlandStructuralReplaceTransitionComputation | None = None
+        expected_disposition = TimelineCompositionMemberDisposition.NOT_ATTEMPTED
+        expected_sequence_index: int | None = None
+        expected_before_root: str | None = None
+        expected_after_root: str | None = None
+        expected_revision: int | None = None
+        if expected_outcome_root is not None:
+            if expected_plan_ref is None:
+                raise _fail(
+                    _C.JOIN,
+                    path,
+                    "attempted terminal lacks its retained plan-member reference",
+                )
+            computation = computations_by_plan_ref.get(expected_plan_ref)
+            if computation is None:
+                raise _fail(
+                    _C.DENOMINATOR,
+                    path,
+                    "attempted terminal has no retained computation",
+                )
+            outcome = computation.result.outcome
+            if outcome.outcome_root != expected_outcome_root:
+                raise _fail(
+                    _C.JOIN,
+                    f"{path}.checked_transition_outcome_root",
+                    "does not equal the retained computation outcome",
+                )
+            if type(computation.result) is TransitionApplied:
+                expected_disposition = TimelineCompositionMemberDisposition.APPLIED
+            elif type(computation.result) is TransitionBenignNoWrite:
+                expected_disposition = TimelineCompositionMemberDisposition.BENIGN
+            elif type(computation.result) in {
+                TransitionRejected,
+                TransitionWithheld,
+                TransitionUnavailable,
+                TransitionContradicted,
+            }:
+                expected_disposition = TimelineCompositionMemberDisposition.NEGATIVE
+            else:
+                raise _fail(
+                    _C.SPECIES,
+                    f"transition_bodies.computations[{index}].result",
+                    "computation result is outside the closed transition union",
+                )
+            expected_sequence_index = computation.attempt.attempt_order
+            expected_before_root = outcome.before_state_root
+            expected_after_root = outcome.after_state_root
+            expected_revision = outcome.state_revision
+
+        if (
+            member.source_terminal_kind is not terminal.source_terminal_kind
+            or member.input_unit_ref != terminal.input_unit_ref
+            or member.input_owner_ref != _terminal_input_owner_ref(terminal)
+            or member.source_member_order != _terminal_source_member_order(terminal)
+            or member.terminal_root != terminal.terminal_root
+            or member.plan_member_ref != expected_plan_ref
+            or member.checked_transition_outcome_root != expected_outcome_root
+            or member.disposition is not expected_disposition
+            or member.sequence_index != expected_sequence_index
+            or member.private_before_state_root != expected_before_root
+            or member.private_after_state_root != expected_after_root
+            or member.private_pre_attempt_revision != expected_revision
+        ):
+            raise _fail(
+                _C.JOIN,
+                path,
+                "neutral member facts differ from the retained terminal/computation relation",
+            )
+
+
+def _check_expected_source_wave(
+    *,
+    ingress: FinlandCheckedTransitionHistoryIngressInput,
+    expected: TimelineHistoryCompositionExpectedWave,
+) -> None:
+    """Independently rebuild the pre-outcome source/plan denominator."""
+
+    if type(expected) is not TimelineHistoryCompositionExpectedWave:
+        raise TypeError("expected source wave must be an exact typed carrier")
+    handoff = ingress.checked_handoff
+    plan = ingress.checked_plan
+    crosswalk = plan.closed_input.input_crosswalk
+    residual_kinds = {
+        FinlandPlanInputOwnerKind.UPSTREAM_RESIDUAL,
+        FinlandPlanInputOwnerKind.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+    }
+    member_rows = tuple(row for row in crosswalk if row.owner_kind not in residual_kinds)
+    positioned = tuple(
+        sorted(
+            (row for row in member_rows if row.source_member_order is not None),
+            key=lambda row: row.source_member_order,
+        )
+    )
+    unpositioned = tuple(
+        sorted(
+            (row for row in member_rows if row.source_member_order is None),
+            key=lambda row: row.input_ref,
+        )
+    )
+    residual_refs = tuple(
+        sorted(
+            [row.input_ref for row in crosswalk if row.owner_kind in residual_kinds]
+            + [
+                residual.witness_commitment_root
+                for residual in plan.closed_input.residuals
+            ]
+        )
+    )
+    product = plan.product
+    plan_members = product.plan.members if type(product) is Produced else ()
+    plan_value_root = product.plan.plan_value_root if type(product) is Produced else None
+    effective_date = (
+        product.plan.waves[0].effective_dates[0]
+        if type(product) is Produced and product.plan.waves
+        else None
+    )
+    request = handoff.account.source_population.request
+    def denominator_mismatch(field_name: str) -> _IngressCheckFailure:
+        return _fail(
+            _C.DENOMINATOR,
+            f"expected_source_wave.{field_name}",
+            "retained source/plan denominator differs from the supplied upstream bodies",
+        )
+
+    if expected.affecting_work_id != request.affecting_work_id:
+        raise denominator_mismatch("affecting_work_id")
+    if expected.affected_work_id != request.affected_work_id:
+        raise denominator_mismatch("affected_work_id")
+    if expected.checked_input_account_root != handoff.account.account_root:
+        raise denominator_mismatch("checked_input_account_root")
+    if expected.checked_closure_root != plan.closed_input.closed_input_root:
+        raise denominator_mismatch("checked_closure_root")
+    if expected.checked_plan_account_root != product.account.account_root:
+        raise denominator_mismatch("checked_plan_account_root")
+    if expected.plan_value_root != plan_value_root:
+        raise denominator_mismatch("plan_value_root")
+    if expected.effective_date != effective_date:
+        raise denominator_mismatch("effective_date")
+    if expected.source_member_refs != tuple(row.input_ref for row in positioned):
+        raise denominator_mismatch("source_member_refs")
+    if expected.unpositioned_source_member_refs != tuple(
+        row.input_ref for row in unpositioned
+    ):
+        raise denominator_mismatch("unpositioned_source_member_refs")
+    if expected.account_residual_refs != residual_refs:
+        raise denominator_mismatch("account_residual_refs")
+    if expected.plan_member_refs != tuple(member.member_ref for member in plan_members):
+        raise denominator_mismatch("plan_member_refs")
+    if expected.plan_member_source_refs != tuple(
+        member.occurrence_id for member in plan_members
+    ):
+        raise denominator_mismatch("plan_member_source_refs")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FinlandParentCompositionReceivingAgreement:
+    """FI-side check result for the exact captured and prepared parent input."""
+
+    expected_population: FinlandParentSourcePopulation
+    candidate: FinlandParentCompositionReceivingCandidate
+    prepared_input_relation: TimelineParentCompilerInputRelation
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.expected_population) is not FinlandParentSourcePopulation:
+            raise TypeError("parent agreement requires the exact frozen population")
+        if type(self.candidate) is not FinlandParentCompositionReceivingCandidate:
+            raise TypeError("parent agreement requires the exact actual candidate")
+        if type(self.prepared_input_relation) is not TimelineParentCompilerInputRelation:
+            raise TypeError("parent agreement requires exact prepared-input custody")
+
+
+FinlandParentCompositionReceivingCheckResult = (
+    FinlandParentCompositionReceivingAgreement
+    | FinlandParentCompositionReceivingDisagreement
+)
+
+
+def check_finland_parent_composition_receiving(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+    prepared_input_relation: TimelineParentCompilerInputRelation | None = None,
+) -> FinlandParentCompositionReceivingCheckResult:
+    """Check a real parent's frozen source population and actual finalizer return.
+
+    This receiver consumes only captured bodies and typed process returns. It
+    does not call a source parser, process producer, finalizer, replay executor,
+    product compiler, or timeline writer. The relation is a proposal over the
+    independently retained process bodies and prepared tuples; its presence is
+    not proof that any transformation is supported.
+    """
+
+    if type(expected_population) is not FinlandParentSourcePopulation:
+        raise TypeError("parent receiver requires the exact pre-outcome population")
+    if type(candidate) is not FinlandParentCompositionReceivingCandidate:
+        raise TypeError("parent receiver requires the exact returned candidate")
+    if prepared_input_relation is not None and type(
+        prepared_input_relation
+    ) is not TimelineParentCompilerInputRelation:
+        raise TypeError("parent receiver requires exact prepared-input proposal")
+    findings: list[FinlandParentReceivingFinding] = []
+
+    def refuse(
+        code: FinlandParentReceivingFindingCode,
+        path: str,
+        detail: str,
+    ) -> None:
+        findings.append(
+            FinlandParentReceivingFinding(
+                code=code,
+                path=path,
+                detail=detail[:400],
+            )
+        )
+
+    slots = expected_population.source_slots
+    terminals = candidate.source_terminals
+    if len(slots) != len(terminals):
+        refuse(
+            FinlandParentReceivingFindingCode.POPULATION_CARDINALITY,
+            "source_terminals",
+            "returned process terminal count differs from the frozen selected plan",
+        )
+    selected_ids = tuple(slot.source_work_id for slot in slots)
+    terminal_ids = tuple(terminal.source_work_id for terminal in terminals)
+    if selected_ids != terminal_ids:
+        refuse(
+            FinlandParentReceivingFindingCode.POPULATION_ORDER,
+            "source_terminals.source_work_id",
+            "returned process source order or multiplicity differs from the frozen plan",
+        )
+    if len(selected_ids) != len(set(selected_ids)):
+        refuse(
+            FinlandParentReceivingFindingCode.POPULATION_ORDER,
+            "source_slots.source_work_id",
+            "the frozen plan contains duplicate source identities",
+        )
+    checked_source_request_count = sum(
+        1 for slot in slots if slot.source_formula_request is not None
+    )
+    if checked_source_request_count < 2:
+        refuse(
+            FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
+            "source_slots",
+            "the retained composition relation requires at least two original checked source requests",
+        )
+
+    if (
+        candidate.pre_process_state.to_ir_node()
+        != expected_population.initial_state.to_ir_node()
+        or candidate.pre_process_revision != expected_population.initial_revision
+    ):
+        refuse(
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            "pre_process_state",
+            "pre-loop installation differs from the frozen initial parent state",
+        )
+
+    previous_state = candidate.pre_process_state
+    previous_revision = candidate.pre_process_revision
+    for index, (slot, terminal) in enumerate(
+        zip(slots, terminals, strict=False)
+    ):
+        path = f"source_terminals[{index}]"
+        if terminal.order_index != slot.order_index:
+            refuse(
+                FinlandParentReceivingFindingCode.POPULATION_ORDER,
+                f"{path}.order_index",
+                "returned terminal order differs from the frozen source slot",
+            )
+        if slot.source_parent_id != expected_population.parent_id:
+            refuse(
+                FinlandParentReceivingFindingCode.POPULATION_ORDER,
+                f"{path}.source_parent_id",
+                "frozen source slot names a different selected parent",
+            )
+        expected_formula_request_present = slot.source_formula_request is not None
+        if (
+            terminal.source_formula_request_present
+            is not expected_formula_request_present
+        ):
+            refuse(
+                FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                f"{path}.source_formula_request_present",
+                "process request presence differs from the frozen exact source request",
+            )
+        if terminal.input_state.to_ir_node() != previous_state.to_ir_node() or (
+            terminal.input_revision != previous_revision
+        ):
+            refuse(
+                FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                f"{path}.input_state",
+                "process input does not join the previous actual returned state",
+            )
+        if terminal.terminal_kind in {
+            FinlandParentSourceTerminalKind.UNAVAILABLE,
+            FinlandParentSourceTerminalKind.REJECTED,
+            FinlandParentSourceTerminalKind.UNRESOLVED,
+        }:
+            refuse(
+                FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
+                f"{path}.terminal_kind",
+                f"selected source ended as {terminal.terminal_kind.value}",
+            )
+        if expected_formula_request_present:
+            if (
+                terminal.terminal_kind is not FinlandParentSourceTerminalKind.CHECKED
+                or terminal.checked_wave_evidence is None
+            ):
+                refuse(
+                    FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+                    f"{path}.checked_wave_evidence",
+                    "requested checked-family source did not return its checked process terminal",
+                )
+            source_formula_results = terminal.source_formula_occurrence_results
+            if not source_formula_results:
+                refuse(
+                    FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+                    f"{path}.source_formula_occurrence_results",
+                    "exact source formula request has no retained parser-owned occurrence result",
+                )
+            elif len(source_formula_results) > 1:
+                refuse(
+                    FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                    f"{path}.source_formula_occurrence_results",
+                    "one exact source request returned multiple source formula result rows",
+                )
+            for result_index, source_formula_result in enumerate(
+                source_formula_results
+            ):
+                if type(source_formula_result) is not FinlandSourceFormulaOccurrenceResult:
+                    refuse(
+                        FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+                        f"{path}.source_formula_occurrence_results[{result_index}]",
+                        "source formula result row is not the exact parser-owned carrier",
+                    )
+                elif source_formula_result.request != slot.source_formula_request:
+                    refuse(
+                        FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                        f"{path}.source_formula_occurrence_results[{result_index}].request",
+                        "parser-owned source formula result differs from the frozen exact request",
+                    )
+                elif (
+                    source_formula_result.account.disposition
+                    is not FinlandPhysicalOccurrenceDisposition.VERIFIED
+                ):
+                    refuse(
+                        FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
+                        f"{path}.source_formula_occurrence_results[{result_index}].account",
+                        "parser-owned source formula occurrence did not verify its exact request",
+                    )
+        elif terminal.checked_wave_evidence is not None:
+            refuse(
+                FinlandParentReceivingFindingCode.POPULATION_ORDER,
+                f"{path}.checked_wave_evidence",
+                "checked source evidence has no predeclared exact source request",
+            )
+        elif terminal.source_formula_occurrence_results or (
+            terminal.source_formula_occurrence_result is not None
+        ):
+            refuse(
+                FinlandParentReceivingFindingCode.POPULATION_ORDER,
+                f"{path}.source_formula_occurrence_result",
+                "source formula result has no predeclared exact source request",
+            )
+        if terminal.checked_wave_evidence is not None:
+            checked = terminal.checked_wave_evidence
+            if (
+                checked.expected_source_wave != terminal.expected_source_wave
+                or checked.expected_source_wave.affecting_work_id
+                != slot.source_work_id
+                or checked.expected_source_wave.affected_work_id
+                != expected_population.parent_id
+            ):
+                refuse(
+                    FinlandParentReceivingFindingCode.CHECKED_WAVE_DISAGREEMENT,
+                    f"{path}.checked_wave_evidence",
+                    "checked process return does not join the exact frozen source slot",
+                )
+            per_wave = check_finland_checked_transition_history_ingress(
+                ingress=checked.ingress,
+                account=checked.account,
+                expected_source_wave=terminal.expected_source_wave,
+                proposed_wave_evidence=checked.wave_evidence,
+            )
+            if type(per_wave) is not FinlandCheckedTransitionHistoryIngressAgreement:
+                refuse(
+                    FinlandParentReceivingFindingCode.CHECKED_WAVE_DISAGREEMENT,
+                    f"{path}.checked_wave_evidence",
+                    f"original per-wave receiver refused: {per_wave.code.value}:{per_wave.path}",
+                )
+        if terminal.returned_state is None or terminal.returned_revision is None:
+            refuse(
+                FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+                f"{path}.returned_state",
+                "selected source has no actual returned parent state",
+            )
+        else:
+            unchanged_body = (
+                terminal.returned_state.to_ir_node()
+                == terminal.input_state.to_ir_node()
+            )
+            unchanged_revision = terminal.returned_revision == terminal.input_revision
+            has_observed_output = any(
+                (
+                    terminal.operations,
+                    terminal.mutation_events,
+                    terminal.write_audits,
+                    terminal.write_receipts,
+                    terminal.temporal_events,
+                    terminal.migration_events,
+                )
+            )
+            observed_zero_output = (
+                unchanged_body and unchanged_revision and not has_observed_output
+            )
+            if (
+                terminal.terminal_kind is FinlandParentSourceTerminalKind.ZERO_OUTPUT
+                and not observed_zero_output
+            ) or (
+                terminal.terminal_kind is FinlandParentSourceTerminalKind.ORDINARY
+                and observed_zero_output
+            ):
+                refuse(
+                    FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                    f"{path}.terminal_kind",
+                    "ordinary versus zero-output terminal does not match the retained full-body, revision, and output receipts",
+                )
+            process_evidence = terminal.process_evidence
+            if process_evidence is not None and (
+                process_evidence.initial_state.to_ir_node()
+                != terminal.input_state.to_ir_node()
+                or process_evidence.returned_state.to_ir_node()
+                != terminal.returned_state.to_ir_node()
+                or process_evidence.returned_revision != terminal.returned_revision
+            ):
+                refuse(
+                    FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                    f"{path}.process_evidence",
+                    "full process-owned body or revision differs from the parent terminal",
+                )
+            previous_state = terminal.returned_state
+            previous_revision = terminal.returned_revision
+
+    if prepared_input_relation is None:
+        refuse(
+            FinlandParentReceivingFindingCode.ORDINARY_PROOF_ABSENT,
+            "ordinary_refinement",
+            "no independently checked compiler-input relation was supplied",
+        )
+    else:
+        relation = prepared_input_relation
+        process_operations = tuple(
+            operation
+            for terminal in terminals
+            for operation in terminal.operations
+        )
+        process_temporal_events = tuple(
+            (terminal_index, event_index, event)
+            for terminal_index, terminal in enumerate(terminals)
+            for event_index, event in enumerate(terminal.temporal_events)
+        )
+        process_migrations = tuple(
+            (terminal_index, event_index, event)
+            for terminal_index, terminal in enumerate(terminals)
+            for event_index, event in enumerate(terminal.migration_events)
+        )
+        if (
+            relation.source_operations != process_operations
+            or relation.operations_before_preparation != process_operations
+        ):
+            refuse(
+                FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP,
+                "prepared_input_relation.source_operations",
+                "source/apply outputs do not join the exact ordered operation input population",
+            )
+        expected_operation_sources = tuple(
+            (terminal_index, operation_index, operation)
+            for terminal_index, terminal in enumerate(terminals)
+            for operation_index, operation in enumerate(terminal.operations)
+        )
+        actual_operation_sources = tuple(
+            (
+                row.source_terminal_index,
+                row.source_occurrence_index,
+                row.source_operation,
+            )
+            for row in relation.operation_occurrences
+        )
+        if actual_operation_sources != expected_operation_sources:
+            refuse(
+                FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP,
+                "prepared_input_relation.operation_occurrences",
+                "operation occurrence rows omit, duplicate, reorder, or change a process output",
+            )
+        expected_prepared_index = 0
+        for row_index, row in enumerate(relation.operation_occurrences):
+            if row.disposition is TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED:
+                if (
+                    row.prepared_occurrence_index != expected_prepared_index
+                    or row.prepared_operation != row.source_operation
+                ):
+                    refuse(
+                        FinlandParentReceivingFindingCode.COMPILER_INPUT_PREPARATION,
+                        f"prepared_input_relation.operation_occurrences[{row_index}]",
+                        "ordinary operation forwarding is not an exact ordered full-value match",
+                    )
+                expected_prepared_index += 1
+            else:
+                refuse(
+                    FinlandParentReceivingFindingCode.COMPILER_INPUT_PREPARATION,
+                    f"prepared_input_relation.operation_occurrences[{row_index}]",
+                    "this finite relation does not qualify filtered or transformed operation rows",
+                )
+        if tuple(
+            row.prepared_operation
+            for row in relation.operation_occurrences
+            if row.prepared_operation is not None
+        ) != relation.prepared_operations:
+            refuse(
+                FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP,
+                "prepared_input_relation.prepared_operations",
+                "prepared operation tuple differs from its occurrence rows",
+            )
+
+        if relation.temporal_events_before_preparation != tuple(
+            row.source_event for row in relation.temporal_event_occurrences
+        ) or relation.prepared_temporal_events != tuple(
+            row.prepared_event for row in relation.temporal_event_occurrences
+        ):
+            refuse(
+                FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP,
+                "prepared_input_relation.temporal_event_occurrences",
+                "event crosswalk does not retain every direct and prepared occurrence in order",
+            )
+        actual_event_sources = tuple(
+            (row.source_terminal_index, row.source_occurrence_index, row.source_event)
+            for row in relation.temporal_event_occurrences
+            if row.source_terminal_index is not None
+        )
+        if actual_event_sources != process_temporal_events:
+            refuse(
+                FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP,
+                "prepared_input_relation.source_temporal_events",
+                "process event occurrences are missing, duplicated, reordered, or changed",
+            )
+        for row_index, row in enumerate(relation.temporal_event_occurrences):
+            if (
+                row.prepared_occurrence_index != row_index
+                or row.disposition
+                is not TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED
+                or row.prepared_event != row.source_event
+            ):
+                refuse(
+                    FinlandParentReceivingFindingCode.COMPILER_INPUT_PREPARATION,
+                    f"prepared_input_relation.temporal_event_occurrences[{row_index}]",
+                    "event preparation changed, dropped, or reordered a retained input occurrence",
+                )
+
+        if relation.migrations_before_preparation != tuple(
+            row.source_event for row in relation.migration_occurrences
+        ) or relation.prepared_migrations != tuple(
+            row.prepared_event for row in relation.migration_occurrences
+        ):
+            refuse(
+                FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP,
+                "prepared_input_relation.migration_occurrences",
+                "migration crosswalk does not retain every direct and prepared occurrence in order",
+            )
+        actual_migration_sources = tuple(
+            (row.source_terminal_index, row.source_occurrence_index, row.source_event)
+            for row in relation.migration_occurrences
+            if row.source_terminal_index is not None
+        )
+        if actual_migration_sources != process_migrations:
+            refuse(
+                FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP,
+                "prepared_input_relation.source_migrations",
+                "process migration occurrences are missing, duplicated, reordered, or changed",
+            )
+        for row_index, row in enumerate(relation.migration_occurrences):
+            if (
+                row.prepared_occurrence_index != row_index
+                or row.disposition
+                is not TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED
+                or row.prepared_event != row.source_event
+            ):
+                refuse(
+                    FinlandParentReceivingFindingCode.COMPILER_INPUT_PREPARATION,
+                    f"prepared_input_relation.migration_occurrences[{row_index}]",
+                    "migration preparation changed, dropped, or reordered an input occurrence",
+                )
+
+        if relation.base_state.to_ir_node() != expected_population.initial_state.to_ir_node():
+            refuse(
+                FinlandParentReceivingFindingCode.COMPILER_CONTEXT,
+                "prepared_input_relation.base_state",
+                "the full prepared compiler base differs from the original parent body",
+            )
+        if (
+            relation.authority_context != DEFAULT_ENACTED_CONTEXT
+            or relation.authorizations
+            or relation.base_date != ""
+            or relation.label_normalization_policy_id is not None
+        ):
+            refuse(
+                FinlandParentReceivingFindingCode.COMPILER_CONTEXT,
+                "prepared_input_relation.context",
+                "the bounded ordinary route does not support changed authority, authorization, base-date, or normalization policy context",
+            )
+
+    finalization = candidate.finalization
+    if (
+        finalization.replay_mode != expected_population.replay_mode
+        or finalization.normalize_replay_text
+        != expected_population.normalize_replay_text
+    ):
+        refuse(
+            FinlandParentReceivingFindingCode.REPLAY_PROFILE_MISMATCH,
+            "finalization.replay_profile",
+            "actual finalizer mode or normalization input differs from the frozen replay profile",
+        )
+    expected_finalizer_input = previous_state
+    expected_finalizer_revision = previous_revision
+    if (
+        finalization.before_state.to_ir_node()
+        != expected_finalizer_input.to_ir_node()
+        or finalization.before_revision != expected_finalizer_revision
+    ):
+        refuse(
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.before_state",
+            "actual finalizer input does not join the last parent process return",
+        )
+    if finalization.returned_state.to_ir_node() != finalization.before_state.to_ir_node():
+        refuse(
+            FinlandParentReceivingFindingCode.FINALIZATION_BODY_LOSS,
+            "finalization.returned_state",
+            "actual finalizer changed the complete canonical parent body",
+        )
+    if (
+        finalization.installed_state.to_ir_node()
+        != finalization.returned_state.to_ir_node()
+        or finalization.raw_parent_return.to_ir_node()
+        != finalization.installed_state.to_ir_node()
+        or finalization.installed_revision != finalization.before_revision + 1
+        or finalization.returned_revision != finalization.installed_revision
+        or finalization.raw_parent_return_revision != finalization.installed_revision
+    ):
+        refuse(
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.installed_state",
+            "actual finalizer result, one installation, and raw parent return do not join",
+        )
+    if (
+        finalization.operations_before != finalization.operations_after
+        or finalization.temporal_events_before != finalization.temporal_events_after
+        or finalization.migration_events_before != finalization.migration_events_after
+        or finalization.write_receipts_before != finalization.write_receipts_after
+        or finalization.mutation_events_before != finalization.mutation_events_after
+        or finalization.write_audits_before != finalization.write_audits_after
+    ):
+        refuse(
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.process_populations",
+            "finalizer changed an operation, event, migration, or write-receipt population",
+        )
+
+    if not findings and prepared_input_relation is not None:
+        return FinlandParentCompositionReceivingAgreement(
+            expected_population=expected_population,
+            candidate=candidate,
+            prepared_input_relation=prepared_input_relation,
+        )
+    return FinlandParentCompositionReceivingDisagreement(
+        expected_population=expected_population,
+        candidate=candidate,
+        findings=tuple(findings),
+        prepared_input_relation=prepared_input_relation,
+    )
+
+
+
+if TYPE_CHECKING:
+    from lawvm.finland.ops import (
+        ResolvedOp,
+    )
+    from lawvm.finland.replay_history_emission import FiAppliedMemberEmissionCapture
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FiNeutralMemberEmissionBinding:
+    """FI-local candidate copy binding from one original capture to a neutral relation."""
+
+    original_capture: "FiAppliedMemberEmissionCapture"
+    neutral_emission: TimelineParentMemberEmissionRelation
+
+    def __post_init__(self) -> None:
+        from lawvm.finland.replay_history_emission import FiAppliedMemberEmissionCapture
+
+        if type(self.original_capture) is not FiAppliedMemberEmissionCapture:
+            raise TypeError("emission binding requires the exact original capture")
+        if type(self.neutral_emission) is not TimelineParentMemberEmissionRelation:
+            raise TypeError("emission binding requires the exact neutral member-emission relation")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FiParentNeutralProjection:
+    """FI-only adapter return: neutral custody plus local emission bindings."""
+
+    receiving_input: TimelineParentCompositionReceivingInput
+    emission_bindings: tuple[FiNeutralMemberEmissionBinding, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.receiving_input) is not TimelineParentCompositionReceivingInput:
+            raise TypeError("FI parent projection requires exact neutral receiving input")
+        if type(self.emission_bindings) is not tuple or any(
+            type(row) is not FiNeutralMemberEmissionBinding for row in self.emission_bindings
+        ):
+            raise TypeError("FI parent projection requires exact emission bindings")
+
+
+def finland_parent_original_member_emission_profile_supported(
+    resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
+) -> bool:
+    """Live FI predicate against the actual typed ResolvedOp originals.
+
+    Implements the original-profile review closure: empty provenance bags,
+    matched-empty scope parity (not N/A), and the exact original
+    explicit-chapter ScopeConfidence branch (tag
+    chapter_scope_from_explicit_chunk, EXPLICIT_CHUNK/EXPLICIT, matching LO
+    carrier and target chapter). Present Replace intent, present
+    clean_negative descendant-scope, complete completeness witness, and
+    whole-section REPLACE with intent/scope bound to this same operation.
+    Unsupported INSERT remains a residual. Explicitly excludes unused
+    move/recovery/text-patch riders. Does not infer absence from LO tags or
+    treat capture_supported / truncated intent repr as proof.
+    """
+
+    from lawvm.core.canonical_intent import CoverageMode, ExecutionContract, NodeTarget, Replace
+    from lawvm.core.occupancy import OccupancyClass
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.ops import (
+        ResolvedOp,
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+        normalize_scope_confidence,
+    )
+    from lawvm.finland.scope import (
+        SourceDescendantScopeDisposition,
+        _source_descendant_scope_text_hash,
+    )
+
+    if resolved_op is None:
+        return False
+    if type(resolved_op) is not ResolvedOp:
+        return False
+    if resolved_op.extraction_provenance_tags or resolved_op.target_guessing_provenance_tags:
+        return False
+    if resolved_op._stamped_recognizers or resolved_op._from_fallback:
+        return False
+    if resolved_op.provenance is not None:
+        return False
+    stored_scope = resolved_op.scope_confidence
+    if stored_scope is None:
+        if resolved_op.scope_provenance_tags:
+            return False
+    elif (
+        type(stored_scope) is not ScopeConfidence
+        or stored_scope.tag != "chapter_scope_from_explicit_chunk"
+        or stored_scope.source is not ScopeResolutionSource.EXPLICIT_CHUNK
+        or stored_scope.confidence is not ScopeResolutionConfidence.EXPLICIT
+        or stored_scope.fallback_reason is not None
+        or resolved_op.scope_provenance_tags
+        not in ((), ("chapter_scope_from_explicit_chunk",))
+    ):
+        return False
+
+    legal_operation = resolved_op.op.lo
+    if legal_operation is None:
+        return False
+    resolved_target = resolved_op.resolved_target_address
+    original_scope = legal_operation.scope_confidence
+    if stored_scope is None:
+        if original_scope is not None:
+            return False
+    elif type(original_scope) is not ScopeConfidence or original_scope != stored_scope:
+        return False
+    if (
+        resolved_target is not None
+        and any(kind == "chapter" for kind, _label in resolved_target.path)
+        and stored_scope is None
+    ):
+        return False
+    if stored_scope is not None:
+        intent = resolved_op.intent
+        if type(intent) is not Replace or type(intent.target) is not NodeTarget:
+            return False
+        if resolved_target is None:
+            return False
+        stored_target_path = tuple(resolved_target.path)
+        if (
+            len(stored_target_path) != 2
+            or stored_target_path[0][0] != "chapter"
+            or stored_target_path[1][0] != "section"
+        ):
+            return False
+        chapter_label = stored_target_path[0][1]
+        if (
+            stored_scope.resolved_chapter != chapter_label
+            or tuple(intent.target.address.path) != stored_target_path
+            or tuple(legal_operation.target.path) != stored_target_path
+        ):
+            return False
+
+    parity = resolved_op.scope_authority_parity
+    if stored_scope is None:
+        if not (
+            parity.matches is True
+            and parity.runtime is None
+            and parity.projection is None
+            and parity.mismatch_kind is None
+            and resolved_op.resolved_scope_confidence is None
+        ):
+            return False
+    elif (
+        resolved_op.resolved_scope_confidence
+        != normalize_scope_confidence(
+            stored_scope,
+            resolved_chapter=resolved_op.resolved_target_scope_chapter_label,
+        )
+        or parity.matches is not True
+        or parity.runtime != resolved_op.resolved_scope_confidence
+        or parity.projection != resolved_op.resolved_scope_confidence
+        or parity.mismatch_kind is not None
+    ):
+        return False
+    if type(resolved_op.intent) is not Replace:
+        return False
+    descendant_scope = resolved_op._source_descendant_scope_result
+    if (
+        descendant_scope is None
+        or descendant_scope.disposition
+        is not SourceDescendantScopeDisposition.CLEAN_NEGATIVE
+    ):
+        return False
+    if resolved_op.is_temporary or resolved_op.temporal_activation is not None:
+        return False
+    witness = resolved_op.payload_completeness
+    if (
+        type(witness) is not PayloadCompletenessWitness
+        or witness.kind != "complete"
+        or witness.tail_policy != "replace_if_target_scope_requires"
+    ):
+        return False
+    # Action/intent consistency: only coherent REPLACE is supported. INSERT
+    # stays an unsupported residual without a separate typed control.
+    if resolved_op.resolved_action_type != "REPLACE":
+        return False
+    if legal_operation.action is not StructuralAction.REPLACE:
+        return False
+    if not resolved_op.targets_whole_unit("section"):
+        return False
+    intent = resolved_op.intent
+    if type(intent.target) is not NodeTarget:
+        return False
+    if resolved_target is None or intent.target.address != resolved_target:
+        return False
+    if intent.target.address != legal_operation.target:
+        return False
+    if intent.payload != legal_operation.payload:
+        return False
+    if type(intent.contract) is not ExecutionContract:
+        return False
+    if intent.contract.placeholder is not None:
+        return False
+    if intent.contract.insert_order is not None:
+        return False
+    if intent.contract.coverage is not CoverageMode.EXACT:
+        return False
+    occupancy = intent.contract.occupancy
+    # Finite retained FI ordinary REPLACE contract: primary exactly
+    # SUBSTANTIVE; allowed_from exactly SUBSTANTIVE∪TOMBSTONE; result
+    # SUBSTANTIVE. Distinct from OccupancyPolicy.same_slot_replace().
+    if occupancy.primary_expected_from != frozenset({OccupancyClass.SUBSTANTIVE}):
+        return False
+    if occupancy.allowed_from != frozenset(
+        {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+    ):
+        return False
+    if occupancy.result is not OccupancyClass.SUBSTANTIVE:
+        return False
+    operation_source = legal_operation.source
+    if operation_source is None:
+        return False
+    if descendant_scope.source_statute != operation_source.statute_id:
+        return False
+    if (
+        resolved_op.resolved_source_statute
+        and resolved_op.resolved_source_statute != operation_source.statute_id
+    ):
+        return False
+    if descendant_scope.target_address != resolved_target:
+        return False
+    if descendant_scope.source_text_hash != _source_descendant_scope_text_hash(
+        operation_source.raw_text
+    ):
+        return False
+    if (
+        resolved_op.move_clause_target_unit_kind is not None
+        or resolved_op.move_clause_target_chapter is not None
+        or resolved_op.move_clause_target_part is not None
+        or resolved_op.body_chapter_move_from is not None
+        or resolved_op.post_repeal_item_shift_label is not None
+        or resolved_op.post_repeal_item_shift_effect is not None
+    ):
+        return False
+    if (
+        legal_operation.text_patch is not None
+        or legal_operation.move_destination is not None
+        or legal_operation.text_split is not None
+        or legal_operation.range_migration is not None
+        or legal_operation.parameter_update is not None
+    ):
+        return False
+    return True
+
+
+def _finland_parent_member_emission_correspondence_from_capture(
+    capture: "FiAppliedMemberEmissionCapture",
+) -> ExactSectionPayloadCorrespondence | CarriedSectionHeadingCorrespondence | None:
+    from lawvm.finland.replay_history_emission import (
+        FiAppliedMemberEmissionCapture,
+        FiCarriedHeadingProjection,
+        FiLandedMemberPayloadProjection,
+    )
+
+    if type(capture) is not FiAppliedMemberEmissionCapture:
+        return None
+    projection = capture.projection
+    if type(projection) is FiLandedMemberPayloadProjection:
+        return ExactSectionPayloadCorrespondence(
+            payload_completeness=projection.payload_completeness,
+        )
+    if type(projection) is FiCarriedHeadingProjection:
+        return CarriedSectionHeadingCorrespondence(
+            payload_completeness=projection.payload_completeness,
+            heading_position=projection.heading_position,
+        )
+    return None
+
+
+def _finland_parent_unique_literal_storage_route_node(
+    root: IRNode,
+    path: tuple[tuple[str, str], ...],
+    *,
+    storage_root_prefix: tuple[tuple[str, str], ...] = (),
+) -> IRNode | None:
+    """Join one supplied storage route when every admitted edge is unique and literal.
+
+    Strict unique-literal walk is the default. Duplicate edges are admitted only
+    when callers already supplied an exact one-step ``storage_root_prefix`` that
+    is the leading step of ``path``. Complete-route uniqueness then selects the
+    one literal occurrence; every legal suffix edge stays unique and literal.
+    """
+
+    from lawvm.core.tree_ops import find_all, normalized_label_key
+
+    if not path:
+        return root
+
+    def strict_unique_literal_walk(
+        start: IRNode,
+        steps: tuple[tuple[str, str], ...],
+    ) -> IRNode | None:
+        frontier = (start,)
+        for kind, label in steps:
+            candidates = tuple(
+                child
+                for parent in frontier
+                for child in parent.children
+                if child.kind.value == kind
+                and normalized_label_key(child.label)
+                == normalized_label_key(label)
+            )
+            if len(candidates) != 1:
+                return None
+            candidate = candidates[0]
+            if (candidate.kind.value, candidate.label or "") != (kind, label):
+                return None
+            frontier = (candidate,)
+        return frontier[0]
+
+    if storage_root_prefix == ():
+        return strict_unique_literal_walk(root, path)
+
+    if len(storage_root_prefix) != 1 or path[:1] != storage_root_prefix:
+        return None
+
+    strict = strict_unique_literal_walk(root, path)
+    if strict is not None:
+        return strict
+
+    # Duplicate admission only at the already-declared one-step prefix.
+    frontier = (root,)
+    kind, label = storage_root_prefix[0]
+    candidates = tuple(
+        child
+        for parent in frontier
+        for child in parent.children
+        if child.kind.value == kind
+        and normalized_label_key(child.label)
+        == normalized_label_key(label)
+    )
+    prefix_candidates = tuple(
+        child
+        for child in candidates
+        if (child.kind.value, child.label or "") == (kind, label)
+    )
+    if len(prefix_candidates) < 2:
+        return None
+    final_kind, final_label = path[-1]
+    all_paths = tuple(find_all(root, final_kind, final_label))
+    literal_complete = tuple(
+        candidate for candidate in all_paths if candidate == path
+    )
+    normalized_complete = tuple(
+        candidate
+        for candidate in all_paths
+        if len(candidate) == len(path)
+        and all(
+            step_kind == wanted_kind
+            and normalized_label_key(step_label)
+            == normalized_label_key(wanted_label)
+            for (step_kind, step_label), (wanted_kind, wanted_label) in zip(
+                candidate, path, strict=True
+            )
+        )
+    )
+    if (
+        len(literal_complete) != 1
+        or len(normalized_complete) != 1
+        or literal_complete[0] != path
+        or normalized_complete[0] != path
+    ):
+        return None
+    selected: IRNode | None = None
+    for child in prefix_candidates:
+        hosted = strict_unique_literal_walk(child, path[1:])
+        if hosted is None:
+            continue
+        if selected is not None:
+            return None
+        selected = hosted
+    return selected
+
+
+def _finland_parent_storage_prefix_is_supported(
+    prefix: tuple[tuple[str, str], ...],
+) -> bool:
+    """Admit only the existing direct and single body-wrapper FI frames."""
+
+    return prefix in ((), (("hcontainer", ""),))
+
+
+def _finland_parent_storage_root_prefix_from_original_capture(
+    capture: "FiAppliedMemberEmissionCapture",
+) -> tuple[tuple[str, str], ...] | None:
+    """Propose the unique existing FI storage frame for one original capture."""
+
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland._receipt_path_norm import (
+        _qualify_canonical_receipt_storage_path,
+    )
+    from lawvm.finland.promotion_apply_occurrence import FiLandedPathState
+    from lawvm.finland.replay_history_emission import (
+        FiAppliedMemberEmissionCapture,
+        FiCarriedHeadingProjection,
+        FiLandedMemberPayloadProjection,
+    )
+
+    if type(capture) is not FiAppliedMemberEmissionCapture:
+        return None
+    member = capture.applied_member
+    operation = capture.normalized_operation
+    projection = capture.projection
+    if type(projection) not in (
+        FiLandedMemberPayloadProjection,
+        FiCarriedHeadingProjection,
+    ):
+        return None
+    if (
+        member.disposition != "APPLIED"
+        or member.rop.op.lo is not operation
+        or operation.action is not StructuralAction.REPLACE
+        or operation.target.leaf_kind() != "section"
+        or operation.target.special is not None
+        or operation.target.ordinals
+        or operation.target.root is not None
+        or type(member.full_tree_before) is not IRNode
+        or type(member.full_tree_after) is not IRNode
+        or type(member.exact_target_state) is not FiLandedPathState
+    ):
+        return None
+    canonical_path = tree_path_from_legal_address(operation.target)
+    exact_target = member.exact_target_state
+    if (
+        not canonical_path
+        or projection.target_path != canonical_path
+        or exact_target.path != canonical_path
+        or exact_target.before_node is not projection.before_target
+        or exact_target.after_node is not projection.after_target
+        or exact_target.before_node is None
+        or exact_target.after_node is None
+    ):
+        return None
+    before_storage_path = _qualify_canonical_receipt_storage_path(
+        member.full_tree_before,
+        canonical_path,
+    )
+    after_storage_path = _qualify_canonical_receipt_storage_path(
+        member.full_tree_after,
+        canonical_path,
+    )
+    if (
+        before_storage_path is None
+        or after_storage_path is None
+        or before_storage_path != after_storage_path
+        or len(before_storage_path) < len(canonical_path)
+        or before_storage_path[-len(canonical_path) :] != canonical_path
+    ):
+        return None
+    storage_root_prefix = before_storage_path[: -len(canonical_path)]
+    if (
+        not _finland_parent_storage_prefix_is_supported(storage_root_prefix)
+        or storage_root_prefix + canonical_path != before_storage_path
+    ):
+        return None
+    before_node = _finland_parent_unique_literal_storage_route_node(
+        member.full_tree_before,
+        before_storage_path,
+        storage_root_prefix=storage_root_prefix,
+    )
+    after_node = _finland_parent_unique_literal_storage_route_node(
+        member.full_tree_after,
+        after_storage_path,
+        storage_root_prefix=storage_root_prefix,
+    )
+    if (
+        before_node is None
+        or after_node is None
+        or before_node is not exact_target.before_node
+        or after_node is not exact_target.after_node
+    ):
+        return None
+    return storage_root_prefix
+
+
+def adapt_finland_parent_receiving_to_core_input(
+    disagreement: FinlandParentCompositionReceivingCheckResult,
+) -> FiParentNeutralProjection:
+    """Copy checked-parent originals into Core-neutral custody without admission."""
+
+    if type(disagreement) not in {
+        FinlandParentCompositionReceivingDisagreement,
+        FinlandParentCompositionReceivingAgreement,
+    }:
+        raise TypeError("Core parent custody adapter requires an exact FI check result")
+    population = disagreement.expected_population
+    candidate = disagreement.candidate
+    neutral_population = TimelineParentCompositionSourcePopulation(
+        parent_id=population.parent_id,
+        replay_mode=population.replay_mode,
+        cutoff_date=population.cutoff_date,
+        synthesize_repeal_placeholders=population.synthesize_repeal_placeholders,
+        replace_same_numbered_section_insert=(
+            population.replace_same_numbered_section_insert
+        ),
+        replace_same_numbered_container_insert=(
+            population.replace_same_numbered_container_insert
+        ),
+        normalize_replay_text=population.normalize_replay_text,
+        allows_context_dependent_anchor_resolution=(
+            population.allows_context_dependent_anchor_resolution
+        ),
+        source_slots=tuple(
+            TimelineParentCompositionSourceSlot(
+                source_work_id=slot.source_work_id,
+                order_index=slot.order_index,
+                source_parent_id=slot.source_parent_id,
+                effective_date=slot.effective_date,
+                edge_kind=slot.edge_kind,
+                checked_source_formula_requested=(
+                    slot.source_formula_request is not None
+                ),
+            )
+            for slot in population.source_slots
+        ),
+        selection_residuals=tuple(
+            TimelineParentSelectionResidual(
+                source_work_id=residual.amendment_id,
+                rule_id=residual.rule_id,
+                blocking=residual.blocking,
+            )
+            for residual in population.selection_residuals
+        ),
+        initial_state=population.initial_state,
+        initial_revision=population.initial_revision,
+    )
+    neutral_terminals: list[TimelineParentCompositionProcessTerminal] = []
+    emission_bindings_acc: list[FiNeutralMemberEmissionBinding] = []
+    for terminal in candidate.source_terminals:
+        process_evidence = terminal.process_evidence
+        checked_evidence = terminal.checked_wave_evidence
+        neutral_execution_evidence = None
+        if process_evidence is not None:
+            from lawvm.finland.promotion_apply_occurrence import FiLandedPathState
+
+            applied_members: list[TimelineParentAppliedMemberEvidence] = []
+            from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
+
+            fi_member_to_neutral: list[
+                tuple[AppliedGroupMemberEvidence, TimelineParentAppliedMemberEvidence]
+            ] = []
+            for member in process_evidence.applied_members:
+                def path_state(
+                    row: FiLandedPathState | None,
+                ) -> TimelineParentAppliedPathState | None:
+                    if row is None:
+                        return None
+                    if type(row) is not FiLandedPathState:
+                        raise TypeError("parent apply path state must be exact")
+                    before = row.before_node
+                    after = row.after_node
+                    if before is not None and type(before) is not IRNode:
+                        raise TypeError("parent apply before path node must be exact")
+                    if after is not None and type(after) is not IRNode:
+                        raise TypeError("parent apply after path node must be exact")
+                    return TimelineParentAppliedPathState(
+                        path=row.path,
+                        before_node=before,
+                        after_node=after,
+                    )
+
+                neutral_member = TimelineParentAppliedMemberEvidence(
+                    source_operation=(
+                        member.source_rop.op.lo
+                        if member.source_rop is not None
+                        else None
+                    ),
+                    normalized_operation=member.rop.op.lo,
+                    disposition=member.disposition,
+                    write_receipt=member.write_receipt,
+                    write_audit=member.write_audit,
+                    boundary_disposition=member.boundary_account.disposition.value,
+                    boundary_diagnostic_code=member.boundary_account.diagnostic_code,
+                    out_of_scope_paths=tuple(
+                        member.boundary_account.out_of_scope_paths
+                    ),
+                    path_states=tuple(
+                        row
+                        for row in (
+                            path_state(path_row)
+                            for path_row in member.path_states
+                        )
+                        if row is not None
+                    ),
+                    exact_target_state=path_state(member.exact_target_state),
+                    migration_events=tuple(member.migration_events),
+                    apply_sequence=member.apply_sequence,
+                    process_before_revision=member.process_before_revision,
+                    process_after_revision=member.process_after_revision,
+                    full_tree_before=(
+                        ImmutableIRStateSnapshot(
+                            exclusively_owned_root=member.full_tree_before
+                        )
+                        if type(member.full_tree_before) is IRNode
+                        else None
+                    ),
+                    full_tree_after=(
+                        ImmutableIRStateSnapshot(
+                            exclusively_owned_root=member.full_tree_after
+                        )
+                        if type(member.full_tree_after) is IRNode
+                        else None
+                    ),
+                    complete_section_replace_audit_refinement=(
+                        member.complete_section_replace_audit_refinement
+                    ),
+                )
+                applied_members.append(neutral_member)
+                fi_member_to_neutral.append((member, neutral_member))
+            coalescence = process_evidence.coalescence
+            admission = process_evidence.candidate_admission
+            from lawvm.finland.replay_history_emission import FiAppliedMemberEmissionCapture
+
+            member_emission_relations: list[TimelineParentMemberEmissionRelation] = []
+            terminal_emission_bindings: list[FiNeutralMemberEmissionBinding] = []
+            for capture in process_evidence.member_emission_captures:
+                if type(capture) is not FiAppliedMemberEmissionCapture:
+                    continue
+                neutral_matches = tuple(
+                    neutral
+                    for fi_member, neutral in fi_member_to_neutral
+                    if fi_member is capture.applied_member
+                )
+                if len(neutral_matches) != 1:
+                    continue
+                neutral_member = neutral_matches[0]
+                source_rop = capture.applied_member.source_rop
+                normalized_rop = capture.applied_member.rop
+                if source_rop is None:
+                    continue
+                if not finland_parent_original_member_emission_profile_supported(source_rop):
+                    continue
+                if not finland_parent_original_member_emission_profile_supported(
+                    normalized_rop
+                ):
+                    continue
+                # Preserve current capture LO consistency: captured LOs must be
+                # the original member references before any relation is proposed.
+                if capture.source_operation is not source_rop.op.lo:
+                    continue
+                if capture.normalized_operation is not normalized_rop.op.lo:
+                    continue
+                if capture.source_operation is not neutral_member.source_operation:
+                    continue
+                if capture.normalized_operation is not neutral_member.normalized_operation:
+                    continue
+                emitted_matches = tuple(
+                    operation
+                    for operation in coalescence.input_items
+                    if operation is capture.emitted_operation
+                )
+                if len(emitted_matches) != 1:
+                    continue
+                correspondence = _finland_parent_member_emission_correspondence_from_capture(
+                    capture
+                )
+                if correspondence is None:
+                    continue
+                storage_root_prefix = (
+                    _finland_parent_storage_root_prefix_from_original_capture(capture)
+                )
+                if storage_root_prefix is None:
+                    continue
+                relation = TimelineParentMemberEmissionRelation(
+                    member=neutral_member,
+                    emitted_operation=capture.emitted_operation,
+                    payload_correspondence=correspondence,
+                    storage_root_prefix=storage_root_prefix,
+                )
+                member_emission_relations.append(relation)
+                terminal_emission_bindings.append(
+                    FiNeutralMemberEmissionBinding(
+                        original_capture=capture,
+                        neutral_emission=relation,
+                    )
+                )
+            joined_members = tuple(row.member for row in member_emission_relations)
+            joined_emissions = tuple(
+                row.emitted_operation for row in member_emission_relations
+            )
+            unmatched_members = tuple(
+                member
+                for member in applied_members
+                if not any(member is joined for joined in joined_members)
+            )
+            unmatched_emissions = tuple(
+                operation
+                for operation in coalescence.input_items
+                if not any(operation is joined for joined in joined_emissions)
+            )
+            checked_wave = (
+                None if checked_evidence is None else checked_evidence.wave_evidence
+            )
+            checked_empty_ordinary_interval = (
+                checked_wave is not None
+                and terminal.terminal_kind is FinlandParentSourceTerminalKind.CHECKED
+                and terminal.source_formula_request_present
+                and process_evidence.rollback is None
+                and not process_evidence.resolved_operations
+                and not process_evidence.applied_members
+                and not process_evidence.member_emission_captures
+                and not coalescence.input_items
+                and not coalescence.candidates
+                and not admission.input_items
+                and not admission.accepted_items
+                and not admission.rejected_items
+                and not process_evidence.emitted_operations
+                and not process_evidence.attempted_write_receipts
+                and not process_evidence.attempted_write_audits
+                and not process_evidence.attempted_mutation_events
+                and not process_evidence.attempted_temporal_events
+                and not process_evidence.attempted_migration_events
+                and not terminal.operations
+                and not terminal.write_receipts
+                and not terminal.write_audits
+                and not terminal.mutation_events
+                and not terminal.temporal_events
+                and not terminal.migration_events
+                and process_evidence.initial_state.to_ir_node()
+                == terminal.input_state.to_ir_node()
+                and checked_wave.process_pre_state_root
+                == terminal.input_state.snapshot_root
+                and checked_wave.process_pre_revision == terminal.input_revision
+                and checked_wave.process_post_state_root
+                == process_evidence.before_apply_state.snapshot_root
+                and checked_wave.process_post_revision
+                == process_evidence.before_apply_revision
+                and process_evidence.attempted_state.to_ir_node()
+                == process_evidence.before_apply_state.to_ir_node()
+                and process_evidence.returned_state.to_ir_node()
+                == process_evidence.attempted_state.to_ir_node()
+                and process_evidence.attempted_revision
+                == process_evidence.before_apply_revision
+                and process_evidence.returned_revision
+                == process_evidence.attempted_revision
+                and terminal.returned_state is not None
+                and terminal.returned_revision is not None
+                and terminal.returned_state.to_ir_node()
+                == process_evidence.returned_state.to_ir_node()
+                and terminal.returned_revision
+                == process_evidence.returned_revision
+                and checked_wave.process_post_state_root
+                == terminal.returned_state.snapshot_root
+                and checked_wave.process_post_revision
+                == terminal.returned_revision
+            )
+            unresolved_population: TimelineParentUnresolvedMemberEmissionPopulation | None
+            if unmatched_members or unmatched_emissions:
+                if not applied_members and not coalescence.input_items:
+                    unresolved_reason = (
+                        TimelineParentUnresolvedMemberEmissionReason.EMPTY_CAPTURE_NOT_ZERO
+                    )
+                    unresolved_detail = (
+                        "empty ordinary member and emission populations are not a "
+                        "successful coverage proof"
+                    )
+                elif process_evidence.member_emission_captures and (
+                    len(member_emission_relations)
+                    != len(process_evidence.member_emission_captures)
+                ):
+                    unresolved_reason = (
+                        TimelineParentUnresolvedMemberEmissionReason.UNSUPPORTED_PAYLOAD_PROFILE
+                    )
+                    unresolved_detail = (
+                        "one or more original captures fail the live FI emission profile "
+                        "or occurrence join"
+                    )
+                else:
+                    unresolved_reason = (
+                        TimelineParentUnresolvedMemberEmissionReason.UNSUPPORTED_POPULATION_TRANSFORMATION
+                    )
+                    unresolved_detail = (
+                        "member and emission populations lack a complete one-to-one "
+                        "qualified relation"
+                    )
+                unresolved_population = TimelineParentUnresolvedMemberEmissionPopulation(
+                    applied_members=tuple(applied_members),
+                    coalescence_input_operations=tuple(coalescence.input_items),
+                    emitted_operations=tuple(process_evidence.emitted_operations),
+                    reason=unresolved_reason,
+                    detail=unresolved_detail,
+                )
+            elif not applied_members and not coalescence.input_items:
+                if checked_empty_ordinary_interval:
+                    unresolved_population = None
+                else:
+                    unresolved_population = TimelineParentUnresolvedMemberEmissionPopulation(
+                        applied_members=(),
+                        coalescence_input_operations=(),
+                        emitted_operations=tuple(process_evidence.emitted_operations),
+                        reason=TimelineParentUnresolvedMemberEmissionReason.EMPTY_CAPTURE_NOT_ZERO,
+                        detail=(
+                            "empty ordinary member and emission populations are not a "
+                            "successful coverage proof"
+                        ),
+                    )
+            else:
+                unresolved_population = None
+            emission_bindings_acc.extend(terminal_emission_bindings)
+            neutral_execution_evidence = TimelineParentProcessExecutionEvidence(
+                resolved_source_operations=tuple(
+                    row.op.lo for row in process_evidence.resolved_operations
+                ),
+                applied_members=tuple(applied_members),
+                coalescence_input_operations=tuple(coalescence.input_items),
+                coalesced_candidate_operations=tuple(coalescence.candidates),
+                admission_input_operations=tuple(admission.input_items),
+                admission_accepted_operations=tuple(admission.accepted_items),
+                admission_rejections=tuple(
+                    TimelineParentCandidateRejection(
+                        candidate_position=row.candidate_position,
+                        reason_code=row.reason_code,
+                        operation=row.item,
+                    )
+                    for row in admission.rejected_items
+                ),
+                emitted_operations=tuple(process_evidence.emitted_operations),
+                member_emission_relations=tuple(member_emission_relations),
+                unresolved_member_emission_population=unresolved_population,
+            )
+        neutral_terminals.append(
+            TimelineParentCompositionProcessTerminal(
+                source_work_id=terminal.source_work_id,
+                order_index=terminal.order_index,
+                terminal_kind=TimelineParentProcessTerminalKind(
+                    terminal.terminal_kind.value
+                ),
+                source_formula_request_present=(
+                    terminal.source_formula_request_present
+                ),
+                input_state=terminal.input_state,
+                input_revision=terminal.input_revision,
+                returned_state=terminal.returned_state,
+                returned_revision=terminal.returned_revision,
+                process_evidence_present=process_evidence is not None,
+                process_initial_state=(
+                    process_evidence.initial_state
+                    if process_evidence is not None
+                    else None
+                ),
+                process_before_apply_state=(
+                    process_evidence.before_apply_state
+                    if process_evidence is not None
+                    else None
+                ),
+                process_before_apply_revision=(
+                    process_evidence.before_apply_revision
+                    if process_evidence is not None
+                    else None
+                ),
+                process_attempted_state=(
+                    process_evidence.attempted_state
+                    if process_evidence is not None
+                    else None
+                ),
+                process_attempted_revision=(
+                    process_evidence.attempted_revision
+                    if process_evidence is not None
+                    else None
+                ),
+                process_returned_state=(
+                    process_evidence.returned_state
+                    if process_evidence is not None
+                    else None
+                ),
+                process_returned_revision=(
+                    process_evidence.returned_revision
+                    if process_evidence is not None
+                    else None
+                ),
+                expected_source_wave=terminal.expected_source_wave,
+                checked_wave_evidence=(
+                    checked_evidence.wave_evidence
+                    if checked_evidence is not None
+                    else None
+                ),
+                operations=terminal.operations,
+                write_receipts=terminal.write_receipts,
+                temporal_events=terminal.temporal_events,
+                migration_events=terminal.migration_events,
+                rollback_present=(
+                    process_evidence is not None
+                    and process_evidence.rollback is not None
+                ),
+                unresolved_detail=terminal.unresolved_detail,
+                attempted_write_receipts=(
+                    process_evidence.attempted_write_receipts
+                    if process_evidence is not None
+                    else terminal.write_receipts
+                ),
+                attempted_temporal_events=(
+                    process_evidence.attempted_temporal_events
+                    if process_evidence is not None
+                    else terminal.temporal_events
+                ),
+                attempted_migration_events=(
+                    process_evidence.attempted_migration_events
+                    if process_evidence is not None
+                    else terminal.migration_events
+                ),
+                mutation_events=tuple(
+                    terminal.mutation_events
+                ),
+                attempted_mutation_events=(
+                    process_evidence.rollback.mutation_events
+                    if process_evidence is not None
+                    and process_evidence.rollback is not None
+                    else process_evidence.attempted_mutation_events
+                    if process_evidence is not None
+                    else tuple(terminal.mutation_events)
+                ),
+                write_audits=tuple(terminal.write_audits),
+                attempted_write_audits=(
+                    process_evidence.attempted_write_audits
+                    if process_evidence is not None
+                    else tuple(terminal.write_audits)
+                ),
+                execution_evidence=neutral_execution_evidence,
+            )
+        )
+    finalization = candidate.finalization
+    neutral_finalization = TimelineParentFinalizationCustody(
+        before_state=finalization.before_state,
+        before_revision=finalization.before_revision,
+        returned_state=finalization.returned_state,
+        returned_revision=finalization.returned_revision,
+        installed_state=finalization.installed_state,
+        installed_revision=finalization.installed_revision,
+        raw_parent_return=finalization.raw_parent_return,
+        raw_parent_return_revision=finalization.raw_parent_return_revision,
+        replay_mode=finalization.replay_mode,
+        normalize_replay_text=finalization.normalize_replay_text,
+        invocation_count=finalization.invocation_count,
+        operations_before=finalization.operations_before,
+        operations_after=finalization.operations_after,
+        temporal_events_before=finalization.temporal_events_before,
+        temporal_events_after=finalization.temporal_events_after,
+        migration_events_before=finalization.migration_events_before,
+        migration_events_after=finalization.migration_events_after,
+        write_receipts_before=finalization.write_receipts_before,
+        write_receipts_after=finalization.write_receipts_after,
+    )
+    if candidate.pre_process_state is None or candidate.pre_process_revision is None:
+        raise ValueError("parent candidate lost its actual pre-loop body or revision")
+    receiving_input = TimelineParentCompositionReceivingInput(
+        expected_population=neutral_population,
+        source_terminals=tuple(neutral_terminals),
+        pre_process_state=candidate.pre_process_state,
+        pre_process_revision=candidate.pre_process_revision,
+        finalization=neutral_finalization,
+        prepared_input_relation=disagreement.prepared_input_relation,
+    )
+    return FiParentNeutralProjection(
+        receiving_input=receiving_input,
+        emission_bindings=tuple(emission_bindings_acc),
+    )
+
+
+def check_finland_parent_neutral_original_copy(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+    receiver_result: FinlandParentCompositionReceivingCheckResult,
+    prepared_input_relation: TimelineParentCompilerInputRelation | None,
+    proposed_input: TimelineParentCompositionReceivingInput,
+    emission_bindings: tuple[FiNeutralMemberEmissionBinding, ...] = (),
+) -> tuple[FinlandParentReceivingFinding, ...]:
+    """Check the adapter proposal against the retained FI originals.
+
+    This is a same-invocation copy check. It does not authorize the proposed
+    input, prove normalized-to-emitted legal correspondence, or fill facts that
+    the current neutral carrier cannot represent. The caller must retain and
+    refuse on every returned finding before composition construction.
+    """
+
+    from lawvm.finland.apply_loop_state import (
+        AppliedGroupMemberEvidence,
+        TimelineCandidateIdentityRejection,
+    )
+    from lawvm.finland.promotion_apply_occurrence import FiLandedPathState
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+    from lawvm.finland._receipt_path_norm import (
+        _qualify_canonical_receipt_storage_path,
+    )
+    from lawvm.finland.process_result_builder import FinlandCompositionProcessEvidence
+    from lawvm.finland.replay_history_emission import (
+        FiAppliedMemberEmissionCapture,
+        FiCarriedHeadingProjection,
+        FiLandedMemberPayloadProjection,
+    )
+
+    findings: list[FinlandParentReceivingFinding] = []
+
+    def refuse(path: str, detail: str) -> None:
+        findings.append(
+            FinlandParentReceivingFinding(
+                code=FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                path=f"neutral_original_copy.{path}",
+                detail=detail[:400],
+            )
+        )
+
+    def same_value(
+        path: str,
+        proposed: _ParentCopyRow,
+        original: _ParentCopyRow,
+    ) -> None:
+        if proposed != original:
+            refuse(path, "proposed neutral field differs from the retained FI original")
+
+    def same_reference(
+        path: str,
+        proposed: _ParentCopyRow,
+        original: _ParentCopyRow,
+    ) -> None:
+        if proposed is not original:
+            refuse(path, "proposed neutral field did not retain the original reference")
+
+    def same_references(
+        path: str,
+        proposed: tuple[_ParentCopyRow, ...],
+        original: tuple[_ParentCopyRow, ...],
+    ) -> None:
+        _require_reference_population_copy(
+            original=original,
+            proposed=proposed,
+            path=path,
+            findings=findings,
+        )
+
+    if type(expected_population) is not FinlandParentSourcePopulation:
+        refuse("expected_population", "the actual FI selected population is unavailable")
+        return tuple(findings)
+    if type(candidate) is not FinlandParentCompositionReceivingCandidate:
+        refuse("candidate", "the actual FI process candidate is unavailable")
+        return tuple(findings)
+    if type(receiver_result) not in (
+        FinlandParentCompositionReceivingAgreement,
+        FinlandParentCompositionReceivingDisagreement,
+    ):
+        refuse("receiver_result", "the exact FI receiver result is unavailable")
+        return tuple(findings)
+    if type(proposed_input) is not TimelineParentCompositionReceivingInput:
+        refuse("proposed_input", "the adapter did not return the exact neutral carrier")
+        return tuple(findings)
+    if prepared_input_relation is not None and type(prepared_input_relation) is not TimelineParentCompilerInputRelation:
+        refuse("prepared_input_relation", "the actual prepared relation is unavailable")
+        return tuple(findings)
+
+    same_reference(
+        "receiver_result.expected_population",
+        receiver_result.expected_population,
+        expected_population,
+    )
+    same_reference("receiver_result.candidate", receiver_result.candidate, candidate)
+    same_reference(
+        "receiver_result.prepared_input_relation",
+        receiver_result.prepared_input_relation,
+        prepared_input_relation,
+    )
+    same_reference(
+        "prepared_input_relation",
+        proposed_input.prepared_input_relation,
+        prepared_input_relation,
+    )
+
+    neutral_population = proposed_input.expected_population
+    if type(neutral_population) is not TimelineParentCompositionSourcePopulation:
+        refuse("population", "the proposed source population has an unsupported exact type")
+        return tuple(findings)
+    same_value("population.parent_id", neutral_population.parent_id, expected_population.parent_id)
+    same_value("population.replay_mode", neutral_population.replay_mode, expected_population.replay_mode)
+    same_value("population.cutoff_date", neutral_population.cutoff_date, expected_population.cutoff_date)
+    same_value(
+        "population.synthesize_repeal_placeholders",
+        neutral_population.synthesize_repeal_placeholders,
+        expected_population.synthesize_repeal_placeholders,
+    )
+    same_value(
+        "population.replace_same_numbered_section_insert",
+        neutral_population.replace_same_numbered_section_insert,
+        expected_population.replace_same_numbered_section_insert,
+    )
+    same_value(
+        "population.replace_same_numbered_container_insert",
+        neutral_population.replace_same_numbered_container_insert,
+        expected_population.replace_same_numbered_container_insert,
+    )
+    same_value(
+        "population.normalize_replay_text",
+        neutral_population.normalize_replay_text,
+        expected_population.normalize_replay_text,
+    )
+    same_value(
+        "population.allows_context_dependent_anchor_resolution",
+        neutral_population.allows_context_dependent_anchor_resolution,
+        expected_population.allows_context_dependent_anchor_resolution,
+    )
+    same_reference("population.initial_state", neutral_population.initial_state, expected_population.initial_state)
+    same_value("population.initial_revision", neutral_population.initial_revision, expected_population.initial_revision)
+
+    if len(neutral_population.source_slots) != len(expected_population.source_slots):
+        refuse("population.source_slots", "selected source slot population changed cardinality")
+    else:
+        original_slot_ids = tuple(slot.source_work_id for slot in expected_population.source_slots)
+        neutral_slot_ids = tuple(slot.source_work_id for slot in neutral_population.source_slots)
+        if len(set(original_slot_ids)) != len(original_slot_ids) or len(set(neutral_slot_ids)) != len(neutral_slot_ids):
+            refuse("population.source_slots", "source slot identity is duplicated or ambiguous")
+        else:
+            joined_slot_ids: list[str] = []
+            for neutral_slot in neutral_population.source_slots:
+                if type(neutral_slot) is not TimelineParentCompositionSourceSlot:
+                    refuse("population.source_slots", "the proposed source slot has an unsupported exact type")
+                    continue
+                matches = tuple(
+                    slot
+                    for slot in expected_population.source_slots
+                    if slot.source_work_id == neutral_slot.source_work_id
+                )
+                if len(matches) != 1:
+                    refuse("population.source_slots", "source slot has no unique original source-work join")
+                    continue
+                original_slot = matches[0]
+                joined_slot_ids.append(original_slot.source_work_id)
+                same_value(
+                    "population.source_slots.source_work_id", neutral_slot.source_work_id, original_slot.source_work_id
+                )
+                same_value("population.source_slots.order_index", neutral_slot.order_index, original_slot.order_index)
+                same_value(
+                    "population.source_slots.source_parent_id",
+                    neutral_slot.source_parent_id,
+                    original_slot.source_parent_id,
+                )
+                same_value(
+                    "population.source_slots.effective_date", neutral_slot.effective_date, original_slot.effective_date
+                )
+                same_value("population.source_slots.edge_kind", neutral_slot.edge_kind, original_slot.edge_kind)
+                same_value(
+                    "population.source_slots.checked_source_formula_requested",
+                    neutral_slot.checked_source_formula_requested,
+                    original_slot.source_formula_request is not None,
+                )
+            if tuple(joined_slot_ids) != original_slot_ids:
+                refuse("population.source_slots", "source slot order changed after source-work joins")
+
+    original_residuals = expected_population.selection_residuals
+    neutral_residuals = neutral_population.selection_residuals
+    if len(neutral_residuals) != len(original_residuals):
+        refuse("population.selection_residuals", "selection residual population changed cardinality")
+    else:
+        unmatched_residuals = list(range(len(original_residuals)))
+        joined_residual_positions: list[int] = []
+        for neutral_residual in neutral_residuals:
+            if type(neutral_residual) is not TimelineParentSelectionResidual:
+                refuse(
+                    "population.selection_residuals", "the proposed selection residual has an unsupported exact type"
+                )
+                continue
+            matches = [
+                position
+                for position in unmatched_residuals
+                if (
+                    original_residuals[position].amendment_id == neutral_residual.source_work_id
+                    and original_residuals[position].rule_id == neutral_residual.rule_id
+                    and original_residuals[position].blocking == neutral_residual.blocking
+                )
+            ]
+            if len(matches) != 1:
+                refuse(
+                    "population.selection_residuals",
+                    "selection residual is missing, duplicated, or ambiguous by its retained fields",
+                )
+                continue
+            residual_position = matches[0]
+            unmatched_residuals.remove(residual_position)
+            joined_residual_positions.append(residual_position)
+        if unmatched_residuals:
+            refuse("population.selection_residuals", "original selection residuals were omitted")
+        elif joined_residual_positions != list(range(len(original_residuals))):
+            refuse("population.selection_residuals", "selection residual order changed after field joins")
+
+    same_reference("pre_process_state", proposed_input.pre_process_state, candidate.pre_process_state)
+    same_value("pre_process_revision", proposed_input.pre_process_revision, candidate.pre_process_revision)
+
+    original_finalization = candidate.finalization
+    proposed_finalization = proposed_input.finalization
+    if type(proposed_finalization) is not TimelineParentFinalizationCustody:
+        refuse("finalization", "the proposed finalization custody has an unsupported exact type")
+        return tuple(findings)
+    same_reference("finalization.before_state", proposed_finalization.before_state, original_finalization.before_state)
+    same_reference(
+        "finalization.returned_state", proposed_finalization.returned_state, original_finalization.returned_state
+    )
+    same_reference(
+        "finalization.installed_state", proposed_finalization.installed_state, original_finalization.installed_state
+    )
+    same_reference(
+        "finalization.raw_parent_return",
+        proposed_finalization.raw_parent_return,
+        original_finalization.raw_parent_return,
+    )
+    same_value(
+        "finalization.before_revision", proposed_finalization.before_revision, original_finalization.before_revision
+    )
+    same_value(
+        "finalization.returned_revision",
+        proposed_finalization.returned_revision,
+        original_finalization.returned_revision,
+    )
+    same_value(
+        "finalization.installed_revision",
+        proposed_finalization.installed_revision,
+        original_finalization.installed_revision,
+    )
+    same_value(
+        "finalization.raw_parent_return_revision",
+        proposed_finalization.raw_parent_return_revision,
+        original_finalization.raw_parent_return_revision,
+    )
+    same_value("finalization.replay_mode", proposed_finalization.replay_mode, original_finalization.replay_mode)
+    same_value(
+        "finalization.normalize_replay_text",
+        proposed_finalization.normalize_replay_text,
+        original_finalization.normalize_replay_text,
+    )
+    same_value(
+        "finalization.invocation_count", proposed_finalization.invocation_count, original_finalization.invocation_count
+    )
+    same_references(
+        "finalization.operations_before",
+        proposed_finalization.operations_before,
+        original_finalization.operations_before,
+    )
+    same_references(
+        "finalization.operations_after", proposed_finalization.operations_after, original_finalization.operations_after
+    )
+    same_references(
+        "finalization.temporal_events_before",
+        proposed_finalization.temporal_events_before,
+        original_finalization.temporal_events_before,
+    )
+    same_references(
+        "finalization.temporal_events_after",
+        proposed_finalization.temporal_events_after,
+        original_finalization.temporal_events_after,
+    )
+    same_references(
+        "finalization.migration_events_before",
+        proposed_finalization.migration_events_before,
+        original_finalization.migration_events_before,
+    )
+    same_references(
+        "finalization.migration_events_after",
+        proposed_finalization.migration_events_after,
+        original_finalization.migration_events_after,
+    )
+    same_references(
+        "finalization.write_receipts_before",
+        proposed_finalization.write_receipts_before,
+        original_finalization.write_receipts_before,
+    )
+    same_references(
+        "finalization.write_receipts_after",
+        proposed_finalization.write_receipts_after,
+        original_finalization.write_receipts_after,
+    )
+
+    # Validate the FULL supplied binding order against retained capture order
+    # across ALL terminals BEFORE per-terminal filtering can erase
+    # cross-terminal order. Compare by length + same REFERENCE after unique
+    # joins; foreign, duplicate, and reversed bindings each stay named.
+    if type(emission_bindings) is not tuple or any(
+        type(row) is not FiNeutralMemberEmissionBinding for row in emission_bindings
+    ):
+        refuse(
+            "emission_bindings",
+            "emission bindings must be an exact FI projection tuple",
+        )
+    else:
+        all_original_captures = tuple(
+            capture
+            for original_terminal in candidate.source_terminals
+            if original_terminal.process_evidence is not None
+            for capture in original_terminal.process_evidence.member_emission_captures
+        )
+        joined_global_captures: list[FiAppliedMemberEmissionCapture] = []
+        for binding_index, binding in enumerate(emission_bindings):
+            capture_matches = tuple(
+                capture
+                for capture in all_original_captures
+                if capture is binding.original_capture
+            )
+            if len(capture_matches) != 1:
+                refuse(
+                    f"emission_bindings[{binding_index}].original_capture",
+                    "binding capture is foreign, missing, or ambiguously repeated among original captures",
+                )
+                continue
+            capture = capture_matches[0]
+            if any(capture is joined for joined in joined_global_captures):
+                refuse(
+                    f"emission_bindings[{binding_index}].original_capture",
+                    "binding capture is duplicated among the supplied emission bindings",
+                )
+                continue
+            joined_global_captures.append(capture)
+        expected_global_captures = tuple(
+            capture
+            for capture in all_original_captures
+            if any(capture is joined for joined in joined_global_captures)
+        )
+        if len(joined_global_captures) != len(expected_global_captures) or not all(
+            left is right
+            for left, right in zip(
+                joined_global_captures, expected_global_captures, strict=True
+            )
+        ):
+            refuse(
+                "emission_bindings.order",
+                "emission binding order does not preserve original capture order across terminals",
+            )
+
+    if len(proposed_input.source_terminals) != len(candidate.source_terminals):
+        refuse("source_terminals", "process terminal population changed cardinality")
+        return tuple(findings)
+    original_terminal_ids = tuple(terminal.source_work_id for terminal in candidate.source_terminals)
+    proposed_terminal_ids = tuple(terminal.source_work_id for terminal in proposed_input.source_terminals)
+    if len(set(original_terminal_ids)) != len(original_terminal_ids) or len(set(proposed_terminal_ids)) != len(
+        proposed_terminal_ids
+    ):
+        refuse("source_terminals", "process terminal source-work join is duplicated or ambiguous")
+        return tuple(findings)
+
+    joined_terminal_ids: list[str] = []
+    for neutral_terminal in proposed_input.source_terminals:
+        if type(neutral_terminal) is not TimelineParentCompositionProcessTerminal:
+            refuse("source_terminals", "the proposed process terminal has an unsupported exact type")
+            continue
+        matches = tuple(
+            terminal
+            for terminal in candidate.source_terminals
+            if terminal.source_work_id == neutral_terminal.source_work_id
+        )
+        if len(matches) != 1:
+            refuse("source_terminals", "process terminal has no unique original source-work join")
+            continue
+        original_terminal = matches[0]
+        joined_terminal_ids.append(original_terminal.source_work_id)
+        same_value("source_terminals.source_work_id", neutral_terminal.source_work_id, original_terminal.source_work_id)
+        same_value("source_terminals.order_index", neutral_terminal.order_index, original_terminal.order_index)
+        same_value(
+            "source_terminals.terminal_kind",
+            neutral_terminal.terminal_kind.value,
+            original_terminal.terminal_kind.value,
+        )
+        same_value(
+            "source_terminals.source_formula_request_present",
+            neutral_terminal.source_formula_request_present,
+            original_terminal.source_formula_request_present,
+        )
+        same_reference("source_terminals.input_state", neutral_terminal.input_state, original_terminal.input_state)
+        same_value("source_terminals.input_revision", neutral_terminal.input_revision, original_terminal.input_revision)
+        same_reference(
+            "source_terminals.returned_state", neutral_terminal.returned_state, original_terminal.returned_state
+        )
+        same_value(
+            "source_terminals.returned_revision",
+            neutral_terminal.returned_revision,
+            original_terminal.returned_revision,
+        )
+        same_value(
+            "source_terminals.process_evidence_present",
+            neutral_terminal.process_evidence_present,
+            original_terminal.process_evidence is not None,
+        )
+        same_value(
+            "source_terminals.unresolved_detail",
+            neutral_terminal.unresolved_detail,
+            original_terminal.unresolved_detail,
+        )
+        same_references("source_terminals.operations", neutral_terminal.operations, original_terminal.operations)
+        same_references(
+            "source_terminals.write_receipts", neutral_terminal.write_receipts, original_terminal.write_receipts
+        )
+        same_references(
+            "source_terminals.temporal_events", neutral_terminal.temporal_events, original_terminal.temporal_events
+        )
+        same_references(
+            "source_terminals.migration_events", neutral_terminal.migration_events, original_terminal.migration_events
+        )
+        same_references(
+            "source_terminals.mutation_events", neutral_terminal.mutation_events, original_terminal.mutation_events
+        )
+        same_references("source_terminals.write_audits", neutral_terminal.write_audits, original_terminal.write_audits)
+        same_reference(
+            "source_terminals.expected_source_wave",
+            neutral_terminal.expected_source_wave,
+            original_terminal.expected_source_wave,
+        )
+        same_reference(
+            "source_terminals.checked_wave_evidence",
+            neutral_terminal.checked_wave_evidence,
+            (
+                original_terminal.checked_wave_evidence.wave_evidence
+                if original_terminal.checked_wave_evidence is not None
+                else None
+            ),
+        )
+
+        process_evidence = original_terminal.process_evidence
+        if process_evidence is None:
+            if neutral_terminal.execution_evidence is not None:
+                refuse("source_terminals.execution_evidence", "proposal invented process execution evidence")
+            if neutral_terminal.process_initial_state is not None:
+                refuse(
+                    "source_terminals.process_initial_state", "proposal filled an unavailable original process state"
+                )
+            if neutral_terminal.process_before_apply_state is not None:
+                refuse(
+                    "source_terminals.process_before_apply_state",
+                    "proposal filled an unavailable original process state",
+                )
+            if neutral_terminal.process_attempted_state is not None:
+                refuse(
+                    "source_terminals.process_attempted_state", "proposal filled an unavailable original process state"
+                )
+            if neutral_terminal.process_returned_state is not None:
+                refuse(
+                    "source_terminals.process_returned_state", "proposal filled an unavailable original process state"
+                )
+            if neutral_terminal.process_before_apply_revision is not None:
+                refuse(
+                    "source_terminals.process_before_apply_revision",
+                    "proposal filled an unavailable original process revision",
+                )
+            if neutral_terminal.process_attempted_revision is not None:
+                refuse(
+                    "source_terminals.process_attempted_revision",
+                    "proposal filled an unavailable original process revision",
+                )
+            if neutral_terminal.process_returned_revision is not None:
+                refuse(
+                    "source_terminals.process_returned_revision",
+                    "proposal filled an unavailable original process revision",
+                )
+        else:
+            if type(process_evidence) is not FinlandCompositionProcessEvidence:
+                refuse("source_terminals.process_evidence", "original process evidence has an unsupported exact type")
+                continue
+            execution_evidence = neutral_terminal.execution_evidence
+            if execution_evidence is None:
+                refuse("source_terminals.execution_evidence", "proposal omitted original process populations")
+                continue
+            if type(execution_evidence) is not TimelineParentProcessExecutionEvidence:
+                refuse(
+                    "source_terminals.execution_evidence",
+                    "the proposed process execution evidence has an unsupported exact type",
+                )
+                continue
+            if (
+                neutral_terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+                and neutral_terminal.source_formula_request_present
+                and execution_evidence.unresolved_member_emission_population is None
+                and not execution_evidence.applied_members
+                and not execution_evidence.coalescence_input_operations
+            ):
+                checked_source_evidence = original_terminal.checked_wave_evidence
+                checked_wave = (
+                    None
+                    if checked_source_evidence is None
+                    else checked_source_evidence.wave_evidence
+                )
+                empty_checked_interval_is_proven = (
+                    original_terminal.terminal_kind is FinlandParentSourceTerminalKind.CHECKED
+                    and original_terminal.source_formula_request_present
+                    and original_terminal.expected_source_wave is not None
+                    and checked_source_evidence is not None
+                    and checked_source_evidence.expected_source_wave
+                    is original_terminal.expected_source_wave
+                    and checked_wave is not None
+                    and process_evidence.rollback is None
+                    and not process_evidence.resolved_operations
+                    and not process_evidence.applied_members
+                    and not process_evidence.member_emission_captures
+                    and not process_evidence.coalescence.input_items
+                    and not process_evidence.coalescence.candidates
+                    and not process_evidence.candidate_admission.input_items
+                    and not process_evidence.candidate_admission.accepted_items
+                    and not process_evidence.candidate_admission.rejected_items
+                    and not process_evidence.emitted_operations
+                    and not process_evidence.unjoined_emission_population.applied_members
+                    and not process_evidence.unjoined_emission_population.emitted_operations
+                    and not process_evidence.attempted_mutation_events
+                    and not process_evidence.attempted_write_audits
+                    and not process_evidence.attempted_write_receipts
+                    and not process_evidence.attempted_temporal_events
+                    and not process_evidence.attempted_migration_events
+                    and not original_terminal.operations
+                    and not original_terminal.mutation_events
+                    and not original_terminal.write_audits
+                    and not original_terminal.write_receipts
+                    and not original_terminal.temporal_events
+                    and not original_terminal.migration_events
+                    and not execution_evidence.resolved_source_operations
+                    and not execution_evidence.applied_members
+                    and not execution_evidence.coalescence_input_operations
+                    and not execution_evidence.coalesced_candidate_operations
+                    and not execution_evidence.admission_input_operations
+                    and not execution_evidence.admission_accepted_operations
+                    and not execution_evidence.admission_rejections
+                    and not execution_evidence.emitted_operations
+                    and not execution_evidence.member_emission_relations
+                    and not neutral_terminal.operations
+                    and not neutral_terminal.write_receipts
+                    and not neutral_terminal.write_audits
+                    and not neutral_terminal.mutation_events
+                    and not neutral_terminal.temporal_events
+                    and not neutral_terminal.migration_events
+                    and not neutral_terminal.attempted_write_receipts
+                    and not neutral_terminal.attempted_write_audits
+                    and not neutral_terminal.attempted_mutation_events
+                    and not neutral_terminal.attempted_temporal_events
+                    and not neutral_terminal.attempted_migration_events
+                    and process_evidence.initial_state.to_ir_node()
+                    == original_terminal.input_state.to_ir_node()
+                    and checked_wave.process_pre_state_root
+                    == original_terminal.input_state.snapshot_root
+                    and checked_wave.process_pre_revision
+                    == original_terminal.input_revision
+                    and checked_wave.process_post_state_root
+                    == process_evidence.before_apply_state.snapshot_root
+                    and checked_wave.process_post_revision
+                    == process_evidence.before_apply_revision
+                    and process_evidence.attempted_state.to_ir_node()
+                    == process_evidence.before_apply_state.to_ir_node()
+                    and process_evidence.returned_state.to_ir_node()
+                    == process_evidence.attempted_state.to_ir_node()
+                    and process_evidence.attempted_revision
+                    == process_evidence.before_apply_revision
+                    and process_evidence.returned_revision
+                    == process_evidence.attempted_revision
+                    and original_terminal.returned_state is not None
+                    and original_terminal.returned_revision is not None
+                    and original_terminal.returned_state.to_ir_node()
+                    == process_evidence.returned_state.to_ir_node()
+                    and original_terminal.returned_revision
+                    == process_evidence.returned_revision
+                    and checked_wave.process_post_state_root
+                    == original_terminal.returned_state.snapshot_root
+                    and checked_wave.process_post_revision
+                    == original_terminal.returned_revision
+                )
+                if not empty_checked_interval_is_proven:
+                    refuse(
+                        "source_terminals.execution_evidence.unresolved_member_emission_population",
+                        "an empty checked interval lacks complete original process and attempted-event accounting",
+                    )
+            same_reference(
+                "source_terminals.process_initial_state",
+                neutral_terminal.process_initial_state,
+                process_evidence.initial_state,
+            )
+            same_reference(
+                "source_terminals.process_before_apply_state",
+                neutral_terminal.process_before_apply_state,
+                process_evidence.before_apply_state,
+            )
+            same_value(
+                "source_terminals.process_before_apply_revision",
+                neutral_terminal.process_before_apply_revision,
+                process_evidence.before_apply_revision,
+            )
+            same_reference(
+                "source_terminals.process_attempted_state",
+                neutral_terminal.process_attempted_state,
+                process_evidence.attempted_state,
+            )
+            same_value(
+                "source_terminals.process_attempted_revision",
+                neutral_terminal.process_attempted_revision,
+                process_evidence.attempted_revision,
+            )
+            same_reference(
+                "source_terminals.process_returned_state",
+                neutral_terminal.process_returned_state,
+                process_evidence.returned_state,
+            )
+            same_value(
+                "source_terminals.process_returned_revision",
+                neutral_terminal.process_returned_revision,
+                process_evidence.returned_revision,
+            )
+            resolved_source_operations = []
+            resolved_rows_complete = True
+            for row in process_evidence.resolved_operations:
+                if row.op.lo is None:
+                    resolved_rows_complete = False
+                    break
+                resolved_source_operations.append(row.op.lo)
+            if not resolved_rows_complete:
+                refuse(
+                    "source_terminals.resolved_source_operations",
+                    "an original resolved operation has no exact LegalOperation copy subject",
+                )
+            else:
+                same_references(
+                    "source_terminals.resolved_source_operations",
+                    execution_evidence.resolved_source_operations,
+                    tuple(resolved_source_operations),
+                )
+
+            original_members = process_evidence.applied_members
+            neutral_members = execution_evidence.applied_members
+            if len(neutral_members) != len(original_members):
+                refuse("source_terminals.applied_members", "applied member population changed cardinality")
+            else:
+                unmatched_member_positions = list(range(len(original_members)))
+                joined_member_positions: list[int] = []
+                for neutral_member in neutral_members:
+                    member_matches: list[int] = []
+                    for member_position in unmatched_member_positions:
+                        original_member = original_members[member_position]
+                        if type(original_member) is not AppliedGroupMemberEvidence:
+                            continue
+                        source_operation = None
+                        normalized_operation = None
+                        if original_member.source_rop is not None:
+                            source_value = original_member.source_rop.op.lo
+                            source_operation = source_value
+                        normalized_value = original_member.rop.op.lo
+                        normalized_operation = normalized_value
+                        if (
+                            neutral_member.source_operation is source_operation
+                            and neutral_member.normalized_operation is normalized_operation
+                        ):
+                            member_matches.append(member_position)
+                    if len(member_matches) != 1:
+                        refuse(
+                            "source_terminals.applied_members",
+                            "member occurrence is missing, duplicated, or ambiguous by original operation references",
+                        )
+                        continue
+                    member_position = member_matches[0]
+                    unmatched_member_positions.remove(member_position)
+                    joined_member_positions.append(member_position)
+                    original_member = original_members[member_position]
+                    if type(neutral_member) is not TimelineParentAppliedMemberEvidence:
+                        refuse(
+                            "source_terminals.applied_members",
+                            "the proposed applied member has an unsupported exact type",
+                        )
+                        continue
+                    source_operation = (
+                        original_member.source_rop.op.lo if original_member.source_rop is not None else None
+                    )
+                    normalized_operation = original_member.rop.op.lo
+                    same_reference(
+                        "source_terminals.applied_members.source_operation",
+                        neutral_member.source_operation,
+                        source_operation,
+                    )
+                    same_reference(
+                        "source_terminals.applied_members.normalized_operation",
+                        neutral_member.normalized_operation,
+                        normalized_operation,
+                    )
+                    same_value(
+                        "source_terminals.applied_members.disposition",
+                        neutral_member.disposition,
+                        original_member.disposition,
+                    )
+                    same_reference(
+                        "source_terminals.applied_members.write_receipt",
+                        neutral_member.write_receipt,
+                        original_member.write_receipt,
+                    )
+                    same_reference(
+                        "source_terminals.applied_members.write_audit",
+                        neutral_member.write_audit,
+                        original_member.write_audit,
+                    )
+                    same_reference(
+                        "source_terminals.applied_members.complete_section_replace_audit_refinement",
+                        neutral_member.complete_section_replace_audit_refinement,
+                        original_member.complete_section_replace_audit_refinement,
+                    )
+                    same_value(
+                        "source_terminals.applied_members.boundary_disposition",
+                        neutral_member.boundary_disposition,
+                        original_member.boundary_account.disposition.value,
+                    )
+                    same_value(
+                        "source_terminals.applied_members.boundary_diagnostic_code",
+                        neutral_member.boundary_diagnostic_code,
+                        original_member.boundary_account.diagnostic_code,
+                    )
+                    same_value(
+                        "source_terminals.applied_members.out_of_scope_paths",
+                        neutral_member.out_of_scope_paths,
+                        original_member.boundary_account.out_of_scope_paths,
+                    )
+                    same_value(
+                        "source_terminals.applied_members.apply_sequence",
+                        neutral_member.apply_sequence,
+                        original_member.apply_sequence,
+                    )
+                    same_value(
+                        "source_terminals.applied_members.process_before_revision",
+                        neutral_member.process_before_revision,
+                        original_member.process_before_revision,
+                    )
+                    same_value(
+                        "source_terminals.applied_members.process_after_revision",
+                        neutral_member.process_after_revision,
+                        original_member.process_after_revision,
+                    )
+                    if original_member.full_tree_before is None:
+                        if neutral_member.full_tree_before is not None:
+                            refuse(
+                                "source_terminals.applied_members.full_tree_before",
+                                "proposal filled an unavailable original tree",
+                            )
+                    elif (
+                        neutral_member.full_tree_before is None
+                        or type(neutral_member.full_tree_before)
+                        is not ImmutableIRStateSnapshot
+                        or neutral_member.full_tree_before.to_ir_node()
+                        != original_member.full_tree_before
+                    ):
+                        refuse(
+                            "source_terminals.applied_members.full_tree_before",
+                            "proposed snapshot changed the original tree value",
+                        )
+                    if original_member.full_tree_after is None:
+                        if neutral_member.full_tree_after is not None:
+                            refuse(
+                                "source_terminals.applied_members.full_tree_after",
+                                "proposal filled an unavailable original tree",
+                            )
+                    elif (
+                        neutral_member.full_tree_after is None
+                        or type(neutral_member.full_tree_after)
+                        is not ImmutableIRStateSnapshot
+                        or neutral_member.full_tree_after.to_ir_node()
+                        != original_member.full_tree_after
+                    ):
+                        refuse(
+                            "source_terminals.applied_members.full_tree_after",
+                            "proposed snapshot changed the original tree value",
+                        )
+                    same_references(
+                        "source_terminals.applied_members.migration_events",
+                        neutral_member.migration_events,
+                        original_member.migration_events,
+                    )
+                    original_path_states = original_member.path_states
+                    neutral_path_states = neutral_member.path_states
+                    if len(neutral_path_states) != len(original_path_states):
+                        refuse(
+                            "source_terminals.applied_members.path_states",
+                            "applied path-state population changed cardinality",
+                        )
+                    else:
+                        unmatched_path_positions = list(range(len(original_path_states)))
+                        joined_path_positions: list[int] = []
+                        for neutral_path_state in neutral_path_states:
+                            if type(neutral_path_state) is not TimelineParentAppliedPathState:
+                                refuse(
+                                    "source_terminals.applied_members.path_states",
+                                    "the proposed path state has an unsupported exact type",
+                                )
+                                continue
+                            path_matches = [
+                                path_position
+                                for path_position in unmatched_path_positions
+                                if type(original_path_states[path_position]) is FiLandedPathState
+                                and original_path_states[path_position].path == neutral_path_state.path
+                            ]
+                            if len(path_matches) != 1:
+                                refuse(
+                                    "source_terminals.applied_members.path_states",
+                                    "applied path state has no unique original path join",
+                                )
+                                continue
+                            path_position = path_matches[0]
+                            unmatched_path_positions.remove(path_position)
+                            joined_path_positions.append(path_position)
+                            original_path_state = original_path_states[path_position]
+                            same_value(
+                                "source_terminals.applied_members.path_states.path",
+                                neutral_path_state.path,
+                                original_path_state.path,
+                            )
+                            same_reference(
+                                "source_terminals.applied_members.path_states.before_node",
+                                neutral_path_state.before_node,
+                                original_path_state.before_node,
+                            )
+                            same_reference(
+                                "source_terminals.applied_members.path_states.after_node",
+                                neutral_path_state.after_node,
+                                original_path_state.after_node,
+                            )
+                        if unmatched_path_positions:
+                            refuse(
+                                "source_terminals.applied_members.path_states",
+                                "original applied path states were omitted",
+                            )
+                        elif joined_path_positions != list(range(len(original_path_states))):
+                            refuse(
+                                "source_terminals.applied_members.path_states",
+                                "applied path-state order changed after path joins",
+                            )
+                    if original_member.exact_target_state is None:
+                        if neutral_member.exact_target_state is not None:
+                            refuse(
+                                "source_terminals.applied_members.exact_target_state",
+                                "proposal filled an unavailable target-state row",
+                            )
+                    elif neutral_member.exact_target_state is None:
+                        refuse(
+                            "source_terminals.applied_members.exact_target_state",
+                            "proposal omitted the original target-state row",
+                        )
+                    else:
+                        if type(neutral_member.exact_target_state) is not TimelineParentAppliedPathState:
+                            refuse(
+                                "source_terminals.applied_members.exact_target_state",
+                                "the proposed target state has an unsupported exact type",
+                            )
+                            continue
+                        same_value(
+                            "source_terminals.applied_members.exact_target_state.path",
+                            neutral_member.exact_target_state.path,
+                            original_member.exact_target_state.path,
+                        )
+                        same_reference(
+                            "source_terminals.applied_members.exact_target_state.before_node",
+                            neutral_member.exact_target_state.before_node,
+                            original_member.exact_target_state.before_node,
+                        )
+                        same_reference(
+                            "source_terminals.applied_members.exact_target_state.after_node",
+                            neutral_member.exact_target_state.after_node,
+                            original_member.exact_target_state.after_node,
+                        )
+                    refinement = original_member.complete_section_replace_audit_refinement
+                    if refinement is not None:
+                        from lawvm.core.observed_write_audit import (
+                            ObservedCompleteSectionReplaceAuditRefinement,
+                        )
+                        from lawvm.finland.apply_resolved_op import (
+                            FI_APPLY_OP_WRITE_HELPER,
+                            _normalize_receipt_path_for_comparison,
+                            _proves_exact_full_tree_transition,
+                            _qualify_exact_complete_section_replace_from_observed_descendants,
+                        )
+                        from lawvm.finland.statute import ReplayState
+
+                        if type(refinement) is not ObservedCompleteSectionReplaceAuditRefinement:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement",
+                                "complete-section audit refinement has an unsupported exact type",
+                            )
+                            continue
+                        source_rop = original_member.source_rop
+                        if (
+                            source_rop is None
+                            or refinement.original_operation is not source_rop.op.lo
+                        ):
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.original_operation",
+                                "refinement original operation is not the original source_rop.op.lo reference",
+                            )
+                            continue
+                        if (
+                            original_member.full_tree_before is None
+                            or original_member.full_tree_after is None
+                            or original_member.write_receipt is None
+                            or original_member.write_audit is None
+                        ):
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement",
+                                "complete-section audit refinement requires original trees and final receipt/audit",
+                            )
+                            continue
+                        recomputed_canonicalized = tuple(
+                            _normalize_receipt_path_for_comparison(path)
+                            for path in refinement.producer_observed_paths
+                        )
+                        if recomputed_canonicalized != refinement.canonicalized_observed_paths:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.canonicalized_observed_paths",
+                                "canonicalized observed paths do not equal the independently normalized producer paths",
+                            )
+                            continue
+                        resolved_address = source_rop.resolved_target_address
+                        if resolved_address is None or not resolved_address.path:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement",
+                                "complete-section audit refinement lacks a resolved source target address",
+                            )
+                            continue
+                        bound_path = _normalize_receipt_path_for_comparison(
+                            tuple(resolved_address.path)
+                        )
+                        qualified_target = (
+                            _qualify_exact_complete_section_replace_from_observed_descendants(
+                                bound_path,
+                                refinement.producer_observed_paths,
+                                before_state=ReplayState(
+                                    original_member.full_tree_before
+                                ),
+                                after_state=ReplayState(
+                                    original_member.full_tree_after
+                                ),
+                                rop=source_rop,
+                            )
+                        )
+                        selected = refinement.refinement_selected_paths
+                        if (
+                            len(selected) != 1
+                            or qualified_target is None
+                            or qualified_target != selected[0]
+                        ):
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.qualifier",
+                                "existing complete-section qualifier does not reproduce the retained selected target",
+                            )
+                            continue
+                        exact_target = original_member.exact_target_state
+                        if exact_target is None or exact_target.path != selected[0]:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.selected_target",
+                                "refinement-selected target is not the enclosing member exact target path",
+                            )
+                            continue
+                        if not _proves_exact_full_tree_transition(
+                            original_member.full_tree_before,
+                            original_member.full_tree_after,
+                            target_path=selected[0],
+                            action="REPLACE",
+                        ):
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.transition",
+                                "existing full-tree REPLACE transition checker rejects the retained selected target",
+                            )
+                            continue
+                        if refinement.pre_refinement_receipt is original_member.write_receipt:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.pre_refinement_receipt",
+                                "pre-refinement receipt must remain distinct from the final refined receipt",
+                            )
+                            continue
+                        pre = refinement.pre_refinement_receipt
+                        final_receipt = original_member.write_receipt
+                        rop_source = source_rop.resolved_op_source
+                        expected_anchor = (
+                            rop_source.source_anchor if rop_source is not None else None
+                        )
+                        expected_action = str(source_rop.resolved_action_type or "").lower()
+                        if pre.helper != FI_APPLY_OP_WRITE_HELPER:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.pre_refinement_receipt.helper",
+                                "pre-refinement helper is not the FI apply write helper",
+                            )
+                            continue
+                        if pre.action != expected_action or final_receipt.action != expected_action:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.pre_refinement_receipt.action",
+                                "pre/final receipt action does not match the source ResolvedOp action",
+                            )
+                            continue
+                        if pre.source_anchor is not expected_anchor:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.pre_refinement_receipt.source_anchor",
+                                "pre-refinement source_anchor is not the source ResolvedOp anchor",
+                            )
+                            continue
+                        if final_receipt.helper != pre.helper:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.pre_refinement_receipt.helper",
+                                "pre-to-final rewrite changed FI helper provenance",
+                            )
+                            continue
+                        if final_receipt.source_anchor is not pre.source_anchor:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.pre_refinement_receipt.source_anchor",
+                                "pre-to-final rewrite changed FI source_anchor provenance",
+                            )
+                            continue
+                        if pre.bound_target_path != bound_path:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.pre_refinement_receipt.bound_target_path",
+                                "pre-refinement bound path is not the normalized source target",
+                            )
+                            continue
+                        if pre.replaced_paths != recomputed_canonicalized:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.pre_refinement_receipt.replaced_paths",
+                                "pre-refinement replaced paths are not the recomputed canonicalized descendants",
+                            )
+                            continue
+                        if pre.pre_hashes or pre.post_hashes:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.pre_refinement_receipt.hashes",
+                                "pre-refinement receipt hash maps must remain empty",
+                            )
+                            continue
+                        from lawvm.core.write_receipt import DivergenceKind
+
+                        if pre.divergence_kind is not None:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.pre_refinement_receipt.divergence_kind",
+                                "pre-refinement divergence_kind must remain absent at retention",
+                            )
+                            continue
+                        if (
+                            pre.recovery_rule_ids
+                            or pre.migration_rule_ids
+                            or pre.fallback_rule_ids
+                            or final_receipt.recovery_rule_ids
+                            or final_receipt.migration_rule_ids
+                            or final_receipt.fallback_rule_ids
+                        ):
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.riders",
+                                "source profile refuses unsupported recovery, migration, or fallback riders",
+                            )
+                            continue
+                        if (
+                            pre.recovery_rule_ids != final_receipt.recovery_rule_ids
+                            or pre.migration_rule_ids != final_receipt.migration_rule_ids
+                            or pre.fallback_rule_ids != final_receipt.fallback_rule_ids
+                        ):
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.riders",
+                                "pre-to-final rewrite changed FI rider populations or order",
+                            )
+                            continue
+                        if (
+                            final_receipt.bound_target_path
+                            != final_receipt.landed_primary_path
+                        ):
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.final_paths",
+                                "final bound/landed paths are not equal in the admitted source profile",
+                            )
+                            continue
+                        if final_receipt.divergence_kind is not DivergenceKind.EXACT_MATCH:
+                            refuse(
+                                "source_terminals.applied_members.complete_section_replace_audit_refinement.final_divergence_kind",
+                                "final divergence_kind does not equal the bound/landed classifier",
+                            )
+                            continue
+                if unmatched_member_positions:
+                    refuse("source_terminals.applied_members", "original applied members have no proposed occurrence")
+                elif joined_member_positions != list(range(len(original_members))):
+                    refuse(
+                        "source_terminals.applied_members",
+                        "applied member order changed after operation-reference joins",
+                    )
+
+            same_references(
+                "source_terminals.coalescence_input_operations",
+                execution_evidence.coalescence_input_operations,
+                process_evidence.coalescence.input_items,
+            )
+            same_references(
+                "source_terminals.coalesced_candidate_operations",
+                execution_evidence.coalesced_candidate_operations,
+                process_evidence.coalescence.candidates,
+            )
+            same_references(
+                "source_terminals.admission_input_operations",
+                execution_evidence.admission_input_operations,
+                process_evidence.candidate_admission.input_items,
+            )
+            same_references(
+                "source_terminals.admission_accepted_operations",
+                execution_evidence.admission_accepted_operations,
+                process_evidence.candidate_admission.accepted_items,
+            )
+            original_rejections = process_evidence.candidate_admission.rejected_items
+            neutral_rejections = execution_evidence.admission_rejections
+            if len(neutral_rejections) != len(original_rejections):
+                refuse("source_terminals.admission_rejections", "admission rejection population changed cardinality")
+            else:
+                unmatched_rejection_positions = list(range(len(original_rejections)))
+                joined_rejection_positions: list[int] = []
+                for neutral_rejection in neutral_rejections:
+                    if type(neutral_rejection) is not TimelineParentCandidateRejection:
+                        refuse(
+                            "source_terminals.admission_rejections",
+                            "the proposed rejection has an unsupported exact type",
+                        )
+                        continue
+                    rejection_matches = [
+                        rejection_position
+                        for rejection_position in unmatched_rejection_positions
+                        if type(original_rejections[rejection_position]) is TimelineCandidateIdentityRejection
+                        and original_rejections[rejection_position].item is neutral_rejection.operation
+                    ]
+                    if len(rejection_matches) != 1:
+                        refuse(
+                            "source_terminals.admission_rejections",
+                            "admission rejection has no unique original operation-reference join",
+                        )
+                        continue
+                    rejection_position = rejection_matches[0]
+                    unmatched_rejection_positions.remove(rejection_position)
+                    joined_rejection_positions.append(rejection_position)
+                    original_rejection = original_rejections[rejection_position]
+                    same_reference(
+                        "source_terminals.admission_rejections.operation",
+                        neutral_rejection.operation,
+                        original_rejection.item,
+                    )
+                    same_value(
+                        "source_terminals.admission_rejections.candidate_position",
+                        neutral_rejection.candidate_position,
+                        original_rejection.candidate_position,
+                    )
+                    same_value(
+                        "source_terminals.admission_rejections.reason_code",
+                        neutral_rejection.reason_code,
+                        original_rejection.reason_code,
+                    )
+                if unmatched_rejection_positions:
+                    refuse(
+                        "source_terminals.admission_rejections", "original admission rejections have no proposed copy"
+                    )
+                elif joined_rejection_positions != list(range(len(original_rejections))):
+                    refuse(
+                        "source_terminals.admission_rejections",
+                        "admission rejection order changed after operation-reference joins",
+                    )
+            same_references(
+                "source_terminals.emitted_operations",
+                execution_evidence.emitted_operations,
+                process_evidence.emitted_operations,
+            )
+
+            for capture in process_evidence.member_emission_captures:
+                if type(capture) is not FiAppliedMemberEmissionCapture:
+                    refuse(
+                        "source_terminals.member_emission_captures", "original capture has an unsupported exact type"
+                    )
+                    continue
+                capture_member_matches = tuple(
+                    member for member in process_evidence.applied_members if member is capture.applied_member
+                )
+                if len(capture_member_matches) != 1:
+                    refuse(
+                        "source_terminals.member_emission_captures.applied_member",
+                        "capture member is missing or ambiguously repeated in the actual process population",
+                    )
+                    continue
+                captured_member = capture_member_matches[0]
+                if captured_member.source_rop is None:
+                    refuse(
+                        "source_terminals.member_emission_captures.source_operation",
+                        "capture lacks the original source operation",
+                    )
+                elif capture.source_operation is not captured_member.source_rop.op.lo:
+                    refuse(
+                        "source_terminals.member_emission_captures.source_operation",
+                        "capture source operation is not the original member reference",
+                    )
+                if capture.normalized_operation is not captured_member.rop.op.lo:
+                    refuse(
+                        "source_terminals.member_emission_captures.normalized_operation",
+                        "capture normalized operation is not the original member reference",
+                    )
+                emitted_capture_matches = tuple(
+                    operation
+                    for operation in process_evidence.emitted_operations
+                    if operation is capture.emitted_operation
+                )
+                if len(emitted_capture_matches) != 1:
+                    refuse(
+                        "source_terminals.member_emission_captures.emitted_operation",
+                        "captured emission is missing or ambiguous in the actual process output population",
+                    )
+                coalescence_capture_matches = tuple(
+                    operation
+                    for operation in process_evidence.coalescence.input_items
+                    if operation is capture.emitted_operation
+                )
+                if len(coalescence_capture_matches) != 1:
+                    refuse(
+                        "source_terminals.member_emission_captures.emitted_operation",
+                        "captured emission is missing or ambiguous in the actual coalescence input population",
+                    )
+                if type(capture.projection) not in (
+                    FiLandedMemberPayloadProjection,
+                    FiCarriedHeadingProjection,
+                ):
+                    refuse(
+                        "source_terminals.member_emission_captures.projection",
+                        "capture projection has an unsupported exact type",
+                    )
+                    continue
+                captured_member = capture.applied_member
+                if (
+                    captured_member.source_rop is None
+                    or not finland_parent_original_member_emission_profile_supported(
+                        captured_member.source_rop
+                    )
+                    or not finland_parent_original_member_emission_profile_supported(
+                        captured_member.rop
+                    )
+                ):
+                    continue
+                exact_target = captured_member.exact_target_state
+                if (
+                    type(captured_member.full_tree_before) is not IRNode
+                    or type(captured_member.full_tree_after) is not IRNode
+                    or exact_target is None
+                ):
+                    refuse(
+                        "source_terminals.member_emission_captures.storage_root_prefix.original_route",
+                        "original storage correspondence requires both complete trees and the exact target state",
+                    )
+                    continue
+                canonical_path = tree_path_from_legal_address(
+                    capture.normalized_operation.target
+                )
+                before_storage_path = _qualify_canonical_receipt_storage_path(
+                    captured_member.full_tree_before,
+                    canonical_path,
+                )
+                after_storage_path = _qualify_canonical_receipt_storage_path(
+                    captured_member.full_tree_after,
+                    canonical_path,
+                )
+                if (
+                    not canonical_path
+                    or exact_target.path != canonical_path
+                    or before_storage_path is None
+                    or after_storage_path is None
+                    or before_storage_path != after_storage_path
+                    or len(before_storage_path) < len(canonical_path)
+                    or before_storage_path[-len(canonical_path) :] != canonical_path
+                ):
+                    refuse(
+                        "source_terminals.member_emission_captures.storage_root_prefix.original_route",
+                        "original capture has no same unique permitted storage route in both trees",
+                    )
+                    continue
+                storage_root_prefix = before_storage_path[: -len(canonical_path)]
+                if not _finland_parent_storage_prefix_is_supported(storage_root_prefix):
+                    refuse(
+                        "source_terminals.member_emission_captures.storage_root_prefix.original_route",
+                        "original capture storage frame is not direct or one unlabeled body wrapper",
+                    )
+                    continue
+                before_storage_node = _finland_parent_unique_literal_storage_route_node(
+                    captured_member.full_tree_before,
+                    before_storage_path,
+                    storage_root_prefix=storage_root_prefix,
+                )
+                after_storage_node = _finland_parent_unique_literal_storage_route_node(
+                    captured_member.full_tree_after,
+                    after_storage_path,
+                    storage_root_prefix=storage_root_prefix,
+                )
+                if before_storage_node is None or after_storage_node is None:
+                    refuse(
+                        "source_terminals.member_emission_captures.storage_root_prefix.original_route",
+                        "original storage route has a duplicate normalized edge or nonliteral path step",
+                    )
+                elif (
+                    before_storage_node is not exact_target.before_node
+                    or after_storage_node is not exact_target.after_node
+                ):
+                    refuse(
+                        "source_terminals.member_emission_captures.storage_root_prefix.original_endpoint",
+                        "qualified original route endpoints are not the retained exact target references",
+                    )
+
+            # Bind original capture/member/emitted joins BEFORE population order
+            # checks on the proposed neutral member-emission relations.
+            if type(emission_bindings) is not tuple or any(
+                type(row) is not FiNeutralMemberEmissionBinding for row in emission_bindings
+            ):
+                refuse(
+                    "emission_bindings",
+                    "emission bindings must be an exact FI projection tuple",
+                )
+            else:
+                terminal_bindings = tuple(
+                    binding
+                    for binding in emission_bindings
+                    if any(
+                        capture is binding.original_capture
+                        for capture in process_evidence.member_emission_captures
+                    )
+                )
+                proposed_relations = execution_evidence.member_emission_relations
+                if len(terminal_bindings) != len(proposed_relations):
+                    refuse(
+                        "source_terminals.member_emission_relations",
+                        "proposed member-emission relations do not join the FI emission bindings",
+                    )
+                joined_binding_captures: list[FiAppliedMemberEmissionCapture] = []
+                for binding_index, binding in enumerate(terminal_bindings):
+                    binding_path = f"source_terminals.member_emission_bindings[{binding_index}]"
+                    capture_matches = tuple(
+                        capture
+                        for capture in process_evidence.member_emission_captures
+                        if capture is binding.original_capture
+                    )
+                    if len(capture_matches) != 1:
+                        refuse(
+                            f"{binding_path}.original_capture",
+                            "binding capture is missing or ambiguously repeated in the original population",
+                        )
+                        continue
+                    capture = capture_matches[0]
+                    joined_binding_captures.append(capture)
+                    relation = binding.neutral_emission
+                    if binding_index >= len(proposed_relations) or (
+                        proposed_relations[binding_index] is not relation
+                    ):
+                        refuse(
+                            f"{binding_path}.neutral_emission",
+                            "binding relation is not the transported proposed relation occurrence",
+                        )
+                        continue
+                    relation_member_matches = tuple(
+                        applied_member
+                        for applied_member in execution_evidence.applied_members
+                        if applied_member is relation.member
+                    )
+                    if len(relation_member_matches) != 1:
+                        refuse(
+                            f"{binding_path}.member",
+                            "binding member is missing or ambiguous in the proposed applied population",
+                        )
+                        continue
+                    proposed_member = relation_member_matches[0]
+                    if proposed_member.source_operation is not capture.source_operation:
+                        refuse(
+                            f"{binding_path}.source_operation",
+                            "proposed relation member source operation is not the original capture reference",
+                        )
+                    if proposed_member.normalized_operation is not capture.normalized_operation:
+                        refuse(
+                            f"{binding_path}.normalized_operation",
+                            "proposed relation member normalized operation is not the original capture reference",
+                        )
+                    if relation.emitted_operation is not capture.emitted_operation:
+                        refuse(
+                            f"{binding_path}.emitted_operation",
+                            "proposed relation emitted operation is not the original capture reference",
+                        )
+                    projection = capture.projection
+                    correspondence = relation.payload_correspondence
+                    if type(projection) is FiLandedMemberPayloadProjection:
+                        if type(correspondence) is not ExactSectionPayloadCorrespondence:
+                            refuse(
+                                f"{binding_path}.payload_correspondence",
+                                "proposed correspondence variant does not match the original capture projection",
+                            )
+                        elif (
+                            correspondence.payload_completeness
+                            is not projection.payload_completeness
+                        ):
+                            refuse(
+                                f"{binding_path}.payload_correspondence.payload_completeness",
+                                "proposed correspondence did not retain the original completeness witness reference",
+                            )
+                    elif type(projection) is FiCarriedHeadingProjection:
+                        if type(correspondence) is not CarriedSectionHeadingCorrespondence:
+                            refuse(
+                                f"{binding_path}.payload_correspondence",
+                                "proposed correspondence variant does not match the original capture projection",
+                            )
+                        elif (
+                            correspondence.payload_completeness
+                            is not projection.payload_completeness
+                        ):
+                            refuse(
+                                f"{binding_path}.payload_correspondence.payload_completeness",
+                                "proposed correspondence did not retain the original completeness witness reference",
+                            )
+                        elif correspondence.heading_position != projection.heading_position:
+                            refuse(
+                                f"{binding_path}.payload_correspondence.heading_position",
+                                "proposed heading position does not equal the original capture projection",
+                            )
+                    else:
+                        refuse(
+                            f"{binding_path}.payload_correspondence",
+                            "original capture projection has an unsupported exact type",
+                        )
+                    original_storage_prefix = (
+                        _finland_parent_storage_root_prefix_from_original_capture(
+                            capture
+                        )
+                    )
+                    if original_storage_prefix is None:
+                        refuse(
+                            f"{binding_path}.storage_root_prefix.original",
+                            "the original capture has no unique direct or one-wrapper storage path on both full trees",
+                        )
+                    elif relation.storage_root_prefix is None:
+                        refuse(
+                            f"{binding_path}.storage_root_prefix",
+                            "the proposed relation omitted the independently recomputed storage prefix",
+                        )
+                    elif relation.storage_root_prefix != original_storage_prefix:
+                        refuse(
+                            f"{binding_path}.storage_root_prefix",
+                            "the proposed storage prefix differs from the retained original capture trees",
+                        )
+                    source_rop = capture.applied_member.source_rop
+                    if source_rop is None:
+                        refuse(
+                            f"{binding_path}.original_profile.source_rop",
+                            "binding lacks the original source ResolvedOp",
+                        )
+                    elif not finland_parent_original_member_emission_profile_supported(
+                        source_rop
+                    ):
+                        refuse(
+                            f"{binding_path}.original_profile",
+                            "binding retains a capture outside the live FI original emission profile",
+                        )
+                    if not finland_parent_original_member_emission_profile_supported(
+                        capture.applied_member.rop
+                    ):
+                        refuse(
+                            f"{binding_path}.original_profile",
+                            "binding retains a capture outside the live FI original emission profile",
+                        )
+                expected_terminal_captures = tuple(
+                    capture
+                    for capture in process_evidence.member_emission_captures
+                    if any(capture is joined for joined in joined_binding_captures)
+                )
+                if len(joined_binding_captures) != len(expected_terminal_captures) or not all(
+                    left is right
+                    for left, right in zip(
+                        joined_binding_captures, expected_terminal_captures, strict=True
+                    )
+                ):
+                    refuse(
+                        "source_terminals.member_emission_bindings.order",
+                        "emission binding order changed after original-capture joins",
+                    )
+                unbound_captures = tuple(
+                    capture
+                    for capture in process_evidence.member_emission_captures
+                    if not any(
+                        capture is joined for joined in joined_binding_captures
+                    )
+                )
+                if unbound_captures and (
+                    execution_evidence.unresolved_member_emission_population is None
+                ):
+                    refuse(
+                        "source_terminals.member_emission_captures",
+                        "original capture lacks a binding and has no unresolved population account",
+                    )
+
+            same_references(
+                "source_terminals.unjoined_emission_population.applied_members",
+                process_evidence.unjoined_emission_population.applied_members,
+                process_evidence.applied_members,
+            )
+            same_references(
+                "source_terminals.unjoined_emission_population.emitted_operations",
+                process_evidence.unjoined_emission_population.emitted_operations,
+                process_evidence.emitted_operations,
+            )
+
+        same_value(
+            "source_terminals.rollback_present",
+            neutral_terminal.rollback_present,
+            process_evidence is not None and process_evidence.rollback is not None,
+        )
+        if process_evidence is not None and process_evidence.rollback is not None:
+            attempted_mutation_events = process_evidence.rollback.mutation_events
+        elif process_evidence is not None:
+            attempted_mutation_events = process_evidence.attempted_mutation_events
+        else:
+            attempted_mutation_events = original_terminal.mutation_events
+        same_references(
+            "source_terminals.attempted_write_receipts",
+            neutral_terminal.attempted_write_receipts,
+            (
+                process_evidence.attempted_write_receipts
+                if process_evidence is not None
+                else original_terminal.write_receipts
+            ),
+        )
+        same_references(
+            "source_terminals.attempted_temporal_events",
+            neutral_terminal.attempted_temporal_events,
+            (
+                process_evidence.attempted_temporal_events
+                if process_evidence is not None
+                else original_terminal.temporal_events
+            ),
+        )
+        same_references(
+            "source_terminals.attempted_migration_events",
+            neutral_terminal.attempted_migration_events,
+            (
+                process_evidence.attempted_migration_events
+                if process_evidence is not None
+                else original_terminal.migration_events
+            ),
+        )
+        same_references(
+            "source_terminals.attempted_mutation_events",
+            neutral_terminal.attempted_mutation_events,
+            attempted_mutation_events,
+        )
+        same_references(
+            "source_terminals.attempted_write_audits",
+            neutral_terminal.attempted_write_audits,
+            (
+                process_evidence.attempted_write_audits
+                if process_evidence is not None
+                else original_terminal.write_audits
+            ),
+        )
+    if tuple(joined_terminal_ids) != original_terminal_ids:
+        refuse("source_terminals", "process terminal order changed after source-work joins")
+
+    # Account for every supplied binding against the complete original capture
+    # population, including foreign equal-valued copies filtered out per terminal.
+    if type(emission_bindings) is tuple and all(
+        type(row) is FiNeutralMemberEmissionBinding for row in emission_bindings
+    ):
+        all_original_captures = tuple(
+            capture
+            for original_terminal in candidate.source_terminals
+            if original_terminal.process_evidence is not None
+            for capture in original_terminal.process_evidence.member_emission_captures
+        )
+        for binding_index, binding in enumerate(emission_bindings):
+            capture_matches = tuple(
+                capture
+                for capture in all_original_captures
+                if capture is binding.original_capture
+            )
+            if len(capture_matches) != 1:
+                refuse(
+                    f"emission_bindings[{binding_index}].original_capture",
+                    "binding capture is foreign, missing, or ambiguously repeated among original captures",
+                )
+
+    return tuple(findings)
 
 
 __all__ = [
@@ -1252,5 +4783,13 @@ __all__ = [
     "FinlandCheckedTransitionHistoryIngressCheckResult",
     "FinlandCheckedTransitionHistoryIngressDisagreement",
     "FinlandCheckedTransitionHistoryIngressDisagreementCode",
+    "FinlandParentCompositionReceivingAgreement",
+    "FinlandParentCompositionReceivingCheckResult",
+    "FiNeutralMemberEmissionBinding",
+    "FiParentNeutralProjection",
     "check_finland_checked_transition_history_ingress",
+    "check_finland_parent_composition_receiving",
+    "check_finland_parent_neutral_original_copy",
+    "adapt_finland_parent_receiving_to_core_input",
+    "finland_parent_original_member_emission_profile_supported",
 ]

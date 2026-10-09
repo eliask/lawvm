@@ -10,17 +10,19 @@ producer cannot mutate the verifier's implementation.
 The verifier reports agreement or one typed disagreement.  It has no mutable
 product reference after boundary extraction and cannot repair a product,
 select an event, authorize execution, or mutate a serving map.
+Its checked-history result proves product self-consistency only. The compiler
+separately binds the finished product to its pre-finish CORE-1 input facts.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
 import json as _checker_json
 from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
 
 
-TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v9"
-TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v9"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v10"
+TIMELINE_FROZEN_OUTPUT_VERIFIER_BOUNDARY = "frozen_product.canonical_primitives_and_root_inventory.v10"
 
 _VALUE_MAP_SCHEMA = "timeline.value_map_root.internal.v1"
 _VALUE_MAP_PROFILE = "timeline.value_map.canonical_address_final_version_commitments.v1"
@@ -28,6 +30,14 @@ _OCCURRENCE_MAPPING_SCHEMA = "timeline.occurrence_mapping_root.internal.v1"
 _OCCURRENCE_MAPPING_PROFILE = "timeline.occurrence_mapping.coordinate_output_commitment.v1"
 _OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.internal.v7"
 _OUTPUT_ACCOUNT_PROFILE = "timeline.output_account.complete_declared_output_account.v7"
+_ZERO_ONLY_HISTORY_OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.internal.v8"
+_ZERO_ONLY_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account.checked_history_zero_only.v8"
+)
+_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.internal.v9"
+_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account.checked_history_composition.v9"
+)
 _SERVING_SCHEMA = "timeline.frozen_serving_value_map.internal.v1"
 _DECLARED_SCHEMA = "timeline.frozen_declared_producer_population.internal.v1"
 _PRODUCED_SCHEMA = "timeline.frozen_produced_output_ledger.internal.v2"
@@ -257,6 +267,12 @@ class TimelineFrozenOutputAccountPrimitiveSource(Protocol):
     @property
     def canonical_preimage(self) -> bytes: ...
 
+    @property
+    def checked_history_input_expectation(self) -> bytes | None: ...
+
+    @property
+    def checked_history_composition_expectation(self) -> bytes | None: ...
+
 
 class TimelineFrozenOutputProductPrimitiveSource(Protocol):
     @property
@@ -333,6 +349,172 @@ class TimelineOutputVerificationAgreement:
 
 
 type TimelineOutputVerificationResult = TimelineOutputVerificationAgreement | TimelineOutputVerificationDisagreement
+
+
+def _require_binding_root(value: str, path: str) -> None:
+    if (
+        type(value) is not str
+        or len(value) != 71
+        or not value.startswith("sha256:")
+        or any(character not in _ROOT_HEX for character in value[7:])
+    ):
+        raise ValueError(f"{path} must be a sha256 root")
+
+
+class TimelineCheckedHistoryOutputBindingDisagreementCode(StrEnum):
+    """Closed failures for the compiler's input-to-product history relation."""
+
+    INPUT_OUTPUT_MISMATCH = "input_output_mismatch"
+    OUTPUT_VERIFICATION_JOIN = "output_verification_join"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistoryInputOutputExpectation:
+    """CORE-1 checked history facts retained by the compiler before finishing."""
+
+    history_input_account_root: str
+    profile_id: str
+    affecting_work_id: str
+    affected_work_id: str
+    member_terminal_roots: tuple[str, ...]
+    account_residual_terminal_roots: tuple[str, ...]
+    contribution_occurrence_roots: tuple[str, ...]
+    influence_account_root: str
+    history_input_terminal_count: int
+    committed_version_terminal_count: int
+    benign_no_write_terminal_count: int
+    proved_exclusion_terminal_count: int
+    unresolved_required_effect_terminal_count: int
+    invalid_or_unreadable_terminal_count: int
+    influence_count: int
+    checked_input_account_root: str
+    checked_closure_root: str
+    checked_plan_account_root: str
+    plan_value_root: str | None
+    checked_transition_root: str | None
+    checked_disposition_root: str | None
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("history_input_account_root", self.history_input_account_root),
+            ("influence_account_root", self.influence_account_root),
+            ("checked_input_account_root", self.checked_input_account_root),
+            ("checked_closure_root", self.checked_closure_root),
+            ("checked_plan_account_root", self.checked_plan_account_root),
+        ):
+            _require_binding_root(value, f"expectation.{name}")
+        for name, value in (
+            ("plan_value_root", self.plan_value_root),
+            ("checked_transition_root", self.checked_transition_root),
+            ("checked_disposition_root", self.checked_disposition_root),
+        ):
+            if value is not None:
+                _require_binding_root(value, f"expectation.{name}")
+        for name, value in (
+            ("profile_id", self.profile_id),
+            ("affecting_work_id", self.affecting_work_id),
+            ("affected_work_id", self.affected_work_id),
+        ):
+            if type(value) is not str or not value:
+                raise TypeError(f"history binding expectation {name} must be non-empty text")
+        for name, roots in (
+            ("member_terminal_roots", self.member_terminal_roots),
+            ("account_residual_terminal_roots", self.account_residual_terminal_roots),
+            ("contribution_occurrence_roots", self.contribution_occurrence_roots),
+        ):
+            if type(roots) is not tuple:
+                raise TypeError(f"history binding expectation {name} must be an exact tuple")
+            for index, root in enumerate(roots):
+                _require_binding_root(root, f"expectation.{name}[{index}]")
+            if len(roots) != len(set(roots)):
+                raise ValueError(f"history binding expectation {name} must be unique")
+        for name, count in (
+            ("history_input_terminal_count", self.history_input_terminal_count),
+            ("committed_version_terminal_count", self.committed_version_terminal_count),
+            ("benign_no_write_terminal_count", self.benign_no_write_terminal_count),
+            ("proved_exclusion_terminal_count", self.proved_exclusion_terminal_count),
+            (
+                "unresolved_required_effect_terminal_count",
+                self.unresolved_required_effect_terminal_count,
+            ),
+            ("invalid_or_unreadable_terminal_count", self.invalid_or_unreadable_terminal_count),
+            ("influence_count", self.influence_count),
+        ):
+            if type(count) is not int or count < 0:
+                raise TypeError(f"history binding expectation {name} must be a non-negative int")
+        if self.history_input_terminal_count != (
+            len(self.member_terminal_roots) + len(self.account_residual_terminal_roots)
+        ):
+            raise ValueError("history binding expectation terminal populations do not join")
+        if self.history_input_terminal_count != sum(
+            (
+                self.committed_version_terminal_count,
+                self.benign_no_write_terminal_count,
+                self.proved_exclusion_terminal_count,
+                self.unresolved_required_effect_terminal_count,
+                self.invalid_or_unreadable_terminal_count,
+            )
+        ):
+            raise ValueError("history binding expectation species counts do not join")
+        if self.committed_version_terminal_count != len(self.contribution_occurrence_roots):
+            raise ValueError("history binding expectation committed population does not join")
+        if self.influence_count != self.unresolved_required_effect_terminal_count:
+            raise ValueError("history binding expectation influence count does not join")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistoryOutputBindingDisagreement:
+    """One mismatch between CORE-1 input facts and a verified finished product."""
+
+    code: TimelineCheckedHistoryOutputBindingDisagreementCode
+    path: str
+    detail: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistoryOutputBindingAgreement:
+    """Compiler-owned relation between checked input (or its absence) and output."""
+
+    expected_history_input_account_root: str | None
+    output_account_root: str
+    expected_history_composition_root: str | None = None
+    binding_root: str = dataclass_field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.expected_history_input_account_root is not None:
+            _require_binding_root(
+                self.expected_history_input_account_root,
+                "agreement.expected_history_input_account_root",
+            )
+        _require_binding_root(self.output_account_root, "agreement.output_account_root")
+        if self.expected_history_composition_root is not None:
+            _require_binding_root(
+                self.expected_history_composition_root,
+                "agreement.expected_history_composition_root",
+            )
+            if self.expected_history_input_account_root is not None:
+                raise ValueError("output binding cannot join both history profiles")
+        binding_preimage: dict[str, Primitive] = {
+            "schema": "timeline.checked_history_input_output_binding.internal.v1",
+            "expected_history_input_account_root": self.expected_history_input_account_root,
+            "output_account_root": self.output_account_root,
+        }
+        if self.expected_history_composition_root is not None:
+            binding_preimage = {
+                "schema": "timeline.checked_history_composition_output_binding.internal.v1",
+                "expected_history_composition_root": self.expected_history_composition_root,
+                "output_account_root": self.output_account_root,
+            }
+        object.__setattr__(self, "binding_root", _identity_hash(binding_preimage))
+
+
+type TimelineCheckedHistoryOutputBindingResult = (
+    TimelineCheckedHistoryOutputBindingAgreement
+    | TimelineCheckedHistoryOutputBindingDisagreement
+)
 
 
 @final
@@ -6304,6 +6486,8 @@ class _ExtractedProduct:
     residual_commitments: bytes
     coverage: bytes
     account_preimage: bytes
+    checked_history_input_expectation: bytes | None
+    checked_history_composition_expectation: bytes | None
     value_domain: str
     value_schema: str
     value_profile: str
@@ -6340,6 +6524,10 @@ def _extract_product(
     residual_commitments = account.residual_commitments
     coverage = account.coverage
     account_preimage = account.canonical_preimage
+    checked_history_input_expectation = account.checked_history_input_expectation
+    checked_history_composition_expectation = (
+        account.checked_history_composition_expectation
+    )
 
     value_entry = inventory.value_map
     occurrence_entry = inventory.occurrence_mapping
@@ -6391,6 +6579,22 @@ def _extract_product(
                 path,
                 "frozen primitive must be exact bytes",
             )
+    if checked_history_input_expectation is not None and type(
+        checked_history_input_expectation
+    ) is not bytes:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+            "account.checked_history_input_expectation",
+            "retained checked-history input must be exact bytes or None",
+        )
+    if checked_history_composition_expectation is not None and type(
+        checked_history_composition_expectation
+    ) is not bytes:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+            "account.checked_history_composition_expectation",
+            "retained checked-history composition must be exact bytes or None",
+        )
     for path, value in (
         ("inventory.value_map.domain", value_domain),
         ("inventory.value_map.schema", value_schema),
@@ -6428,6 +6632,10 @@ def _extract_product(
         residual_commitments=residual_commitments,
         coverage=coverage,
         account_preimage=account_preimage,
+        checked_history_input_expectation=checked_history_input_expectation,
+        checked_history_composition_expectation=(
+            checked_history_composition_expectation
+        ),
         value_domain=value_domain,
         value_schema=value_schema,
         value_profile=value_profile,
@@ -6562,6 +6770,8 @@ _CONTRIBUTION_ZERO_OUTPUT_SPECIES = frozenset({"benign", "exclusion", "unresolve
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA = "timeline.committed_contribution_zero_output_receipt.internal.v1"
 _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA = "timeline.contribution_zero_output_receipts.internal.v1"
 _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA = "timeline.checked_transition_history_input.frozen.v4"
+_CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA = "timeline.checked_transition_history_input.frozen.v5"
+_CHECKED_HISTORY_ZERO_OUTPUT_RECEIPTS_SCHEMA = "timeline.checked_history_input_zero_output_receipts.internal.v1"
 _CONTRIBUTION_OCCURRENCE_SCHEMA = "timeline.contribution_occurrence.internal.v1"
 _CONTRIBUTION_CANDIDATE_VERSION_SCHEMA = "timeline.committed_contribution_candidate_version.internal.v1"
 _CONTRIBUTION_CANDIDATE_FACTS_SCHEMA = "timeline.contribution_candidate_facts.internal.v1"
@@ -7238,41 +7448,879 @@ def _contribution_zero_output_species_for_kind(
     )
 
 
+def _composition_history_relations(
+    account: dict[str, Primitive],
+    *,
+    producers: tuple[_ProducerFact, ...],
+    produced_outputs: Primitive,
+    expected_projection: bytes | None,
+) -> None:
+    """Independently reconstruct the frozen per-wave output relation."""
+
+    code = TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
+    path = "account.checked_transition_history_composition"
+    if expected_projection is None:
+        _fail(
+            code,
+            "account.checked_history_composition_expectation",
+            "composition output requires retained prewrite canonical bytes",
+        )
+    expected_value = _decode(
+        expected_projection,
+        path="account.checked_history_composition_expectation",
+    )
+    expected = _mapping(
+        expected_value,
+        path=path,
+        fields=frozenset(
+            {
+                "schema",
+                "composition_root",
+                "expected_population_root",
+                "affected_work_id",
+                "source_run_root",
+                "compiler_input_account_root",
+                "selected_source_subject_root",
+                "base_value_root",
+                "base_snapshot_root",
+                "base_revision",
+                "final_snapshot_root",
+                "final_revision",
+                "waves",
+                "ordinary_intervals",
+            }
+        ),
+        code=code,
+    )
+    if expected["schema"] != "timeline.checked_history_composition_output.v1":
+        _fail(code, f"{path}.schema", "composition output schema is unsupported")
+    if account.get("checked_transition_history_composition") != expected:
+        _fail(
+            code,
+            path,
+            "finished composition differs from its retained prewrite projection",
+        )
+    expected_root = _root(
+        expected["composition_root"], path=f"{path}.composition_root", code=code
+    )
+    if account.get("checked_history_composition_expectation_root") != _identity_hash(
+        expected
+    ):
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            "account.checked_history_composition_expectation_root",
+            "composition expectation root does not reconstruct",
+        )
+    population_root = _root(
+        expected["expected_population_root"],
+        path=f"{path}.expected_population_root",
+        code=code,
+    )
+    affected_work_id = _text(
+        expected["affected_work_id"], path=f"{path}.affected_work_id", code=code
+    )
+    source_run_root = _root(
+        expected["source_run_root"], path=f"{path}.source_run_root", code=code
+    )
+    compiler_input_root = _root(
+        expected["compiler_input_account_root"],
+        path=f"{path}.compiler_input_account_root",
+        code=code,
+    )
+    base_value_root = _root(
+        expected["base_value_root"], path=f"{path}.base_value_root", code=code
+    )
+    base_snapshot_root = _root(
+        expected["base_snapshot_root"],
+        path=f"{path}.base_snapshot_root",
+        code=code,
+    )
+    base_revision = _integer(
+        expected["base_revision"], path=f"{path}.base_revision", code=code
+    )
+    final_snapshot_root = _root(
+        expected["final_snapshot_root"],
+        path=f"{path}.final_snapshot_root",
+        code=code,
+    )
+    final_revision = _integer(
+        expected["final_revision"], path=f"{path}.final_revision", code=code
+    )
+    wave_rows = _list(expected["waves"], path=f"{path}.waves", code=code)
+    interval_rows = _list(
+        expected["ordinary_intervals"],
+        path=f"{path}.ordinary_intervals",
+        code=code,
+    )
+    if len(wave_rows) < 2 or len(interval_rows) != len(wave_rows) + 1:
+        _fail(
+            code,
+            f"{path}.waves",
+            "composition requires at least two waves and prefix/between/suffix intervals",
+        )
+
+    wave_fields = frozenset(
+        {
+            "schema",
+            "source_subject_root",
+            "execution_evidence_root",
+            "sequence_evidence_root",
+            "process_pre_state_root",
+            "process_pre_revision",
+            "process_post_state_root",
+            "process_post_revision",
+            "consumer_disposition",
+            "consumer_result_root",
+            "history_input_account_root",
+            "history_input",
+            "zero_output_receipts",
+            "members",
+        }
+    )
+    member_fields = frozenset(
+        {
+            "source_terminal_kind",
+            "input_unit_ref",
+            "input_owner_ref",
+            "source_member_order",
+            "terminal_root",
+            "plan_member_ref",
+            "checked_transition_outcome_root",
+            "disposition",
+            "sequence_index",
+            "private_before_state_root",
+            "private_after_state_root",
+            "private_pre_attempt_revision",
+            "evidence_root",
+        }
+    )
+    wave_subjects: list[str] = []
+    wave_execution_roots: list[str] = []
+    contribution_occurrence_roots: set[str] = set()
+    checked_history_roots: set[str] = set()
+    blocked_private_positive_seen = False
+    for wave_index, raw_wave in enumerate(wave_rows):
+        wave_path = f"{path}.waves[{wave_index}]"
+        wave = _mapping(raw_wave, path=wave_path, fields=wave_fields, code=code)
+        if wave["schema"] != "timeline.checked_history_composition_output_wave.v1":
+            _fail(code, f"{wave_path}.schema", "composition wave schema is unsupported")
+        source_subject_root = _root(
+            wave["source_subject_root"],
+            path=f"{wave_path}.source_subject_root",
+            code=code,
+        )
+        execution_root = _root(
+            wave["execution_evidence_root"],
+            path=f"{wave_path}.execution_evidence_root",
+            code=code,
+        )
+        sequence_root = _root(
+            wave["sequence_evidence_root"],
+            path=f"{wave_path}.sequence_evidence_root",
+            code=code,
+        )
+        pre_root = _root(
+            wave["process_pre_state_root"],
+            path=f"{wave_path}.process_pre_state_root",
+            code=code,
+        )
+        pre_revision = _integer(
+            wave["process_pre_revision"],
+            path=f"{wave_path}.process_pre_revision",
+            code=code,
+        )
+        post_root = _root(
+            wave["process_post_state_root"],
+            path=f"{wave_path}.process_post_state_root",
+            code=code,
+        )
+        post_revision = _integer(
+            wave["process_post_revision"],
+            path=f"{wave_path}.process_post_revision",
+            code=code,
+        )
+        consumer = _closed_text(
+            wave["consumer_disposition"],
+            allowed=frozenset({"installed_changed", "installed_unchanged", "blocked"}),
+            path=f"{wave_path}.consumer_disposition",
+            code=code,
+        )
+        consumer_result_root = _root(
+            wave["consumer_result_root"],
+            path=f"{wave_path}.consumer_result_root",
+            code=code,
+        )
+        if consumer == "installed_changed":
+            if post_root == pre_root or post_revision != pre_revision + 1:
+                _fail(code, wave_path, "changed consumer checkpoint is inconsistent")
+        elif post_root != pre_root or post_revision != pre_revision:
+            _fail(code, wave_path, "non-installing consumer checkpoint is inconsistent")
+        history_root = _root(
+            wave["history_input_account_root"],
+            path=f"{wave_path}.history_input_account_root",
+            code=code,
+        )
+        history_value = wave["history_input"]
+        history = _mapping(
+            history_value,
+            path=f"{wave_path}.history_input",
+            fields=_HISTORY_INPUT_FROZEN_FIELDS,
+            code=code,
+        )
+        if (
+            history["schema"] != _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA
+            or history["history_input_account_root"] != history_root
+            or _text(history["affected_work_id"], path=f"{wave_path}.history_input.affected_work_id", code=code)
+            != affected_work_id
+        ):
+            _fail(code, f"{wave_path}.history_input", "wave history anchor is inconsistent")
+        source_roots = _mapping(
+            history["source_account_roots"],
+            path=f"{wave_path}.history_input.source_account_roots",
+            fields=frozenset(
+                {
+                    "checked_input_account_root",
+                    "checked_closure_root",
+                    "checked_plan_account_root",
+                    "plan_value_root",
+                    "checked_transition_root",
+                    "checked_disposition_root",
+                }
+            ),
+            code=code,
+        )
+        checked_disposition_root = _optional_root(
+            source_roots["checked_disposition_root"],
+            path=f"{wave_path}.history_input.source_account_roots.checked_disposition_root",
+            code=code,
+        )
+        if checked_disposition_root is None:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.PRODUCTION_JOIN,
+                f"{wave_path}.consumer_result_root",
+                "mandatory wave consumer claim lacks a retained checked disposition account",
+            )
+        if consumer_result_root != checked_disposition_root:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.PRODUCTION_JOIN,
+                f"{wave_path}.consumer_result_root",
+                "consumer result differs from the nested checked source-account disposition",
+            )
+        if history_root in checked_history_roots:
+            _fail(code, f"{wave_path}.history_input_account_root", "wave history accounts must be unique")
+        checked_history_roots.add(history_root)
+        occurrence_values = _list(
+            history["contribution_occurrence_roots"],
+            path=f"{wave_path}.history_input.contribution_occurrence_roots",
+            code=code,
+        )
+        wave_occurrence_roots = tuple(
+            _root(value, path=f"{wave_path}.history_input.contribution_occurrence_roots[{index}]", code=code)
+            for index, value in enumerate(occurrence_values)
+        )
+        if len(wave_occurrence_roots) != len(set(wave_occurrence_roots)) or contribution_occurrence_roots.intersection(wave_occurrence_roots):
+            _fail(code, f"{wave_path}.history_input.contribution_occurrence_roots", "wave contribution occurrences must be unique across the composition")
+        contribution_occurrence_roots.update(wave_occurrence_roots)
+
+        members = _list(wave["members"], path=f"{wave_path}.members", code=code)
+        evidence_roots: list[str] = []
+        sequence_rows: list[tuple[int, dict[str, Primitive]]] = []
+        member_rows: list[dict[str, Primitive]] = []
+        for member_index, raw_member in enumerate(members):
+            member_path = f"{wave_path}.members[{member_index}]"
+            member = _mapping(raw_member, path=member_path, fields=member_fields, code=code)
+            member_rows.append(member)
+            source_terminal_kind = _text(member["source_terminal_kind"], path=f"{member_path}.source_terminal_kind", code=code)
+            input_unit_ref = _root(member["input_unit_ref"], path=f"{member_path}.input_unit_ref", code=code)
+            input_owner_ref = _optional_root(member["input_owner_ref"], path=f"{member_path}.input_owner_ref", code=code)
+            source_member_order = _optional_integer(member["source_member_order"], path=f"{member_path}.source_member_order", code=code)
+            terminal_root = _root(member["terminal_root"], path=f"{member_path}.terminal_root", code=code)
+            plan_member_ref = _optional_root(member["plan_member_ref"], path=f"{member_path}.plan_member_ref", code=code)
+            outcome_root = _optional_root(member["checked_transition_outcome_root"], path=f"{member_path}.checked_transition_outcome_root", code=code)
+            disposition = _closed_text(member["disposition"], allowed=frozenset({"applied", "benign", "negative", "not_attempted"}), path=f"{member_path}.disposition", code=code)
+            sequence_index = _optional_integer(member["sequence_index"], path=f"{member_path}.sequence_index", code=code)
+            before_root = _optional_root(member["private_before_state_root"], path=f"{member_path}.private_before_state_root", code=code)
+            after_root = _optional_root(member["private_after_state_root"], path=f"{member_path}.private_after_state_root", code=code)
+            private_revision = _optional_integer(member["private_pre_attempt_revision"], path=f"{member_path}.private_pre_attempt_revision", code=code)
+            if disposition == "not_attempted":
+                if any(value is not None for value in (plan_member_ref, outcome_root, sequence_index, before_root, after_root, private_revision)):
+                    _fail(code, member_path, "unattempted member must preserve explicit evidence absence")
+            elif any(value is None for value in (plan_member_ref, outcome_root, sequence_index, before_root, after_root, private_revision)):
+                _fail(code, member_path, "attempted member lacks its private sequence evidence")
+            preimage: Primitive = {
+                "schema": "timeline.history_composition_member_evidence.v1",
+                "source_terminal_kind": source_terminal_kind,
+                "input_unit_ref": input_unit_ref,
+                "input_owner_ref": input_owner_ref,
+                "source_member_order": source_member_order,
+                "terminal_root": terminal_root,
+                "plan_member_ref": plan_member_ref,
+                "checked_transition_outcome_root": outcome_root,
+                "disposition": disposition,
+                "sequence_index": sequence_index,
+                "private_before_state_root": before_root,
+                "private_after_state_root": after_root,
+                "private_pre_attempt_revision": private_revision,
+            }
+            evidence_root = _root(member["evidence_root"], path=f"{member_path}.evidence_root", code=code)
+            if evidence_root != _identity_hash(preimage):
+                _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{member_path}.evidence_root", "member evidence root does not reconstruct")
+            evidence_roots.append(evidence_root)
+            if sequence_index is not None:
+                sequence_rows.append((sequence_index, member))
+        expected_sequence_root = _identity_hash(
+            {
+                "schema": "timeline.history_composition_private_sequence.v1",
+                "members": evidence_roots,
+            }
+        )
+        if sequence_root != expected_sequence_root:
+            _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{wave_path}.sequence_evidence_root", "private sequence root does not reconstruct")
+        sequence_rows.sort(key=lambda item: item[0])
+        if tuple(index for index, _member in sequence_rows) != tuple(range(len(sequence_rows))):
+            _fail(code, f"{wave_path}.members", "private sequence indexes must be contiguous")
+        private_before = pre_root
+        applied_before = 0
+        for seq_index, member in sequence_rows:
+            member_path = f"{wave_path}.members.sequence[{seq_index}]"
+            if member["private_before_state_root"] != private_before or member["private_pre_attempt_revision"] != pre_revision + applied_before:
+                _fail(code, member_path, "private row does not join the preceding process/sequence checkpoint")
+            if member["disposition"] == "applied":
+                if member["private_before_state_root"] == member["private_after_state_root"]:
+                    _fail(code, member_path, "applied private row must change its whole state")
+                private_before = _text(member["private_after_state_root"], path=f"{member_path}.private_after_state_root", code=code)
+                applied_before += 1
+            elif member["private_before_state_root"] != member["private_after_state_root"]:
+                _fail(code, member_path, "non-applied private row must preserve its whole state")
+        if consumer == "installed_changed" and (private_before != post_root or applied_before == 0):
+            _fail(code, wave_path, "installed consumer does not equal its private sequence result")
+        if consumer == "installed_unchanged" and private_before != pre_root:
+            _fail(code, wave_path, "unchanged consumer does not preserve its complete private fold")
+        wave_execution_preimage: Primitive = {
+            "schema": "timeline.history_composition_execution_evidence.v1",
+            "source_subject_root": source_subject_root,
+            "history_input_account_root": history_root,
+            "sequence_evidence_root": sequence_root,
+            "process_pre_state_root": pre_root,
+            "process_pre_revision": pre_revision,
+            "process_post_state_root": post_root,
+            "process_post_revision": post_revision,
+            "consumer_disposition": consumer,
+            "consumer_result_root": consumer_result_root,
+        }
+        if execution_root != _identity_hash(wave_execution_preimage):
+            _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{wave_path}.execution_evidence_root", "wave execution root does not reconstruct")
+        wave_subjects.append(source_subject_root)
+        wave_execution_roots.append(execution_root)
+
+        wave_producers = tuple(
+            producer
+            for producer in producers
+            if producer.variant == "committed_contribution"
+            and producer.primary_fact_root in wave_occurrence_roots
+        )
+        ledger = _mapping(
+            produced_outputs,
+            path="account.produced_outputs",
+            fields=frozenset({"schema", "population_root", "rows", "output_occurrence_terminals"}),
+            code=code,
+        )
+        ledger_rows = _list(ledger["rows"], path="account.produced_outputs.rows", code=code)
+        wave_producer_roots = {producer.producer_root for producer in wave_producers}
+        wave_rows_for_ledger: list[Primitive] = []
+        for row_index, raw_row in enumerate(ledger_rows):
+            if not _is_exact_mapping(raw_row):
+                _fail(code, f"account.produced_outputs.rows[{row_index}]", "produced row must be an object")
+            if raw_row.get("output_role") == "committed_contribution_primary" and raw_row.get("producer_root") in wave_producer_roots:
+                wave_rows_for_ledger.append(raw_row)
+        wave_ledger: Primitive = {
+            "schema": ledger["schema"],
+            "population_root": ledger["population_root"],
+            "rows": wave_rows_for_ledger,
+            "output_occurrence_terminals": ledger["output_occurrence_terminals"],
+        }
+        receipt_account: dict[str, Primitive] = {
+            "profile": _OUTPUT_ACCOUNT_PROFILE,
+            "checked_transition_history_input": history,
+            "contribution_zero_output_receipts": wave["zero_output_receipts"],
+        }
+        _contribution_zero_output_receipt_relations(
+            receipt_account,
+            producers=wave_producers,
+            produced_outputs=wave_ledger,
+            checked_history_input_expectation=None,
+            composition_wave=True,
+        )
+
+        member_terminal_roots = _unique_root_list(
+            history["member_terminal_roots"],
+            path=f"{wave_path}.history_input.member_terminal_roots",
+            code=code,
+        )
+        residual_terminal_roots = _unique_root_list(
+            history["account_residual_terminal_roots"],
+            path=f"{wave_path}.history_input.account_residual_terminal_roots",
+            code=code,
+        )
+        expected_member_roots = (*member_terminal_roots, *residual_terminal_roots)
+        observed_member_roots = tuple(
+            _root(
+                member["terminal_root"],
+                path=f"{wave_path}.members[{index}].terminal_root",
+                code=code,
+            )
+            for index, member in enumerate(member_rows)
+        )
+        if observed_member_roots != expected_member_roots:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
+                f"{wave_path}.members",
+                "sequence rows do not preserve the nested member and residual terminal population",
+            )
+
+        committed_by_root: dict[str, dict[str, Primitive]] = {}
+        for terminal_index, raw_terminal in enumerate(
+            _list(
+                history["committed_terminals"],
+                path=f"{wave_path}.history_input.committed_terminals",
+                code=code,
+            )
+        ):
+            terminal_path = (
+                f"{wave_path}.history_input.committed_terminals[{terminal_index}]"
+            )
+            terminal = _mapping(
+                raw_terminal,
+                path=terminal_path,
+                fields=_COMMITTED_TERMINAL_FROZEN_FIELDS,
+                code=code,
+            )
+            reconstructed = _reconstruct_committed_contribution_candidate(
+                terminal,
+                path=terminal_path,
+                code=code,
+            )
+            if reconstructed.terminal_root in committed_by_root:
+                _fail(code, terminal_path, "committed terminal root is duplicated")
+            committed_by_root[reconstructed.terminal_root] = terminal
+
+        benign_by_root: dict[str, dict[str, Primitive]] = {}
+        for terminal_index, raw_terminal in enumerate(
+            _list(
+                history["benign_terminals"],
+                path=f"{wave_path}.history_input.benign_terminals",
+                code=code,
+            )
+        ):
+            terminal_path = (
+                f"{wave_path}.history_input.benign_terminals[{terminal_index}]"
+            )
+            terminal = _mapping(
+                raw_terminal,
+                path=terminal_path,
+                fields=_BENIGN_TERMINAL_FROZEN_FIELDS,
+                code=code,
+            )
+            terminal_root = _reconstruct_benign_no_write_terminal_root(
+                terminal,
+                path=terminal_path,
+                code=code,
+            )
+            if terminal_root in benign_by_root:
+                _fail(code, terminal_path, "benign terminal root is duplicated")
+            benign_by_root[terminal_root] = terminal
+
+        zero_output_by_root: dict[str, dict[str, Primitive]] = {}
+        for terminal_index, raw_terminal in enumerate(
+            _list(
+                history["zero_output_terminals"],
+                path=f"{wave_path}.history_input.zero_output_terminals",
+                code=code,
+            )
+        ):
+            terminal_path = (
+                f"{wave_path}.history_input.zero_output_terminals[{terminal_index}]"
+            )
+            terminal = _mapping(
+                raw_terminal,
+                path=terminal_path,
+                fields=frozenset({"terminal_root", "source_terminal_kind", "species"}),
+                code=code,
+            )
+            terminal_root = _root(
+                terminal["terminal_root"],
+                path=f"{terminal_path}.terminal_root",
+                code=code,
+            )
+            if terminal_root in zero_output_by_root:
+                _fail(code, terminal_path, "zero-output terminal root is duplicated")
+            zero_output_by_root[terminal_root] = terminal
+
+        current_blocked_positive = False
+        for member_index, member in enumerate(member_rows):
+            member_path = f"{wave_path}.members[{member_index}]"
+            terminal_root = _root(
+                member["terminal_root"],
+                path=f"{member_path}.terminal_root",
+                code=code,
+            )
+            committed = committed_by_root.get(terminal_root)
+            benign = benign_by_root.get(terminal_root)
+            zero_output = zero_output_by_root.get(terminal_root)
+            if committed is not None:
+                terminal_path = f"{wave_path}.history_input.committed_terminals"
+                if (
+                    member["source_terminal_kind"]
+                    != committed["source_terminal_kind"]
+                    or member["input_unit_ref"] != committed["input_unit_ref"]
+                    or member["input_owner_ref"] != committed["input_owner_ref"]
+                    or member["source_member_order"]
+                    != committed["source_member_order"]
+                    or member["plan_member_ref"] != committed["plan_member_ref"]
+                    or member["checked_transition_outcome_root"]
+                    != committed["checked_transition_outcome_root"]
+                    or member["disposition"] != "applied"
+                    or member["private_pre_attempt_revision"]
+                    != committed["state_revision"]
+                    or member["private_after_state_root"]
+                    != committed["returned_afterstate_root"]
+                ):
+                    _fail(
+                        TimelineOutputVerificationDisagreementCode.PRODUCTION_JOIN,
+                        member_path,
+                        f"sequence member facts do not join the nested committed terminal at {terminal_path}",
+                    )
+                if member["disposition"] == "applied":
+                    if blocked_private_positive_seen:
+                        _fail(
+                            TimelineOutputVerificationDisagreementCode.PRODUCTION_JOIN,
+                            member_path,
+                            "later positive follows private positive history from a blocked wave whose process state was not installed, and no retained typed prestate sufficiency relation supports that sequence",
+                        )
+                    if consumer == "blocked":
+                        current_blocked_positive = True
+            elif benign is not None:
+                terminal_path = f"{wave_path}.history_input.benign_terminals"
+                if (
+                    member["source_terminal_kind"]
+                    != benign["source_terminal_kind"]
+                    or member["input_unit_ref"] != benign["input_unit_ref"]
+                    or member["input_owner_ref"] != benign["input_owner_ref"]
+                    or member["source_member_order"]
+                    != benign["source_member_order"]
+                    or member["plan_member_ref"] != benign["plan_member_ref"]
+                    or member["checked_transition_outcome_root"]
+                    != benign["checked_transition_outcome_root"]
+                    or member["disposition"] != "benign"
+                    or member["private_pre_attempt_revision"]
+                    != benign["state_revision"]
+                    or member["private_before_state_root"]
+                    != member["private_after_state_root"]
+                ):
+                    _fail(
+                        TimelineOutputVerificationDisagreementCode.PRODUCTION_JOIN,
+                        member_path,
+                        f"sequence member facts do not join the nested benign terminal at {terminal_path}",
+                    )
+            elif zero_output is not None:
+                species = _text(
+                    zero_output["species"],
+                    path=f"{member_path}.zero_output_species",
+                    code=code,
+                )
+                if (
+                    member["source_terminal_kind"]
+                    != zero_output["source_terminal_kind"]
+                    or member["disposition"]
+                    not in ({"negative", "not_attempted"} if species == "unresolved" else {"not_attempted"})
+                ):
+                    _fail(
+                        TimelineOutputVerificationDisagreementCode.PRODUCTION_JOIN,
+                        member_path,
+                        "sequence member facts do not join the nested zero-output terminal",
+                    )
+            else:
+                _fail(
+                    TimelineOutputVerificationDisagreementCode.DECLARED_POPULATION,
+                    member_path,
+                    "sequence member root has no nested terminal species",
+                )
+        if current_blocked_positive:
+            blocked_private_positive_seen = True
+    global_contribution_producers = {
+        producer.primary_fact_root
+        for producer in producers
+        if producer.variant == "committed_contribution"
+    }
+    if contribution_occurrence_roots != global_contribution_producers:
+        _fail(code, f"{path}.waves", "per-wave terminals do not conserve the declared contribution population")
+    if len(wave_subjects) != len(set(wave_subjects)):
+        _fail(code, f"{path}.waves", "composition source subjects must be unique")
+
+    interval_fields = frozenset(
+        {
+            "schema",
+            "before_source_subject_root",
+            "after_source_subject_root",
+            "before_state_root",
+            "after_state_root",
+            "before_revision",
+            "after_revision",
+            "operation_occurrence_roots",
+            "temporal_event_occurrence_roots",
+            "migration_event_occurrence_roots",
+            "interval_root",
+        }
+    )
+    interval_roots: list[str] = []
+    previous_source: str | None = None
+    previous_state = base_snapshot_root
+    previous_revision = base_revision
+    for interval_index, raw_interval in enumerate(interval_rows):
+        interval_path = f"{path}.ordinary_intervals[{interval_index}]"
+        interval = _mapping(raw_interval, path=interval_path, fields=interval_fields, code=code)
+        if interval["schema"] != "timeline.checked_history_composition_output_interval.v1":
+            _fail(code, f"{interval_path}.schema", "ordinary interval schema is unsupported")
+        before_source = _optional_root(interval["before_source_subject_root"], path=f"{interval_path}.before_source_subject_root", code=code)
+        after_source = _optional_root(interval["after_source_subject_root"], path=f"{interval_path}.after_source_subject_root", code=code)
+        before_state = _root(interval["before_state_root"], path=f"{interval_path}.before_state_root", code=code)
+        after_state = _root(interval["after_state_root"], path=f"{interval_path}.after_state_root", code=code)
+        before_revision = _integer(interval["before_revision"], path=f"{interval_path}.before_revision", code=code)
+        after_revision = _integer(interval["after_revision"], path=f"{interval_path}.after_revision", code=code)
+        occurrence_sets: dict[str, list[Primitive]] = {}
+        for population_name in ("operation_occurrence_roots", "temporal_event_occurrence_roots", "migration_event_occurrence_roots"):
+            values = _list(interval[population_name], path=f"{interval_path}.{population_name}", code=code)
+            roots = tuple(_root(value, path=f"{interval_path}.{population_name}[{index}]", code=code) for index, value in enumerate(values))
+            if len(roots) != len(set(roots)):
+                _fail(code, f"{interval_path}.{population_name}", "ordinary interval occurrences must be unique")
+            occurrence_sets[population_name] = list(roots)
+        if (
+            not occurrence_sets["operation_occurrence_roots"]
+            and not occurrence_sets["temporal_event_occurrence_roots"]
+            and not occurrence_sets["migration_event_occurrence_roots"]
+            and (before_state != after_state or before_revision != after_revision)
+        ):
+            _fail(code, interval_path, "ordinary state change lacks an input occurrence")
+        interval_preimage: Primitive = {
+            "schema": "timeline.history_composition_ordinary_interval.v1",
+            "before_source_subject_root": before_source,
+            "after_source_subject_root": after_source,
+            "before_state_root": before_state,
+            "after_state_root": after_state,
+            "before_revision": before_revision,
+            "after_revision": after_revision,
+            "operation_occurrence_roots": occurrence_sets["operation_occurrence_roots"],
+            "temporal_event_occurrence_roots": occurrence_sets["temporal_event_occurrence_roots"],
+            "migration_event_occurrence_roots": occurrence_sets["migration_event_occurrence_roots"],
+        }
+        interval_root = _root(interval["interval_root"], path=f"{interval_path}.interval_root", code=code)
+        if interval_root != _identity_hash(interval_preimage):
+            _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{interval_path}.interval_root", "ordinary interval root does not reconstruct")
+        if interval_index < len(wave_rows):
+            wave = _mapping(wave_rows[interval_index], path=f"{path}.waves[{interval_index}]", fields=wave_fields, code=code)
+            wave_pre = _root(wave["process_pre_state_root"], path=f"{path}.waves[{interval_index}].process_pre_state_root", code=code)
+            wave_pre_revision = _integer(wave["process_pre_revision"], path=f"{path}.waves[{interval_index}].process_pre_revision", code=code)
+            subject = _root(wave["source_subject_root"], path=f"{path}.waves[{interval_index}].source_subject_root", code=code)
+            if (
+                before_source != previous_source
+                or after_source != subject
+                or before_state != previous_state
+                or after_state != wave_pre
+                or before_revision != previous_revision
+                or after_revision != wave_pre_revision
+            ):
+                _fail(code, interval_path, "ordinary interval does not join the adjacent process checkpoints")
+            previous_source = subject
+            previous_state = _root(wave["process_post_state_root"], path=f"{path}.waves[{interval_index}].process_post_state_root", code=code)
+            previous_revision = _integer(wave["process_post_revision"], path=f"{path}.waves[{interval_index}].process_post_revision", code=code)
+        else:
+            if (
+                before_source != previous_source
+                or after_source is not None
+                or before_state != previous_state
+                or after_state != final_snapshot_root
+                or before_revision != previous_revision
+                or after_revision != final_revision
+            ):
+                _fail(code, interval_path, "ordinary suffix does not join the retained final snapshot")
+        interval_roots.append(interval_root)
+
+    selected_subject_root = _identity_hash(
+        {
+            "schema": "timeline.history_composition_selected_source_population.v1",
+            "affected_work_id": affected_work_id,
+            "source_run_root": source_run_root,
+            "source_subject_roots": wave_subjects,
+        }
+    )
+    if expected["selected_source_subject_root"] != selected_subject_root:
+        _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{path}.selected_source_subject_root", "selected source population root does not reconstruct")
+    expected_population_preimage: Primitive = {
+        "schema": "timeline.checked_history_composition_expected_population.v1",
+        "affected_work_id": affected_work_id,
+        "source_run_root": source_run_root,
+        "compiler_input_account_root": compiler_input_root,
+        "base_value_root": base_value_root,
+        "base_snapshot_root": base_snapshot_root,
+        "base_revision": base_revision,
+        "final_snapshot_root": final_snapshot_root,
+        "final_revision": final_revision,
+        "selected_source_subject_root": selected_subject_root,
+        "source_subject_roots": wave_subjects,
+        "ordinary_interval_roots": interval_roots,
+    }
+    if population_root != _identity_hash(expected_population_preimage):
+        _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{path}.expected_population_root", "retained population root does not reconstruct")
+    composition_preimage: Primitive = {
+        "schema": "timeline.checked_history_composition.internal.v1",
+        "expected_population_root": population_root,
+        "wave_execution_roots": wave_execution_roots,
+        "ordinary_interval_roots": interval_roots,
+    }
+    if expected_root != _identity_hash(composition_preimage):
+        _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{path}.composition_root", "composition root does not reconstruct")
+
+
 def _contribution_zero_output_receipt_relations(
     account: dict[str, Primitive],
     *,
     producers: tuple[_ProducerFact, ...],
     produced_outputs: Primitive,
+    checked_history_input_expectation: bytes | None,
+    composition_wave: bool = False,
 ) -> None:
     """Reconstruct W1-4 receipts, CORE-4 candidates, and the CORE-1 account root."""
 
     code = TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
     path = "account.contribution_zero_output_receipts"
     history_path = "account.checked_transition_history_input"
+    zero_only_path = "account.checked_history_zero_output_receipts"
     contribution_producers = {
         producer.producer_root: producer for producer in producers if producer.variant == "committed_contribution"
     }
     has_section = "contribution_zero_output_receipts" in account
+    has_zero_only_section = "checked_history_zero_output_receipts" in account
     has_history = "checked_transition_history_input" in account
-    if bool(contribution_producers) != has_section or bool(contribution_producers) != has_history:
-        _fail(
-            code,
-            path,
-            "contribution partition requires exactly its frozen history-input account and zero-output receipts",
+    account_profile = _text(
+        account["profile"],
+        path="account.profile",
+        code=TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+    )
+    zero_only_profile = account_profile == _ZERO_ONLY_HISTORY_OUTPUT_ACCOUNT_PROFILE
+    if composition_wave:
+        if (
+            not has_history
+            or not has_section
+            or has_zero_only_section
+            or checked_history_input_expectation is not None
+        ):
+            _fail(
+                code,
+                path,
+                "composition wave requires its own nested history projection and receipt relation",
+            )
+        relation_key = "contribution_zero_output_receipts"
+        relation_path = path
+        expected_history_schema = _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA
+        expected_receipts_schema = _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA
+    elif zero_only_profile:
+        if contribution_producers:
+            _fail(
+                code,
+                zero_only_path,
+                "zero-only checked-history profile refuses committed-contribution producers",
+            )
+        if (
+            has_section
+            or not has_zero_only_section
+            or not has_history
+            or checked_history_input_expectation is None
+            or "checked_history_input_expectation_root" not in account
+        ):
+            _fail(
+                code,
+                zero_only_path,
+                "zero-only checked-history profile requires its product-carried projection, history, and zero-output receipts",
+            )
+        expected_history = _mapping(
+            _decode(
+                checked_history_input_expectation,
+                path="account.checked_history_input_expectation",
+            ),
+            path="account.checked_history_input_expectation",
+            fields=_HISTORY_INPUT_FROZEN_FIELDS,
+            code=code,
         )
-    if not contribution_producers:
-        return
+        if expected_history["schema"] != _CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA:
+            _fail(
+                code,
+                "account.checked_history_input_expectation.schema",
+                "product-carried zero-only history projection schema is incorrect",
+            )
+        expected_history_root = _root(
+            account["checked_history_input_expectation_root"],
+            path="account.checked_history_input_expectation_root",
+            code=code,
+        )
+        if expected_history_root != _identity_hash(expected_history):
+            _fail(
+                TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                "account.checked_history_input_expectation_root",
+                "product-carried history projection root does not reconstruct",
+            )
+        if _canonical_bytes(account["checked_transition_history_input"]) != _canonical_bytes(
+            expected_history
+        ):
+            _fail(
+                TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                history_path,
+                "frozen zero-only history differs from its product-carried projection",
+            )
+        relation_key = "checked_history_zero_output_receipts"
+        relation_path = zero_only_path
+        expected_history_schema = _CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA
+        expected_receipts_schema = _CHECKED_HISTORY_ZERO_OUTPUT_RECEIPTS_SCHEMA
+    elif account_profile == _OUTPUT_ACCOUNT_PROFILE:
+        if (
+            checked_history_input_expectation is not None
+            or "checked_history_input_expectation_root" in account
+            or has_zero_only_section
+        ):
+            _fail(
+                code,
+                path,
+                "product-carried zero-only history projection requires its additive account profile",
+            )
+        if bool(contribution_producers) != has_section or bool(contribution_producers) != has_history:
+            _fail(
+                code,
+                path,
+                "contribution partition requires exactly its frozen history-input account and zero-output receipts",
+            )
+        if not contribution_producers:
+            return
+        relation_key = "contribution_zero_output_receipts"
+        relation_path = path
+        expected_history_schema = _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA
+        expected_receipts_schema = _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA
+    else:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+            "account.profile",
+            "checked-history receipt relation received an unsupported output-account profile",
+        )
+    path = relation_path
     history = _mapping(
         account["checked_transition_history_input"],
         path=history_path,
         fields=_HISTORY_INPUT_FROZEN_FIELDS,
         code=code,
     )
-    if history["schema"] != _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA:
+    if history["schema"] != expected_history_schema:
         _fail(
             code,
             history_path,
-            "contribution history-input projection schema is incorrect",
+            "checked history-input projection schema is incorrect",
         )
     profile_id = _history_input_anchor_text(
         history["profile_id"],
@@ -7688,13 +8736,13 @@ def _contribution_zero_output_receipt_relations(
             "benign and exclusion terminal roots must be disjoint",
         )
     relation = _mapping(
-        account["contribution_zero_output_receipts"],
-        path=path,
+        account[relation_key],
+        path=relation_path,
         fields=frozenset({"schema", "terminals", "receipts", "influence_count"}),
         code=code,
     )
-    if relation["schema"] != _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA:
-        _fail(code, path, "contribution zero-output receipts schema is incorrect")
+    if relation["schema"] != expected_receipts_schema:
+        _fail(code, relation_path, "checked-history zero-output receipt schema is incorrect")
     account_terminals = _list(
         history["zero_output_terminals"],
         path=f"{history_path}.zero_output_terminals",
@@ -7705,7 +8753,7 @@ def _contribution_zero_output_receipt_relations(
     if len(account_terminals) != len(receipts) or len(terminals) != len(receipts):
         _fail(
             code,
-            path,
+            relation_path,
             "contribution zero-output terminals and receipts are not bijective",
         )
     expected_receipts: list[Primitive] = []
@@ -7850,20 +8898,20 @@ def _contribution_zero_output_receipt_relations(
     if _canonical_bytes(terminals) != _canonical_bytes(ordered_terminals):
         _fail(
             code,
-            f"{path}.terminals",
+            f"{relation_path}.terminals",
             "contribution zero-output terminals do not join the history-input account",
         )
     if _canonical_bytes(receipts) != _canonical_bytes(ordered_receipts):
         _fail(
             code,
-            f"{path}.receipts",
+            f"{relation_path}.receipts",
             "contribution zero-output receipts do not independently reconstruct",
         )
     declared_influence = relation["influence_count"]
     if type(declared_influence) is not int or declared_influence != influence_total:
         _fail(
             code,
-            f"{path}.influence_count",
+            f"{relation_path}.influence_count",
             "contribution zero-output influence count does not reconstruct",
         )
     reconstructed_committed_set = set(reconstructed_committed_roots)
@@ -7963,14 +9011,6 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _OCCURRENCE_MAPPING_SCHEMA,
             _OCCURRENCE_MAPPING_PROFILE,
         ),
-        (
-            product.account_domain,
-            product.account_schema,
-            product.account_profile,
-            "output_account",
-            _OUTPUT_ACCOUNT_SCHEMA,
-            _OUTPUT_ACCOUNT_PROFILE,
-        ),
     )
     for domain, schema, profile, expected_domain, expected_schema, expected_profile in expected_inventory:
         if domain != expected_domain or schema != expected_schema or profile != expected_profile:
@@ -7979,6 +9019,25 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
                 f"root_inventory.{expected_domain}",
                 "root inventory domain, schema, or profile is incorrect",
             )
+    if product.account_domain != "output_account" or (
+        product.account_schema,
+        product.account_profile,
+        ) not in {
+        (_OUTPUT_ACCOUNT_SCHEMA, _OUTPUT_ACCOUNT_PROFILE),
+        (
+            _ZERO_ONLY_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _ZERO_ONLY_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
+        (
+            _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
+    }:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+            "root_inventory.output_account",
+            "root inventory domain, schema, or profile is incorrect",
+        )
     serving = _decode(
         product.serving_value_map_projection,
         path="serving_value_map_projection",
@@ -8049,6 +9108,27 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             frozenset({"checked_transition_history_input"})
             if type(account_preimage) is dict and "checked_transition_history_input" in account_preimage
             else frozenset()
+        )
+        | (
+            frozenset({"checked_history_zero_output_receipts"})
+            if type(account_preimage) is dict and "checked_history_zero_output_receipts" in account_preimage
+            else frozenset()
+        )
+        | (
+            frozenset({"checked_history_input_expectation_root"})
+            if type(account_preimage) is dict and "checked_history_input_expectation_root" in account_preimage
+            else frozenset()
+        )
+        | (
+            frozenset(
+                {
+                    "checked_transition_history_composition",
+                    "checked_history_composition_expectation_root",
+                }
+            )
+            if type(account_preimage) is dict
+            and "checked_transition_history_composition" in account_preimage
+            else frozenset()
         ),
     )
     if (
@@ -8056,13 +9136,29 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         or value_mapping["profile"] != _VALUE_MAP_PROFILE
         or occurrence_mapping["schema"] != _OCCURRENCE_MAPPING_SCHEMA
         or occurrence_mapping["profile"] != _OCCURRENCE_MAPPING_PROFILE
-        or account_mapping["schema"] != _OUTPUT_ACCOUNT_SCHEMA
-        or account_mapping["profile"] != _OUTPUT_ACCOUNT_PROFILE
+        or account_mapping["schema"] != product.account_schema
+        or account_mapping["profile"] != product.account_profile
     ):
         _fail(
             TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
             "root_inventory",
             "root preimage schema/profile identity is incorrect",
+        )
+    if (product.account_schema, product.account_profile) not in {
+        (_OUTPUT_ACCOUNT_SCHEMA, _OUTPUT_ACCOUNT_PROFILE),
+        (
+            _ZERO_ONLY_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _ZERO_ONLY_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
+        (
+            _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
+    }:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+            "root_inventory.output_account",
+            "output account schema/profile is unsupported",
         )
     expected_value_root = _identity_hash(value_preimage)
     expected_occurrence_root = _identity_hash(occurrence_preimage)
@@ -8128,11 +9224,28 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         placements=placements,
         produced_outputs=decoded_sections["produced_outputs"],
     )
-    _contribution_zero_output_receipt_relations(
-        account_mapping,
-        producers=producers,
-        produced_outputs=decoded_sections["produced_outputs"],
-    )
+    if product.account_schema == _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA:
+        _composition_history_relations(
+            account_mapping,
+            producers=producers,
+            produced_outputs=decoded_sections["produced_outputs"],
+            expected_projection=product.checked_history_composition_expectation,
+        )
+    else:
+        if product.checked_history_composition_expectation is not None:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+                "account.checked_history_composition_expectation",
+                "non-composition profile cannot retain a composition projection",
+            )
+        _contribution_zero_output_receipt_relations(
+            account_mapping,
+            producers=producers,
+            produced_outputs=decoded_sections["produced_outputs"],
+            checked_history_input_expectation=(
+                product.checked_history_input_expectation
+            ),
+        )
     production_join_verification = _production_joins(
         decoded_sections["production_joins"],
         producers=producers,
@@ -8206,6 +9319,295 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         final_placement_count=len(placements),
         transformation_count=len(transformations),
         residual_finding_count=residual_count,
+    )
+
+
+def bind_checked_history_input_to_frozen_output(
+    *,
+    expectation: TimelineCheckedHistoryInputOutputExpectation | None,
+    composition_expectation: bytes | None = None,
+    expected_composition_root: str | None = None,
+    product: TimelineFrozenOutputProductPrimitiveSource,
+    output_verification: TimelineOutputVerificationAgreement,
+) -> TimelineCheckedHistoryOutputBindingResult:
+    """Bind CORE-1 facts to the finished product after product-only checking.
+
+    ``expectation`` must be retained from the exact input account before the
+    workspace starts. ``None`` is the explicit no-input case. The product's
+    own expected-history bytes are intentionally not used as input evidence;
+    they only help the standalone verifier check internal consistency.
+    """
+
+    def disagree(
+        path: str,
+        detail: str,
+        code: TimelineCheckedHistoryOutputBindingDisagreementCode = (
+            TimelineCheckedHistoryOutputBindingDisagreementCode.INPUT_OUTPUT_MISMATCH
+        ),
+    ) -> TimelineCheckedHistoryOutputBindingDisagreement:
+        return TimelineCheckedHistoryOutputBindingDisagreement(
+            code=code,
+            path=path,
+            detail=detail,
+        )
+
+    if expectation is not None and type(expectation) is not TimelineCheckedHistoryInputOutputExpectation:
+        raise TypeError("history binding requires the exact compiler expectation or None")
+    if composition_expectation is not None and type(composition_expectation) is not bytes:
+        raise TypeError("composition binding requires exact retained canonical bytes or None")
+    if expected_composition_root is not None:
+        _require_binding_root(
+            expected_composition_root,
+            "expected checked-history composition root",
+        )
+    if (composition_expectation is None) != (expected_composition_root is None):
+        raise ValueError("composition binding requires both retained bytes and root")
+    if expectation is not None and composition_expectation is not None:
+        raise ValueError("output binding cannot combine single-wave and composition inputs")
+    if type(output_verification) is not TimelineOutputVerificationAgreement:
+        raise TypeError("history binding requires the exact product verification agreement")
+    try:
+        extracted = _extract_product(product)
+        account_primitive = _decode(
+            extracted.account_preimage,
+            path="output_account.canonical_preimage",
+        )
+    except _VerificationFailure as failure:
+        return disagree(failure.path, failure.detail)
+    if output_verification.output_account_root != extracted.account_root:
+        return disagree(
+            "output_verification.output_account_root",
+            "product-only verification agreement does not join the proposed product",
+            TimelineCheckedHistoryOutputBindingDisagreementCode.OUTPUT_VERIFICATION_JOIN,
+        )
+    if not _is_exact_mapping(account_primitive):
+        return disagree(
+            "output_account.canonical_preimage",
+            "finished output account must be an exact object",
+        )
+    account = account_primitive
+    if composition_expectation is not None:
+        if expected_composition_root is None:
+            raise RuntimeError("validated composition binding lost its expected root")
+        if (
+            extracted.account_schema != _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+            or extracted.account_profile != _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+        ):
+            return disagree(
+                "root_inventory.output_account",
+                "finished output account profile does not represent the checked composition",
+            )
+        try:
+            expected_projection = _decode(
+                composition_expectation,
+                path="expected.checked_history_composition",
+            )
+        except _VerificationFailure as failure:
+            return disagree(failure.path, failure.detail)
+        if not _is_exact_mapping(expected_projection):
+            return disagree(
+                "expected.checked_history_composition",
+                "retained composition projection must be an exact object",
+            )
+        retained_bytes = product.output_account.checked_history_composition_expectation
+        if type(retained_bytes) is not bytes or retained_bytes != composition_expectation:
+            return disagree(
+                "output_account.checked_history_composition_expectation",
+                "finished product does not retain the exact prewrite composition bytes",
+            )
+        if account.get("checked_transition_history_composition") != expected_projection:
+            return disagree(
+                "output_account.checked_transition_history_composition",
+                "finished composition differs from the independently retained prewrite input",
+            )
+        if account.get("checked_history_composition_expectation_root") != _identity_hash(
+            expected_projection
+        ):
+            return disagree(
+                "output_account.checked_history_composition_expectation_root",
+                "finished composition root does not bind the retained prewrite input",
+            )
+        if expected_projection.get("composition_root") != expected_composition_root:
+            return disagree(
+                "expected.checked_history_composition.composition_root",
+                "retained composition root differs from the compiler's typed input",
+            )
+        if any(
+            field_name in account
+            for field_name in (
+                "checked_transition_history_input",
+                "checked_history_zero_output_receipts",
+                "checked_history_input_expectation_root",
+                "contribution_zero_output_receipts",
+            )
+        ):
+            return disagree(
+                "output_account",
+                "composition profile cannot flatten wave accounts into a single history section",
+            )
+        return TimelineCheckedHistoryOutputBindingAgreement(
+            expected_history_input_account_root=None,
+            output_account_root=extracted.account_root,
+            expected_history_composition_root=expected_composition_root,
+        )
+    if expected_composition_root is not None:
+        raise RuntimeError("composition binding root is present without retained bytes")
+    if expectation is None:
+        if (
+            extracted.account_schema != _OUTPUT_ACCOUNT_SCHEMA
+            or extracted.account_profile != _OUTPUT_ACCOUNT_PROFILE
+        ):
+            return disagree(
+                "root_inventory.output_account",
+                "absent checked-history input requires the historical v7 output profile",
+            )
+        for field_name in (
+            "checked_transition_history_input",
+            "checked_history_zero_output_receipts",
+            "checked_history_input_expectation_root",
+            "contribution_zero_output_receipts",
+            "checked_transition_history_composition",
+            "checked_history_composition_expectation_root",
+        ):
+            if field_name in account:
+                return disagree(
+                    f"output_account.{field_name}",
+                    "absent checked-history input cannot have a history projection",
+                )
+        return TimelineCheckedHistoryOutputBindingAgreement(
+            expected_history_input_account_root=None,
+            output_account_root=extracted.account_root,
+        )
+
+    zero_only = expectation.committed_version_terminal_count == 0
+    expected_account_schema = (
+        _ZERO_ONLY_HISTORY_OUTPUT_ACCOUNT_SCHEMA if zero_only else _OUTPUT_ACCOUNT_SCHEMA
+    )
+    expected_account_profile = (
+        _ZERO_ONLY_HISTORY_OUTPUT_ACCOUNT_PROFILE if zero_only else _OUTPUT_ACCOUNT_PROFILE
+    )
+    if (
+        extracted.account_schema != expected_account_schema
+        or extracted.account_profile != expected_account_profile
+    ):
+        return disagree(
+            "root_inventory.output_account",
+            "finished output account profile does not represent the checked input state",
+        )
+    if "checked_transition_history_input" not in account:
+        return disagree(
+            "output_account.checked_transition_history_input",
+            "CORE-1 checked history input was omitted from the finished product",
+        )
+    history_value = account["checked_transition_history_input"]
+    if not _is_exact_mapping(history_value):
+        return disagree(
+            "output_account.checked_transition_history_input",
+            "finished history projection must be an exact object",
+        )
+    history = history_value
+    expected_history_schema = (
+        _CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA
+        if zero_only
+        else _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA
+    )
+    expected_source_roots: dict[str, Primitive] = {
+        "checked_input_account_root": expectation.checked_input_account_root,
+        "checked_closure_root": expectation.checked_closure_root,
+        "checked_plan_account_root": expectation.checked_plan_account_root,
+        "plan_value_root": expectation.plan_value_root,
+        "checked_transition_root": expectation.checked_transition_root,
+        "checked_disposition_root": expectation.checked_disposition_root,
+    }
+    expected_fields: dict[str, Primitive] = {
+        "schema": expected_history_schema,
+        "history_input_account_root": expectation.history_input_account_root,
+        "profile_id": expectation.profile_id,
+        "affecting_work_id": expectation.affecting_work_id,
+        "affected_work_id": expectation.affected_work_id,
+        "source_account_roots": expected_source_roots,
+        "influence_account_root": expectation.influence_account_root,
+        "member_terminal_roots": list(expectation.member_terminal_roots),
+        "account_residual_terminal_roots": list(
+            expectation.account_residual_terminal_roots
+        ),
+        "contribution_occurrence_roots": list(
+            expectation.contribution_occurrence_roots
+        ),
+    }
+    for field_name, expected_value in expected_fields.items():
+        if field_name not in history or history[field_name] != expected_value:
+            return disagree(
+                f"output_account.checked_transition_history_input.{field_name}",
+                "finished history projection differs from the CORE-1 checked input",
+            )
+    population_fields = (
+        "committed_terminals",
+        "benign_terminals",
+        "exclusion_terminals",
+        "zero_output_terminals",
+    )
+    for field_name in population_fields:
+        if field_name not in history:
+            return disagree(
+                f"output_account.checked_transition_history_input.{field_name}",
+                "finished history population is missing",
+            )
+    committed_terminals = history["committed_terminals"]
+    benign_terminals = history["benign_terminals"]
+    exclusion_terminals = history["exclusion_terminals"]
+    zero_output_terminals = history["zero_output_terminals"]
+    if (
+        type(committed_terminals) is not list
+        or type(benign_terminals) is not list
+        or type(exclusion_terminals) is not list
+        or type(zero_output_terminals) is not list
+    ):
+        return disagree(
+            "output_account.checked_transition_history_input",
+            "finished history populations must be exact lists",
+        )
+    if (
+        len(committed_terminals) != expectation.committed_version_terminal_count
+        or len(benign_terminals) != expectation.benign_no_write_terminal_count
+        or len(exclusion_terminals) != expectation.proved_exclusion_terminal_count
+        or len(zero_output_terminals)
+        != (
+            expectation.benign_no_write_terminal_count
+            + expectation.proved_exclusion_terminal_count
+            + expectation.unresolved_required_effect_terminal_count
+        )
+        or expectation.invalid_or_unreadable_terminal_count != 0
+    ):
+        return disagree(
+            "output_account.checked_transition_history_input",
+            "finished history population cardinalities differ from CORE-1 input",
+        )
+    receipt_key = (
+        "checked_history_zero_output_receipts"
+        if zero_only
+        else "contribution_zero_output_receipts"
+    )
+    if receipt_key not in account:
+        return disagree(
+            f"output_account.{receipt_key}",
+            "finished product lacks its checked-history zero-output relation",
+        )
+    relation_value = account[receipt_key]
+    if not _is_exact_mapping(relation_value):
+        return disagree(
+            f"output_account.{receipt_key}",
+            "finished checked-history zero-output relation must be an exact object",
+        )
+    relation = relation_value
+    if "influence_count" not in relation or relation["influence_count"] != expectation.influence_count:
+        return disagree(
+            f"output_account.{receipt_key}.influence_count",
+            "finished influence count differs from CORE-1 input",
+        )
+    return TimelineCheckedHistoryOutputBindingAgreement(
+        expected_history_input_account_root=expectation.history_input_account_root,
+        output_account_root=extracted.account_root,
     )
 
 

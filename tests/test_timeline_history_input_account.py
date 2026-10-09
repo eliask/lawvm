@@ -2312,6 +2312,12 @@ def _mutated_contribution_frozen_product(
         TimelineFrozenOutputAccount,
         **{name: _canonical_bytes(account[name]) for name in section_names},
         canonical_preimage=account_preimage,
+        checked_history_input_expectation=(
+            product.output_account.checked_history_input_expectation
+        ),
+        checked_history_composition_expectation=(
+            product.output_account.checked_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     value_bytes = _canonical_bytes(value_preimage)
@@ -3134,6 +3140,12 @@ def test_w1_3_frozen_checker_refuses_stale_index_origin_root() -> None:
         TimelineFrozenOutputAccount,
         **{name: _canonical_bytes(account[name]) for name in section_names},
         canonical_preimage=account_preimage,
+        checked_history_input_expectation=(
+            product.output_account.checked_history_input_expectation
+        ),
+        checked_history_composition_expectation=(
+            product.output_account.checked_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     forged_inventory = _raw_carrier(
@@ -3183,6 +3195,12 @@ def test_w1_3_frozen_checker_refuses_missing_index_for_contribution() -> None:
         TimelineFrozenOutputAccount,
         **{name: _canonical_bytes(account[name]) for name in section_names},
         canonical_preimage=account_preimage,
+        checked_history_input_expectation=(
+            product.output_account.checked_history_input_expectation
+        ),
+        checked_history_composition_expectation=(
+            product.output_account.checked_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     forged = _raw_carrier(
@@ -3231,6 +3249,12 @@ def _forge_contribution_account_product(
         TimelineFrozenOutputAccount,
         **{name: _canonical_bytes(account[name]) for name in section_names},
         canonical_preimage=account_preimage,
+        checked_history_input_expectation=(
+            product.output_account.checked_history_input_expectation
+        ),
+        checked_history_composition_expectation=(
+            product.output_account.checked_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     return _raw_carrier(
@@ -3410,7 +3434,10 @@ def test_w1_4_frozen_checker_refuses_missing_history_input_for_contribution() ->
 def test_w1_4_finish_refuses_undeclared_history_account() -> None:
     _terminal, producer, candidate, address, workspace = _contribution_land_fixture(declare_history=False)
     _land_contribution_primary(workspace, producer, candidate, address)
-    with pytest.raises(ValueError, match="Core-neutral history-input account"):
+    with pytest.raises(
+        ValueError,
+        match="checked-history output requires retained Core-neutral wave accounts",
+    ):
         workspace.finish()
 
 

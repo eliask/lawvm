@@ -12,6 +12,7 @@ from typing import Any, cast
 import lxml.etree as etree
 import pytest
 
+import lawvm.core.timeline as timeline_module
 from lawvm.core.invariant_profiles import structural_product_hierarchical_profile
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -74,6 +75,7 @@ from lawvm.core.timeline_occurrence import (
 )
 from lawvm.core.timeline_results import (
     MaterializationLineagePlan,
+    TimelineParentCompositionReceivingInput,
     Timelines,
     TombstoneRecord,
 )
@@ -140,6 +142,156 @@ from tests.test_frontend_compatibility_manifest_liveness import (
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
+from tests.test_fi_checked_transition_history_ingress_check import (
+    _ParentReceivingPositiveWitness,
+    _build_parent_mixed_five_positive_witness,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ParentProductsBoundaryInputs:
+    context: StatuteContext
+    replay_state: ReplayState
+    receiving_input: TimelineParentCompositionReceivingInput
+
+
+@pytest.fixture(scope="session")
+def parent_products_boundary_inputs() -> _ParentProductsBoundaryInputs:
+    witness: _ParentReceivingPositiveWitness = (
+        _build_parent_mixed_five_positive_witness()
+    )
+    receiving_input = witness.core_inputs[0]
+    if not witness.fold_captures:
+        raise AssertionError("positive parent product omitted its captured replay fold")
+    captured_fold = witness.fold_captures[0]
+    finalization = receiving_input.finalization
+    if (
+        captured_fold.state.to_ir_node()
+        != finalization.returned_state.to_ir_node()
+        or captured_fold.revision != finalization.returned_revision
+    ):
+        raise AssertionError("captured fold does not join the returned finalizer state")
+    if (
+        captured_fold.state.to_ir_node()
+        != finalization.installed_state.to_ir_node()
+        or captured_fold.revision != finalization.installed_revision
+    ):
+        raise AssertionError("captured fold does not join the installed parent state")
+    base = witness.actual_base
+    context = StatuteContext(
+        id=base.statute_id,
+        title=base.title,
+        base_ir=copy.deepcopy(base.body),
+        base_xml_bytes=b"",
+    )
+    replay_state = ReplayState(
+        ir=captured_fold.state.to_ir_node(),
+        revision=captured_fold.revision,
+    )
+    return _ParentProductsBoundaryInputs(
+        context=context,
+        replay_state=replay_state,
+        receiving_input=receiving_input,
+    )
+
+
+def test_parent_receiving_custody_rejects_reduced_products_before_core(
+    parent_products_boundary_inputs: _ParentProductsBoundaryInputs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inputs = parent_products_boundary_inputs
+
+    def downstream_must_not_run(
+        *_args: object,
+        **_kwargs: object,
+    ) -> object:
+        raise AssertionError("reduced parent custody reached Core, PIT, or timeline writes")
+
+    monkeypatch.setattr(
+        timeline_module,
+        "compile_timelines_ex",
+        downstream_must_not_run,
+    )
+    monkeypatch.setattr(
+        timeline_module,
+        "materialize_compiled_pit_ex",
+        downstream_must_not_run,
+    )
+    monkeypatch.setattr(
+        timeline_module,
+        "TimelineMapWorkspace",
+        downstream_must_not_run,
+    )
+    with pytest.raises(
+        ValueError,
+        match="FI_PARENT_RECEIVING_CUSTODY_REQUIRES_FULL_PRODUCTS",
+    ):
+        build_replay_products(
+            ctx=inputs.context,
+            statute_id=inputs.context.id,
+            replay_fold_state=inputs.replay_state,
+            lo_ops_out=[],
+            build_full_products=False,
+            parent_composition_receiving_input=inputs.receiving_input,
+        )
+
+
+@pytest.mark.parametrize("preview_kind", ("raw", "cache"))
+def test_parent_receiving_custody_keeps_preview_cache_bypass_guard(
+    parent_products_boundary_inputs: _ParentProductsBoundaryInputs,
+    preview_kind: str,
+) -> None:
+    inputs = parent_products_boundary_inputs
+    with pytest.raises(
+        ValueError,
+        match="parent receiving custody cannot be bypassed by a fold-backfill preview",
+    ):
+        if preview_kind == "raw":
+            build_replay_products(
+                ctx=inputs.context,
+                statute_id=inputs.context.id,
+                replay_fold_state=inputs.replay_state,
+                lo_ops_out=[],
+                parent_composition_receiving_input=inputs.receiving_input,
+                fold_backfill_preview_raw_timelines={},
+            )
+        else:
+            build_replay_products(
+                ctx=inputs.context,
+                statute_id=inputs.context.id,
+                replay_fold_state=inputs.replay_state,
+                lo_ops_out=[],
+                parent_composition_receiving_input=inputs.receiving_input,
+                fold_backfill_preview_cache={},
+            )
+
+
+@pytest.mark.parametrize("preview_kind", ("raw", "cache"))
+def test_no_parent_reduced_products_keep_preview_cache_inputs_inert(
+    parent_products_boundary_inputs: _ParentProductsBoundaryInputs,
+    preview_kind: str,
+) -> None:
+    inputs = parent_products_boundary_inputs
+    if preview_kind == "raw":
+        products = build_replay_products(
+            ctx=inputs.context,
+            statute_id=inputs.context.id,
+            replay_fold_state=inputs.replay_state,
+            lo_ops_out=[],
+            build_full_products=False,
+            fold_backfill_preview_raw_timelines={},
+        )
+    else:
+        products = build_replay_products(
+            ctx=inputs.context,
+            statute_id=inputs.context.id,
+            replay_fold_state=inputs.replay_state,
+            lo_ops_out=[],
+            build_full_products=False,
+            fold_backfill_preview_cache={},
+        )
+    assert products.timelines is None
+    assert products.materialization_spec is None
 
 
 def _canonical_full_timeline_history_bytes(timelines: Timelines) -> bytes:

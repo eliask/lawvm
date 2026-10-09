@@ -22,7 +22,10 @@ from enum import Enum
 from typing import ClassVar, cast, final
 
 from lawvm.substrate.canonical_json import JsonValue
-from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.observed_write_audit import (
+    ObservedCompleteSectionReplaceAuditRefinement,
+    ObservedWriteAudit,
+)
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -2663,6 +2666,13 @@ class AppliedGroupMemberEvidence:
     exact_target_state: AppliedPathState | None = None
     migration_events: tuple[MigrationEvent, ...] = ()
     apply_sequence: int = 0
+    # ``rop`` is normalized for the existing group/history consumers.  The
+    # original typed subject is retained beside it so composition receiving
+    # can check that owner-provided projection instead of treating a projected
+    # ResolvedOp as source identity.
+    source_rop: ResolvedOp | None = None
+    process_before_revision: int | None = None
+    process_after_revision: int | None = None
     full_tree_before: IRNode | None = None
     full_tree_after: IRNode | None = None
     expired_temporary_section_insert_proof: (
@@ -2680,6 +2690,9 @@ class AppliedGroupMemberEvidence:
     ) = None
     expired_temporary_section_temporal_selection_account: (
         TemporalEventSelectionAccount | None
+    ) = None
+    complete_section_replace_audit_refinement: (
+        ObservedCompleteSectionReplaceAuditRefinement | None
     ) = None
 
     def __post_init__(self) -> None:
@@ -2721,6 +2734,31 @@ class AppliedGroupMemberEvidence:
         if self.apply_sequence < 0:
             raise ValueError(
                 "AppliedGroupMemberEvidence.apply_sequence must be non-negative"
+            )
+        if self.source_rop is not None and type(self.source_rop) is not ResolvedOp:
+            raise TypeError("source_rop must be exact ResolvedOp when retained")
+        if (self.process_before_revision is None) != (
+            self.process_after_revision is None
+        ):
+            raise ValueError(
+                "process revision evidence must retain both endpoints or neither"
+            )
+        if self.process_before_revision is not None:
+            if type(self.process_before_revision) is not int or type(
+                self.process_after_revision
+            ) is not int:
+                raise TypeError("process revision endpoints must be exact integers")
+            if self.process_before_revision < 0 or self.process_after_revision < (
+                self.process_before_revision
+            ):
+                raise ValueError("process revision endpoints must be monotone")
+        if (
+            self.complete_section_replace_audit_refinement is not None
+            and type(self.complete_section_replace_audit_refinement)
+            is not ObservedCompleteSectionReplaceAuditRefinement
+        ):
+            raise TypeError(
+                "complete-section audit refinement must use its exact carrier"
             )
 
 
@@ -2775,6 +2813,8 @@ class ApplyGroupState:
         path_states: tuple[AppliedPathState, ...] = (),
         exact_target_state: AppliedPathState | None = None,
         migration_events: tuple[MigrationEvent, ...] = (),
+        process_before_revision: int | None = None,
+        process_after_revision: int | None = None,
         full_tree_before: IRNode | None = None,
         full_tree_after: IRNode | None = None,
         expired_temporary_section_insert_proof: (
@@ -2793,13 +2833,17 @@ class ApplyGroupState:
         expired_temporary_section_temporal_selection_account: (
             TemporalEventSelectionAccount | None
         ) = None,
+        complete_section_replace_audit_refinement: (
+            ObservedCompleteSectionReplaceAuditRefinement | None
+        ) = None,
     ) -> None:
         """Append a processed op to the current group and record its audit."""
         # Native XML parser-order labels are source evidence, not legal-state
         # identity.  The source-normalization owner projects them out before a
         # group enters timeline emission, while apply occurrences retain their
         # original resolved-op witness separately.
-        rop = project_source_semantic_resolved_op(rop)
+        source_rop = rop
+        rop = project_source_semantic_resolved_op(source_rop)
         self.group_rops.append(rop)
         self.member_evidence.append(
             AppliedGroupMemberEvidence(
@@ -2813,6 +2857,9 @@ class ApplyGroupState:
                 migration_events=migration_events,
                 full_tree_before=full_tree_before,
                 full_tree_after=full_tree_after,
+                source_rop=source_rop,
+                process_before_revision=process_before_revision,
+                process_after_revision=process_after_revision,
                 expired_temporary_section_insert_proof=(
                     expired_temporary_section_insert_proof
                 ),
@@ -2830,6 +2877,9 @@ class ApplyGroupState:
                 ),
                 expired_temporary_section_temporal_selection_account=(
                     expired_temporary_section_temporal_selection_account
+                ),
+                complete_section_replace_audit_refinement=(
+                    complete_section_replace_audit_refinement
                 ),
                 apply_sequence=self.next_apply_sequence,
             )

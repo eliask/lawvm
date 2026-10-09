@@ -436,6 +436,16 @@ def _apply_ops_to_tree_typed(
     same_effective_target_partitions_out = (
         sinks.same_effective_target_partitions_out
     )
+    group_member_evidence_out = sinks.group_member_evidence_out
+    if group_member_evidence_out is not None and type(
+        group_member_evidence_out
+    ) is not list:
+        raise TypeError("group_member_evidence_out must be exactly list")
+    member_emission_captures_out = sinks.member_emission_captures_out
+    if member_emission_captures_out is not None and type(
+        member_emission_captures_out
+    ) is not list:
+        raise TypeError("member_emission_captures_out must be exactly list")
     # write_receipts_out / write_audits_out are non-Optional on ApplyOpsSinks,
     # but legacy callers may still pass an explicit None; coerce to a concrete
     # accumulator so the apply path ALWAYS collects a conservation receipt per
@@ -996,6 +1006,9 @@ def _apply_ops_to_tree_typed(
                     same_effective_target_partitions_out=(
                         same_effective_target_partitions_out
                     ),
+                    member_emission_captures_out=(
+                        member_emission_captures_out
+                    ),
                 ),
             )
             _record_same_effective_target_partition(
@@ -1024,6 +1037,7 @@ def _apply_ops_to_tree_typed(
         # carry a full before/after witness through the group account even
         # though no write receipt exists.
         _state_before_ir = state.ir
+        _process_before_revision = state.revision
         if draft_prewrite_commit is None:
             _apply_result = apply_resolved_op_with_audit(
                 ApplyResolvedOpRequest(
@@ -1218,6 +1232,7 @@ def _apply_ops_to_tree_typed(
                 migration_ledger.events[_migration_cursor:]
             )
         state = _apply_result.state
+        _process_after_revision = state.revision
         _disposition = _apply_result.disposition
         if draft_prewrite_commit is not None:
             draft_terminal_disposition = str(_disposition)
@@ -1326,6 +1341,8 @@ def _apply_ops_to_tree_typed(
                 else None
             ),
             migration_events=bound_migration_events,
+            process_before_revision=_process_before_revision,
+            process_after_revision=_process_after_revision,
             full_tree_before=(
                 _landed_evidence.full_tree_before
                 if _landed_evidence is not None
@@ -1395,7 +1412,19 @@ def _apply_ops_to_tree_typed(
                 if _landed_evidence is not None
                 else None
             ),
+            complete_section_replace_audit_refinement=(
+                _landed_evidence.complete_section_replace_audit_refinement
+                if _landed_evidence is not None
+                else None
+            ),
         )
+        if group_member_evidence_out is not None:
+            if not grp.member_evidence:
+                raise RuntimeError(
+                    "FI_COMPOSITION_APPLY_MEMBER_EVIDENCE_MISSING: "
+                    "apply group did not retain the current operation"
+                )
+            group_member_evidence_out.append(grp.member_evidence[-1])
         if draft_prewrite_commit is not None:
             draft_lo_end = len(lo_ops_out) if lo_ops_out is not None else 0
             draft_pathology_end = (
@@ -1442,6 +1471,7 @@ def _apply_ops_to_tree_typed(
             same_effective_target_partitions_out=(
                 same_effective_target_partitions_out
             ),
+            member_emission_captures_out=member_emission_captures_out,
         ),
     )
     _record_same_effective_target_partition(
@@ -1506,6 +1536,7 @@ def _apply_ops_to_tree_typed(
                 observed_touch_results_out=observed_touch_results_out,
                 write_audits_out=write_audits_out,
                 write_receipts_out=write_receipts_out,
+                group_member_evidence_out=sinks.group_member_evidence_out,
             ),
         )
         state = supplemental_result.state

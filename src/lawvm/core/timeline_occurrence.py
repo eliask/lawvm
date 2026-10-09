@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace as dc_replace
 from enum import Enum, StrEnum
 import json
 from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, Literal, NamedTuple, Never, TypeVar, final
+from typing import TYPE_CHECKING, Literal, NamedTuple, Never, TypeVar, cast, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
@@ -2433,6 +2433,18 @@ TIMELINE_OUTPUT_ACCOUNT_ROOT_SCHEMA = (
 )
 TIMELINE_OUTPUT_ACCOUNT_ROOT_PROFILE = (
     "timeline.output_account.complete_declared_output_account.v7"
+)
+TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_SCHEMA = (
+    "timeline.output_account_root.internal.v8"
+)
+TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account.checked_history_zero_only.v8"
+)
+TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA = (
+    "timeline.output_account_root.internal.v9"
+)
+TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account.checked_history_composition.v9"
 )
 _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA = (
     "timeline.frozen_serving_value_map.internal.v1"
@@ -6698,6 +6710,36 @@ def _timeline_output_account_root(
     )
 
 
+def _timeline_output_account_zero_only_history_root(
+    preimage: bytes,
+    _resolve_root: Callable[..., str] = _timeline_root_from_canonical_preimage,
+    _schema: str = TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_SCHEMA,
+    _profile: str = TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_PROFILE,
+) -> str:
+    """Recompute the additive checked-history, zero-only account root."""
+
+    return _resolve_root(
+        preimage=preimage,
+        schema=_schema,
+        profile=_profile,
+    )
+
+
+def _timeline_output_account_composition_root(
+    preimage: bytes,
+    _resolve_root: Callable[..., str] = _timeline_root_from_canonical_preimage,
+    _schema: str = TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA,
+    _profile: str = TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE,
+) -> str:
+    """Recompute the checked-history composition output-account root."""
+
+    return _resolve_root(
+        preimage=preimage,
+        schema=_schema,
+        profile=_profile,
+    )
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineOutputRootInventoryEntry:
@@ -6732,6 +6774,12 @@ def _require_timeline_output_root_inventory(
         _timeline_occurrence_mapping_root
     ),
     _account_root: Callable[[bytes], str] = _timeline_output_account_root,
+    _zero_only_history_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_zero_only_history_root
+    ),
+    _composition_history_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_composition_root
+    ),
     _decode: Callable[[bytes], JsonValue] = (
         _decode_timeline_canonical_preimage
     ),
@@ -6748,6 +6796,18 @@ def _require_timeline_output_root_inventory(
     _occurrence_profile: str = TIMELINE_OCCURRENCE_MAPPING_ROOT_PROFILE,
     _account_schema: str = TIMELINE_OUTPUT_ACCOUNT_ROOT_SCHEMA,
     _account_profile: str = TIMELINE_OUTPUT_ACCOUNT_ROOT_PROFILE,
+    _zero_only_history_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_SCHEMA
+    ),
+    _zero_only_history_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_PROFILE
+    ),
+    _composition_history_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA
+    ),
+    _composition_history_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE
+    ),
 ) -> None:
     """Require exact domains and roots for a three-entry internal inventory."""
 
@@ -6768,13 +6828,6 @@ def _require_timeline_output_root_inventory(
             _occurrence_profile,
             _occurrence_root,
         ),
-        (
-            inventory.output_account,
-            _account_domain,
-            _account_schema,
-            _account_profile,
-            _account_root,
-        ),
     )
     for entry, domain, schema, profile, root_resolver in entries:
         if type(entry) is not _entry_type:
@@ -6787,7 +6840,35 @@ def _require_timeline_output_root_inventory(
             raise ValueError("root inventory schema/profile identity is incorrect")
         if root_resolver(entry.canonical_preimage) != entry.baseline_root:
             raise ValueError("root inventory baseline does not recompute")
-    account_preimage = _decode(inventory.output_account.canonical_preimage)
+    account_entry = inventory.output_account
+    if type(account_entry) is not _entry_type:
+        raise TypeError("root inventory entries must use the exact entry type")
+    if (
+        account_entry.domain is not _account_domain
+        or account_entry.schema not in {
+            _account_schema,
+            _zero_only_history_account_schema,
+            _composition_history_account_schema,
+        }
+    ):
+        raise ValueError("root inventory schema/profile identity is incorrect")
+    if account_entry.schema == _account_schema:
+        if account_entry.profile != _account_profile:
+            raise ValueError("root inventory schema/profile identity is incorrect")
+        account_root_resolver = _account_root
+    elif account_entry.schema == _zero_only_history_account_schema:
+        if account_entry.profile != _zero_only_history_account_profile:
+            raise ValueError("root inventory schema/profile identity is incorrect")
+        account_root_resolver = _zero_only_history_account_root
+    elif account_entry.schema == _composition_history_account_schema:
+        if account_entry.profile != _composition_history_account_profile:
+            raise ValueError("root inventory schema/profile identity is incorrect")
+        account_root_resolver = _composition_history_account_root
+    else:
+        raise ValueError("root inventory schema/profile identity is incorrect")
+    if account_root_resolver(account_entry.canonical_preimage) != account_entry.baseline_root:
+        raise ValueError("root inventory baseline does not recompute")
+    account_preimage = _decode(account_entry.canonical_preimage)
     if type(account_preimage) is not dict:
         raise TypeError("output account preimage must decode to an exact object")
     for name, expected in (
@@ -6835,6 +6916,8 @@ class TimelineFrozenOutputAccount:
     residual_commitments: bytes
     coverage: bytes
     canonical_preimage: bytes
+    checked_history_input_expectation: bytes | None = None
+    checked_history_composition_expectation: bytes | None = None
 
     def __post_init__(
         self,
@@ -6858,6 +6941,22 @@ class TimelineFrozenOutputAccount:
             if type(value) is not bytes:
                 raise TypeError(f"TimelineFrozenOutputAccount.{name} must be bytes")
             _decode(value)
+        expectation = self.checked_history_input_expectation
+        if expectation is not None:
+            if type(expectation) is not bytes:
+                raise TypeError(
+                    "TimelineFrozenOutputAccount.checked_history_input_expectation "
+                    "must be exact bytes or None"
+                )
+            _decode(expectation)
+        composition_expectation = self.checked_history_composition_expectation
+        if composition_expectation is not None:
+            if type(composition_expectation) is not bytes:
+                raise TypeError(
+                    "TimelineFrozenOutputAccount.checked_history_composition_expectation "
+                    "must be exact bytes or None"
+                )
+            _decode(composition_expectation)
 
 
 def _require_timeline_frozen_output_product(
@@ -6873,6 +6972,12 @@ def _require_timeline_frozen_output_product(
     _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
     _serving_schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
     _intrinsic_version_schema: str = _INTRINSIC_FINAL_VERSION_SCHEMA,
+    _zero_only_history_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_SCHEMA
+    ),
+    _zero_only_history_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_PROFILE
+    ),
 ) -> None:
     """Validate one detached product and join serving values to both roots."""
 
@@ -7031,6 +7136,33 @@ def _require_timeline_frozen_output_product(
     account_preimage = _decode(product.output_account.canonical_preimage)
     if type(account_preimage) is not dict:
         raise TypeError("output account preimage must decode to an exact object")
+    history_expectation = product.output_account.checked_history_input_expectation
+    zero_only_history_profile = (
+        product.root_inventory.output_account.schema
+        == _zero_only_history_account_schema
+        and product.root_inventory.output_account.profile
+        == _zero_only_history_account_profile
+    )
+    if zero_only_history_profile:
+        if type(history_expectation) is not bytes:
+            raise ValueError(
+                "zero-only checked-history output requires its product-carried history projection"
+            )
+        if "checked_history_input_expectation_root" not in account_preimage:
+            raise ValueError(
+                "zero-only checked-history output is missing its expected-input root"
+            )
+        expected_projection = _decode(history_expectation)
+        if account_preimage["checked_history_input_expectation_root"] != _identity_hash(
+            expected_projection
+        ):
+            raise ValueError(
+                "zero-only checked-history projection root does not reconstruct"
+            )
+    elif history_expectation is not None or "checked_history_input_expectation_root" in account_preimage:
+        raise ValueError(
+            "product-carried zero-only history projection requires its additive profile"
+        )
     account_sections = (
         ("declared_population", product.output_account.declared_population),
         ("production_joins", product.output_account.production_joins),
@@ -7088,12 +7220,75 @@ class TimelineFrozenOutputProduct:
         _require_product(self)
 
 
+def _timeline_serving_value_map_primitive(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    _validate_map: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], None
+    ] = _require_timeline_map_key_address_join,
+    _address_key: Callable[[LegalAddress], bytes] = (
+        _canonical_address_projection_key
+    ),
+    _project_address: Callable[[LegalAddress], JsonValue] = (
+        _closed_address_projection_value
+    ),
+    _project_version: Callable[[ProvisionVersion], JsonValue] = (
+        _intrinsic_final_version_projection
+    ),
+    _schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
+) -> JsonValue:
+    """Project the sole serving-value primitive paired with output roots."""
+
+    _validate_map(timelines)
+    return {
+        "schema": _schema,
+        "timelines": [
+            {
+                "address": _project_address(address),
+                "versions": [
+                    _project_version(version)
+                    for version in timelines[address].versions
+                ],
+            }
+            for address in sorted(timelines, key=_address_key)
+        ],
+    }
+
+
+def _require_timeline_finish_bundle_frozen_consistency(
+    bundle: "TimelineMapWorkspaceFinishBundle",
+    _validate_timeline_map: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], None
+    ] = _require_timeline_map_key_address_join,
+    _project_serving: Callable[
+        [Mapping[LegalAddress, ProvisionTimeline]], JsonValue
+    ] = _timeline_serving_value_map_primitive,
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+    _require_product: Callable[[TimelineFrozenOutputProduct], None] = (
+        _require_timeline_frozen_output_product
+    ),
+) -> None:
+    """Re-run one finish bundle's serving/frozen equality."""
+
+    _validate_timeline_map(bundle.timelines)
+    if type(bundle.frozen_product) is not TimelineFrozenOutputProduct:
+        raise TypeError("frozen_product must be TimelineFrozenOutputProduct")
+    _require_product(bundle.frozen_product)
+    if _canonical_bytes(_project_serving(bundle.timelines)) != (
+        bundle.frozen_product.serving_value_map_projection
+    ):
+        raise ValueError(
+            "finish-bundle serving map must equal the frozen serving primitive"
+        )
+
+
 # This module is definition-complete for every symbol imported by
 # timeline_results at this point.  The staged module-level import lets both
 # modules capture the exact complete-history carrier without a per-call import.
 from lawvm.core.timeline_results import (  # noqa: E402
     TimelineCompilationInputAccount,
     TimelineCompleteHistoryInputAccount,
+    TIMELINE_CHECKED_HISTORY_ZERO_OUTPUT_RECEIPTS_SCHEMA,
+    TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA,
 )
 
 
@@ -8757,40 +8952,6 @@ def _timeline_standalone_application_primitive(
     }
 
 
-def _timeline_serving_value_map_primitive(
-    timelines: Mapping[LegalAddress, ProvisionTimeline],
-    _validate_map: Callable[
-        [Mapping[LegalAddress, ProvisionTimeline]], None
-    ] = _require_timeline_map_key_address_join,
-    _address_key: Callable[[LegalAddress], bytes] = (
-        _canonical_address_projection_key
-    ),
-    _project_address: Callable[[LegalAddress], JsonValue] = (
-        _closed_address_projection_value
-    ),
-    _project_version: Callable[[ProvisionVersion], JsonValue] = (
-        _intrinsic_final_version_projection
-    ),
-    _schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
-) -> JsonValue:
-    """Project the sole serving-value primitive paired with output roots."""
-
-    _validate_map(timelines)
-    return {
-        "schema": _schema,
-        "timelines": [
-            {
-                "address": _project_address(address),
-                "versions": [
-                    _project_version(version)
-                    for version in timelines[address].versions
-                ],
-            }
-            for address in sorted(timelines, key=_address_key)
-        ],
-    }
-
-
 def _detach_timeline_serving_map(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     _validate_map: Callable[[Mapping[LegalAddress, ProvisionTimeline]], None] = _require_timeline_map_key_address_join,
@@ -8829,6 +8990,8 @@ def _freeze_timeline_output_product(
         "TimelineCommittedContributionZeroOutputReceipt", ...
     ] = (),
     contribution_history_input_projection: dict[str, JsonValue] | None = None,
+    contribution_history_composition_projection: dict[str, JsonValue] | None = None,
+    contribution_history_composition_expectation: bytes | None = None,
     _validate_map: Callable[
         [Mapping[LegalAddress, ProvisionTimeline]], None
     ] = _require_timeline_map_key_address_join,
@@ -8873,11 +9036,18 @@ def _freeze_timeline_output_product(
         _timeline_diagnostic_primitive
     ),
     _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
     _value_root: Callable[[bytes], str] = _timeline_value_map_root,
     _occurrence_root: Callable[[bytes], str] = (
         _timeline_occurrence_mapping_root
     ),
     _account_root: Callable[[bytes], str] = _timeline_output_account_root,
+    _zero_only_history_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_zero_only_history_root
+    ),
+    _composition_history_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_composition_root
+    ),
     _serving_schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
     _produced_schema: str = _TIMELINE_FROZEN_PRODUCED_OUTPUT_SCHEMA,
     _transformation_schema: str = _TIMELINE_FROZEN_TRANSFORMATION_SCHEMA,
@@ -8896,6 +9066,24 @@ def _freeze_timeline_output_product(
     _occurrence_profile: str = TIMELINE_OCCURRENCE_MAPPING_ROOT_PROFILE,
     _account_schema: str = TIMELINE_OUTPUT_ACCOUNT_ROOT_SCHEMA,
     _account_profile: str = TIMELINE_OUTPUT_ACCOUNT_ROOT_PROFILE,
+    _zero_only_history_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_SCHEMA
+    ),
+    _zero_only_history_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_ONLY_HISTORY_ROOT_PROFILE
+    ),
+    _checked_history_input_zero_only_schema: str = (
+        TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA
+    ),
+    _checked_history_zero_output_receipts_schema: str = (
+        TIMELINE_CHECKED_HISTORY_ZERO_OUTPUT_RECEIPTS_SCHEMA
+    ),
+    _composition_history_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA
+    ),
+    _composition_history_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE
+    ),
 ) -> TimelineFrozenOutputProduct:
     """Detach the finished map and complete account into canonical bytes."""
 
@@ -8910,6 +9098,42 @@ def _freeze_timeline_output_product(
     if type(transformation_receipts) is not tuple:
         raise TypeError("transformation_receipts must be an exact tuple")
     _validate_map(timelines)
+
+    composition_history_profile = (
+        contribution_history_composition_projection is not None
+    )
+    zero_only_history_profile = (
+        not declared_population.committed_contribution
+        and contribution_history_input_projection is not None
+    )
+    if composition_history_profile and (
+        contribution_history_input_projection is not None
+        or contribution_history_composition_expectation is None
+    ):
+        raise ValueError(
+            "composition history output requires only its retained prewrite projection"
+        )
+    account_schema = (
+        _composition_history_account_schema
+        if composition_history_profile
+        else _zero_only_history_account_schema
+        if zero_only_history_profile
+        else _account_schema
+    )
+    account_profile = (
+        _composition_history_account_profile
+        if composition_history_profile
+        else _zero_only_history_account_profile
+        if zero_only_history_profile
+        else _account_profile
+    )
+    account_root = (
+        _composition_history_account_root
+        if composition_history_profile
+        else _zero_only_history_account_root
+        if zero_only_history_profile
+        else _account_root
+    )
 
     ordered_addresses = tuple(sorted(timelines, key=_address_key))
     if set(ordered_addresses) != set(slots):
@@ -9244,8 +9468,8 @@ def _freeze_timeline_output_product(
         "residual_finding_count": len(residual_rows),
     }
     account_preimage = {
-        "schema": _account_schema,
-        "profile": _account_profile,
+        "schema": account_schema,
+        "profile": account_profile,
         "value_map_root": value_map_root,
         "occurrence_mapping_root": occurrence_mapping_root,
         "declared_population": declared_primitive,
@@ -9259,25 +9483,38 @@ def _freeze_timeline_output_product(
         "residual_commitments": residuals_primitive,
         "coverage": coverage_primitive,
     }
+    history_expectation_bytes: bytes | None = None
+    history_composition_expectation_bytes: bytes | None = None
+    if composition_history_profile:
+        if type(contribution_history_composition_projection) is not dict:
+            raise TypeError("history composition projection must be an exact dict")
+        if type(contribution_zero_output_receipts) is not tuple or contribution_zero_output_receipts:
+            raise ValueError(
+                "composition history receipts must remain nested by checked wave"
+            )
+        history_composition_expectation_bytes = _canonical_bytes(
+            contribution_history_composition_projection
+        )
+        if history_composition_expectation_bytes != contribution_history_composition_expectation:
+            raise ValueError(
+                "finished composition projection differs from the retained prewrite expectation"
+            )
+        account_preimage["checked_transition_history_composition"] = (
+            contribution_history_composition_projection
+        )
+        account_preimage["checked_history_composition_expectation_root"] = (
+            _identity_hash(contribution_history_composition_projection)
+        )
     if declared_population.committed_contribution:
-        from lawvm.core.timeline_results import (
-            TimelineCommittedContributionZeroOutputReceipt,
-            contribution_index_items,
-        )
+        from lawvm.core.timeline_results import contribution_index_items
 
-        # Project private W1-3/W1-4 account sections here rather than calling
-        # the results.py *projection helpers: those helpers sit past the
-        # occurrence-import waist, so they cannot be Step-3 closed captures,
-        # and excluded helpers may not be invoked from this closed freezer.
-        index_schema = "timeline.contribution_version_index.internal.v1"
-        index_item_schema = (
-            "timeline.committed_contribution_version_index_item.internal.v1"
-        )
         account_preimage["contribution_version_index"] = {
-            "schema": index_schema,
+            "schema": "timeline.contribution_version_index.internal.v1",
             "index_items": [
                 {
-                    "schema": index_item_schema,
+                    "schema": (
+                        "timeline.committed_contribution_version_index_item.internal.v1"
+                    ),
                     "origin_root": item.origin_root,
                     "producer_root": item.producer_root,
                     "output_key_root": item.output_key_root,
@@ -9293,6 +9530,15 @@ def _freeze_timeline_output_product(
                 for item in contribution_index_items(produced_population.rows)
             ],
         }
+    if contribution_history_input_projection is not None:
+        from lawvm.core.timeline_results import (
+            TimelineCommittedContributionZeroOutputReceipt,
+        )
+
+        # Project private W1-3/W1-4 account sections here rather than calling
+        # the results.py *projection helpers: those helpers sit past the
+        # occurrence-import waist, so they cannot be Step-3 closed captures,
+        # and excluded helpers may not be invoked from this closed freezer.
         if type(contribution_zero_output_receipts) is not tuple:
             raise TypeError(
                 "contribution_zero_output_receipts must be an exact tuple"
@@ -9313,7 +9559,11 @@ def _freeze_timeline_output_product(
             raise TypeError(
                 "contribution history-input projection must be an exact dict"
             )
-        history_schema = "timeline.checked_transition_history_input.frozen.v4"
+        history_schema = (
+            _checked_history_input_zero_only_schema
+            if zero_only_history_profile
+            else "timeline.checked_transition_history_input.frozen.v4"
+        )
         history_fields = frozenset(
             {
                 "schema",
@@ -9394,6 +9644,10 @@ def _freeze_timeline_output_product(
             raise TypeError(
                 "contribution history-input source-account roots must be an exact dict"
             )
+        if zero_only_history_profile and (history_committed or history_occurrence_roots):
+            raise ValueError(
+                "zero-only checked-history profile refuses committed terminals"
+            )
         account_preimage["checked_transition_history_input"] = {
             "schema": history_schema,
             "history_input_account_root": contribution_history_input_projection[
@@ -9418,13 +9672,31 @@ def _freeze_timeline_output_product(
             "exclusion_terminals": list(history_exclusion),
             "zero_output_terminals": list(history_zero_output),
         }
+        if zero_only_history_profile:
+            history_expectation_bytes = _canonical_bytes(
+                contribution_history_input_projection
+            )
+            if (
+                _canonical_bytes(
+                    account_preimage["checked_transition_history_input"]
+                )
+                != history_expectation_bytes
+            ):
+                raise ValueError(
+                    "zero-only checked-history projection differs from its product-carried projection"
+                )
+            account_preimage["checked_history_input_expectation_root"] = (
+                _identity_hash(contribution_history_input_projection)
+            )
         zero_output_schema = (
-            "timeline.contribution_zero_output_receipts.internal.v1"
+            _checked_history_zero_output_receipts_schema
+            if zero_only_history_profile
+            else "timeline.contribution_zero_output_receipts.internal.v1"
         )
         receipt_schema = (
             "timeline.committed_contribution_zero_output_receipt.internal.v1"
         )
-        account_preimage["contribution_zero_output_receipts"] = {
+        zero_output_relation = {
             "schema": zero_output_schema,
             "terminals": [
                 {
@@ -9449,8 +9721,14 @@ def _freeze_timeline_output_product(
                 receipt.influence_count for receipt in ordered_receipts
             ),
         }
+        zero_output_key = (
+            "checked_history_zero_output_receipts"
+            if zero_only_history_profile
+            else "contribution_zero_output_receipts"
+        )
+        account_preimage[zero_output_key] = zero_output_relation
     account_preimage_bytes = _canonical_bytes(account_preimage)
-    output_account_root = _account_root(account_preimage_bytes)
+    output_account_root = account_root(account_preimage_bytes)
     inventory = TimelineOutputRootInventory(
         value_map=TimelineOutputRootInventoryEntry(
             domain=TimelineOutputRootDomain.VALUE_MAP,
@@ -9468,8 +9746,8 @@ def _freeze_timeline_output_product(
         ),
         output_account=TimelineOutputRootInventoryEntry(
             domain=TimelineOutputRootDomain.OUTPUT_ACCOUNT,
-            schema=_account_schema,
-            profile=_account_profile,
+            schema=account_schema,
+            profile=account_profile,
             canonical_preimage=account_preimage_bytes,
             baseline_root=output_account_root,
         ),
@@ -9486,6 +9764,10 @@ def _freeze_timeline_output_product(
         residual_commitments=_canonical_bytes(residuals_primitive),
         coverage=_canonical_bytes(coverage_primitive),
         canonical_preimage=account_preimage_bytes,
+        checked_history_input_expectation=history_expectation_bytes,
+        checked_history_composition_expectation=(
+            history_composition_expectation_bytes
+        ),
     )
     return TimelineFrozenOutputProduct(
         serving_value_map_projection=serving_value_map_bytes,
@@ -9493,33 +9775,6 @@ def _freeze_timeline_output_product(
         output_account=frozen_account,
         root_inventory=inventory,
     )
-
-
-def _require_timeline_finish_bundle_frozen_consistency(
-    bundle: TimelineMapWorkspaceFinishBundle,
-    _validate_timeline_map: Callable[
-        [Mapping[LegalAddress, ProvisionTimeline]], None
-    ] = _require_timeline_map_key_address_join,
-    _project_serving: Callable[
-        [Mapping[LegalAddress, ProvisionTimeline]], JsonValue
-    ] = _timeline_serving_value_map_primitive,
-    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
-    _require_product: Callable[[TimelineFrozenOutputProduct], None] = (
-        _require_timeline_frozen_output_product
-    ),
-) -> None:
-    """Re-run one finish bundle's serving/frozen equality."""
-
-    _validate_timeline_map(bundle.timelines)
-    if type(bundle.frozen_product) is not TimelineFrozenOutputProduct:
-        raise TypeError("frozen_product must be TimelineFrozenOutputProduct")
-    _require_product(bundle.frozen_product)
-    if _canonical_bytes(_project_serving(bundle.timelines)) != (
-        bundle.frozen_product.serving_value_map_projection
-    ):
-        raise ValueError(
-            "finish-bundle serving map must equal the frozen serving primitive"
-        )
 
 
 @final
@@ -10193,7 +10448,9 @@ class _TimelineMapWorkspaceState:
         "next_handle",
         "handle_by_version_id",
         "declared_producers",
-        "contribution_history_input_account",
+        "contribution_history_input_accounts",
+        "history_composition_projection",
+        "history_composition_expectation",
         "standalone_event_input_binding",
         "join_index_by_producer_root",
         "standalone_event_applications",
@@ -10213,9 +10470,11 @@ class _TimelineMapWorkspaceState:
         next_handle: int,
         handle_by_version_id: dict[int, tuple[int, ...]],
         declared_producers: TimelineDeclaredProducerPopulation | None,
-        contribution_history_input_account: (  # pep649-forward-ref: TYPE_CHECKING import cycle with timeline_results
-            "TimelineCheckedTransitionHistoryInputAccount | None"
+        contribution_history_input_accounts: (  # pep649-forward-ref: TYPE_CHECKING import cycle with timeline_results
+            "tuple[TimelineCheckedTransitionHistoryInputAccount, ...] | None"
         ),
+        history_composition_projection: dict[str, JsonValue] | None,
+        history_composition_expectation: bytes | None,
         standalone_event_input_binding: tuple[
             StandaloneEventPlanningInputPopulation,
             StandaloneEventPlanner,
@@ -10235,9 +10494,11 @@ class _TimelineMapWorkspaceState:
         self.next_handle = next_handle
         self.handle_by_version_id = handle_by_version_id
         self.declared_producers = declared_producers
-        self.contribution_history_input_account = (
-            contribution_history_input_account
+        self.contribution_history_input_accounts = (
+            contribution_history_input_accounts
         )
+        self.history_composition_projection = history_composition_projection
+        self.history_composition_expectation = history_composition_expectation
         self.standalone_event_input_binding = standalone_event_input_binding
         self.join_index_by_producer_root = join_index_by_producer_root
         self.standalone_event_applications = standalone_event_applications
@@ -10260,9 +10521,11 @@ class _TimelineMapWorkspaceState:
             next_handle=self.next_handle,
             handle_by_version_id=dict(self.handle_by_version_id),
             declared_producers=self.declared_producers,
-            contribution_history_input_account=(
-                self.contribution_history_input_account
+            contribution_history_input_accounts=(
+                self.contribution_history_input_accounts
             ),
+            history_composition_projection=self.history_composition_projection,
+            history_composition_expectation=self.history_composition_expectation,
             standalone_event_input_binding=self.standalone_event_input_binding,
             join_index_by_producer_root=dict(
                 self.join_index_by_producer_root
@@ -10330,7 +10593,9 @@ class TimelineMapWorkspace:
             next_handle=0,
             handle_by_version_id={},
             declared_producers=None,
-            contribution_history_input_account=None,
+            contribution_history_input_accounts=None,
+            history_composition_projection=None,
+            history_composition_expectation=None,
             standalone_event_input_binding=None,
             join_index_by_producer_root={},
             standalone_event_applications=[],
@@ -10458,12 +10723,26 @@ class TimelineMapWorkspace:
         self,
         account: "TimelineCheckedTransitionHistoryInputAccount",  # pep649-forward-ref: TYPE_CHECKING import cycle with timeline_results
     ) -> None:
-        """Join W1-4 zero-output rows to one already-accepted CORE-1 account.
+        """Join W1-4 rows to one already-accepted CORE-1 history account.
 
-        One-shot.  Requires a declared contribution partition whose occurrence
-        roots join the account.  Finish derives receipts from that account's
-        non-positive terminals; a caller-supplied terminal tuple is not a
-        substitute for the Core-neutral denominator.
+        Positive contribution producers join the account's occurrence roots.
+        An empty producer partition admits only an account with no committed
+        terminal, preserving the explicit zero-only history input without a
+        synthetic producer. Finish derives every receipt from the checked
+        account; a caller-supplied terminal tuple is not a substitute for it.
+        """
+
+        self.declare_contribution_zero_output_terminal_accounts((account,))
+
+    def declare_contribution_zero_output_terminal_accounts(
+        self,
+        accounts: tuple["TimelineCheckedTransitionHistoryInputAccount", ...],
+    ) -> None:
+        """Join intact wave accounts to one predeclared contribution union.
+
+        Each checked account remains separately retained. The producer
+        denominator is the ordered union of their intrinsic occurrence roots;
+        no combined history-input account is constructed.
         """
 
         from lawvm.core.timeline_results import (
@@ -10479,37 +10758,73 @@ class TimelineMapWorkspace:
             raise ValueError(
                 "contribution zero-output terminals require a declared producer population"
             )
-        if not declared.committed_contribution:
-            raise ValueError(
-                "contribution zero-output terminals require a committed_contribution partition"
-            )
-        if state.contribution_history_input_account is not None:
+        if state.contribution_history_input_accounts is not None:
             raise ValueError("contribution zero-output terminals are already declared")
-        if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+        if type(accounts) is not tuple or not accounts:
+            raise TypeError("contribution history accounts must be a nonempty exact tuple")
+        if any(type(account) is not TimelineCheckedTransitionHistoryInputAccount for account in accounts):
             raise TypeError(
-                "contribution zero-output terminals require an exact "
-                "Core-neutral TimelineCheckedTransitionHistoryInputAccount"
+                "contribution history accounts must contain exact Core-neutral accounts"
             )
-        check_result = check_timeline_complete_history_input_account(account)
-        if type(check_result) is not TimelineCompleteHistoryInputAgreement:
-            raise ValueError(
-                "contribution zero-output terminals require CORE-1 agreement"
-            )
+        account_roots_in_order: list[str] = []
+        all_occurrence_roots: list[str] = []
+        for index, account in enumerate(accounts):
+            check_result = check_timeline_complete_history_input_account(account)
+            if type(check_result) is not TimelineCompleteHistoryInputAgreement:
+                raise ValueError(
+                    "contribution zero-output terminals require CORE-1 agreement "
+                    f"for wave {index}"
+                )
+            if (
+                not declared.committed_contribution
+                and account.committed_version_terminal_count != 0
+            ):
+                raise ValueError(
+                    "zero-only checked-history input refuses committed terminals"
+                )
+            account_roots_in_order.append(account.history_input_account_root)
+            all_occurrence_roots.extend(account.contribution_occurrence_roots)
+            contribution_zero_output_terminals_from_account(account)
+        if len(account_roots_in_order) != len(set(account_roots_in_order)):
+            raise ValueError("composition waves must retain unique history accounts")
+        if len(all_occurrence_roots) != len(set(all_occurrence_roots)):
+            raise ValueError("composition waves duplicate a contribution occurrence")
         declared_roots = tuple(
             sorted(
                 producer.contribution_occurrence_root
                 for producer in declared.committed_contribution
             )
         )
-        account_roots = tuple(sorted(account.contribution_occurrence_roots))
+        account_roots = tuple(sorted(all_occurrence_roots))
         if declared_roots != account_roots:
             raise ValueError(
                 "contribution zero-output terminals must join declared "
                 "contribution occurrence roots"
             )
-        contribution_zero_output_terminals_from_account(account)
         candidate = state.detached()
-        candidate.contribution_history_input_account = account
+        candidate.contribution_history_input_accounts = accounts
+        self._publish_candidate(expected_state=state, candidate=candidate)
+
+    def bind_history_composition_projection(
+        self,
+        *,
+        projection: dict[str, JsonValue],
+        expectation: bytes,
+    ) -> None:
+        """Retain the prewrite composition projection for the one finish."""
+
+        state = self._writable_state()
+        if type(projection) is not dict or type(expectation) is not bytes:
+            raise TypeError("history composition projection and expectation must be exact")
+        if state.history_composition_projection is not None:
+            raise ValueError("history composition projection is already bound")
+        from lawvm.substrate.canonical_json import canonical_json_bytes
+
+        if canonical_json_bytes(projection) != expectation:
+            raise ValueError("history composition expectation differs from its prewrite projection")
+        candidate = state.detached()
+        candidate.history_composition_projection = projection
+        candidate.history_composition_expectation = expectation
         self._publish_candidate(expected_state=state, candidate=candidate)
 
     def bind_standalone_event_input_population(
@@ -11428,9 +11743,11 @@ class TimelineMapWorkspace:
             next_handle=staged_next_handle,
             handle_by_version_id=staged_handle_by_version_id,
             declared_producers=state.declared_producers,
-            contribution_history_input_account=(
-                state.contribution_history_input_account
+            contribution_history_input_accounts=(
+                state.contribution_history_input_accounts
             ),
+            history_composition_projection=state.history_composition_projection,
+            history_composition_expectation=state.history_composition_expectation,
             standalone_event_input_binding=(
                 state.standalone_event_input_binding
             ),
@@ -12590,6 +12907,9 @@ class TimelineMapWorkspace:
         _production_schema: str = _PRODUCTION_JOIN_SCHEMA,
         _enrichment_schema: str = _ENRICHMENT_JOIN_SCHEMA,
         _reconciliation_schema: str = _RECONCILIATION_RECEIPT_SCHEMA,
+        _checked_history_input_zero_only_schema: str = (
+            TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA
+        ),
     ) -> TimelineMapWorkspaceFinishBundle:
         if self._finished:
             raise RuntimeError("TimelineMapWorkspace.finish is one-shot")
@@ -12717,28 +13037,99 @@ class TimelineMapWorkspace:
             "TimelineCommittedContributionZeroOutputReceipt", ...
         ] = ()
         history_input_projection: dict[str, JsonValue] | None = None
-        if declared_producers.committed_contribution:
+        history_accounts = candidate.contribution_history_input_accounts
+        history_composition_projection = candidate.history_composition_projection
+        history_composition_expectation = candidate.history_composition_expectation
+        if declared_producers.committed_contribution or history_accounts is not None:
             from lawvm.core.timeline_results import (
                 TimelineCheckedTransitionHistoryInputAccount,
                 contribution_checked_transition_history_input_projection,
+                contribution_zero_output_receipts_projection,
                 contribution_zero_output_receipts_from_terminals,
                 contribution_zero_output_terminals_from_account,
             )
 
-            history_account = candidate.contribution_history_input_account
-            if type(history_account) is not TimelineCheckedTransitionHistoryInputAccount:
+            if history_accounts is None or type(history_accounts) is not tuple or not history_accounts:
                 raise ValueError(
-                    "contribution partition requires a declared Core-neutral "
-                    "history-input account"
+                    "checked-history output requires retained Core-neutral wave accounts"
                 )
-            zero_output_receipts = contribution_zero_output_receipts_from_terminals(
-                contribution_zero_output_terminals_from_account(history_account)
-            )
-            history_input_projection = (
-                contribution_checked_transition_history_input_projection(
-                    history_account
+            if any(
+                type(account) is not TimelineCheckedTransitionHistoryInputAccount
+                for account in history_accounts
+            ):
+                raise TypeError("checked-history waves require exact Core-neutral accounts")
+            if history_composition_projection is not None:
+                if (
+                    type(history_composition_projection) is not dict
+                    or type(history_composition_expectation) is not bytes
+                ):
+                    raise TypeError("composition finish requires its retained prewrite projection")
+                expected_waves = history_composition_projection.get("waves")
+                if type(expected_waves) is not list or len(expected_waves) != len(history_accounts):
+                    raise ValueError("composition output wave count differs from retained accounts")
+                for index, (account, expected_wave) in enumerate(
+                    zip(history_accounts, expected_waves, strict=True)
+                ):
+                    if account.committed_version_terminal_count and not declared_producers.committed_contribution:
+                        raise ValueError("zero-only composition refuses committed terminals")
+                    history_projection = contribution_checked_transition_history_input_projection(
+                        account,
+                        _schema="timeline.checked_transition_history_input.frozen.v4",
+                    )
+                    receipts = contribution_zero_output_receipts_from_terminals(
+                        contribution_zero_output_terminals_from_account(account)
+                    )
+                    receipts_projection = contribution_zero_output_receipts_projection(
+                        receipts
+                    )
+                    if (
+                        type(expected_wave) is not dict
+                    ):
+                        raise ValueError(
+                            "finished per-wave history differs from its prewrite expectation "
+                            f"at waves[{index}]"
+                        )
+                    expected_wave_projection = cast(
+                        dict[str, JsonValue],
+                        expected_wave,
+                    )
+                    if (
+                        expected_wave_projection.get("history_input")
+                        != history_projection
+                        or expected_wave_projection.get("zero_output_receipts")
+                        != receipts_projection
+                        or expected_wave_projection.get("history_input_account_root")
+                        != account.history_input_account_root
+                    ):
+                        raise ValueError(
+                            "finished per-wave history differs from its prewrite expectation "
+                            f"at waves[{index}]"
+                        )
+            elif len(history_accounts) == 1:
+                history_account = history_accounts[0]
+                if (
+                    not declared_producers.committed_contribution
+                    and history_account.committed_version_terminal_count != 0
+                ):
+                    raise ValueError(
+                        "zero-only checked-history output refuses committed terminals"
+                    )
+                zero_output_receipts = contribution_zero_output_receipts_from_terminals(
+                    contribution_zero_output_terminals_from_account(history_account)
                 )
-            )
+                history_schema = (
+                    _checked_history_input_zero_only_schema
+                    if not declared_producers.committed_contribution
+                    else "timeline.checked_transition_history_input.frozen.v4"
+                )
+                history_input_projection = contribution_checked_transition_history_input_projection(
+                    history_account,
+                    _schema=history_schema,
+                )
+            else:
+                raise ValueError("multiple history accounts require a checked composition")
+        elif history_composition_projection is not None:
+            raise ValueError("history composition requires retained wave accounts")
         frozen_product = _freeze_product(
             timelines=serving_timelines,
             slots=candidate.slots,
@@ -12751,6 +13142,12 @@ class TimelineMapWorkspace:
             transformation_receipts=tuple(candidate.transformation_receipts),
             contribution_zero_output_receipts=zero_output_receipts,
             contribution_history_input_projection=history_input_projection,
+            contribution_history_composition_projection=(
+                history_composition_projection
+            ),
+            contribution_history_composition_expectation=(
+                history_composition_expectation
+            ),
         )
         bundle = TimelineMapWorkspaceFinishBundle(
             timelines=serving_timelines,

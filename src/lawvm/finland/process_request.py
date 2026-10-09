@@ -37,6 +37,31 @@ from lawvm.finland.expression_lane import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 
+
+@dataclass(frozen=True, slots=True)
+class _ReplayParentSourceFormulaRoute:
+    """Bind one exact source-formula request to one selected amendment id."""
+
+    source_work_id: str
+    request: "FinlandSourceFormulaOccurrenceRequest"
+
+    def __post_init__(self) -> None:
+        from lawvm.finland.source_formula_carriage import (
+            FinlandSourceFormulaOccurrenceRequest,
+            validate_finland_source_formula_occurrence_request,
+        )
+
+        if type(self.source_work_id) is not str or not self.source_work_id:
+            raise ValueError("parent source-formula route requires a source work id")
+        if type(self.request) is not FinlandSourceFormulaOccurrenceRequest:
+            raise TypeError("parent source-formula route requires its exact request")
+        validate_finland_source_formula_occurrence_request(self.request)
+        if self.request.affecting_work_id != self.source_work_id:
+            raise ValueError(
+                "parent source-formula route does not name its request's source"
+            )
+
+
 @dataclass(frozen=True, slots=True)
 class ProcessAmendmentRequest:
     """Semantic inputs for processing one amendment statute.
@@ -85,3 +110,7 @@ class ProcessAmendmentRequest:
     # The request is fixed to one producer-owned route and does not authorize
     # replay or create a second source/effect owner.
     source_formula_occurrence_request: "FinlandSourceFormulaOccurrenceRequest | None" = None
+    # Internal, default-off retention of exact apply-step bodies for the
+    # checked-history composition receiving path. This changes evidence
+    # retention only; it does not select sources or authorize mutation.
+    retain_history_composition_process_evidence: bool = False
