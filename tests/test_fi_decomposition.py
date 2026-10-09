@@ -1,7 +1,7 @@
 """Tests for the functionally-decomposed pipeline stages.
 
 Covers the four extracted functions from grafter.py:
-  - post_process_tree      (Phase 4) — pure IRNode transform
+  - post_process_tree      (Phase 4) — identity-preserving finalization
   - normalize_and_compile_ops (Phase 1) — johtolause → AmendmentOp list
   - compile_amendment_ops  (Phase 2) — AmendmentOp list → ResolvedOp list
   - apply_ops_to_tree      (Phase 3) — ResolvedOp list → master.ir mutation
@@ -557,9 +557,20 @@ def test_call_replay_xml_legacy_fallback_filters_fake_signature() -> None:
 
 
 class TestPostProcessTree:
-    """post_process_tree is a pure IRNode → IRNode transform."""
+    """post_process_tree preserves the complete IR object at finalization."""
 
-    def test_strips_omission_nodes(self) -> None:
+    @staticmethod
+    def _assert_complete_identity(result: IRNode, body: IRNode) -> None:
+        assert result is body
+        assert result.kind is body.kind
+        assert result.label == body.label
+        assert result.text == body.text
+        assert result.attrs == body.attrs
+        assert result.children is body.children
+        assert result.children == body.children
+
+    def test_preserves_all_three_omission_encodings_and_nested_contents(self) -> None:
+        nested = IRNode(kind=IRNodeKind.CONTENT, text="kept nested")
         body = IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -568,7 +579,23 @@ class TestPostProcessTree:
                     label="1",
                     children=(
                         IRNode(kind=IRNodeKind.NUM, text="1 §"),
-                        IRNode(kind=IRNodeKind.HCONTAINER, attrs={"name": "omission"}, text="- -"),
+                        IRNode(
+                            kind=IRNodeKind.OMISSION,
+                            text="- -",
+                            children=(nested,),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.HCONTAINER,
+                            attrs={"name": "omission"},
+                            text="hcontainer omission",
+                            children=(IRNode(kind=IRNodeKind.CONTENT, text="hc nested"),),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.P,
+                            attrs={"class": "omission"},
+                            text="p omission",
+                            children=(IRNode(kind=IRNodeKind.CONTENT, text="p nested"),),
+                        ),
                         IRNode(
                             kind=IRNodeKind.SUBSECTION,
                             label="1",
@@ -581,30 +608,41 @@ class TestPostProcessTree:
 
         result = post_process_tree(body, normalize_replay_text=False)
 
-        sec = result.children[0]
-        kinds = [c.kind for c in sec.children]
-        assert "hcontainer" not in kinds, "omission hcontainer must be stripped"
+        self._assert_complete_identity(result, body)
+        section = result.children[0]
+        assert section.children[1].kind is IRNodeKind.OMISSION
+        assert section.children[1].children[0] is nested
+        assert section.children[2].attrs == {"name": "omission"}
+        assert section.children[2].children[0].text == "hc nested"
+        assert section.children[3].attrs == {"class": "omission"}
+        assert section.children[3].children[0].text == "p nested"
 
-    def test_strips_conclusions_hcontainer(self) -> None:
+    def test_preserves_conclusions_hcontainer(self) -> None:
+        conclusions = IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            attrs={"name": "conclusions"},
+            text="Signed.",
+            children=(IRNode(kind=IRNodeKind.CONTENT, text="Helsingissä"),),
+        )
         body = IRNode(
             kind=IRNodeKind.BODY,
             children=(
                 IRNode(
                     kind=IRNodeKind.SECTION,
                     label="1",
-                    children=(IRNode(kind=IRNodeKind.HCONTAINER, attrs={"name": "conclusions"}, text="Signed."),),
+                    children=(conclusions,),
                 ),
             ),
         )
 
         result = post_process_tree(body, normalize_replay_text=False)
 
-        sec = result.children[0]
-        hc = [c for c in sec.children if c.kind == IRNodeKind.HCONTAINER]
-        assert hc == [], "conclusions hcontainer must be stripped"
+        self._assert_complete_identity(result, body)
+        assert result.children[0].children[0] is conclusions
+        assert result.children[0].children[0].children[0].text == "Helsingissä"
 
-    def test_hoists_trailing_section_into_chapter(self) -> None:
-        """A section following a chapter should be moved inside that chapter."""
+    def test_preserves_section_after_chapter(self) -> None:
+        """Finalization keeps the original parent and sibling order."""
         body = IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -619,14 +657,16 @@ class TestPostProcessTree:
 
         result = post_process_tree(body, normalize_replay_text=False)
 
-        # Top-level should now have only the chapter
-        assert len(result.children) == 1
-        assert result.children[0].kind == IRNodeKind.CHAPTER
-        section_labels = [c.label for c in result.children[0].children if c.kind == IRNodeKind.SECTION]
-        assert "2" in section_labels, "trailing section must be hoisted into chapter"
+        self._assert_complete_identity(result, body)
+        assert tuple(child.kind for child in result.children) == (
+            IRNodeKind.CHAPTER,
+            IRNodeKind.SECTION,
+        )
+        assert result.children[0].label == "1"
+        assert result.children[1].label == "2"
 
     def test_does_not_hoist_voimaantulo_section(self) -> None:
-        """Section with 'Voimaantulo' heading must not be hoisted into a chapter."""
+        """The finalizer leaves entry-into-force sections at their source level."""
         body = IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -645,12 +685,10 @@ class TestPostProcessTree:
 
         result = post_process_tree(body, normalize_replay_text=False)
 
-        top_kinds = [c.kind for c in result.children]
-        assert IRNodeKind.SECTION in top_kinds, "entry-into-force section must stay at body level"
-        vts = next(c for c in result.children if c.kind == IRNodeKind.SECTION)
-        assert vts.label == "7"
+        self._assert_complete_identity(result, body)
+        assert result.children[1].label == "7"
 
-    def test_hoists_trailing_chapter_into_part(self) -> None:
+    def test_preserves_chapter_after_part(self) -> None:
         body = IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -665,10 +703,12 @@ class TestPostProcessTree:
 
         result = post_process_tree(body, normalize_replay_text=False)
 
-        assert len(result.children) == 1
-        assert result.children[0].kind == IRNodeKind.PART
-        chapter_labels = [c.label for c in result.children[0].children if c.kind == IRNodeKind.CHAPTER]
-        assert "2" in chapter_labels
+        self._assert_complete_identity(result, body)
+        assert tuple(child.kind for child in result.children) == (
+            IRNodeKind.PART,
+            IRNodeKind.CHAPTER,
+        )
+        assert result.children[1].label == "2"
 
     def test_idempotent_on_clean_tree(self) -> None:
         body = IRNode(
@@ -692,9 +732,11 @@ class TestPostProcessTree:
         once = post_process_tree(body, normalize_replay_text=False)
         twice = post_process_tree(once, normalize_replay_text=False)
 
+        assert once is body
+        assert twice is body
         assert once == twice, "post_process_tree must be idempotent"
 
-    def test_section_num_precedes_heading_after_post_process(self) -> None:
+    def test_preserves_section_num_heading_order(self) -> None:
         body = IRNode(
             kind=IRNodeKind.BODY,
             children=(
@@ -713,28 +755,45 @@ class TestPostProcessTree:
         once = post_process_tree(body, normalize_replay_text=False)
         twice = post_process_tree(once, normalize_replay_text=False)
 
+        self._assert_complete_identity(once, body)
+        assert twice is body
         section = once.children[0]
         assert [child.kind for child in section.children] == [
-            IRNodeKind.NUM,
             IRNodeKind.HEADING,
+            IRNodeKind.NUM,
             IRNodeKind.SUBSECTION,
         ]
-        assert once == twice
 
-    def test_normalize_replay_text_false_preserves_whitespace(self) -> None:
+    def test_normalize_replay_text_false_preserves_punctuation_whitespace(self) -> None:
+        # Source punctuation whitespace is conserved for either profile.
+        punctuated = "end . mid , more ; colon : done"
         body = IRNode(
             kind=IRNodeKind.BODY,
-            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="  spaced  "),),
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text=punctuated),),
         )
 
         result = post_process_tree(body, normalize_replay_text=False)
 
-        assert result.children[0].text == "  spaced  "
+        self._assert_complete_identity(result, body)
+        assert result.children[0].text == punctuated
+
+    def test_normalize_replay_text_true_preserves_punctuation_whitespace(self) -> None:
+        punctuated = "end . mid , more ; colon : done"
+        body = IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text=punctuated),),
+        )
+
+        result = post_process_tree(body, normalize_replay_text=True)
+
+        self._assert_complete_identity(result, body)
+        assert result.children[0].text == punctuated
 
     def test_returns_irnode(self) -> None:
         body = IRNode(kind=IRNodeKind.BODY, children=())
         result = post_process_tree(body)
         assert isinstance(result, IRNode)
+        assert result is body
 
 
 # ---------------------------------------------------------------------------

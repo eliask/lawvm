@@ -12256,6 +12256,98 @@ def test_replay_xml_1999_1352_places_inserted_section_headings_after_num() -> No
         assert irnode_to_text(heading).strip() == heading_text
 
 
+def _collect_named_hcontainers(node: IRNode, name: str) -> tuple[IRNode, ...]:
+    found: list[IRNode] = []
+
+    def walk(current: IRNode) -> None:
+        if current.kind is IRNodeKind.HCONTAINER and current.attrs.get("name") == name:
+            found.append(current)
+        for child in current.children:
+            walk(child)
+
+    walk(node)
+    return tuple(found)
+
+
+def test_replay_xml_2023_127_ordinary_finalizer_preserves_input_identity_and_conclusions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ordinary archived 2023/127 finalization keeps the complete IR object.
+
+    Nonmutating observers capture the real entrypoint finalizer input, return,
+    and install.  No parent-capture / checked-history activation is requested.
+    """
+
+    import lawvm.finland.replay_entrypoint as replay_entrypoint
+    from lawvm.finland.post_process import post_process_tree as real_post_process_tree
+    from lawvm.finland.statute import ReplayState
+
+    observations: dict[str, object] = {}
+    original_with_ir = ReplayState.with_ir
+
+    def observing_finalizer(ir: IRNode, normalize_replay_text: bool = True) -> IRNode:
+        returned = real_post_process_tree(ir, normalize_replay_text)
+        observations["input"] = ir
+        observations["returned"] = returned
+        observations["normalize_replay_text"] = normalize_replay_text
+        return returned
+
+    def observing_with_ir(
+        self: ReplayState,
+        new_ir: IRNode,
+        *,
+        preserve_provision_index: bool = False,
+    ) -> ReplayState:
+        installed = original_with_ir(
+            self,
+            new_ir,
+            preserve_provision_index=preserve_provision_index,
+        )
+        if (
+            observations.get("returned") is new_ir
+            and "installed_state" not in observations
+        ):
+            observations["before_state"] = self
+            observations["installed_state"] = installed
+        return installed
+
+    monkeypatch.setattr(replay_entrypoint, "post_process_tree", observing_finalizer)
+    monkeypatch.setattr(ReplayState, "with_ir", observing_with_ir)
+
+    replay = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+
+    assert "input" in observations, "ordinary replay must invoke the real finalizer"
+    assert observations["returned"] is observations["input"]
+    assert observations["normalize_replay_text"] is True
+    before = cast(ReplayState, observations["before_state"])
+    installed = cast(ReplayState, observations["installed_state"])
+    assert installed.ir is observations["returned"]
+    assert installed.revision == before.revision + 1
+
+    finalizer_input = cast(IRNode, observations["input"])
+    conclusions_before = _collect_named_hcontainers(finalizer_input, "conclusions")
+    assert conclusions_before, (
+        "archived 2023/127 finalizer input must retain conclusions for this witness; "
+        "if absent, an earlier owner dropped them before finalization"
+    )
+    conclusions_returned = _collect_named_hcontainers(
+        observations["returned"],
+        "conclusions",
+    )
+    assert conclusions_returned == conclusions_before
+    assert all(
+        retained is original
+        for retained, original in zip(conclusions_returned, conclusions_before, strict=True)
+    )
+
+    fold_conclusions = _collect_named_hcontainers(replay.replay_fold_state.ir, "conclusions")
+    assert fold_conclusions, (
+        "returned replay-fold products must still carry conclusions after ordinary "
+        "finalization; locate the earlier product owner if they disappear after install"
+    )
+    assert fold_conclusions == conclusions_before
+
+
 def test_replay_xml_1994_1575_subsection_insert_preserves_shifted_live_siblings() -> None:
     """A new inserted momentti must shift later live momentit in timeline export.
 

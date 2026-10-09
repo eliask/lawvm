@@ -1,71 +1,35 @@
-"""Step 7 of the Finnish amendment pipeline: post-process IR tree.
+"""Finnish replay finalization and typed repeal-placeholder consolidation.
 
-Extracted from grafter.py as a pure module with no grafter import cycle.
-The only dependencies are tree_ops and IRNode — no lxml, no corpus access.
+``post_process_tree`` is the ordinary replay finalization boundary.  It has no
+typed authority to delete nodes, change topology, reorder children, or
+normalize text, so it returns the caller's complete IR tree object unchanged
+for either profile value.
+
+``_consolidate_kumottu_range`` remains a separate typed pass that consumes
+``lawvm_repeal_placeholder`` shells only.  ``_canonicalize_section_shell_order``
+remains available to product materialization; finalization does not invoke it.
 """
 import re
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core import tree_ops as _tops
 from lawvm.finland.helpers import _norm_num_token
 
 def _is_repeal_placeholder(node: IRNode) -> bool:
     return node.attrs.get("lawvm_repeal_placeholder") == "1"
 
 
-def _is_omission_ir(node: IRNode) -> bool:
-    """Return True for omission-marker nodes.
-
-    Handles three encodings:
-    - ``kind='omission'`` (standard AKN element)
-    - ``hcontainer`` with ``name='omission'`` (named container form)
-    - ``p`` with ``class='omission'`` (alternate form in older Finnish amendment XMLs)
-    """
-    if node.kind == IRNodeKind.OMISSION:
-        return True
-    if node.kind == IRNodeKind.HCONTAINER and node.attrs.get("name") == "omission":
-        return True
-    if node.kind == IRNodeKind.P and node.attrs.get("class") == "omission":
-        return True
-    return False
-
-
 def post_process_tree(ir: IRNode, normalize_replay_text: bool = True) -> IRNode:
-    """Step 7: strip boilerplate, normalize labels, hoist.
+    """Return the complete replay body unchanged at finalization.
 
-    Post-process on IRNode — no lxml mutations, no rebuild needed.
-
-    Operations applied in order:
-    1. Strip omission marker nodes (``kind='omission'`` or hcontainer name='omission').
-    2. Strip conclusions hcontainers.
-    3. Hoist trailing sections into the preceding chapter (skip voimaantulo).
-    4. Hoist trailing chapters into the preceding part.
-    5. Optionally normalize whitespace in text nodes.
-
-    The function is idempotent: ``post_process_tree(post_process_tree(t)) == post_process_tree(t)``.
+    The replay owner retains the caller's profile input and advances the
+    ``ReplayState`` revision when this returned body is installed.  This
+    boundary has no typed authority to delete nodes, change topology, reorder
+    children, or normalize text, so it preserves every IR field and child
+    occurrence.  The ``normalize_replay_text`` parameter is accepted for call
+    compatibility and does not alter the returned object.
     """
-    # Strip omission and conclusions nodes
-    ir = _tops.strip_nodes(ir, _is_omission_ir)
-    ir = _tops.strip_nodes(
-        ir,
-        lambda n: n.kind == IRNodeKind.HCONTAINER and n.attrs.get("name") == "conclusions",
-    )
-    # Hoist trailing sections/chapters.
-    # skip_heading_prefixes=['voimaantulo'] prevents Finnish entry-into-force
-    # sections (heading starts with "voimaantulo") from being hoisted into a
-    # preceding chapter — they are statute-level, not chapter-level content.
-    ir = _tops.hoist_trailing_into_container(
-        ir,
-        "chapter",
-        "section",
-        skip_heading_prefixes=["voimaantulo"],
-    )
-    ir = _tops.hoist_trailing_into_container(ir, "part", "chapter")
-    ir = _canonicalize_section_shell_order(ir)
-    # Normalize text
-    if normalize_replay_text:
-        ir = _tops.normalize_text(ir)
+    _ = normalize_replay_text
     return ir
 
 
