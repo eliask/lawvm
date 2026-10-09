@@ -203,7 +203,10 @@ truncates. It advertises a full-text selector only when the displayed address
 round-trips through the selector parser to the same typed address and identifies
 one materialized section; otherwise the preview remains and explains why that
 route is unavailable. Selecting a missing or ambiguous typed selector reports
-an error instead of returning section text.
+an error instead of returning section text. `read --raw` displays the selected
+consolidated oracle snapshot; `--as-of` does not date-select raw text. Use
+`uv run lawvm oracle-text 2013/588 --section section:3 --at-amendment 2025/933`
+for an explicit oracle version, or omit `--raw` for replay point-in-time text.
 
 Comparison and diagnosis are separate operations:
 

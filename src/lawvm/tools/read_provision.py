@@ -9,8 +9,9 @@ replay or reconstruction kernel:
     pin that MeVM depends on.
   - Statute scope (no selector) → whole-statute replay (the same engine the
     ``replay --as-of --show-text`` command uses).
-  - ``--raw`` / ``--raw --temporal-labels`` → drill down to L0 consolidated
-    prose at the SAME selector (delegates to ``oracle-text``).
+  - ``--raw`` / ``--raw --temporal-labels`` → selected L0 consolidated snapshot
+    prose at the SAME selector (delegates to ``oracle-text``); ``--as-of`` does
+    not select a historical raw snapshot.
   - ``--xml`` → drill down to the raw archived source XML at the same selector
     (delegates to ``source-dump``).
 
@@ -24,6 +25,8 @@ import sys
 from typing import Any
 
 from lawvm.core.selector import to_locator_string
+
+READ_RAW_AS_OF_UNSUPPORTED = "LAWVM_READ_RAW_AS_OF_UNSUPPORTED"
 
 def _today_iso() -> str:
     return datetime.date.today().isoformat()
@@ -135,6 +138,21 @@ def _run_raw(args: Any, selector: str) -> None:
         print(_format_text(bundle))
 
 
+def _warn_raw_as_of_unsupported(args: Any) -> None:
+    """Report that raw snapshot mode has no date-based source selector."""
+
+    as_of = getattr(args, "as_of", None)
+    if not as_of:
+        return
+    print(
+        f"WARNING: {READ_RAW_AS_OF_UNSUPPORTED}: --as-of {as_of} is ignored in "
+        "--raw mode and does not select a date-specific source; raw mode displays the selected "
+        "oracle snapshot. Remove --raw to query replay point-in-time text, or "
+        "use oracle-text --at-amendment ID to select an explicit raw version.",
+        file=sys.stderr,
+    )
+
+
 def _run_xml(args: Any, selector: str) -> None:
     """Drill down to the raw archived source XML (source-dump) at the same selector."""
     from lawvm.tools.source_dump import main as source_dump_main
@@ -230,6 +248,7 @@ def main(args: Any) -> None:
         _run_xml(args, selector)
         return
     if getattr(args, "raw", False):
+        _warn_raw_as_of_unsupported(args)
         _run_raw(args, selector)
         return
 

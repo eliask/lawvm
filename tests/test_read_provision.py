@@ -162,3 +162,132 @@ class TestJsonPassthrough:
         assert raised.value.code == 2
         assert "[invalid_address]" in captured.out
         assert "ERROR: invalid --provision 'section:127 a §'" in captured.err
+
+
+def _raw_bundle() -> dict[str, Any]:
+    return {
+        "statute_id": "2011/805",
+        "locator": "finlex://snapshot",
+        "at_amendment": "",
+        "section_filter": "",
+        "found": True,
+        "full_text": "RAW_SNAPSHOT_TEXT",
+        "full_text_length": 17,
+        "subsection_count": 0,
+        "subsections": [],
+        "temporal_spans": [],
+        "section_has_temporal_markers": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("selector", "json_mode"),
+    [
+        ("§3:1", False),
+        ("", False),
+        ("§3:1", True),
+        ("", True),
+    ],
+)
+def test_raw_as_of_reports_unsupported_date_for_selected_and_unselected_text_or_json(
+    monkeypatch, capsys, selector: str, json_mode: bool
+) -> None:
+    captured: dict[str, Any] = {}
+    bundle = _raw_bundle()
+
+    def fake_bundle(statute_id: str, **kwargs: Any) -> dict[str, Any]:
+        captured["statute_id"] = statute_id
+        captured.update(kwargs)
+        return bundle
+
+    monkeypatch.setattr("lawvm.tools.oracle_text.build_oracle_text_bundle", fake_bundle)
+    rp.main(
+        _Args(
+            statute_id="2011/805",
+            selector=selector,
+            as_of="2025-12-31",
+            raw=True,
+            json=json_mode,
+        )
+    )
+
+    result = capsys.readouterr()
+    assert rp.READ_RAW_AS_OF_UNSUPPORTED in result.err
+    assert "Remove --raw" in result.err
+    assert "oracle-text --at-amendment ID" in result.err
+    assert captured["section_filter"] == (
+        "chapter:3/section:1" if selector else ""
+    )
+    assert captured["at_amendment"] == ""
+    if json_mode:
+        assert json.loads(result.out) == bundle
+    else:
+        assert "RAW_SNAPSHOT_TEXT" in result.out
+
+
+def test_raw_without_as_of_has_no_date_warning(monkeypatch, capsys) -> None:
+    def fake_bundle(_statute_id: str, **_kwargs: Any) -> dict[str, Any]:
+        return _raw_bundle()
+
+    monkeypatch.setattr(
+        "lawvm.tools.oracle_text.build_oracle_text_bundle",
+        fake_bundle,
+    )
+
+    rp.main(
+        _Args(
+            statute_id="2011/805",
+            raw=True,
+            as_of="",
+        )
+    )
+
+    assert capsys.readouterr().err == ""
+
+
+def test_raw_temporal_labels_use_unsegmented_source_formatter(monkeypatch, capsys) -> None:
+    bundle = _raw_bundle()
+    bundle["temporal_spans"] = [
+        {"label": "CURRENT", "text": "RAW_SNAPSHOT_TEXT", "version": ""}
+    ]
+    bundle["section_has_temporal_markers"] = False
+    captured: dict[str, Any] = {}
+
+    def fake_bundle(statute_id: str, **kwargs: Any) -> dict[str, Any]:
+        captured["statute_id"] = statute_id
+        captured.update(kwargs)
+        return bundle
+
+    monkeypatch.setattr("lawvm.tools.oracle_text.build_oracle_text_bundle", fake_bundle)
+    rp.main(
+        _Args(
+            statute_id="2011/805",
+            selector="§3:1",
+            as_of="",
+            raw=True,
+            temporal_labels=True,
+        )
+    )
+
+    output = capsys.readouterr().out
+    assert captured["temporal_labels"] is True
+    assert captured["section_filter"] == "chapter:3/section:1"
+    assert "[SELECTED SOURCE — UNSEGMENTED]" in output
+    assert "[CURRENT]" not in output
+
+
+def test_nonraw_pit_read_keeps_as_of_and_emits_no_raw_warning(monkeypatch, capsys) -> None:
+    captured = _patch_replay(monkeypatch)
+
+    rp.main(
+        _Args(
+            statute_id="2011/805",
+            selector="§3:1",
+            as_of="2025-12-31",
+        )
+    )
+
+    result = capsys.readouterr()
+    assert captured["as_of"] == "2025-12-31"
+    assert rp.READ_RAW_AS_OF_UNSUPPORTED not in result.err
+    assert "in force @ 2026-06-09" in result.out

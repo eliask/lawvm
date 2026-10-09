@@ -5019,7 +5019,10 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     read_p.add_argument(
         "--raw", action="store_true",
-        help="drill down to L0 consolidated prose at the same selector (oracle-text)",
+        help=(
+            "drill down to the selected L0 consolidated snapshot at the same selector "
+            "(oracle-text; --as-of does not select a raw historical version)"
+        ),
     )
     read_p.add_argument(
         "--temporal-labels", dest="temporal_labels", action="store_true",
