@@ -11,13 +11,12 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import TYPE_CHECKING, NoReturn, TypeVar
+from typing import TYPE_CHECKING, NoReturn, Protocol, TypeVar
 
 if TYPE_CHECKING:
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
     )
-    from lawvm.finland.johtolause.api import ClauseParseResult
     from lawvm.finland.fi_section_apply_capture import FiSectionApplyObservation
     from lawvm.finland.fi_local_execution_admission import (
         FiLocalAdmissionResult,
@@ -158,7 +157,10 @@ from lawvm.finland.frontend_compile import (
     normalize_and_compile_ops,
 )
 from lawvm.finland.johtolause import parse_clause
-from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+from lawvm.finland.johtolause.api import ClauseParseResult, ClauseParserEvidenceTape
+from lawvm.finland.johtolause.source_expression_population import (
+    SourceExpressionPopulation,
+)
 from lawvm.finland.johtolause.source_expression_denominator import (
     SourceExpressionDenominatorAbsence,
     SourceExpressionDenominatorAccount,
@@ -173,9 +175,13 @@ from lawvm.finland.johtolause.totality import (
 from lawvm.finland.metadata import FinlandOperativeClauseSelection
 from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
 from lawvm.finland.parser_denominator_eligibility import (
+    EligibleExactWholeSectionReplace,
     classify_finland_parser_denominator_eligibility,
 )
 from lawvm.finland.parser_denominator_eligibility_check import (
+    FinlandParserDenominatorEligibilityAgreement,
+    FinlandParserDenominatorEligibilityDisagreement,
+    FinlandParserDenominatorEligibilityResult,
     FinlandParserDenominatorEligibilityObserver,
     check_finland_parser_denominator_eligibility,
 )
@@ -186,12 +192,14 @@ from lawvm.finland.parser_denominator_receiving import (
 )
 from lawvm.finland.parser_denominator_receiving_check import (
     FinlandParserDenominatorReceivingAgreement,
+    FinlandParserDenominatorReceivingDisagreement,
     FinlandParserDenominatorReceivingResult,
     check_finland_parser_denominator_receiving,
 )
 from lawvm.finland.process_acquisition import (
     FiSourceWitnessProjection,
     ProcessAcquisitionContext,
+    ProcessAcquisitionResult,
 )
 from lawvm.finland.process_apply_fold import normalize_process_apply_fold
 from lawvm.finland.process_apply_projection import ProcessApplyProjectionContext
@@ -272,16 +280,21 @@ from lawvm.finland.source_history_qualification import (
     build_fi_2026_87_source_history_population,
 )
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.amendment_member_effect import (
+    FinlandMemberEffectCompileInputs,
+    _member_effect_compile_inputs_from_checked_subject,
+)
 from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaObserverFailure,
     attach_source_formula_cleanup_note,
     build_finland_source_formula_occurrence_withheld_result,
     complete_finland_source_formula_occurrence_slot,
-    observe_finland_source_formula_occurrence_into_sink,
+    validate_finland_source_formula_occurrence_account,
     validate_finland_source_formula_occurrence_request,
 )
 from lawvm.finland.source_revision_physical_occurrence import (
     FinlandPhysicalOccurrenceDisposition,
+    build_finland_source_formula_occurrence,
     build_finland_source_formula_occurrence_terminal_account,
 )
 from lawvm.finland.transparent_store import (
@@ -294,6 +307,73 @@ from lawvm.finland.vts import extract_vts_repeals_fallback
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+class _CheckedSubjectMemberEffectCompileInputsFn(Protocol):
+    def __call__(
+        self,
+        *,
+        amendment_id: str,
+        parent_id: str,
+        acquisition: ProcessAcquisitionResult,
+        parse_result: ClauseParseResult,
+        receiving_agreement: FinlandParserDenominatorReceivingAgreement,
+        eligibility_agreement: FinlandParserDenominatorEligibilityAgreement,
+        selected_terminal: EligibleExactWholeSectionReplace,
+    ) -> FinlandMemberEffectCompileInputs: ...
+
+
+def _route_checked_subject_member_effect_compile_inputs(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    acquisition: ProcessAcquisitionResult,
+    parse_result: ClauseParseResult,
+    receiving_agreement: FinlandParserDenominatorReceivingAgreement,
+    eligibility_agreement: FinlandParserDenominatorEligibilityAgreement,
+    selected_terminal: EligibleExactWholeSectionReplace,
+) -> FinlandMemberEffectCompileInputs:
+    """Process waist entry for the canonical checked-subject member helper.
+
+    The call surface accepts no checker or helper injection. Canonical helper
+    binding is retained at definition time inside the private implementation.
+    """
+
+    return _route_checked_subject_member_effect_compile_inputs_impl(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        acquisition=acquisition,
+        parse_result=parse_result,
+        receiving_agreement=receiving_agreement,
+        eligibility_agreement=eligibility_agreement,
+        selected_terminal=selected_terminal,
+    )
+
+
+def _route_checked_subject_member_effect_compile_inputs_impl(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    acquisition: ProcessAcquisitionResult,
+    parse_result: ClauseParseResult,
+    receiving_agreement: FinlandParserDenominatorReceivingAgreement,
+    eligibility_agreement: FinlandParserDenominatorEligibilityAgreement,
+    selected_terminal: EligibleExactWholeSectionReplace,
+    _compile_inputs: _CheckedSubjectMemberEffectCompileInputsFn = (
+        _member_effect_compile_inputs_from_checked_subject
+    ),
+) -> FinlandMemberEffectCompileInputs:
+    """Private implementation with definition-time retained helper default."""
+
+    return _compile_inputs(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        acquisition=acquisition,
+        parse_result=parse_result,
+        receiving_agreement=receiving_agreement,
+        eligibility_agreement=eligibility_agreement,
+        selected_terminal=selected_terminal,
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -3293,19 +3373,14 @@ def process_muutoslaki_resolved(
         else PARSE_TOTALITY_SAMPLED
     )
     def _parse_operative_formula() -> "ClauseParseResult":
-        if source_formula_request_for_route is None:
-            return parse_clause(
-                johto,
-                statute_id=amendment_id,
-                totality_policy=parse_totality_policy,
-            )
+        # Canonical process parse is request-independent: one parse_clause
+        # call with the same johto, statute_id, and totality_policy whether or
+        # not a source-formula request is present. Standalone parser explicit
+        # request roots remain available outside this process waist.
         return parse_clause(
             johto,
             statute_id=amendment_id,
             totality_policy=parse_totality_policy,
-            source_expression_request=(
-                source_formula_request_for_route.source_expression_request
-            ),
         )
 
     canonical_parse_result = _run_process_stage(
@@ -3387,13 +3462,15 @@ def process_muutoslaki_resolved(
         parser_denominator_receiving_results_out.append(
             parser_denominator_receiving_result
         )
-    # This is additive preparation for the later maintained cutover.  The
-    # accepted receiving agreement is the sole eligibility admission point;
-    # disagreement neither falls back to a request nor changes ordinary
-    # processing.  The checked result is observational here and activates no
-    # source-formula, operation, history, or replay route.  It leaves through
-    # the dedicated observer, which retains an immutable sequence and rebinds
-    # it, so this append shares no storage with any sink of this call.
+    # Retain receiving and optional complete eligibility locally. Absence is
+    # not a successful empty account. Eligibility is used only in the existing
+    # requested source-formula gate below; disagreement neither falls back to
+    # a request nor changes ordinary processing. The dedicated eligibility
+    # observer retains an immutable sequence and rebinds it, so that append
+    # shares no storage with any sink of this call.
+    parser_denominator_eligibility_result: (
+        FinlandParserDenominatorEligibilityResult | None
+    ) = None
     if (
         type(parser_denominator_receiving_result)
         is FinlandParserDenominatorReceivingAgreement
@@ -3448,54 +3525,246 @@ def process_muutoslaki_resolved(
         source_formula_request_for_route is not None
         and source_formula_sink is not None
         and source_formula_observer_failure is None
-        and type(acquired.operative_clause_selection)
-        is FinlandOperativeClauseSelection
     ):
-        observe_finland_source_formula_occurrence_into_sink(
-            request=source_formula_request_for_route,
-            amendment_id=amendment_id,
-            parent_id=parent_id,
-            raw_bytes=source_model.source_bytes,
-            source_witness=acquired.source_witness_projection.record,
-            selection=acquired.operative_clause_selection,
-            parser_evidence=canonical_parse_result.parser_evidence,
-            source_expression_population=(
-                canonical_parse_result.source_expression_population
-            ),
-            sink=source_formula_sink,
-        )
-    member_effect_inputs = None
-    if (
-        source_formula_request_for_route is not None
-        and source_formula_sink is not None
-        and source_formula_sink.output
-    ):
-        formula_account_for_route = source_formula_sink.output[0].account
-        # Sealed Replace spine activates only on a verified formula account.
-        # Withheld / mismatch / invalid rows stay on the ordinary path so
-        # residual formula carriage completes without entering seal+consume
-        # on UNAVAILABLE zero-root transition outcomes.
-        if (
-            formula_account_for_route.disposition
-            is FinlandPhysicalOccurrenceDisposition.VERIFIED
-            and type(acquired.operative_clause_selection)
-            is FinlandOperativeClauseSelection
-        ):
-            from lawvm.finland.amendment_member_effect import (
-                member_effect_compile_inputs_from_formula_products,
-            )
+        # Explicit requested route: require receiving/eligibility Agreements and
+        # exactly one eligible terminal, invoke the checked-subject member helper
+        # once, revalidate the returned positive against original acquired inputs,
+        # then publish one sink row. Negative formula outcomes leave member
+        # inputs absent and preserve ordinary processing.
+        member_effect_inputs = None
+        route_publication = None
+        try:
+            receiving_for_route = parser_denominator_receiving_result
+            eligibility_for_route = parser_denominator_eligibility_result
+            if (
+                type(receiving_for_route)
+                is not FinlandParserDenominatorReceivingAgreement
+            ):
+                if (
+                    type(receiving_for_route)
+                    is FinlandParserDenominatorReceivingDisagreement
+                ):
+                    finding = receiving_for_route.findings[0]
+                    footing_detail = (
+                        "parser-denominator receiving disagreed: "
+                        f"{finding.code.value}: {finding.detail}"
+                    )
+                else:
+                    footing_detail = (
+                        "parser-denominator receiving agreement is "
+                        "unavailable for the requested source-formula route"
+                    )
+                route_publication = (
+                    build_finland_source_formula_occurrence_terminal_account(
+                        disposition=(
+                            FinlandPhysicalOccurrenceDisposition
+                            .SOURCE_OCCURRENCE_WITHHELD
+                        ),
+                        detail=footing_detail,
+                    )
+                )
+            elif (
+                type(eligibility_for_route)
+                is not FinlandParserDenominatorEligibilityAgreement
+            ):
+                if (
+                    type(eligibility_for_route)
+                    is FinlandParserDenominatorEligibilityDisagreement
+                ):
+                    finding = eligibility_for_route.findings[0]
+                    footing_detail = (
+                        "parser-denominator eligibility disagreed: "
+                        f"{finding.code.value}: {finding.detail}"
+                    )
+                else:
+                    footing_detail = (
+                        "parser-denominator eligibility agreement is "
+                        "unavailable for the requested source-formula route"
+                    )
+                route_publication = (
+                    build_finland_source_formula_occurrence_terminal_account(
+                        disposition=(
+                            FinlandPhysicalOccurrenceDisposition
+                            .SOURCE_OCCURRENCE_WITHHELD
+                        ),
+                        detail=footing_detail,
+                    )
+                )
+            else:
+                eligible_terminals = tuple(
+                    terminal
+                    for terminal in eligibility_for_route.account.terminals
+                    if type(terminal) is EligibleExactWholeSectionReplace
+                )
+                if len(eligible_terminals) != 1:
+                    route_publication = (
+                        build_finland_source_formula_occurrence_terminal_account(
+                            disposition=(
+                                FinlandPhysicalOccurrenceDisposition
+                                .SOURCE_FORMULA_PROFILE_MISMATCH
+                            ),
+                            detail=(
+                                "checked eligibility account does not contain "
+                                "exactly one EligibleExactWholeSectionReplace "
+                                "terminal"
+                            ),
+                        )
+                    )
+                else:
+                    (selected_terminal,) = eligible_terminals
+                    compile_inputs = (
+                        _route_checked_subject_member_effect_compile_inputs(
+                            amendment_id=amendment_id,
+                            parent_id=parent_id,
+                            acquisition=acquired,
+                            parse_result=canonical_parse_result,
+                            receiving_agreement=receiving_for_route,
+                            eligibility_agreement=eligibility_for_route,
+                            selected_terminal=selected_terminal,
+                        )
+                    )
+                    if type(compile_inputs) is not FinlandMemberEffectCompileInputs:
+                        raise TypeError(
+                            "checked-subject member inputs must return "
+                            "FinlandMemberEffectCompileInputs"
+                        )
+                    if (
+                        compile_inputs.source_expression_population
+                        is not (
+                            canonical_parse_result
+                            .source_expression_population
+                        )
+                    ):
+                        raise TypeError(
+                            "checked-subject member inputs must retain the "
+                            "original source_expression_population identity"
+                        )
+                    if (
+                        compile_inputs.request
+                        != source_formula_request_for_route
+                    ):
+                        route_publication = (
+                            build_finland_source_formula_occurrence_terminal_account(
+                                disposition=(
+                                    FinlandPhysicalOccurrenceDisposition
+                                    .SOURCE_FORMULA_PROFILE_MISMATCH
+                                ),
+                                detail=(
+                                    "checked-subject derived source-formula "
+                                    "request does not match the original "
+                                    "validated caller request"
+                                ),
+                            )
+                        )
+                    else:
+                        validate_finland_source_formula_occurrence_account(
+                            compile_inputs.formula_account,
+                            request=source_formula_request_for_route,
+                        )
+                        if (
+                            compile_inputs.formula_account.disposition
+                            is FinlandPhysicalOccurrenceDisposition.VERIFIED
+                        ):
+                            from lawvm.core.promotion_chain_carriers.source_set import (
+                                SourceWitnessRecord,
+                            )
 
-            member_effect_inputs = member_effect_compile_inputs_from_formula_products(
-                request=source_formula_request_for_route,
-                formula_account=formula_account_for_route,
-                source_expression_population=(
-                    canonical_parse_result.source_expression_population
-                ),
-                raw_bytes=source_model.source_bytes,
-                source_witness=acquired.source_witness_projection.record,
-                selection=acquired.operative_clause_selection,
-                parser_evidence=canonical_parse_result.parser_evidence,
+                            selection = acquired.operative_clause_selection
+                            parser_evidence = canonical_parse_result.parser_evidence
+                            source_witness = (
+                                acquired.source_witness_projection.record
+                            )
+                            raw_bytes = acquired.source_model.source_bytes
+                            population = (
+                                canonical_parse_result
+                                .source_expression_population
+                            )
+                            coordinate_observation = (
+                                compile_inputs.coordinate_observation
+                            )
+                            if (
+                                type(selection)
+                                is not FinlandOperativeClauseSelection
+                                or type(parser_evidence)
+                                is not ClauseParserEvidenceTape
+                                or type(source_witness) is not SourceWitnessRecord
+                                or type(raw_bytes) is not bytes
+                                or type(population)
+                                is not SourceExpressionPopulation
+                                or coordinate_observation is None
+                            ):
+                                raise TypeError(
+                                    "verified checked-subject formula return "
+                                    "lacks original acquired products needed "
+                                    "for physical occurrence reconstruction"
+                                )
+                            rebuilt_account = (
+                                build_finland_source_formula_occurrence(
+                                    profile=(
+                                        source_formula_request_for_route.profile
+                                    ),
+                                    source_witness=source_witness,
+                                    coordinate_observation=(
+                                        coordinate_observation
+                                    ),
+                                    raw_bytes=raw_bytes,
+                                    selection=selection,
+                                    parser_evidence=parser_evidence,
+                                    source_expression_population=population,
+                                )
+                            )
+                            if (
+                                rebuilt_account.disposition
+                                is not (
+                                    FinlandPhysicalOccurrenceDisposition.VERIFIED
+                                )
+                                or rebuilt_account
+                                != compile_inputs.formula_account
+                            ):
+                                route_publication = (
+                                    build_finland_source_formula_occurrence_terminal_account(
+                                        disposition=(
+                                            FinlandPhysicalOccurrenceDisposition
+                                            .SOURCE_FORMULA_PROFILE_MISMATCH
+                                        ),
+                                        detail=(
+                                            "returned formula account does not "
+                                            "match physical reconstruction from "
+                                            "original acquired inputs"
+                                        ),
+                                    )
+                                )
+                            else:
+                                # Sealed Replace spine activates only on a
+                                # verified formula account that matches the
+                                # original acquired physical reconstruction.
+                                member_effect_inputs = compile_inputs
+                                route_publication = (
+                                    compile_inputs.formula_account
+                                )
+                        else:
+                            route_publication = compile_inputs.formula_account
+        except Exception as error:
+            failure = FinlandSourceFormulaObserverFailure.from_exception(
+                boundary="builder",
+                error=error,
             )
+            withheld = build_finland_source_formula_occurrence_withheld_result(
+                request=source_formula_request_for_route,
+                failure=failure,
+            )
+            route_publication = withheld.account
+            member_effect_inputs = None
+        if route_publication is None:
+            raise AssertionError(
+                "requested source-formula route produced no publication account"
+            )
+        source_formula_sink.replace(
+            source_formula_request_for_route,
+            route_publication,
+        )
+    else:
+        member_effect_inputs = None
     draft_parse_result = canonical_parse_result
     target_version_recovery_bindings = build_target_version_recovery_binding_set(
         parse_result=canonical_parse_result,

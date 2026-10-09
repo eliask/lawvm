@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from typing import Any, Callable, cast
+from typing import Any, Callable, Never, cast
 
 import pytest
 
@@ -38,6 +38,7 @@ from lawvm.finland.source_formula_carriage import (
     bounded_exception_type_and_message,
     build_finland_source_formula_occurrence_result,
     _source_formula_result_from_checked_subject,
+    validate_finland_source_formula_occurrence_account,
 )
 from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionCoverage,
@@ -1647,6 +1648,8 @@ def test_result_rejects_rerooted_well_formed_evidence_ref_mismatch() -> None:
 def test_default_route_does_not_pass_source_expression_request_to_parser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Requested process parse stays request-independent (no profile forwarding)."""
+
     corpus, context = _parent_context()
     import lawvm.finland.process_pipeline as process_pipeline_module
 
@@ -1657,13 +1660,23 @@ def test_default_route_does_not_pass_source_expression_request_to_parser(
         return original(text, **kwargs)
 
     monkeypatch.setattr(process_pipeline_module, "parse_clause", spy)
-    observed = _process_with_request(corpus=corpus, context=context)
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    observed = _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
     assert observed is not None
+    assert len(rows) == 1
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
 
 
 def test_default_route_obtains_selection_without_formula_builder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Request-free process obtains selection without invoking the physical builder."""
+
     corpus, context = _parent_context()
     calls = {"selector": 0, "builder": 0}
     original_selector = __import__(
@@ -1701,6 +1714,7 @@ def test_production_path_calls_the_existing_formula_builder(
         build_finland_source_formula_occurrence as producer_builder,
     )
     import lawvm.finland.source_formula_carriage as carriage
+    import lawvm.finland.process_pipeline as process_pipeline_module
 
     assert carriage.build_finland_source_formula_occurrence is producer_builder
     calls: list[object] = []
@@ -1714,6 +1728,45 @@ def test_production_path_calls_the_existing_formula_builder(
         "build_finland_source_formula_occurrence",
         spy,
     )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "build_finland_source_formula_occurrence",
+        spy,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    # Standalone physical builder may run for checked-subject construction and
+    # the original-input revalidation; do not claim a single invocation.
+    assert len(calls) >= 1
+    assert len(rows) == 1
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+
+
+def test_production_path_calls_checked_subject_member_helper_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    import lawvm.finland.process_pipeline as process_pipeline_module
+
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    calls: list[dict[str, Any]] = []
+
+    def spy(**kwargs: Any) -> object:
+        calls.append(dict(kwargs))
+        return real_helper(**kwargs)
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        spy,
+    )
     rows: list[FinlandSourceFormulaOccurrenceResult] = []
     _process_with_request(
         corpus=corpus,
@@ -1724,6 +1777,70 @@ def test_production_path_calls_the_existing_formula_builder(
     assert len(calls) == 1
     assert len(rows) == 1
     assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+
+
+def test_process_route_cannot_call_deleted_direct_formula_constructors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    import inspect
+    import lawvm.finland.process_pipeline as process_pipeline_module
+    import lawvm.finland.source_formula_carriage as carriage
+
+    route_source = inspect.getsource(process_pipeline_module.process_muutoslaki_resolved)
+    assert "observe_finland_source_formula_occurrence_into_sink" not in route_source
+    assert "member_effect_compile_inputs_from_formula_products" not in route_source
+    assert "_route_checked_subject_member_effect_compile_inputs" in route_source
+    assert "observe_finland_source_formula_occurrence_into_sink" not in (
+        process_pipeline_module.__dict__
+    )
+    kwdefaults = (
+        process_pipeline_module
+        ._route_checked_subject_member_effect_compile_inputs_impl
+        .__kwdefaults__
+    )
+    assert kwdefaults is not None
+    assert (
+        kwdefaults["_compile_inputs"]
+        is process_pipeline_module._member_effect_compile_inputs_from_checked_subject
+    )
+
+    def forbidden_observe(**_kwargs: Any) -> Never:
+        raise AssertionError("deleted direct formula observer must stay unreachable")
+    monkeypatch.setattr(
+        carriage,
+        "observe_finland_source_formula_occurrence_into_sink",
+        forbidden_observe,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+    assert len(rows) == 1
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+
+
+def test_request_free_process_does_not_invoke_checked_member_helper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    import lawvm.finland.process_pipeline as process_pipeline_module
+
+    def forbidden_helper(**_kwargs: Any) -> Never:
+        raise AssertionError("checked member helper must stay idle without a request")
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_helper,
+    )
+    baseline = _process_with_request(corpus=corpus, context=context)
+    observed = _process_with_request(corpus=corpus, context=context)
+    assert observed == baseline
+    assert observed.output is not None
 
 
 def test_opted_in_carriage_is_repeatable() -> None:
@@ -1990,3 +2107,346 @@ def test_checked_subject_missing_evidence_is_receiving_failure(
             eligibility_agreement=capture.eligibility_agreement,
             selected_terminal=capture.selected_terminal,
         )
+
+
+def test_hostile_checked_helper_foreign_positive_refuses_before_member_compilation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    import lawvm.finland.process_pipeline as process_pipeline_module
+    from lawvm.finland.amendment_member_effect import (
+        FinlandMemberEffectCompileInputs,
+        _member_effect_compile_inputs_from_checked_subject,
+    )
+
+    foreign = capture_checked_subject_products(
+        monkeypatch, "2026/100", "2024/716", ("1",)
+    )
+    foreign_inputs = _member_effect_compile_inputs_from_checked_subject(
+        amendment_id=foreign.amendment_id,
+        parent_id=foreign.parent_id,
+        acquisition=foreign.acquisition,
+        parse_result=foreign.parse_result,
+        receiving_agreement=foreign.receiving_agreement,
+        eligibility_agreement=foreign.eligibility_agreement,
+        selected_terminal=foreign.selected_terminal,
+    )
+    assert (
+        foreign_inputs.formula_account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    assert type(foreign_inputs) is FinlandMemberEffectCompileInputs
+
+    helper_calls = {"count": 0}
+
+    def hostile_foreign(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
+        helper_calls["count"] += 1
+        original_population = kwargs["parse_result"].source_expression_population
+        return FinlandMemberEffectCompileInputs(
+            request=foreign_inputs.request,
+            formula_account=foreign_inputs.formula_account,
+            source_expression_population=original_population,
+            coordinate_observation=foreign_inputs.coordinate_observation,
+        )
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        hostile_foreign,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    populations: list[FinlandAmendmentMemberEffectPopulation] = []
+    _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+        populations=populations,
+    )
+    assert helper_calls["count"] == 1
+    assert len(rows) == 1
+    assert rows[0].request == _request()
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+    assert "does not match the original validated caller request" in rows[0].account.detail
+    assert populations == []
+
+
+def test_hostile_checked_helper_stale_account_withholds_before_member_compilation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    import lawvm.finland.process_pipeline as process_pipeline_module
+    from lawvm.finland.amendment_member_effect import (
+        FinlandMemberEffectCompileInputs,
+        _member_effect_compile_inputs_from_checked_subject,
+    )
+
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    positive = _member_effect_compile_inputs_from_checked_subject(
+        amendment_id=capture.amendment_id,
+        parent_id=capture.parent_id,
+        acquisition=capture.acquisition,
+        parse_result=capture.parse_result,
+        receiving_agreement=capture.receiving_agreement,
+        eligibility_agreement=capture.eligibility_agreement,
+        selected_terminal=capture.selected_terminal,
+    )
+    assert (
+        positive.formula_account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    stale_account = copy.deepcopy(positive.formula_account)
+    object.__setattr__(stale_account, "evidence_root", "sha256:" + "0" * 64)
+
+    def hostile_stale(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
+        original_population = kwargs["parse_result"].source_expression_population
+        return FinlandMemberEffectCompileInputs(
+            request=positive.request,
+            formula_account=stale_account,
+            source_expression_population=original_population,
+            coordinate_observation=positive.coordinate_observation,
+        )
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        hostile_stale,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    populations: list[FinlandAmendmentMemberEffectPopulation] = []
+    _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+        populations=populations,
+    )
+    assert len(rows) == 1
+    assert rows[0].request == _request()
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+    assert "FI_SOURCE_FORMULA_ACCOUNT_STALE_ROOT" in rows[0].account.detail
+    assert populations == []
+
+
+def test_hostile_checked_helper_population_substitution_withholds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corpus, context = _parent_context()
+    import lawvm.finland.process_pipeline as process_pipeline_module
+    from lawvm.finland.amendment_member_effect import (
+        FinlandMemberEffectCompileInputs,
+        _member_effect_compile_inputs_from_checked_subject,
+    )
+
+    first = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    second = capture_checked_subject_products(
+        monkeypatch, "2026/100", "2024/716", ("1",)
+    )
+    positive = _member_effect_compile_inputs_from_checked_subject(
+        amendment_id=first.amendment_id,
+        parent_id=first.parent_id,
+        acquisition=first.acquisition,
+        parse_result=first.parse_result,
+        receiving_agreement=first.receiving_agreement,
+        eligibility_agreement=first.eligibility_agreement,
+        selected_terminal=first.selected_terminal,
+    )
+    substituted = FinlandMemberEffectCompileInputs(
+        request=positive.request,
+        formula_account=positive.formula_account,
+        source_expression_population=(
+            second.parse_result.source_expression_population
+        ),
+        coordinate_observation=positive.coordinate_observation,
+    )
+
+    def hostile_population(**_kwargs: Any) -> FinlandMemberEffectCompileInputs:
+        return substituted
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        hostile_population,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    populations: list[FinlandAmendmentMemberEffectPopulation] = []
+    _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+        populations=populations,
+    )
+    assert len(rows) == 1
+    assert rows[0].request == _request()
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+    assert "source_expression_population identity" in rows[0].account.detail
+    assert populations == []
+
+
+def test_hostile_same_request_foreign_revision_blocked_by_original_input_rebuild(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same-request foreign account/coordinate with original population hits rebuild."""
+
+    corpus, context = _parent_context()
+    import lawvm.finland.process_pipeline as process_pipeline_module
+    from lawvm.finland.amendment_member_effect import (
+        FinlandMemberEffectCompileInputs,
+        _member_effect_compile_inputs_from_checked_subject,
+    )
+    from lawvm.finland.source_coordinate_provenance import (
+        FinlandSourceCoordinateObservation,
+        FinlandSourceCoordinateStatus,
+        build_finland_source_coordinate_provenance,
+    )
+    from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionPopulation,
+    )
+    from lawvm.finland.metadata import FinlandOperativeClauseSelection
+
+    current = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    current_positive = _member_effect_compile_inputs_from_checked_subject(
+        amendment_id=current.amendment_id,
+        parent_id=current.parent_id,
+        acquisition=current.acquisition,
+        parse_result=current.parse_result,
+        receiving_agreement=current.receiving_agreement,
+        eligibility_agreement=current.eligibility_agreement,
+        selected_terminal=current.selected_terminal,
+    )
+    assert (
+        current_positive.formula_account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    validate_finland_source_formula_occurrence_account(
+        current_positive.formula_account,
+        request=current_positive.request,
+    )
+    from tests.test_fi_source_coordinate_provenance import _witness
+
+    original_bytes = current.acquisition.source_model.source_bytes
+    selection = current.acquisition.operative_clause_selection
+    parser_evidence = current.parse_result.parser_evidence
+    assert type(original_bytes) is bytes
+    assert type(selection) is FinlandOperativeClauseSelection
+    assert type(parser_evidence) is ClauseParserEvidenceTape
+    # An XML comment after the document element creates a distinct synthetic
+    # raw-byte revision while preserving the selected formula's byte span.
+    foreign_bytes = original_bytes + b"\n<!-- inert synthetic revision -->\n"
+    foreign_witness = _witness(
+        foreign_bytes,
+        statute_id=current_positive.request.profile.source_artifact_id,
+    )
+    current_coordinate = current_positive.coordinate_observation
+    assert type(current_coordinate) is FinlandSourceCoordinateObservation
+
+    def hostile_foreign_revision(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
+        original_population = kwargs["parse_result"].source_expression_population
+        assert type(original_population) is SourceExpressionPopulation
+        # Same-request/same-work/labels foreign-revision evidence built with
+        # existing witness, coordinate, and formula owners, retaining the
+        # original live population identity.
+        foreign_coordinate = build_finland_source_coordinate_provenance(
+            raw_bytes=foreign_bytes,
+            statute_id=current_positive.request.profile.source_artifact_id,
+            source_witness=foreign_witness,
+            selection=selection,
+            parser_evidence=parser_evidence,
+            source_expression_population=original_population,
+        )
+        assert (
+            foreign_coordinate.observation_status
+            is FinlandSourceCoordinateStatus.VERIFIED
+        )
+        assert foreign_coordinate.provenance is not None
+        assert current_coordinate.provenance is not None
+        assert (
+            foreign_coordinate.provenance.expression_source_byte_span
+            == current_coordinate.provenance.expression_source_byte_span
+        )
+        foreign_revision_hash = "sha256:" + hashlib.sha256(
+            foreign_bytes
+        ).hexdigest()
+        assert (
+            foreign_coordinate.provenance.source_revision_id
+            == foreign_revision_hash
+        )
+        assert current_positive.formula_account.occurrence is not None
+        assert (
+            foreign_revision_hash
+            != current_positive.formula_account.occurrence.source_revision_id
+        )
+        foreign_account = build_finland_source_formula_occurrence(
+            profile=current_positive.request.profile,
+            source_witness=foreign_witness,
+            coordinate_observation=foreign_coordinate,
+            raw_bytes=foreign_bytes,
+            selection=selection,
+            parser_evidence=parser_evidence,
+            source_expression_population=original_population,
+        )
+        assert (
+            foreign_account.disposition
+            is FinlandPhysicalOccurrenceDisposition.VERIFIED
+        )
+        assert foreign_account.occurrence is not None
+        assert (
+            foreign_account.occurrence.source_revision_id
+            == foreign_revision_hash
+        )
+        assert (
+            foreign_account.coordinate_observation_root
+            == foreign_coordinate.evidence_root
+        )
+        validate_finland_source_formula_occurrence_account(
+            foreign_account,
+            request=current_positive.request,
+        )
+        return FinlandMemberEffectCompileInputs(
+            request=current_positive.request,
+            formula_account=foreign_account,
+            source_expression_population=original_population,
+            coordinate_observation=foreign_coordinate,
+        )
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        hostile_foreign_revision,
+    )
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    populations: list[FinlandAmendmentMemberEffectPopulation] = []
+    _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+        populations=populations,
+    )
+    assert len(rows) == 1
+    assert rows[0].request == _request()
+    assert (
+        rows[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+    assert "physical reconstruction from original acquired inputs" in (
+        rows[0].account.detail
+    )
+    assert populations == []

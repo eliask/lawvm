@@ -21492,3 +21492,17 @@ def test_actual_ordinary_selector_parent_formula_route_matches_ordinary_pit(
             corpus.close()
         elif archive is not None:
             archive.close()
+
+
+def test_process_requested_formula_route_binds_checked_subject_not_direct_observe() -> None:
+    """Cutover evidence: process waist uses checked-subject helper, not observe."""
+
+    import inspect
+
+    import lawvm.finland.process_pipeline as process_pipeline_module
+
+    route_source = inspect.getsource(process_pipeline_module.process_muutoslaki_resolved)
+    assert "_route_checked_subject_member_effect_compile_inputs" in route_source
+    assert "observe_finland_source_formula_occurrence_into_sink" not in route_source
+    assert "member_effect_compile_inputs_from_formula_products" not in route_source
+    assert "source_expression_request=" not in route_source

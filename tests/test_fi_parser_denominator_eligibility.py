@@ -92,6 +92,7 @@ from lawvm.finland.process_acquisition import (
     FiSourceWitnessProjection,
 )
 from lawvm.finland.amendment_member_effect import (
+    FinlandAmendmentMemberEffectPopulation,
     FinlandMemberEffectCompileInputs,
     _member_effect_compile_inputs_from_checked_subject,
     build_finland_amendment_member_effect_population,
@@ -406,6 +407,8 @@ def test_every_curated_parser_denominator_is_total_and_independently_checked(
 class _ProcessEligibilityRun:
     result: PhaseResult[ReplayState]
     eligibility: tuple[FinlandParserDenominatorEligibilityResult, ...]
+    formula_results: tuple[FinlandSourceFormulaOccurrenceResult, ...]
+    member_effect_populations: tuple[FinlandAmendmentMemberEffectPopulation, ...]
 
 
 def _formula_request(
@@ -433,7 +436,7 @@ def _run_process(
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
     observer = FinlandParserDenominatorEligibilityObserver()
-    formula_results: list[FinlandSourceFormulaOccurrenceResult] = []
+    formula_result_rows: list[FinlandSourceFormulaOccurrenceResult] = []
     formula_request = (
         _formula_request(amendment_id, parent_id)
         if request_present
@@ -441,11 +444,17 @@ def _run_process(
     )
     sink_arguments: dict[str, Any] = {
         "source_formula_occurrence_results_out": (
-            formula_results if formula_request is not None else None
+            formula_result_rows if formula_request is not None else None
         ),
     }
     if sinks_out is not None:
         sink_arguments.update(sinks_out)
+    member_populations: list[Any] = []
+    if formula_request is not None:
+        sink_arguments.setdefault(
+            "member_effect_populations_out",
+            member_populations,
+        )
     process_call = resolve_process_amendment_call(
         ProcessAmendmentRequest(
             amendment_id=amendment_id,
@@ -464,9 +473,23 @@ def _run_process(
             observer if sink_present else None
         ),
     )
+    formula_out = sink_arguments.get("source_formula_occurrence_results_out")
+    member_out = sink_arguments.get("member_effect_populations_out")
+    formula_results: tuple[FinlandSourceFormulaOccurrenceResult, ...]
+    if type(formula_out) is list:
+        formula_results = tuple(formula_out)
+    else:
+        formula_results = ()
+    member_effect_populations: tuple[FinlandAmendmentMemberEffectPopulation, ...]
+    if type(member_out) is list:
+        member_effect_populations = tuple(member_out)
+    else:
+        member_effect_populations = ()
     return _ProcessEligibilityRun(
         result=result,
         eligibility=observer.observed,
+        formula_results=formula_results,
+        member_effect_populations=member_effect_populations,
     )
 
 
@@ -1827,3 +1850,795 @@ def test_checked_subject_parse_error_frame_refuses_positive_handoff(
             eligibility_agreement=capture.eligibility_agreement,
             selected_terminal=capture.selected_terminal,
         )
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "labels"),
+    (
+        ("2026/87", "2023/127", ("3", "4")),
+        ("2026/100", "2024/716", ("1",)),
+    ),
+)
+def test_requested_process_uses_checked_subject_once_without_profile_forwarding(
+    amendment_id: str,
+    parent_id: str,
+    labels: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    explicit_control = capture_checked_subject_products(
+        monkeypatch, amendment_id, parent_id, labels
+    )
+    assert explicit_control.parse_count == 1
+    selection = explicit_control.acquisition.operative_clause_selection
+    assert type(selection) is FinlandOperativeClauseSelection
+    explicit_request = _formula_request(amendment_id, parent_id)
+    parser_evidence = explicit_control.parse_result.parser_evidence
+    population = explicit_control.parse_result.source_expression_population
+    assert type(parser_evidence) is ClauseParserEvidenceTape
+    assert type(population) is SourceExpressionPopulation
+    explicit_formula = build_finland_source_formula_occurrence_result(
+        request=explicit_request,
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        raw_bytes=explicit_control.acquisition.source_model.source_bytes,
+        source_witness=explicit_control.acquisition.source_witness_projection.record,
+        selection=selection,
+        parser_evidence=parser_evidence,
+        source_expression_population=population,
+    )
+    assert (
+        explicit_formula.account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    explicit_member = member_effect_compile_inputs_from_formula_products(
+        request=explicit_request,
+        formula_account=explicit_formula.account,
+        source_expression_population=population,
+        raw_bytes=explicit_control.acquisition.source_model.source_bytes,
+        source_witness=explicit_control.acquisition.source_witness_projection.record,
+        selection=selection,
+        parser_evidence=parser_evidence,
+    )
+    private_control = _member_effect_compile_inputs_from_checked_subject(
+        amendment_id=explicit_control.amendment_id,
+        parent_id=explicit_control.parent_id,
+        acquisition=explicit_control.acquisition,
+        parse_result=explicit_control.parse_result,
+        receiving_agreement=explicit_control.receiving_agreement,
+        eligibility_agreement=explicit_control.eligibility_agreement,
+        selected_terminal=explicit_control.selected_terminal,
+    )
+    assert private_control.formula_account.evidence_root == (
+        explicit_member.formula_account.evidence_root
+    )
+
+    captured_parse_kwargs: list[dict[str, Any]] = []
+    checked_helper_calls: list[dict[str, Any]] = []
+    real_parse_clause = process_pipeline.parse_clause
+    real_checked_helper = (
+        process_pipeline._route_checked_subject_member_effect_compile_inputs
+    )
+
+    def capture_parse(*args: Any, **kwargs: Any) -> Any:
+        captured_parse_kwargs.append(dict(kwargs))
+        return real_parse_clause(*args, **kwargs)
+
+    def capture_checked_helper(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
+        checked_helper_calls.append(dict(kwargs))
+        return real_checked_helper(**kwargs)
+
+    monkeypatch.setattr(process_pipeline, "parse_clause", capture_parse)
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        capture_checked_helper,
+    )
+    run = _run_process(amendment_id, parent_id, request_present=True)
+    assert len(captured_parse_kwargs) == 1
+    assert "source_expression_request" not in captured_parse_kwargs[0]
+    assert len(checked_helper_calls) == 1
+    helper_kwargs = checked_helper_calls[0]
+    assert type(helper_kwargs["acquisition"]) is ProcessAcquisitionResult
+    assert type(helper_kwargs["parse_result"]) is ClauseParseResult
+    assert type(helper_kwargs["receiving_agreement"]) is (
+        FinlandParserDenominatorReceivingAgreement
+    )
+    assert type(helper_kwargs["eligibility_agreement"]) is (
+        FinlandParserDenominatorEligibilityAgreement
+    )
+    assert type(helper_kwargs["selected_terminal"]) is EligibleExactWholeSectionReplace
+    assert helper_kwargs["acquisition"] is not explicit_control.acquisition
+    assert len(run.formula_results) == 1
+    assert run.formula_results[0].request == _formula_request(amendment_id, parent_id)
+    assert (
+        run.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    assert (
+        run.formula_results[0].account.evidence_root
+        == explicit_member.formula_account.evidence_root
+    )
+    assert len(run.member_effect_populations) == 1
+    check_finland_amendment_member_effect_population(
+        run.member_effect_populations[0]
+    )
+    explicit_population = observe_finland_member_effect_population(
+        member_effect_inputs=explicit_member,
+        source_model=explicit_control.acquisition.source_model,
+    )
+    check_finland_amendment_member_effect_population(explicit_population)
+    assert (
+        run.member_effect_populations[0].population_root
+        == explicit_population.population_root
+    )
+    run_eligibility = run.eligibility[0]
+    assert type(run_eligibility) is FinlandParserDenominatorEligibilityAgreement
+    assert run_eligibility.account is not None
+    assert (
+        run_eligibility.account.terminals
+        == helper_kwargs["eligibility_agreement"].account.terminals
+    )
+
+
+def test_requested_process_substituted_no_eligible_checker_return_is_profile_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    positive = _run_process("2026/87", "2023/127", request_present=True)
+    assert (
+        positive.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    assert len(positive.member_effect_populations) == 1
+
+    original_eligibility = (
+        process_pipeline.check_finland_parser_denominator_eligibility
+    )
+
+    def no_eligible(*args: Any, **kwargs: Any) -> Any:
+        agreement = original_eligibility(*args, **kwargs)
+        assert type(agreement) is FinlandParserDenominatorEligibilityAgreement
+        rewritten_terminals = tuple(
+            ExactWholeSectionReplaceEligibilityUnavailable(
+                source_order=terminal.source_order,
+                unit_kind=FinlandEligibilityUnitKind.EXPRESSION,
+                unit_count=terminal.unit_count,
+                source_unit_root=terminal.source_unit_root,
+                reason=(
+                    FinlandExactWholeSectionReplaceUnavailableReason
+                    .MEMBER_LABELS_UNAVAILABLE
+                ),
+            )
+            if type(terminal) is EligibleExactWholeSectionReplace
+            else terminal
+            for terminal in agreement.account.terminals
+        )
+        rewritten_account = dataclasses.replace(
+            agreement.account,
+            terminals=rewritten_terminals,
+        )
+        return FinlandParserDenominatorEligibilityAgreement(account=rewritten_account)
+
+    def forbidden_checked_helper(**_kwargs: Any) -> Never:
+        raise AssertionError("checked member helper must not run without eligible terminal")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_eligibility",
+        no_eligible,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_checked_helper,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert len(run.formula_results) == 1
+    assert run.formula_results[0].request == _formula_request("2026/87", "2023/127")
+    assert (
+        run.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+    assert "exactly one EligibleExactWholeSectionReplace" in (
+        run.formula_results[0].account.detail
+    )
+    assert run.member_effect_populations == ()
+    assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
+    assert all(
+        type(terminal) is not EligibleExactWholeSectionReplace
+        for terminal in run.eligibility[0].account.terminals
+    )
+
+
+def test_requested_process_substituted_multiple_eligible_checker_return_is_profile_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    positive = _run_process("2026/87", "2023/127", request_present=True)
+    assert (
+        positive.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+
+    original_eligibility = (
+        process_pipeline.check_finland_parser_denominator_eligibility
+    )
+
+    def duplicate_eligible(*args: Any, **kwargs: Any) -> Any:
+        agreement = original_eligibility(*args, **kwargs)
+        assert type(agreement) is FinlandParserDenominatorEligibilityAgreement
+        eligible = tuple(
+            terminal
+            for terminal in agreement.account.terminals
+            if type(terminal) is EligibleExactWholeSectionReplace
+        )
+        assert len(eligible) == 1
+        rewritten_account = dataclasses.replace(
+            agreement.account,
+            terminals=agreement.account.terminals + eligible,
+        )
+        return FinlandParserDenominatorEligibilityAgreement(account=rewritten_account)
+
+    def forbidden_checked_helper(**_kwargs: Any) -> Never:
+        raise AssertionError("checked member helper must not run with multiple eligible")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_eligibility",
+        duplicate_eligible,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_checked_helper,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert len(run.formula_results) == 1
+    assert (
+        run.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+    assert run.member_effect_populations == ()
+    assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
+    assert (
+        sum(
+            type(terminal) is EligibleExactWholeSectionReplace
+            for terminal in run.eligibility[0].account.terminals
+        )
+        == 2
+    )
+
+
+def test_requested_process_caller_label_mismatch_is_profile_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    checked_calls = {"count": 0}
+    real_helper = process_pipeline._route_checked_subject_member_effect_compile_inputs
+
+    def counting_helper(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
+        checked_calls["count"] += 1
+        return real_helper(**kwargs)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        counting_helper,
+    )
+
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    mismatched = FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+        affecting_work_id="2026/87",
+        affected_work_id="2023/127",
+        labels=("9",),
+    )
+    formula_results: list[FinlandSourceFormulaOccurrenceResult] = []
+    member_populations: list[Any] = []
+    process_call = resolve_process_amendment_call(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=mismatched,
+        ),
+        ProcessAmendmentSinks(
+            source_formula_occurrence_results_out=formula_results,
+            member_effect_populations_out=member_populations,
+        ),
+    )
+    process_pipeline.process_muutoslaki_resolved(process_call)
+    assert checked_calls["count"] == 1
+    assert len(formula_results) == 1
+    assert formula_results[0].request == mismatched
+    assert (
+        formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+    assert "does not match the original validated caller request" in (
+        formula_results[0].account.detail
+    )
+    assert member_populations == []
+
+
+def test_requested_process_receiving_disagreement_withholds_without_checked_helper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    positive = _run_process("2026/87", "2023/127", request_present=True)
+    assert (
+        positive.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+
+    original_receiving_check = (
+        process_pipeline.check_finland_parser_denominator_receiving
+    )
+
+    def substitute_receiving(*args: Any, **kwargs: Any) -> object:
+        accepted = original_receiving_check(*args, **kwargs)
+        assert type(accepted) is FinlandParserDenominatorReceivingAgreement
+        return FinlandParserDenominatorReceivingDisagreement(
+            relation=accepted.relation,
+            findings=(
+                FinlandParserDenominatorReceivingFinding(
+                    code=(
+                        FinlandParserDenominatorReceivingDisagreementCode
+                        .ACCOUNT_CHECK
+                    ),
+                    path="emitted_account_check",
+                    detail="synthetic accepted-account prerequisite disagreement",
+                ),
+            ),
+        )
+
+    def forbidden_checked_helper(**_kwargs: Any) -> Never:
+        raise AssertionError("checked member helper must not run on receiving disagreement")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_receiving",
+        substitute_receiving,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_checked_helper,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert run.eligibility == ()
+    assert len(run.formula_results) == 1
+    assert run.formula_results[0].request == _formula_request("2026/87", "2023/127")
+    assert (
+        run.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+    assert "parser-denominator receiving disagreed" in (
+        run.formula_results[0].account.detail
+    )
+    assert "account_check" in run.formula_results[0].account.detail
+    assert run.member_effect_populations == ()
+
+
+def test_requested_process_mixed_footing_keeps_helper_nonpositive_full_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    original_denominator = capture.parse_result.source_expression_denominator
+    assert type(original_denominator) is SourceExpressionDenominatorAccount
+    mixed_denominator = _denominator_with_footing_extra(
+        original_denominator,
+        extra="residual",
+    )
+    (
+        mixed_parse,
+        mixed_receiving,
+        mixed_eligibility,
+        mixed_terminal,
+    ) = _checked_agreements_for_denominator(capture, mixed_denominator)
+    assert sum(
+        type(terminal) is EligibleExactWholeSectionReplace
+        for terminal in mixed_eligibility.account.terminals
+    ) == 1
+    private = _member_effect_compile_inputs_from_checked_subject(
+        amendment_id=capture.amendment_id,
+        parent_id=capture.parent_id,
+        acquisition=capture.acquisition,
+        parse_result=mixed_parse,
+        receiving_agreement=mixed_receiving,
+        eligibility_agreement=mixed_eligibility,
+        selected_terminal=mixed_terminal,
+    )
+    assert private.formula_account.disposition is (
+        FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+
+    helper_calls = {"count": 0}
+    real_helper = process_pipeline._route_checked_subject_member_effect_compile_inputs
+
+    def acquire_capture(self: ProcessAcquisitionContext) -> ProcessAcquisitionResult:
+        del self
+        return capture.acquisition
+
+    def parse_mixed(*_args: Any, **_kwargs: Any) -> ClauseParseResult:
+        return mixed_parse
+
+    def receiving_mixed(*_args: Any, **_kwargs: Any) -> Any:
+        return mixed_receiving
+
+    def eligibility_mixed(*_args: Any, **_kwargs: Any) -> Any:
+        return mixed_eligibility
+
+    def counting_helper(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
+        helper_calls["count"] += 1
+        assert kwargs["parse_result"] is mixed_parse
+        assert kwargs["receiving_agreement"] is mixed_receiving
+        assert kwargs["eligibility_agreement"] is mixed_eligibility
+        assert kwargs["selected_terminal"] == mixed_terminal
+        return real_helper(**kwargs)
+
+    monkeypatch.setattr(ProcessAcquisitionContext, "acquire", acquire_capture)
+    monkeypatch.setattr(process_pipeline, "parse_clause", parse_mixed)
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_receiving",
+        receiving_mixed,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_eligibility",
+        eligibility_mixed,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        counting_helper,
+    )
+    # Keep classify producing an account the checker substitute replaces.
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert helper_calls["count"] == 1
+    assert len(run.formula_results) == 1
+    assert run.formula_results[0].request == _formula_request("2026/87", "2023/127")
+    assert (
+        run.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+    assert (
+        run.formula_results[0].account.evidence_root
+        == private.formula_account.evidence_root
+    )
+    assert run.member_effect_populations == ()
+    assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
+    assert run.eligibility[0].account.terminals == mixed_eligibility.account.terminals
+
+
+def _checked_footing_agreements_for_denominator(
+    capture: CheckedSubjectCapture,
+    denominator: SourceExpressionDenominatorAccount,
+) -> tuple[
+    ClauseParseResult,
+    FinlandParserDenominatorReceivingAgreement,
+    FinlandParserDenominatorEligibilityAgreement,
+]:
+    """Rebuild receiving/eligibility with real checkers; eligible optional."""
+
+    parse_result = dataclasses.replace(
+        capture.parse_result,
+        source_expression_denominator=denominator,
+    )
+    denom_verdict = check_source_expression_denominator(
+        denominator,
+        parser_input_text=parse_result.parser_input_text,
+    )
+    assert type(denom_verdict) is SourceExpressionDenominatorAgreement
+    emitted = retain_finland_parser_denominator_emitted_account_check(denom_verdict)
+    acquisition = capture.acquisition
+    lane = acquisition.acquisition
+    raw_bytes = acquisition.source_model.source_bytes
+    assert type(raw_bytes) is bytes
+    relation = build_finland_parser_denominator_receiving_relation(
+        raw_source_bytes=raw_bytes,
+        acquired_clause_text=acquisition.johto,
+        acquisition_raw_clause_text=lane.decision.chosen_operative_text,
+        acquisition_preamble_text=lane.preamble_text,
+        acquisition_selected_lane=lane.decision.selected_lane,
+        selection=acquisition.operative_clause_selection,
+        received_denominator=denominator,
+        parse_result=parse_result,
+        emitted_account_check=emitted,
+        affecting_work_id=capture.amendment_id,
+        affected_work_id=capture.parent_id,
+    )
+    evidence = parse_result.parser_evidence
+    assert type(evidence) is ClauseParserEvidenceTape
+    receiving = check_finland_parser_denominator_receiving(
+        relation,
+        raw_source_bytes=raw_bytes,
+        acquired_clause_text=acquisition.johto,
+        acquisition_raw_clause_text=lane.decision.chosen_operative_text,
+        acquisition_preamble_text=lane.preamble_text,
+        acquisition_selected_lane=lane.decision.selected_lane,
+        selection=acquisition.operative_clause_selection,
+        received_denominator=denominator,
+        parser_input_text=parse_result.parser_input_text,
+        normalized_parser_text=evidence.parser_text,
+        parser_tokens=evidence.parser_tokens,
+        normalization_rule_ids=evidence.normalization_rule_ids,
+        emitted_account_check=emitted,
+        affecting_work_id=capture.amendment_id,
+        affected_work_id=capture.parent_id,
+    )
+    assert type(receiving) is FinlandParserDenominatorReceivingAgreement
+    eligibility_account = classify_finland_parser_denominator_eligibility(
+        denominator,
+        receiving_relation_root=receiving.relation_root,
+        selection_disposition=receiving.selection_disposition,
+        affecting_work_id=capture.amendment_id,
+        affected_work_id=capture.parent_id,
+    )
+    eligibility = check_finland_parser_denominator_eligibility(
+        eligibility_account,
+        denominator=denominator,
+        receiving_relation_root=receiving.relation_root,
+        selection_disposition=receiving.selection_disposition,
+        affecting_work_id=capture.amendment_id,
+        affected_work_id=capture.parent_id,
+    )
+    assert type(eligibility) is FinlandParserDenominatorEligibilityAgreement
+    return parse_result, receiving, eligibility
+
+
+def test_requested_process_genuine_no_eligible_footing_is_profile_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    positive = _run_process("2026/87", "2023/127", request_present=True)
+    assert (
+        positive.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    original = capture.parse_result.source_expression_denominator
+    assert type(original) is SourceExpressionDenominatorAccount
+    (unit,) = original.expressions
+    recorder = SourceExpressionDenominatorRecorder(
+        source_hash=original.source_hash,
+        parser_token_count=original.parser_token_count,
+    )
+    recorder.record_verb_group(SourceVerb.KUMOTA)
+    recorder.record_expression(
+        unit.draft,
+        action=SourceVerb.KUMOTA,
+        sentinel_continuation_span=unit.sentinel_continuation_span,
+    )
+    no_eligible_denominator = recorder.finish(
+        parser_lane=original.parser_lane.value,
+        parse_error=None,
+        residual_kinds=(),
+    )
+    parse_result, receiving, eligibility = _checked_footing_agreements_for_denominator(
+        capture,
+        no_eligible_denominator,
+    )
+    assert type(receiving) is FinlandParserDenominatorReceivingAgreement
+    assert type(eligibility) is FinlandParserDenominatorEligibilityAgreement
+    assert all(
+        type(terminal) is not EligibleExactWholeSectionReplace
+        for terminal in eligibility.account.terminals
+    )
+    assert any(
+        type(terminal) is OutsideExactWholeSectionReplaceFamily
+        for terminal in eligibility.account.terminals
+    )
+
+    def forbidden_checked_helper(**_kwargs: Any) -> Never:
+        raise AssertionError(
+            "checked member helper must not run without eligible terminal"
+        )
+
+    def acquire_capture(self: ProcessAcquisitionContext) -> ProcessAcquisitionResult:
+        del self
+        return capture.acquisition
+
+    def parse_footing(*_args: Any, **_kwargs: Any) -> ClauseParseResult:
+        return parse_result
+
+    def receiving_footing(*_args: Any, **_kwargs: Any) -> (
+        FinlandParserDenominatorReceivingAgreement
+    ):
+        return receiving
+
+    def eligibility_footing(*_args: Any, **_kwargs: Any) -> (
+        FinlandParserDenominatorEligibilityAgreement
+    ):
+        return eligibility
+
+    monkeypatch.setattr(ProcessAcquisitionContext, "acquire", acquire_capture)
+    monkeypatch.setattr(process_pipeline, "parse_clause", parse_footing)
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_receiving",
+        receiving_footing,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_eligibility",
+        eligibility_footing,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_checked_helper,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert len(run.formula_results) == 1
+    assert (
+        run.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+    assert "exactly one EligibleExactWholeSectionReplace" in (
+        run.formula_results[0].account.detail
+    )
+    assert run.member_effect_populations == ()
+    assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
+    assert run.eligibility[0].account.terminals == eligibility.account.terminals
+
+
+def test_requested_process_genuine_multiple_eligible_footing_is_profile_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    positive = _run_process("2026/87", "2023/127", request_present=True)
+    assert (
+        positive.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    original = capture.parse_result.source_expression_denominator
+    assert type(original) is SourceExpressionDenominatorAccount
+    recorder = SourceExpressionDenominatorRecorder(
+        source_hash=original.source_hash,
+        parser_token_count=original.parser_token_count,
+    )
+    recorder.record_verb_group(SourceVerb.MUUTTAA)
+    recorder.record_expression(
+        _draft((0, 1), "3"),
+        action=SourceVerb.MUUTTAA,
+    )
+    recorder.record_expression(
+        _draft((2, 3), "4"),
+        action=SourceVerb.MUUTTAA,
+    )
+    multiple_denominator = recorder.finish(
+        parser_lane=original.parser_lane.value,
+        parse_error=None,
+        residual_kinds=(),
+    )
+    parse_result, receiving, eligibility = _checked_footing_agreements_for_denominator(
+        capture,
+        multiple_denominator,
+    )
+    eligible_count = sum(
+        type(terminal) is EligibleExactWholeSectionReplace
+        for terminal in eligibility.account.terminals
+    )
+    assert eligible_count == 2
+
+    def forbidden_checked_helper(**_kwargs: Any) -> Never:
+        raise AssertionError(
+            "checked member helper must not run with multiple eligible terminals"
+        )
+
+    def acquire_capture(self: ProcessAcquisitionContext) -> ProcessAcquisitionResult:
+        del self
+        return capture.acquisition
+
+    def parse_footing(*_args: Any, **_kwargs: Any) -> ClauseParseResult:
+        return parse_result
+
+    def receiving_footing(*_args: Any, **_kwargs: Any) -> (
+        FinlandParserDenominatorReceivingAgreement
+    ):
+        return receiving
+
+    def eligibility_footing(*_args: Any, **_kwargs: Any) -> (
+        FinlandParserDenominatorEligibilityAgreement
+    ):
+        return eligibility
+
+    monkeypatch.setattr(ProcessAcquisitionContext, "acquire", acquire_capture)
+    monkeypatch.setattr(process_pipeline, "parse_clause", parse_footing)
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_receiving",
+        receiving_footing,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_eligibility",
+        eligibility_footing,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_checked_helper,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert len(run.formula_results) == 1
+    assert (
+        run.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+    assert "exactly one EligibleExactWholeSectionReplace" in (
+        run.formula_results[0].account.detail
+    )
+    assert run.member_effect_populations == ()
+    assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
+    assert run.eligibility[0].account.terminals == eligibility.account.terminals
+
+
+def test_requested_process_retains_checked_helper_after_producer_alias_rebind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    import lawvm.finland.amendment_member_effect as member_effect
+
+    positive = _run_process("2026/87", "2023/127", request_present=True)
+    assert (
+        positive.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+
+    def hostile_helper(**_kwargs: Any) -> Never:
+        raise AssertionError(
+            "definition-time checked-subject binding must ignore alias rebinds"
+        )
+
+    monkeypatch.setattr(
+        member_effect,
+        "_member_effect_compile_inputs_from_checked_subject",
+        hostile_helper,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_member_effect_compile_inputs_from_checked_subject",
+        hostile_helper,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert len(run.formula_results) == 1
+    assert (
+        run.formula_results[0].account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    assert len(run.member_effect_populations) == 1
