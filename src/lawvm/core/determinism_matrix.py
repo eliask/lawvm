@@ -86,7 +86,6 @@ class MetamorphicComparison(StrEnum):
 
 # Production path ids (stable; no lane/queue coordinates).
 PATH_STAGE_CAS_IDENTITY: Final = "stage.cas_identity"
-PATH_STAGE_CITED_SCOPE_QUERY: Final = "stage.cited_scope_query"
 PATH_REPLAY_MATERIALIZATION: Final = "replay.materialization"
 PATH_CERTIFICATE_LEAF_HASH: Final = "certificate.leaf_hash"
 PATH_COMPILE_DOSSIER_IDENTITY: Final = "compile.dossier_identity"
@@ -348,12 +347,6 @@ def _stage_cas_ambient() -> Mapping[AmbientDimension, DimensionDisposition]:
     }
 
 
-def _cited_scope_ambient() -> Mapping[AmbientDimension, DimensionDisposition]:
-    # Closed StageDependencySchema roles bind source/topology/policy; ambient
-    # schedule dims follow the stage CAS identity contract.
-    return _stage_cas_ambient()
-
-
 def _replay_ambient() -> Mapping[AmbientDimension, DimensionDisposition]:
     return {
         AmbientDimension.PROCESS_SCHEDULING: DimensionDisposition.AMBIENT_RESIDUAL,
@@ -444,19 +437,6 @@ def _build_supported_matrix() -> DeterminismMatrix:
                 "stage_schema",
             ),
             ambient_dispositions=_sorted_ambient(_stage_cas_ambient()),
-            output_identity=OutputIdentityKind.BIT_IDENTICAL,
-        ),
-        ProductionPathDeterminismRow(
-            path_id=PATH_STAGE_CITED_SCOPE_QUERY,
-            owner_module="lawvm.finland.cited_scope_stage",
-            bound_inputs=_sorted_roles(
-                "cited_id",
-                "parent_id",
-                "parse_totality_policy",
-                "source_sha256",
-                "topology_digest",
-            ),
-            ambient_dispositions=_sorted_ambient(_cited_scope_ambient()),
             output_identity=OutputIdentityKind.BIT_IDENTICAL,
         ),
     )
@@ -664,7 +644,6 @@ __all__ = [
     "PATH_COMPILE_DOSSIER_IDENTITY",
     "PATH_REPLAY_MATERIALIZATION",
     "PATH_STAGE_CAS_IDENTITY",
-    "PATH_STAGE_CITED_SCOPE_QUERY",
     "ProductionPathDeterminismRow",
     "STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS",
     "SUPPORTED_DETERMINISM_MATRIX",

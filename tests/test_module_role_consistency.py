@@ -682,16 +682,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger="Delete or wire only after a canonical transition account preserves operation population, receipt crosswalk, and state-root parity.",
     ),
     FrontierOwnership(
-        module="lawvm.finland.cited_scope_stage",
-        classification="dead",
-        owner="complexity-reduction/fi-cited-scope-stage-shadow",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Keep the cited-scope stage adapter as an observation-only seam until FI operation ownership, receipt accounting, and exact-subject admission are independently proven.",
-        banked_artifact="tests/test_fi_cited_scope_stage.py",
-        parity_or_replacement="The adapter validates stage-shaped cited-scope evidence and cache keys; it is not wired to replay and cannot authorize a mutation.",
-        deletion_trigger="Delete or wire only after the canonical FI compiler owns the same roots, receipts, and refusal residuals with no parallel replay path.",
-    ),
-    FrontierOwnership(
         module="lawvm.finland.source_coordinate_provenance",
         classification=cast(Any, "live"),
         owner="finland/source-coordinate-evidence",

@@ -473,12 +473,7 @@ At the review base:
   claim, computation, or dependency-closure identity;
 - `StageArtifactStore` owns filesystem, locking, JSON/base64, and retention
   mechanics inside Core. It has no known non-test source consumer and remains
-  subject to the computation-lifecycle consumer census and boundary decision;
-  and
-- the Finland cited-scope stage supplies one detached, test/qualification use
-  of a five-role dependency schema. It demonstrates declared role-map
-  completeness only; it is not a serving dependency contract, checked reuse
-  owner, or incremental population cutover.
+  subject to the computation-lifecycle consumer census and boundary decision.
 
 Useful exact comparison, corruption rejection, canonical role ordering, and
 fail-closed missing/unknown-role behavior should be retained through a vertical

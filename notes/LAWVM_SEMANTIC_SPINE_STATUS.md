@@ -208,11 +208,6 @@ maintained [dependency-closure contract](LAWVM_DEPENDENCY_CLOSURE.md):
 - `StageArtifactStore` contains filesystem, locking, JSON/base64, and atomic
   publication mechanics in Core without a known non-test source consumer.
 
-`finland.cited_scope_stage` is a detached reference/qualification adapter. Its
-five declared roles demonstrate role-map accounting but do not establish a
-qualified semantic dependency closure, persistent consumer, checked reuse
-owner, or current-population incremental compiler.
-
 ### 3.5 Closed legal-state predecessor boundary
 
 The maintained target is

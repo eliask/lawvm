@@ -24,7 +24,6 @@ from lawvm.core.determinism_matrix import (
     PATH_CERTIFICATE_LEAF_HASH,
     PATH_REPLAY_MATERIALIZATION,
     PATH_STAGE_CAS_IDENTITY,
-    PATH_STAGE_CITED_SCOPE_QUERY,
     ProductionPathDeterminismRow,
     STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS,
     SUPPORTED_DETERMINISM_MATRIX,
@@ -123,7 +122,6 @@ def test_supported_matrix_is_complete_and_sorted() -> None:
     path_ids = supported_production_path_ids()
     assert path_ids == tuple(sorted(path_ids))
     assert PATH_STAGE_CAS_IDENTITY in path_ids
-    assert PATH_STAGE_CITED_SCOPE_QUERY in path_ids
     assert PATH_REPLAY_MATERIALIZATION in path_ids
     assert PATH_CERTIFICATE_LEAF_HASH in path_ids
     for row in matrix.rows:

@@ -14,12 +14,6 @@ from lawvm.core.stage_dependency_schema import (
     bind_stage_dependencies,
     validate_stage_dependency_declaration,
 )
-from lawvm.finland.cited_scope_stage import (
-    CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA,
-    CITED_SCOPE_QUERY_STAGE_ID,
-    CitedScopeQueryStageKey,
-    cited_scope_query_stage_spec,
-)
 
 
 class _IntCodec:
@@ -48,16 +42,6 @@ def _fixture_schema() -> StageDependencySchema:
             StageDependencyDimension(role="policy"),
             StageDependencyDimension(role="source"),
         ),
-    )
-
-
-def _cited_key() -> CitedScopeQueryStageKey:
-    return CitedScopeQueryStageKey(
-        parent_id="parent-1",
-        cited_id="cited-1",
-        source_sha256="sha256:" + ("ab" * 32),
-        topology_digest="cd" * 32,
-        parse_totality_policy_key="policy-strict",
     )
 
 
@@ -171,61 +155,6 @@ def test_stage_spec_requires_schema_bound_declaration() -> None:
             dependency_roots=tuple(
                 (role, root) for role, root in roots if role != "locale"
             ),
-            cache_scope=StageCacheScope.NONE,
-            authority_revalidation_required=False,
-            codec=_IntCodec(),
-            validator=lambda _artifact: None,
-            comparator=compare_stage_artifacts,
-        )
-
-
-def test_cited_scope_stage_owns_closed_dependency_schema() -> None:
-    key = _cited_key()
-    assert CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA.stage_id == CITED_SCOPE_QUERY_STAGE_ID
-    assert CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA.required_roles == frozenset(
-        {
-            "cited_id",
-            "parent_id",
-            "parse_totality_policy",
-            "source_sha256",
-            "topology_digest",
-        }
-    )
-    roots = key.dependency_roots()
-    assert {role for role, _root in roots} == (
-        CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA.required_roles
-    )
-    spec = cited_scope_query_stage_spec(
-        key,
-        implementation_root="impl-fi-cited-scope-1",
-        cache_scope=StageCacheScope.NONE,
-    )
-    assert spec.dependency_schema is CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA
-    assert spec.dependency_roots == roots
-
-
-def test_cited_scope_omitting_parse_totality_policy_is_detected() -> None:
-    """Caller closure that drops the policy dependency cannot build a StageSpec."""
-
-    key = _cited_key()
-    incomplete = tuple(
-        (role, root)
-        for role, root in key.dependency_roots()
-        if role != "parse_totality_policy"
-    )
-    with pytest.raises(StageDependencySchemaError, match="parse_totality_policy"):
-        StageSpec(
-            stage_id=CITED_SCOPE_QUERY_STAGE_ID,
-            stage_schema="fi.cited_scope.query_product.stage.v1",
-            input_schema="fi.cited_scope.query_product.input.v1",
-            output_schema="stage.payload.v1",
-            implementation_root="impl-1",
-            semantic_input_root=key.semantic_input_root(),
-            evidence_binding_root=key.evidence_binding_root(),
-            policy_root=key.policy_root(),
-            profile_root=key.profile_root(),
-            dependency_schema=CITED_SCOPE_QUERY_DEPENDENCY_SCHEMA,
-            dependency_roots=incomplete,
             cache_scope=StageCacheScope.NONE,
             authority_revalidation_required=False,
             codec=_IntCodec(),
