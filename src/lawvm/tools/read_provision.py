@@ -60,8 +60,14 @@ def _render_provision_human(payload: dict[str, Any]) -> str:
     title = payload.get("title", "")
 
     header = f"{statute} {provision}".rstrip()
-    if as_of:
+    # Caption follows the RETURNED payload query context (not argv). Only the
+    # two owned query_type values mint a typed date claim; missing/unknown
+    # context must not be silently relabelled as in-force or governing.
+    qt = query.get("query_type")
+    if as_of and qt == "in_force":
         header += f"  (in force @ {as_of})"
+    elif as_of and qt == "governing":
+        header += f"  (governing @ {as_of})"
     lines.append(header)
     if title:
         lines.append(f"  {title}")

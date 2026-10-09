@@ -378,7 +378,14 @@ def _src_of(r: ReconcileResult) -> str:
 def _render_human(r: ReconcileResult) -> str:
     lines: list[str] = []
     eff = (r.replay_version or {}).get("effective") or "—"
-    header = f"{r.statute_id} {r.selector}  (in force @ {r.as_of})"
+    # Caption follows the result's query_type (owned: in_force | governing).
+    # Missing/unknown must not be silently relabelled as in-force or governing.
+    if r.as_of and r.query_type == "in_force":
+        header = f"{r.statute_id} {r.selector}  (in force @ {r.as_of})"
+    elif r.as_of and r.query_type == "governing":
+        header = f"{r.statute_id} {r.selector}  (governing @ {r.as_of})"
+    else:
+        header = f"{r.statute_id} {r.selector}"
     scope_lines = [f"  · {r.scope_note}"] if r.scope_note else []
     if r.verdict == "AGREE":
         lines.append(f"{header}   ✔ replay and oracle agree")

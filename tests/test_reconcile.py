@@ -232,6 +232,129 @@ class TestRenderAndJson:
         assert j["replay"]["source_amendment"] == "2026/222"
         assert j["oracle"]["basis"] == "structural"
 
+    def test_governing_header_matches_footer(self, monkeypatch):
+        _patch_oracle(monkeypatch)
+        captured: dict[str, Any] = {}
+
+        def fake_resolve(**kwargs):
+            captured.update(kwargs)
+            return {
+                "statute_id": kwargs["statute_id"],
+                "provision_status": "selected",
+                "query": {
+                    "provision": kwargs["provision"],
+                    "as_of": kwargs["as_of"],
+                    "query_type": kwargs["query_type"],
+                },
+                "version": {"effective": "2026-04-14", "content_state": "live"},
+                "source": {"statute_id": "2026/222"},
+                "text": {
+                    "rendered": "AMENDED MOM1 IN FORCE ADDED MOM2 IN FORCE",
+                    "available": True,
+                },
+            }
+
+        monkeypatch.setattr(
+            "lawvm.provision_state.resolve_provision_state", fake_resolve
+        )
+        r = rec.reconcile_provision(
+            statute_id="2011/805",
+            selector="§3:1",
+            as_of="2026-06-09",
+            query_type="governing",
+        )
+        assert captured["query_type"] == "governing"
+        assert r.query_type == "governing"
+        out = rec._render_human(r)
+        assert "(governing @ 2026-06-09)" in out
+        assert "query governing" in out
+        assert "in force @" not in out
+
+    def test_in_force_header_unchanged(self, monkeypatch):
+        _patch_oracle(monkeypatch)
+        TestReconcileClassification()._patch_replay(
+            monkeypatch,
+            rendered="AMENDED MOM1 IN FORCE ADDED MOM2 IN FORCE",
+        )
+        r = rec.reconcile_provision(
+            statute_id="2011/805",
+            selector="§3:1",
+            as_of="2026-06-09",
+            query_type="in_force",
+        )
+        out = rec._render_human(r)
+        assert "(in force @ 2026-06-09)" in out
+        assert "query in_force" in out
+        assert "governing @" not in out
+
+    def test_refused_presence_governing_caption(self, monkeypatch):
+        _patch_oracle(monkeypatch)
+        TestReconcileClassification()._patch_replay(
+            monkeypatch, rendered="", available=False
+        )
+        r = rec.reconcile_provision(
+            statute_id="2011/805",
+            selector="§3:1",
+            as_of="2026-06-09",
+            query_type="governing",
+        )
+        assert r.verdict == "DISAGREE"
+        assert r.divergence_class == "presence"
+        out = rec._render_human(r)
+        assert "(governing @ 2026-06-09)" in out
+        assert "in force @" not in out
+        assert "no provision in force at this selector" in out
+
+    def test_no_date_omits_typed_caption(self, monkeypatch):
+        _patch_oracle(monkeypatch)
+        TestReconcileClassification()._patch_replay(
+            monkeypatch,
+            rendered="AMENDED MOM1 IN FORCE ADDED MOM2 IN FORCE",
+        )
+        r = rec.reconcile_provision(
+            statute_id="2011/805",
+            selector="§3:1",
+            as_of="",
+            query_type="in_force",
+        )
+        out = rec._render_human(r)
+        assert "in force @" not in out
+        assert "governing @" not in out
+
+    def test_unknown_query_type_is_not_false_in_force_claim(self, monkeypatch):
+        _patch_oracle(monkeypatch)
+        TestReconcileClassification()._patch_replay(
+            monkeypatch,
+            rendered="AMENDED MOM1 IN FORCE ADDED MOM2 IN FORCE",
+        )
+        r = rec.reconcile_provision(
+            statute_id="2011/805",
+            selector="§3:1",
+            as_of="2026-06-09",
+            query_type="not_a_real_query_type",
+        )
+        out = rec._render_human(r)
+        assert "in force @" not in out
+        assert "governing @" not in out
+        assert "query not_a_real_query_type" in out
+
+    def test_json_governing_shape_unchanged(self, monkeypatch):
+        _patch_oracle(monkeypatch)
+        TestReconcileClassification()._patch_replay(
+            monkeypatch,
+            rendered="AMENDED MOM1 IN FORCE ADDED MOM2 IN FORCE",
+        )
+        r = rec.reconcile_provision(
+            statute_id="2011/805",
+            selector="§3:1",
+            as_of="2026-06-09",
+            query_type="governing",
+        )
+        j = rec._result_to_jsonable(r)
+        assert j["query_type"] == "governing"
+        assert j["as_of"] == "2026-06-09"
+        assert "display_selector" not in j
+
     def test_human_disagree_render(self, monkeypatch):
         _patch_oracle(monkeypatch)
         TestReconcileClassification()._patch_replay(

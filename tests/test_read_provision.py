@@ -82,6 +82,114 @@ class TestHumanRender:
         assert "eff 2026-04-14" in out
         assert "src 2026/222" in out
 
+    def test_governing_header_matches_footer_from_returned_payload(
+        self, monkeypatch, capsys
+    ):
+        # Synthetic consumer stub: presentation must follow RETURNED query
+        # context, not argv. Governing header/footer must agree.
+        payload = dict(_PAYLOAD)
+        payload["query"] = {
+            "provision": "chapter:3/section:1",
+            "as_of": "2026-06-09",
+            "query_type": "governing",
+        }
+        captured = _patch_replay(monkeypatch, payload)
+        rp.main(
+            _Args(
+                statute_id="2011/805",
+                selector="§3:1",
+                query_type="governing",
+                as_of="2025-01-01",
+            )
+        )
+        out = capsys.readouterr().out
+        assert captured["query_type"] == "governing"
+        assert captured["as_of"] == "2025-01-01"
+        assert "(governing @ 2026-06-09)" in out
+        assert "query governing" in out
+        assert "in force @" not in out
+
+    def test_in_force_header_unchanged(self, monkeypatch, capsys):
+        captured = _patch_replay(monkeypatch)
+        rp.main(_Args(statute_id="2011/805", selector="§3:1", query_type="in_force"))
+        out = capsys.readouterr().out
+        assert captured["query_type"] == "in_force"
+        assert "(in force @ 2026-06-09)" in out
+        assert "query in_force" in out
+        assert "governing @" not in out
+
+    def test_refused_payload_governing_caption_from_returned_query(
+        self, monkeypatch, capsys
+    ):
+        payload = {
+            "statute_id": "2011/805",
+            "title": "",
+            "provision_status": "address_not_found",
+            "query": {
+                "provision": "chapter:9/section:9",
+                "as_of": "2026-06-09",
+                "query_type": "governing",
+            },
+            "address_candidates": [],
+        }
+        captured = _patch_replay(monkeypatch, payload)
+        rp.main(
+            _Args(
+                statute_id="2011/805",
+                selector="§9:9",
+                query_type="governing",
+            )
+        )
+        out = capsys.readouterr().out
+        assert captured["query_type"] == "governing"
+        assert "address_not_found" in out
+        assert "(governing @ 2026-06-09)" in out
+        assert "in force @" not in out
+
+    def test_no_date_omits_typed_caption(self, monkeypatch, capsys):
+        payload = dict(_PAYLOAD)
+        payload["query"] = {
+            "provision": "chapter:3/section:1",
+            "as_of": "",
+            "query_type": "in_force",
+        }
+        _patch_replay(monkeypatch, payload)
+        rp.main(_Args(statute_id="2011/805", selector="§3:1", as_of=""))
+        out = capsys.readouterr().out
+        assert "in force @" not in out
+        assert "governing @" not in out
+
+    def test_unknown_query_type_is_not_false_in_force_claim(
+        self, monkeypatch, capsys
+    ):
+        # Nearby invalid/unknown returned context must not mint an in-force
+        # (or governing) caption. Synthetic consumer evidence only.
+        payload = dict(_PAYLOAD)
+        payload["query"] = {
+            "provision": "chapter:3/section:1",
+            "as_of": "2026-06-09",
+            "query_type": "not_a_real_query_type",
+        }
+        _patch_replay(monkeypatch, payload)
+        rp.main(_Args(statute_id="2011/805", selector="§3:1"))
+        out = capsys.readouterr().out
+        assert "in force @" not in out
+        assert "governing @" not in out
+
+    def test_missing_query_type_is_not_false_in_force_claim(
+        self, monkeypatch, capsys
+    ):
+        payload = dict(_PAYLOAD)
+        payload["query"] = {
+            "provision": "chapter:3/section:1",
+            "as_of": "2026-06-09",
+        }
+        _patch_replay(monkeypatch, payload)
+        rp.main(_Args(statute_id="2011/805", selector="§3:1"))
+        out = capsys.readouterr().out
+        assert "in force @" not in out
+        assert "governing @" not in out
+
     def test_tombstone_render(self, monkeypatch, capsys):
         payload = dict(_PAYLOAD)
         payload["version"] = {"effective": "2026-04-14", "content_state": "tombstone"}
@@ -114,6 +222,30 @@ class TestJsonPassthrough:
         assert "display_selector" not in parsed
         assert parsed["schema"] == "lawvm.provision_state.v1"
         assert parsed["text"]["rendered"] == "1 § some in-force text"
+
+    def test_json_governing_exact_unchanged_no_display_selector(
+        self, monkeypatch, capsys
+    ):
+        payload = dict(_PAYLOAD)
+        payload["query"] = {
+            "provision": "chapter:3/section:1",
+            "as_of": "2026-06-09",
+            "query_type": "governing",
+        }
+        captured = _patch_replay(monkeypatch, payload)
+        rp.main(
+            _Args(
+                statute_id="2011/805",
+                selector="§3:1",
+                query_type="governing",
+                json=True,
+            )
+        )
+        out = capsys.readouterr().out
+        assert captured["query_type"] == "governing"
+        parsed = json.loads(out)
+        assert parsed == payload
+        assert "display_selector" not in parsed
 
     def test_json_invalid_selector_preserves_payload_and_exits_2(self, monkeypatch, capsys):
         payload = {
