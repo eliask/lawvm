@@ -168,7 +168,8 @@ def audit_fi_corpus(
                             work_id=statute_id,
                             language=language,
                             address="/".join(
-                                f"{kind}:{label}" for kind, label in residue.path
+                                f"{kind}:{label}"
+                                for kind, label in residue.address.path
                             ),
                             detail=residue.detail()[:400],
                         )
