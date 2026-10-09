@@ -3,7 +3,7 @@
   "counts": {
     "dead": 124,
     "live": 1636,
-    "test_only_live": 96
+    "test_only_live": 93
   },
   "replay_counts": {
     "exercised": 238,
@@ -228,10 +228,7 @@
     "lawvm.tools.python_contract.extract",
     "lawvm.tools.python_contract.ir",
     "lawvm.tools.python_contract.obligations",
-    "lawvm.tools.python_contract.primitives",
-    "lawvm.tools.python_contract.refinement_examples",
     "lawvm.tools.python_contract.report",
-    "lawvm.tools.python_contract.seeded_verifiers",
     "lawvm.us_federal.measurement"
   ],
   "live_replay_cold": [

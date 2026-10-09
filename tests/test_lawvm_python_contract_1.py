@@ -1,11 +1,12 @@
-"""LAWVM-PY-CONTRACT-1 acceptance: extract → IR → report + seeded verifiers.
+"""Static extraction regressions plus test-owned verifier tripwires.
 
-Does not mint replay/serving/publication authority. CrossHair seeded failure
-and Z3 duplicate-population unsat prove the verifier lane can trip; they do
-not certify the production kernels.
+The AST fixtures and seeded CrossHair/Z3 examples prove only these test
+helpers. They do not certify production kernels or mint authority.
 """
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,18 +15,38 @@ from lawvm.tools.python_contract.extract import (
     ContractExtractionError,
     extract_contracts_from_source,
 )
+from lawvm.tools.python_contract.ir import RefinementObligation
 from lawvm.tools.python_contract.obligations import PILOT_BOUND_SYMBOLS
 from lawvm.tools.python_contract.report import (
     build_obligation_report,
     report_as_json,
     validate_pilot_binding,
 )
-from lawvm.tools.python_contract.seeded_verifiers import (
-    seeded_crosshair_hash_length_bug,
-    seeded_z3_population_duplicate_unsat,
-)
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _hash_length_counterexample(text: str) -> None:
+    """Seeded assertion counterexample: claims every digest has length 32."""
+    assert isinstance(text, str)
+    from lawvm.core.ir import IRNode
+    from lawvm.core.ir_helpers import irnode_content_hash
+    from lawvm.core.semantic_types import IRNodeKind
+
+    node = IRNode(kind=IRNodeKind.CONTENT, text=text)
+    digest = irnode_content_hash(node)
+    assert len(digest) == 32, "seeded_sha256_length_mismatch"
+
+
+def _duplicate_population_unsat() -> bool:
+    """Return True when forcing duplicate keys contradicts Distinct."""
+    from z3 import Distinct, Ints, Solver, sat
+
+    a, b = Ints("a b")
+    solver = Solver()
+    solver.add(Distinct(a, b))
+    solver.add(a == b)
+    return solver.check() != sat
 
 
 class TestContractExtraction:
@@ -70,11 +91,20 @@ def demo(x: int) -> int:
     def test_refined_by_unknown_rule_fails(self) -> None:
         source = """
 from typing import Annotated
-from lawvm.tools.python_contract.primitives import RefinedBy
 Bad = Annotated[str, RefinedBy(rule_id="not_registered")]
 """
         with pytest.raises(ContractExtractionError, match="unknown RefinedBy"):
             extract_contracts_from_source(source, module="demo")
+
+    def test_refined_by_is_extracted_from_source_without_runtime_carriers(self) -> None:
+        source = """
+from typing import Annotated
+ExactIsoDate = Annotated[str, RefinedBy(rule_id="exact_iso_date")]
+"""
+        bundle = extract_contracts_from_source(source, module="demo")
+        assert bundle.refinements == (
+            RefinementObligation(rule_id="exact_iso_date", target="demo:ExactIsoDate"),
+        )
 
     def test_orphan_pinned_binding_fails(self) -> None:
         from lawvm.tools.python_contract.ir import (
@@ -107,12 +137,46 @@ class TestPilotObligationReport:
         assert set(report.subjects) == set(PILOT_BOUND_SYMBOLS)
         assert report.schema_id == "lawvm.python_contract_ir"
         assert "checker_independence" in report.nonclaims
-        assert report.refinements  # ExactIsoDate / Sha256HexRoot
+        assert report.refinements == ()
         payload = json.loads(report_as_json(report))
         assert payload["schema_version"] == 1
+        assert payload["refinements"] == []
         ids = {row["contract_id"] for row in payload["function_contracts"]}
         assert "core.tree_ops.replace_at@1" in ids
         assert "core.ir_helpers.irnode_content_hash@1" in ids
+
+    def test_report_wrapper_does_not_emit_test_owned_refinements(self) -> None:
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(_REPO_ROOT / "scripts/lawvm_python_contract_report.py"),
+                "--repo-root",
+                str(_REPO_ROOT),
+            ],
+            check=True,
+            capture_output=True,
+            cwd=_REPO_ROOT,
+            text=True,
+            timeout=30,
+        )
+        payload = json.loads(completed.stdout)
+        assert set(payload["subjects"]) == set(PILOT_BOUND_SYMBOLS)
+        assert payload["refinements"] == []
+        assert payload["nonclaims"] == [
+            "source_authority",
+            "publication_authority",
+            "checker_independence",
+            "serving_cutover",
+            "legal_target_authority",
+        ]
+        assert all(
+            marker not in completed.stdout
+            for marker in (
+                "ExactIsoDate",
+                "Sha256HexRoot",
+                "refinement_examples.py",
+            )
+        )
 
     def test_runtime_semantics_unchanged_smoke(self) -> None:
         from lawvm.core.ir import IRNode
@@ -142,7 +206,7 @@ class TestPilotObligationReport:
 class TestSeededVerifiers:
     def test_z3_seeded_duplicate_population_unsat(self) -> None:
         pytest.importorskip("z3")
-        assert seeded_z3_population_duplicate_unsat() is True
+        assert _duplicate_population_unsat() is True
 
     @pytest.mark.slow
     def test_crosshair_finds_seeded_hash_length_bug(self) -> None:
@@ -156,12 +220,21 @@ class TestSeededVerifiers:
             per_condition_timeout=20.0,
             per_path_timeout=15.0,
         )
-        fail_states = frozenset(
-            {MessageType.POST_FAIL, MessageType.EXEC_ERR, MessageType.POST_ERR}
+        checkables = list(analyze_function(_hash_length_counterexample, opts))
+        assert checkables, (
+            "expected CrossHair AssertsParser checkables; leading typed "
+            "precondition assert required before non-assert body"
         )
         failures: list[str] = []
-        for chk in analyze_function(seeded_crosshair_hash_length_bug, opts):
+        for chk in checkables:
             for msg in chk.analyze():
-                if msg.state in fail_states:
+                if (
+                    msg.state is MessageType.EXEC_ERR
+                    and msg.message.startswith(
+                        "AssertionError: seeded_sha256_length_mismatch"
+                    )
+                ):
                     failures.append(f"{msg.state.name}: {msg.message}")
-        assert failures, "expected CrossHair to find seeded hash-length bug"
+        assert failures, "expected the named seeded assertion, not a tool error"
+        with pytest.raises(AssertionError, match="seeded_sha256_length_mismatch"):
+            _hash_length_counterexample("")

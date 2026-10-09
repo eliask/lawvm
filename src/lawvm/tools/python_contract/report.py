@@ -1,4 +1,4 @@
-"""Deterministic obligation report for LAWVM-PY-CONTRACT-1."""
+"""Deterministic static Python contract extraction/report."""
 
 import json
 from pathlib import Path
@@ -18,7 +18,6 @@ PILOT_SOURCE_PATHS: tuple[str, ...] = (
     "src/lawvm/core/tree_ops.py",
     "src/lawvm/core/timeline_selection.py",
     "src/lawvm/core/ir_helpers.py",
-    "src/lawvm/tools/python_contract/refinement_examples.py",
 )
 
 REPORT_NONCLAIMS: tuple[str, ...] = (
