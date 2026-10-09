@@ -8,14 +8,22 @@ and the SELECTED candidate set is unchanged for the candidates that DO have a
 source.
 """
 import datetime as dt
+import hashlib
+from collections import Counter
 from typing import cast
 
 import lxml.etree as etree
 import pytest
 
+import lawvm.finland.amendment_index as amendment_index
 import lawvm.finland.amendment_selection as sel
 from lawvm.corpus_store import CorpusStore
-from lawvm.finland.corpus import get_corpus_store
+from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+from lawvm.finland.corpus import (
+    get_consolidated_oracle_context,
+    get_consolidated_oracle_suspect,
+    get_corpus_store,
+)
 from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
 
 _PRESENT_XML = (
@@ -734,3 +742,216 @@ def test_prepare_replay_plan_blocks_unresolved_ordering_authority() -> None:
             extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
         )
     assert exc_info.value.residuals == (residual,)
+
+
+@pytest.mark.parametrize(
+    (
+        "parent_id",
+        "version_tag",
+        "expected_amendment_id",
+        "expected_cutoff",
+        "expected_effective",
+        "expected_oracle_digest",
+    ),
+    (
+        (
+            "2023/127",
+            "20260087",
+            "2026/87",
+            dt.date(2026, 1, 22),
+            dt.date(2026, 1, 26),
+            "268edbf09e4588742d76ce742f164cf8ff92b5a36e34e2a218083268b639ad10",
+        ),
+        (
+            "2024/716",
+            "20260100",
+            "2026/100",
+            dt.date(2026, 1, 29),
+            dt.date(2026, 2, 1),
+            "cbadaa49625462664d348e9e49df3fabedee2a95b9386dfe2ef00030dc9b9cb2",
+        ),
+    ),
+)
+def test_actual_exact_embedded_selector_prepares_plan_with_conserved_selection(
+    monkeypatch,
+    parent_id: str,
+    version_tag: str,
+    expected_amendment_id: str,
+    expected_cutoff: dt.date,
+    expected_effective: dt.date,
+    expected_oracle_digest: str,
+) -> None:
+    """Ordinary exact-selector plan path conserves one archived source selection.
+
+    Pins current cache-only selection facts for these parents. Does not claim
+    replay/PIT authority, public cutover, or corpus-wide completeness.
+    """
+    from lawvm.finland.corrigendum import extract_inline_corrections
+    from lawvm.finland.helpers import _fi_label_postprocessor
+    from lawvm.finland.ops import get_replay_profile
+    from lawvm.finland.replay_pipeline import prepare_replay_plan
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    assert expected_cutoff != expected_effective
+
+    corpus = get_corpus_store(readonly=True)
+    try:
+        if type(corpus) is not TransparentCorpusStore or not corpus._cache_only:
+            raise AssertionError(
+                "expected the standard readonly cache-only Finlex corpus store"
+            )
+        index_path = amendment_index._default_cache_csv()
+        def _refuse_index_mutation(*_args, **_kwargs):
+            raise AssertionError(
+                "refusing amendment-index rebuild/write during selection"
+            )
+
+        for owner_name in (
+            "_amendment_index_cache_lock",
+            "build_amendment_index",
+            "_write_amendment_index_cache",
+            "_write_cache_meta_atomic",
+        ):
+            monkeypatch.setattr(
+                amendment_index, owner_name, _refuse_index_mutation
+            )
+
+        assert index_path.is_file(), "existing amendment index is required"
+        assert index_path.with_suffix(".meta.json").is_file(), (
+            "existing amendment-index freshness metadata is required"
+        )
+        source_fingerprint = amendment_index._corpus_source_fingerprint(corpus)
+        assert source_fingerprint is not None
+        assert amendment_index._amendment_index_cache_is_current(
+            index_path, source_fingerprint
+        ), "stale amendment index must not be rebuilt by this test"
+
+        selector = ConsolidatedArtifactSelector.exact_embedded_version(version_tag)
+        oracle_ctx = get_consolidated_oracle_context(parent_id, corpus, selector)
+        if not oracle_ctx.locator:
+            raise AssertionError(
+                f"exact embedded oracle context missing locator for {parent_id}"
+            )
+        assert oracle_ctx.version_tag == version_tag
+        assert oracle_ctx.oracle_version_amendment_id == expected_amendment_id
+        assert oracle_ctx.cutoff_date == expected_cutoff
+        oracle_bytes = corpus.read_locator(oracle_ctx.locator)
+        if type(oracle_bytes) is not bytes:
+            raise AssertionError(
+                f"cache-only store lacks oracle bytes for {oracle_ctx.locator}"
+            )
+        oracle_digest = hashlib.sha256(oracle_bytes).hexdigest()
+        assert oracle_digest == oracle_ctx.manifestation_digest
+        assert oracle_digest == expected_oracle_digest
+
+        observed_selections: list[sel.ApplicableAmendmentSelection] = []
+        observed_candidate_reads: list[
+            tuple[
+                tuple[sel.AmendmentSelectionCandidate, ...],
+                tuple[sel.AmendmentSourcePathology, ...],
+            ]
+        ] = []
+        observed_resolutions: list[
+            tuple[
+                sel.AmendmentSelectionResolution,
+                tuple[sel.AmendmentSourcePathology, ...],
+            ]
+        ] = []
+        real_select = sel.select_applicable_amendments
+        real_read_candidates = sel._read_amendment_candidates
+
+        def observe_candidate_read(*args, **kwargs):
+            result = real_read_candidates(*args, **kwargs)
+            observed_candidate_reads.append(result)
+            return result
+
+        def observe_select(*args, **kwargs):
+            selection = real_select(*args, **kwargs)
+            observed_selections.append(selection)
+            return selection
+
+        monkeypatch.setattr(sel, "_read_amendment_candidates", observe_candidate_read)
+        monkeypatch.setattr(sel, "select_applicable_amendments", observe_select)
+
+        def production_resolver(
+            resolved_parent_id: str,
+            resolved_mode: sel.ReplaySelectionMode,
+            *,
+            corpus: CorpusStore | None = None,
+            residuals_out: list[sel.AmendmentSourcePathology] | None = None,
+            apply_source_corrections: bool = True,
+        ) -> sel.AmendmentSelectionResolution:
+            resolution = sel.resolve_applicable_amendment_records(
+                resolved_parent_id,
+                resolved_mode,
+                corpus=corpus,
+                selector=selector,
+                residuals_out=residuals_out,
+                apply_source_corrections=apply_source_corrections,
+            )
+            observed_resolutions.append((resolution, tuple(residuals_out or ())))
+            return resolution
+
+        def production_oracle_suspect(
+            resolved_parent_id,
+            resolved_corpus=None,
+            *,
+            lang="fin",
+            effective_date_language=None,
+        ):
+            return get_consolidated_oracle_suspect(
+                resolved_parent_id,
+                corpus=resolved_corpus,
+                selector=selector,
+                lang=lang,
+                effective_date_language=effective_date_language,
+            )
+
+        plan = prepare_replay_plan(
+            parent_id,
+            mode="official_consolidation",
+            strict_profile=None,
+            corpus=corpus,
+            stop_before="",
+            label_postprocessor=_fi_label_postprocessor,
+            get_replay_profile=get_replay_profile,
+            resolve_applicable_amendment_records=production_resolver,
+            get_consolidated_oracle_suspect=production_oracle_suspect,
+            extract_inline_corrections=extract_inline_corrections,
+            include_attachment_supplements=False,
+        )
+
+        assert len(observed_selections) == len(observed_candidate_reads) == 1
+        assert len(observed_resolutions) == 1
+        selection = observed_selections[0]
+        candidates, acquisition_residuals = observed_candidate_reads[0]
+        resolution, resolver_residuals = observed_resolutions[0]
+        assert Counter(candidate.amendment_id for candidate in candidates) == (
+            Counter(record["statute_id"] for record in selection.records)
+            + Counter(rejected.item.amendment_id for rejected in selection.out_of_scope)
+        )
+        assert selection.residuals == acquisition_residuals
+        assert selection.cutoff_date == expected_cutoff
+        assert selection.oracle_version_amendment_id == expected_amendment_id
+        assert selection.residuals == ()
+        selected_ids = [record["statute_id"] for record in selection.records]
+        assert selected_ids == [expected_amendment_id]
+        assert plan.amendment_ids == selected_ids
+        assert plan.amendment_records == resolution.records
+        assert plan.amendment_records == [dict(record) for record in selection.records]
+        assert plan.cutoff_date == expected_cutoff
+        assert plan.oracle_version_amendment_id == expected_amendment_id
+        assert tuple(plan.amendment_selection_residuals) == resolver_residuals
+
+        selected_record = selection.records[0]
+        assert selected_record["effective_date"] == expected_effective.isoformat()
+        assert selected_record["effective_date"] != expected_cutoff.isoformat()
+        qualification = selected_record["effective_date_qualification"]
+        assert qualification is not None
+        assert qualification["qualification_status"] == "qualified"
+        assert qualification["reason_code"] == "fi_entry_into_force_fixed_date_v1"
+        authority = qualification["authority"]
+        assert authority is not None
+        assert authority["effective_date"] == expected_effective.isoformat()
+    finally:
+        corpus.close()

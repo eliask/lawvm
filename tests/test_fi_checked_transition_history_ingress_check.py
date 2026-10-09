@@ -155,7 +155,7 @@ from lawvm.finland.checked_transition_history_ingress_check import (
     check_finland_checked_transition_history_ingress,
 )
 from lawvm.corpus_store import statute_url
-from lawvm.finland.corpus import get_corpus
+from lawvm.finland.corpus import get_consolidated_oracle_context, get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor, fi_label_norm
 from lawvm.finland.process_pipeline import (
     _record_source_formula_cleanup_failure,
@@ -2291,7 +2291,7 @@ def _run_parent_receiving_replay(
             oracle_selector=(
                 oracle_selector
                 if oracle_selector is not None
-                else ConsolidatedArtifactSelector.exact_embedded_version("fin@20260087")
+                else ConsolidatedArtifactSelector.exact_embedded_version("20260087")
             ),
             _parent_source_formula_routes=source_formula_routes,
             strict_profile=strict_profile,
@@ -3295,6 +3295,54 @@ def _run_parent_receiving_replay(
         archive.close()
 
 
+def _require_archived_exact_embedded_oracle_context(
+    *,
+    parent_id: str,
+    version_tag: str,
+    oracle_version_amendment_id: str,
+) -> ConsolidatedArtifactSelector:
+    """Assert a bare exact-embedded tag resolves a real archived oracle context."""
+    selector = ConsolidatedArtifactSelector.exact_embedded_version(version_tag)
+    if not _farchive_available():
+        pytest.skip(
+            "data/finlex.farchive not present; skipping live parent receiving path"
+        )
+    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    try:
+        corpus = TransparentCorpusStore(archive, cache_only=True)
+        ctx = get_consolidated_oracle_context(parent_id, corpus, selector)
+        if not ctx.locator:
+            raise AssertionError(
+                "archived exact oracle context has an empty locator for "
+                f"{parent_id} version_tag={version_tag}"
+            )
+        if ctx.version_tag != version_tag:
+            raise AssertionError(
+                "archived oracle embedded version_tag "
+                f"{ctx.version_tag!r} != {version_tag!r}"
+            )
+        if ctx.oracle_version_amendment_id != oracle_version_amendment_id:
+            raise AssertionError(
+                "archived oracle amendment identity "
+                f"{ctx.oracle_version_amendment_id!r} != "
+                f"{oracle_version_amendment_id!r}"
+            )
+        oracle_bytes = corpus.read_locator(ctx.locator)
+        if type(oracle_bytes) is not bytes:
+            raise AssertionError(
+                f"archived oracle bytes unavailable for locator {ctx.locator}"
+            )
+        digest = hashlib.sha256(oracle_bytes).hexdigest()
+        if digest != ctx.manifestation_digest:
+            raise AssertionError(
+                "archived oracle bytes digest does not equal context "
+                "manifestation_digest"
+            )
+    finally:
+        archive.close()
+    return selector
+
+
 @pytest.fixture(scope="session")
 def parent_singleton_witness() -> _ParentReceivingPositiveWitness:
     """Bounded fixed-selection replay of 2026/87; not a fresh selector run."""
@@ -3318,6 +3366,11 @@ def _build_parent_singleton_witness() -> _ParentReceivingPositiveWitness:
             cutoff_date=dt.date(2026, 1, 26),
             oracle_version_amendment_id="2026/87",
         )
+        oracle_selector = _require_archived_exact_embedded_oracle_context(
+            parent_id="2023/127",
+            version_tag="20260087",
+            oracle_version_amendment_id="2026/87",
+        )
         return _run_parent_receiving_replay(
             monkeypatcher=test_monkeypatch,
             resolution=resolution,
@@ -3331,6 +3384,7 @@ def _build_parent_singleton_witness() -> _ParentReceivingPositiveWitness:
             ),
             synthetic_archive=False,
             selection_basis=fact.selection_basis,
+            oracle_selector=oracle_selector,
             expect_core_refusal=False,
         )
     finally:
@@ -3365,6 +3419,11 @@ def _build_parent_replication_singleton_witness() -> _ParentReceivingPositiveWit
             affected_work_id="2024/716",
             labels=("1",),
         )
+        oracle_selector = _require_archived_exact_embedded_oracle_context(
+            parent_id="2024/716",
+            version_tag="20260100",
+            oracle_version_amendment_id="2026/100",
+        )
         witness = _run_parent_receiving_replay(
             monkeypatcher=test_monkeypatch,
             resolution=resolution,
@@ -3378,9 +3437,7 @@ def _build_parent_replication_singleton_witness() -> _ParentReceivingPositiveWit
             selection_basis=fact.selection_basis,
             parent_id="2024/716",
             archived_amendment_work_id="2026/100",
-            oracle_selector=ConsolidatedArtifactSelector.exact_embedded_version(
-                "fin@20260100"
-            ),
+            oracle_selector=oracle_selector,
             expect_core_refusal=False,
         )
     finally:
@@ -3401,8 +3458,8 @@ def _run_incumbent_replay_with_fixed_selection(
 
     parent_id = witness.actual_base.statute_id
     selector_by_amendment = {
-        "2026/87": "fin@20260087",
-        "2026/100": "fin@20260100",
+        "2026/87": "20260087",
+        "2026/100": "20260100",
     }
     amendment_id = witness.source_selection.oracle_version_amendment_id
     if amendment_id is None:
@@ -3410,8 +3467,10 @@ def _run_incumbent_replay_with_fixed_selection(
     selector_value = selector_by_amendment.get(amendment_id)
     if selector_value is None:
         raise AssertionError("incumbent parity is limited to the fixed archive witnesses")
-    oracle_selector = ConsolidatedArtifactSelector.exact_embedded_version(
-        selector_value
+    oracle_selector = _require_archived_exact_embedded_oracle_context(
+        parent_id=parent_id,
+        version_tag=selector_value,
+        oracle_version_amendment_id=amendment_id,
     )
     archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
     resolver_calls: list[AmendmentSelectionResolution] = []
