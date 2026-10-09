@@ -38,6 +38,12 @@ _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA = "timeline.output_account_root.inter
 _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
     "timeline.output_account.complete_declared_output_account.checked_history_composition.v9"
 )
+_SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA = (
+    "timeline.output_account_root.internal.v10"
+)
+_SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account.checked_history_composition.v10"
+)
 _SERVING_SCHEMA = "timeline.frozen_serving_value_map.internal.v1"
 _DECLARED_SCHEMA = "timeline.frozen_declared_producer_population.internal.v1"
 _PRODUCED_SCHEMA = "timeline.frozen_produced_output_ledger.internal.v2"
@@ -7552,11 +7558,39 @@ def _composition_history_relations(
         path=f"{path}.ordinary_intervals",
         code=code,
     )
-    if len(wave_rows) < 2 or len(interval_rows) != len(wave_rows) + 1:
+    account_schema = _text(
+        account.get("schema"), path="account.schema", code=code
+    )
+    account_profile = _text(
+        account.get("profile"), path="account.profile", code=code
+    )
+    if (
+        account_schema == _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+        and account_profile == _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+    ):
+        valid_wave_count = len(wave_rows) >= 2
+        cardinality_detail = (
+            "composition requires at least two waves and prefix/between/suffix intervals"
+        )
+    elif (
+        account_schema == _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+        and account_profile == _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+    ):
+        valid_wave_count = len(wave_rows) == 1
+        cardinality_detail = (
+            "single-wave composition requires exactly one wave and prefix/suffix intervals"
+        )
+    else:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+            "root_inventory.output_account",
+            "composition relations require a supported checked-history profile",
+        )
+    if not valid_wave_count or len(interval_rows) != len(wave_rows) + 1:
         _fail(
             code,
             f"{path}.waves",
-            "composition requires at least two waves and prefix/between/suffix intervals",
+            cardinality_detail,
         )
 
     wave_fields = frozenset(
@@ -9032,6 +9066,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
+        (
+            _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
     }:
         _fail(
             TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
@@ -9154,6 +9192,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
+        (
+            _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
     }:
         _fail(
             TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
@@ -9224,7 +9266,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         placements=placements,
         produced_outputs=decoded_sections["produced_outputs"],
     )
-    if product.account_schema == _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA:
+    if product.account_schema in {
+        _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+        _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+    }:
         _composition_history_relations(
             account_mapping,
             producers=producers,
@@ -9389,14 +9434,6 @@ def bind_checked_history_input_to_frozen_output(
     if composition_expectation is not None:
         if expected_composition_root is None:
             raise RuntimeError("validated composition binding lost its expected root")
-        if (
-            extracted.account_schema != _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
-            or extracted.account_profile != _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
-        ):
-            return disagree(
-                "root_inventory.output_account",
-                "finished output account profile does not represent the checked composition",
-            )
         try:
             expected_projection = _decode(
                 composition_expectation,
@@ -9408,6 +9445,30 @@ def bind_checked_history_input_to_frozen_output(
             return disagree(
                 "expected.checked_history_composition",
                 "retained composition projection must be an exact object",
+            )
+        expected_wave_rows = expected_projection.get("waves")
+        if type(expected_wave_rows) is not list or not expected_wave_rows:
+            return disagree(
+                "expected.checked_history_composition.waves",
+                "retained composition projection requires at least one exact wave",
+            )
+        expected_account_schema = (
+            _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+            if len(expected_wave_rows) == 1
+            else _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+        )
+        expected_account_profile = (
+            _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+            if len(expected_wave_rows) == 1
+            else _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+        )
+        if (
+            extracted.account_schema != expected_account_schema
+            or extracted.account_profile != expected_account_profile
+        ):
+            return disagree(
+                "root_inventory.output_account",
+                "finished output account profile does not represent the checked composition cardinality",
             )
         retained_bytes = product.output_account.checked_history_composition_expectation
         if type(retained_bytes) is not bytes or retained_bytes != composition_expectation:

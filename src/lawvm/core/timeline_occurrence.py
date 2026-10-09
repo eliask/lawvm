@@ -2446,6 +2446,12 @@ TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA = (
 TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE = (
     "timeline.output_account.complete_declared_output_account.checked_history_composition.v9"
 )
+TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA = (
+    "timeline.output_account_root.internal.v10"
+)
+TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account.checked_history_composition.v10"
+)
 _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA = (
     "timeline.frozen_serving_value_map.internal.v1"
 )
@@ -6740,6 +6746,21 @@ def _timeline_output_account_composition_root(
     )
 
 
+def _timeline_output_account_single_wave_composition_root(
+    preimage: bytes,
+    _resolve_root: Callable[..., str] = _timeline_root_from_canonical_preimage,
+    _schema: str = TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA,
+    _profile: str = TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE,
+) -> str:
+    """Recompute the singleton checked-history composition account root."""
+
+    return _resolve_root(
+        preimage=preimage,
+        schema=_schema,
+        profile=_profile,
+    )
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineOutputRootInventoryEntry:
@@ -6780,6 +6801,9 @@ def _require_timeline_output_root_inventory(
     _composition_history_account_root: Callable[[bytes], str] = (
         _timeline_output_account_composition_root
     ),
+    _single_wave_composition_history_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_single_wave_composition_root
+    ),
     _decode: Callable[[bytes], JsonValue] = (
         _decode_timeline_canonical_preimage
     ),
@@ -6807,6 +6831,12 @@ def _require_timeline_output_root_inventory(
     ),
     _composition_history_account_profile: str = (
         TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE
+    ),
+    _single_wave_composition_history_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA
+    ),
+    _single_wave_composition_history_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE
     ),
 ) -> None:
     """Require exact domains and roots for a three-entry internal inventory."""
@@ -6849,6 +6879,7 @@ def _require_timeline_output_root_inventory(
             _account_schema,
             _zero_only_history_account_schema,
             _composition_history_account_schema,
+            _single_wave_composition_history_account_schema,
         }
     ):
         raise ValueError("root inventory schema/profile identity is incorrect")
@@ -6864,6 +6895,10 @@ def _require_timeline_output_root_inventory(
         if account_entry.profile != _composition_history_account_profile:
             raise ValueError("root inventory schema/profile identity is incorrect")
         account_root_resolver = _composition_history_account_root
+    elif account_entry.schema == _single_wave_composition_history_account_schema:
+        if account_entry.profile != _single_wave_composition_history_account_profile:
+            raise ValueError("root inventory schema/profile identity is incorrect")
+        account_root_resolver = _single_wave_composition_history_account_root
     else:
         raise ValueError("root inventory schema/profile identity is incorrect")
     if account_root_resolver(account_entry.canonical_preimage) != account_entry.baseline_root:
@@ -9048,6 +9083,9 @@ def _freeze_timeline_output_product(
     _composition_history_account_root: Callable[[bytes], str] = (
         _timeline_output_account_composition_root
     ),
+    _single_wave_composition_history_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_single_wave_composition_root
+    ),
     _serving_schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
     _produced_schema: str = _TIMELINE_FROZEN_PRODUCED_OUTPUT_SCHEMA,
     _transformation_schema: str = _TIMELINE_FROZEN_TRANSFORMATION_SCHEMA,
@@ -9084,6 +9122,12 @@ def _freeze_timeline_output_product(
     _composition_history_account_profile: str = (
         TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE
     ),
+    _single_wave_composition_history_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA
+    ),
+    _single_wave_composition_history_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE
+    ),
 ) -> TimelineFrozenOutputProduct:
     """Detach the finished map and complete account into canonical bytes."""
 
@@ -9102,6 +9146,16 @@ def _freeze_timeline_output_product(
     composition_history_profile = (
         contribution_history_composition_projection is not None
     )
+    single_wave_composition_history_profile = False
+    if composition_history_profile:
+        if type(contribution_history_composition_projection) is not dict:
+            raise TypeError("history composition projection must be an exact dict")
+        projection_waves = contribution_history_composition_projection.get("waves")
+        if type(projection_waves) is not list or not projection_waves:
+            raise ValueError(
+                "composition output requires at least one retained checked wave"
+            )
+        single_wave_composition_history_profile = len(projection_waves) == 1
     zero_only_history_profile = (
         not declared_population.committed_contribution
         and contribution_history_input_projection is not None
@@ -9114,21 +9168,27 @@ def _freeze_timeline_output_product(
             "composition history output requires only its retained prewrite projection"
         )
     account_schema = (
-        _composition_history_account_schema
+        _single_wave_composition_history_account_schema
+        if single_wave_composition_history_profile
+        else _composition_history_account_schema
         if composition_history_profile
         else _zero_only_history_account_schema
         if zero_only_history_profile
         else _account_schema
     )
     account_profile = (
-        _composition_history_account_profile
+        _single_wave_composition_history_account_profile
+        if single_wave_composition_history_profile
+        else _composition_history_account_profile
         if composition_history_profile
         else _zero_only_history_account_profile
         if zero_only_history_profile
         else _account_profile
     )
     account_root = (
-        _composition_history_account_root
+        _single_wave_composition_history_account_root
+        if single_wave_composition_history_profile
+        else _composition_history_account_root
         if composition_history_profile
         else _zero_only_history_account_root
         if zero_only_history_profile

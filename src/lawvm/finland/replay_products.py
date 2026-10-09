@@ -3133,8 +3133,8 @@ def _build_parent_checked_history_composition(
         for terminal in parent_input.source_terminals
         if terminal.source_formula_request_present
     )
-    if len(checked_terminals) < 2:
-        raise ValueError("parent checked composition requires at least two original checked waves")
+    if not checked_terminals:
+        raise ValueError("parent checked composition requires at least one original checked wave")
     expected_waves = tuple(
         terminal.expected_source_wave for terminal in checked_terminals
     )

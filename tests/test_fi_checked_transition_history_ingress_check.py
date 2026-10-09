@@ -45,6 +45,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_results import (
     ExactInfluenceScope,
     KnownEffectiveInstant,
+    MaterializationResult,
     TimelineCheckedHistoryComposition,
     TimelineCheckedHistoryCompositionDisagreement,
     TimelineCheckedHistoryCompositionDisagreementCode,
@@ -139,6 +140,7 @@ from lawvm.finland.checked_transition_history_ingress import (
     FinlandParentSourceTerminalKind,
     FinlandCheckedTransitionHistoryIngressInput,
     HistoryIngressProcessCheckpointExpectation,
+    _traverse_checked_legal_path,
     adapt_finland_checked_transitions_to_history_input,
     expected_history_composition_wave_from_checked_plan,
 )
@@ -454,6 +456,12 @@ class _ParentReceivingPositiveWitness:
     assembly_signals: ReplaySignalBuffers
     source_byte_witnesses: tuple[_SourceByteWitness, ...]
     source_selection: AmendmentSelectionResolution
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _IncumbentReplayCompilationCapture:
+    result: ReplayResult
+    compilation_result: TimelineCompilationResult
 
 
 def _require_finland_parent_disagreement(
@@ -974,27 +982,6 @@ def _run_parent_receiving_replay(
     strict_profile: StrictProfile | None = None,
     public_sinks: ReplayXmlSinks | None = None,
     expect_core_refusal: Literal[False],
-    expect_fi_only_refusal: Literal[True],
-) -> _ParentReceivingOutcomeWitness: ...
-
-
-@overload
-def _run_parent_receiving_replay(
-    *,
-    monkeypatcher: pytest.MonkeyPatch,
-    resolution: AmendmentSelectionResolution,
-    source_formula_routes: tuple[_ReplayParentSourceFormulaRoute, ...],
-    synthetic_archive: bool,
-    selection_basis: str,
-    observe_receivers: bool = True,
-    expect_process_abort: bool = False,
-    blocked_checked_source: bool = False,
-    expected_base_source_sha256: str | None = None,
-    expected_checked_source_sha256: str | None = None,
-    compare_mixed_fold_retention_requests: bool = False,
-    strict_profile: StrictProfile | None = None,
-    public_sinks: ReplayXmlSinks | None = None,
-    expect_core_refusal: Literal[False],
     expect_parent_composition_occurrence_refusal: Literal[True],
     expected_parent_occurrence_field: Literal[
         "operation_occurrence_roots",
@@ -1033,6 +1020,9 @@ def _run_parent_receiving_replay(
     source_formula_routes: tuple[_ReplayParentSourceFormulaRoute, ...],
     synthetic_archive: bool,
     selection_basis: str,
+    parent_id: str = "2023/127",
+    archived_amendment_work_id: str = "2026/87",
+    oracle_selector: ConsolidatedArtifactSelector | None = None,
     observe_receivers: bool = True,
     expect_process_abort: bool = False,
     blocked_checked_source: bool = False,
@@ -1122,6 +1112,9 @@ def _run_parent_receiving_replay(
     source_formula_routes: tuple[_ReplayParentSourceFormulaRoute, ...],
     synthetic_archive: bool,
     selection_basis: str,
+    parent_id: str = "2023/127",
+    archived_amendment_work_id: str = "2026/87",
+    oracle_selector: ConsolidatedArtifactSelector | None = None,
     observe_receivers: bool = True,
     expect_process_abort: bool = False,
     blocked_checked_source: bool = False,
@@ -1136,7 +1129,6 @@ def _run_parent_receiving_replay(
         "source_terminals[0].process_evidence"
     ),
     expect_original_copy_refusal: bool = False,
-    expect_fi_only_refusal: bool = False,
     expect_parent_composition_occurrence_refusal: bool = False,
     expected_parent_occurrence_field: Literal[
         "operation_occurrence_roots",
@@ -1156,10 +1148,16 @@ def _run_parent_receiving_replay(
 ):
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping live parent receiving path")
+    if synthetic_archive and (
+        parent_id != "2023/127"
+        or archived_amendment_work_id != "2026/87"
+        or oracle_selector is not None
+    ):
+        raise ValueError("the synthetic source adapter is pinned to its retained parent inputs")
     archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
     try:
-        base_source = archive.get(statute_url("2023/127"))
-        real_amendment_source = archive.get(statute_url("2026/87"))
+        base_source = archive.get(statute_url(parent_id))
+        real_amendment_source = archive.get(statute_url(archived_amendment_work_id))
         assert base_source is not None
         assert real_amendment_source is not None
         base_source_sha256 = hashlib.sha256(base_source).hexdigest()
@@ -1828,7 +1826,7 @@ def _run_parent_receiving_replay(
                 event = TemporalEvent(
                     event_id="test:parent-composition-repeated-event",
                     kind="commence",
-                    scope=TemporalScope(target_statute="2023/127"),
+                    scope=TemporalScope(target_statute=parent_id),
                     effective="2100-01-01",
                 )
                 equal_event = dataclasses.replace(event)
@@ -2286,11 +2284,15 @@ def _run_parent_receiving_replay(
                 withheld_operation_relation_rows,
             )
         request = ReplayXmlRequest(
-            parent_id="2023/127",
+            parent_id=parent_id,
             mode="official_consolidation",
             corpus=corpus,
             quiet=True,
-            oracle_selector=ConsolidatedArtifactSelector.exact_embedded_version("fin@20260087"),
+            oracle_selector=(
+                oracle_selector
+                if oracle_selector is not None
+                else ConsolidatedArtifactSelector.exact_embedded_version("fin@20260087")
+            ),
             _parent_source_formula_routes=source_formula_routes,
             strict_profile=strict_profile,
         )
@@ -2407,8 +2409,11 @@ def _run_parent_receiving_replay(
                 for finding in findings
             ):
                 raise AssertionError("FI route refusal dropped an original-copy finding")
-            assert archive.get(statute_url("2023/127")) == base_source
-            assert archive.get(statute_url("2026/87")) == real_amendment_source
+            assert archive.get(statute_url(parent_id)) == base_source
+            assert (
+                archive.get(statute_url(archived_amendment_work_id))
+                == real_amendment_source
+            )
             replay_state = assembly_requests[0].replay_fold_state
             return _ParentReceivingOutcomeWitness(
                 receiving_refusal=outcome_refusal,
@@ -2426,56 +2431,6 @@ def _run_parent_receiving_replay(
                     exclusively_owned_root=replay_state.ir
                 ),
                 assembly_fold_revision=replay_state.revision,
-                assembly_received_parent_input=True,
-                base_source_sha256=base_source_sha256,
-                real_amendment_sha256=hashlib.sha256(real_amendment_source).hexdigest(),
-                checked_test_source_sha256=checked_test_source_sha256,
-                source_byte_witnesses=tuple(source_byte_witnesses),
-                assembly_signals=assembly_requests[0].signals,
-            )
-        if expect_fi_only_refusal:
-            if outcome_refusal is None:
-                raise AssertionError("singleton composition limit escaped the FI receiver")
-            if receiving_refusal is not None or core_only_refusal is not None or replay_result is not None:
-                raise AssertionError("singleton refusal continued beyond FI custody")
-            if core_receiver_calls or core_receiver_originals or compilation_results:
-                raise AssertionError("singleton refusal reached Core or timeline compilation")
-            if len(assembly_requests) != 1 or len(finland_receiver_calls) != 1:
-                raise AssertionError("singleton refusal lost its one FI receiving boundary")
-            if len(copy_check_findings) != 1 or copy_check_findings[0]:
-                raise AssertionError("singleton refusal changed the neutral original copy")
-            if parent_composition_inputs:
-                raise AssertionError("singleton refusal entered checked composition construction")
-            fi_result = finland_receiver_calls[0]
-            if type(fi_result) is not FinlandParentCompositionReceivingDisagreement:
-                raise AssertionError("singleton limit did not retain an FI disagreement")
-            if outcome_refusal.finland_disagreement is not fi_result:
-                raise AssertionError("singleton outcome replaced the original FI disagreement")
-            if outcome_refusal.parent_receiving_input is not assembly_requests[0].signals.parent_receiving_input:
-                raise AssertionError("singleton outcome lost the exact neutral source subject")
-            findings = fi_result.findings
-            if not any(
-                finding.code is FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE
-                and finding.path == "source_slots"
-                for finding in findings
-            ):
-                raise AssertionError("singleton FI refusal lost its named checked-wave limit")
-            return _ParentReceivingOutcomeWitness(
-                receiving_refusal=outcome_refusal,
-                finland_disagreement=fi_result,
-                selected_source_ids=selected_source_ids,
-                process_calls=tuple(process_calls),
-                finalizer_calls=tuple(finalizer_calls),
-                core_receiver_originals=tuple(core_receiver_originals),
-                resolver_call_count=len(resolver_calls),
-                finland_receiver_call_count=len(finland_receiver_calls),
-                core_receiver_call_count=len(core_receiver_calls),
-                finland_receiver_observer_installed=observe_receivers,
-                copy_check_findings=copy_check_findings[0],
-                assembly_fold_state=ImmutableIRStateSnapshot(
-                    exclusively_owned_root=assembly_requests[0].replay_fold_state.ir
-                ),
-                assembly_fold_revision=assembly_requests[0].replay_fold_state.revision,
                 assembly_received_parent_input=True,
                 base_source_sha256=base_source_sha256,
                 real_amendment_sha256=hashlib.sha256(real_amendment_source).hexdigest(),
@@ -2891,8 +2846,11 @@ def _run_parent_receiving_replay(
                 or len(assembly_return_findings) != 1
             ):
                 raise AssertionError("positive replay finding populations were not retained")
-            assert archive.get(statute_url("2023/127")) == base_source
-            assert archive.get(statute_url("2026/87")) == real_amendment_source
+            assert archive.get(statute_url(parent_id)) == base_source
+            assert (
+                archive.get(statute_url(archived_amendment_work_id))
+                == real_amendment_source
+            )
             return _ParentReceivingPositiveWitness(
                 replay_returned=True,
                 finland_agreement=fi_result,
@@ -3007,8 +2965,11 @@ def _run_parent_receiving_replay(
                 raise AssertionError("withheld operation occurrence refusal changed its exact paths")
             if parent_adapter_original_inputs[0] is not final_parent_input:
                 raise AssertionError("withheld occurrence refusal changed the adapter subject")
-            assert archive.get(statute_url("2023/127")) == base_source
-            assert archive.get(statute_url("2026/87")) == real_amendment_source
+            assert archive.get(statute_url(parent_id)) == base_source
+            assert (
+                archive.get(statute_url(archived_amendment_work_id))
+                == real_amendment_source
+            )
             return _ParentReceivingOutcomeWitness(
                 receiving_refusal=outcome_refusal,
                 finland_disagreement=fi_result,
@@ -3257,8 +3218,11 @@ def _run_parent_receiving_replay(
                 raise AssertionError(
                     "Core refusal lost an actual fold or assembly finding observation"
                 )
-            assert archive.get(statute_url("2023/127")) == base_source
-            assert archive.get(statute_url("2026/87")) == real_amendment_source
+            assert archive.get(statute_url(parent_id)) == base_source
+            assert (
+                archive.get(statute_url(archived_amendment_work_id))
+                == real_amendment_source
+            )
             return _ParentReceivingCoreOnlyWitness(
                 core_refusal=core_only_refusal,
                 finland_agreement=fi_result,
@@ -3294,8 +3258,11 @@ def _run_parent_receiving_replay(
             raise AssertionError("assembly and Core refusal lost exact neutral input identity")
         if finland_receiver_calls and finland_receiver_calls[0] is not finland_disagreement:
             raise AssertionError("outward refusal replaced the original FI disagreement")
-        assert archive.get(statute_url("2023/127")) == base_source
-        assert archive.get(statute_url("2026/87")) == real_amendment_source
+        assert archive.get(statute_url(parent_id)) == base_source
+        assert (
+            archive.get(statute_url(archived_amendment_work_id))
+            == real_amendment_source
+        )
         return _ParentReceivingWitness(
             refusal=refusal,
             receiving_refusal=receiving_refusal,
@@ -3329,13 +3296,13 @@ def _run_parent_receiving_replay(
 
 
 @pytest.fixture(scope="session")
-def parent_singleton_witness() -> _ParentReceivingOutcomeWitness:
+def parent_singleton_witness() -> _ParentReceivingPositiveWitness:
     """Bounded fixed-selection replay of 2026/87; not a fresh selector run."""
 
     return _build_parent_singleton_witness()
 
 
-def _build_parent_singleton_witness() -> _ParentReceivingOutcomeWitness:
+def _build_parent_singleton_witness() -> _ParentReceivingPositiveWitness:
     test_monkeypatch = pytest.MonkeyPatch()
     try:
         fact = _FixedSourceSelectionFact(
@@ -3365,10 +3332,291 @@ def _build_parent_singleton_witness() -> _ParentReceivingOutcomeWitness:
             synthetic_archive=False,
             selection_basis=fact.selection_basis,
             expect_core_refusal=False,
-            expect_fi_only_refusal=True,
         )
     finally:
         test_monkeypatch.undo()
+
+
+@pytest.fixture(scope="session")
+def parent_replication_singleton_witness() -> _ParentReceivingPositiveWitness:
+    """Bounded fixed archived replication witness; not a fresh selector run."""
+
+    return _build_parent_replication_singleton_witness()
+
+
+def _build_parent_replication_singleton_witness() -> _ParentReceivingPositiveWitness:
+    test_monkeypatch = pytest.MonkeyPatch()
+    try:
+        fact = _FixedSourceSelectionFact(
+            source_work_id="2026/100",
+            effective_date="2026-02-01",
+            edge_kind="oracle_amendedBy",
+            selection_basis="declared_archived_replication_witness_2026-10-09",
+            title="2026/100 archived replication source selection",
+        )
+        resolution = _frozen_selection_resolution(
+            parent_id="2024/716",
+            facts=(fact,),
+            cutoff_date=dt.date(2026, 2, 1),
+            oracle_version_amendment_id="2026/100",
+        )
+        request = FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+            affecting_work_id="2026/100",
+            affected_work_id="2024/716",
+            labels=("1",),
+        )
+        witness = _run_parent_receiving_replay(
+            monkeypatcher=test_monkeypatch,
+            resolution=resolution,
+            source_formula_routes=(
+                _ReplayParentSourceFormulaRoute(
+                    source_work_id="2026/100",
+                    request=request,
+                ),
+            ),
+            synthetic_archive=False,
+            selection_basis=fact.selection_basis,
+            parent_id="2024/716",
+            archived_amendment_work_id="2026/100",
+            oracle_selector=ConsolidatedArtifactSelector.exact_embedded_version(
+                "fin@20260100"
+            ),
+            expect_core_refusal=False,
+        )
+    finally:
+        test_monkeypatch.undo()
+    if type(witness) is not _ParentReceivingPositiveWitness:
+        raise AssertionError("fixed archived replication did not reach Core agreement")
+    if witness.selected_source_ids != ("2026/100",):
+        raise AssertionError("fixed archived replication changed its source population")
+    return witness
+
+
+def _run_incumbent_replay_with_fixed_selection(
+    witness: _ParentReceivingPositiveWitness,
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+) -> _IncumbentReplayCompilationCapture:
+    """Capture standard replay and its compile under the witness's fixed plan."""
+
+    parent_id = witness.actual_base.statute_id
+    selector_by_amendment = {
+        "2026/87": "fin@20260087",
+        "2026/100": "fin@20260100",
+    }
+    amendment_id = witness.source_selection.oracle_version_amendment_id
+    if amendment_id is None:
+        raise AssertionError("incumbent parity requires an exact retained amendment")
+    selector_value = selector_by_amendment.get(amendment_id)
+    if selector_value is None:
+        raise AssertionError("incumbent parity is limited to the fixed archive witnesses")
+    oracle_selector = ConsolidatedArtifactSelector.exact_embedded_version(
+        selector_value
+    )
+    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    resolver_calls: list[AmendmentSelectionResolution] = []
+    resolver_selectors: list[ConsolidatedArtifactSelector | None] = []
+    compilation_results: list[TimelineCompilationResult] = []
+    real_compile = timeline_module.compile_timelines_ex
+
+    def fixed_resolver(
+        resolved_parent_id: str,
+        resolved_mode: str,
+        *,
+        corpus: object = None,
+        selector: ConsolidatedArtifactSelector | None = None,
+        residuals_out: list[object] | None = None,
+        apply_source_corrections: bool = True,
+    ) -> AmendmentSelectionResolution:
+        del corpus, residuals_out, apply_source_corrections
+        if (
+            resolved_parent_id != parent_id
+            or resolved_mode != "official_consolidation"
+        ):
+            raise AssertionError("ordinary replay changed the fixed request subject")
+        if selector != oracle_selector:
+            raise AssertionError("ordinary replay changed the fixed oracle selector")
+        resolver_calls.append(witness.source_selection)
+        resolver_selectors.append(selector)
+        return witness.source_selection
+
+    def observed_compile(*args: object, **kwargs: object) -> object:
+        compile_fn = cast(Callable[..., object], real_compile)
+        compiled = compile_fn(*args, **kwargs)
+        if type(compiled) is TimelineCompilationResult:
+            compilation_results.append(compiled)
+        return compiled
+
+    try:
+        corpus = TransparentCorpusStore(archive, cache_only=True)
+        with monkeypatch.context() as scoped_patch:
+            scoped_patch.setattr(
+                replay_entrypoint_module,
+                "resolve_applicable_amendment_records",
+                fixed_resolver,
+            )
+            scoped_patch.setattr(
+                timeline_module,
+                "compile_timelines_ex",
+                observed_compile,
+            )
+            result = replay_entrypoint_module.replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id=parent_id,
+                    mode="official_consolidation",
+                    corpus=corpus,
+                    quiet=True,
+                    oracle_selector=oracle_selector,
+                    _parent_source_formula_routes=(),
+                )
+            )
+    finally:
+        archive.close()
+    if type(result) is not ReplayResult:
+        raise AssertionError("ordinary replay did not return its typed result")
+    if resolver_calls != [witness.source_selection]:
+        raise AssertionError("ordinary replay did not retain the fixed selection once")
+    if resolver_selectors != [oracle_selector]:
+        raise AssertionError("ordinary replay did not preserve its exact oracle selector")
+    absence_context = result.products.absence_admission_context
+    matching_compilations = tuple(
+        compiled
+        for compiled in compilation_results
+        if compiled.absence_admission_context is absence_context
+    )
+    if len(matching_compilations) != 1:
+        raise AssertionError(
+            "ordinary replay did not expose exactly one production compile result"
+        )
+    return _IncumbentReplayCompilationCapture(
+        result=result,
+        compilation_result=matching_compilations[0],
+    )
+
+
+def _assert_incumbent_replay_matches_parent_pit(
+    witness: _ParentReceivingPositiveWitness,
+    incumbent: _IncumbentReplayCompilationCapture,
+    parent_pits: tuple[MaterializationResult, ...],
+) -> None:
+    """Compare archived ordinary replay PIT and its separate run account."""
+
+    if len(parent_pits) != 3:
+        raise AssertionError("incumbent comparison requires pre/at/post parent PITs")
+    result = incumbent.result
+    run_account = result.run_account
+    if run_account is None:
+        raise AssertionError("ordinary replay omitted its completed-run account")
+    if run_account.subject.parent_id != witness.actual_base.statute_id:
+        raise AssertionError("ordinary run account changed its parent subject")
+    if run_account.source_read_results != result.source_read_results:
+        raise AssertionError("ordinary run account changed source-read custody")
+    expected_sources = tuple(
+        (record["statute_id"], record["effective_date"])
+        for record in witness.source_selection.records
+    )
+    if len(expected_sources) != 1:
+        raise AssertionError("incumbent comparison requires one fixed source wave")
+    if not all(
+        type(source_id) is str and type(effective_date) is str
+        for source_id, effective_date in expected_sources
+    ):
+        raise AssertionError("fixed selection records lack exact source/date values")
+    ordinary_source_ids = tuple(
+        source_read.claim.request_id for source_read in result.source_read_results
+    )
+    if ordinary_source_ids != tuple(source_id for source_id, _ in expected_sources):
+        raise AssertionError(
+            "ordinary source-read population differs from fixed selection"
+        )
+    if result.findings != run_account.findings:
+        raise AssertionError("ordinary completed-run account changed its findings")
+    finding_components = tuple(
+        component
+        for component in run_account.component_accounts
+        if component.component.value == "findings"
+    )
+    if len(finding_components) != 1:
+        raise AssertionError("ordinary run account did not close findings once")
+    finding_coverage = finding_components[0].coverage
+    if (
+        finding_coverage.total != len(result.findings)
+        or finding_coverage.owned != len(result.findings)
+    ):
+        raise AssertionError("ordinary finding account does not cover its ledger")
+
+    core_original = witness.core_receiver_originals[0]
+    expected_population = core_original.actual_checked_history_expected_population
+    if expected_population is None or len(expected_population.waves) != 1:
+        raise AssertionError("parent receiver omitted its single retained wave")
+    retained_wave = expected_population.waves[0]
+    if (
+        retained_wave.affecting_work_id,
+        retained_wave.effective_date,
+    ) != expected_sources[0]:
+        raise AssertionError("parent wave differs from the fixed source account")
+    ordinary_compilation = incumbent.compilation_result
+    if ordinary_compilation.input_account is None:
+        raise AssertionError("ordinary compiler omitted its input account")
+    if ordinary_compilation.input_account.base_statute_id != (
+        witness.actual_base.statute_id
+    ):
+        raise AssertionError("ordinary compiler changed the archived base identity")
+    if ordinary_compilation.checked_history_composition is not None:
+        raise AssertionError("ordinary replay inherited private parent composition")
+
+    effective_date = dt.date.fromisoformat(expected_sources[0][1])
+    instants = tuple(
+        (effective_date + dt.timedelta(days=offset)).isoformat()
+        for offset in (-1, 0, 1)
+    )
+    ordinary_pits = tuple(
+        materialize_compiled_pit_ex(
+            ordinary_compilation,
+            instant,
+            base=witness.actual_base,
+            label_norm=fi_label_norm,
+        )
+        for instant in instants
+    )
+    if tuple(pit.materialization_status for pit in ordinary_pits) != (
+        "materialized",
+    ) * 3:
+        raise AssertionError("ordinary archived replay did not materialize all three PITs")
+    if tuple(pit.materialization_status for pit in parent_pits) != (
+        "materialized",
+    ) * 3:
+        raise AssertionError("parent composition path did not materialize all three PITs")
+
+    composition = core_original.actual_checked_history_composition
+    if composition is None:
+        raise AssertionError("parent composition result omitted its retained composition")
+    committed_terminals = tuple(
+        terminal
+        for terminal in (
+            *composition.waves[0].account.member_terminals,
+            *composition.waves[0].account.account_residual_terminals,
+        )
+        if type(terminal) is TimelineCommittedVersionInput
+    )
+    if not committed_terminals:
+        raise AssertionError("parent composition omitted committed target custody")
+    for terminal in committed_terminals:
+        for ordinary_pit, parent_pit in zip(ordinary_pits, parent_pits, strict=True):
+            ordinary_section = _traverse_checked_legal_path(
+                ordinary_pit.statute.body,
+                terminal.resolved_target_path,
+            )
+            parent_section = _traverse_checked_legal_path(
+                parent_pit.statute.body,
+                terminal.resolved_target_path,
+            )
+            if ImmutableIRStateSnapshot(
+                exclusively_owned_root=ordinary_section
+            ) != ImmutableIRStateSnapshot(exclusively_owned_root=parent_section):
+                raise AssertionError(
+                    "ordinary and parent replay differ at the retained target PIT"
+                )
 
 
 def _build_parent_mixed_five_positive_witness() -> _ParentReceivingPositiveWitness:
@@ -3674,27 +3922,29 @@ def test_replay_xml_without_parent_routes_keeps_ordinary_reduced_products() -> N
 
 
 def test_parent_receiving_live_singleton_uses_retained_fixed_selection(
-    parent_singleton_witness: _ParentReceivingOutcomeWitness,
+    parent_singleton_witness: _ParentReceivingPositiveWitness,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """One checked source is retained as a typed FI-only refusal."""
+    """The fixed primary source reaches Core, frozen output, and PIT as one wave."""
 
     witness = parent_singleton_witness
-    refusal = witness.receiving_refusal
-    receiving_input = refusal.parent_receiving_input
-    disagreement = witness.finland_disagreement
-    assert type(refusal) is replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
-    assert refusal.finland_disagreement is disagreement
+    finland_agreement = witness.finland_agreement
+    receiving_input = witness.proposed_neutral_input
     assert witness.resolver_call_count == 1
-    assert witness.finland_receiver_call_count == 1
-    assert witness.core_receiver_call_count == 0
-    assert witness.core_receiver_originals == ()
-    assert witness.assembly_received_parent_input
+    assert len(witness.core_receiver_originals) == 2
+    assert len(witness.core_agreements) == 2
+    assert witness.core_inputs[0] is witness.core_inputs[1]
+    assert witness.compilation_result.parent_composition_output_binding_agreement is (
+        witness.output_binding
+    )
+    assert witness.compilation_result.checked_history_output_binding_agreement is not None
+    assert witness.assembly_signals.parent_receiving_input is receiving_input
     assert witness.selected_source_ids == ("2026/87",)
     assert tuple(
         slot.source_work_id
-        for slot in disagreement.expected_population.source_slots
+        for slot in finland_agreement.expected_population.source_slots
     ) == ("2026/87",)
-    retained_slot = disagreement.expected_population.source_slots[0]
+    retained_slot = finland_agreement.expected_population.source_slots[0]
     assert retained_slot.source_parent_id == "2023/127"
     assert retained_slot.effective_date == "2026-01-26"
     assert retained_slot.edge_kind == "oracle_amendedBy"
@@ -3703,14 +3953,14 @@ def test_parent_receiving_live_singleton_uses_retained_fixed_selection(
     )
     assert tuple(
         terminal.source_work_id
-        for terminal in disagreement.candidate.source_terminals
+        for terminal in finland_agreement.candidate.source_terminals
     ) == ("2026/87",)
     assert tuple(call.source_work_id for call in witness.process_calls) == ("2026/87",)
     assert witness.process_calls[0].source_formula_request_present
     assert len(witness.process_calls[0].source_formula_result_sink) == 1
     assert witness.process_calls[0].expected_wave_count == 1
     assert witness.process_calls[0].checked_wave_count == 1
-    finland_terminal = disagreement.candidate.source_terminals[0]
+    finland_terminal = finland_agreement.candidate.source_terminals[0]
     source_formula_result = finland_terminal.source_formula_occurrence_result
     assert type(source_formula_result) is FinlandSourceFormulaOccurrenceResult
     assert source_formula_result.request == (
@@ -3722,30 +3972,111 @@ def test_parent_receiving_live_singleton_uses_retained_fixed_selection(
     )
     assert len(witness.finalizer_calls) == 1
     assert receiving_input.finalization.invocation_count == 1
-    assert receiving_input is witness.assembly_signals.parent_receiving_input
     assert receiving_input.prepared_input_relation is not None
-    assert not any(
-        finding.code is not FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE
-        for finding in disagreement.findings
-    )
-    assert any(
-        finding.code is FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE
-        and finding.path == "source_slots"
-        for finding in disagreement.findings
-    )
     assert witness.assembly_fold_state.to_ir_node() == (
         witness.finalizer_calls[0].returned_state.to_ir_node()
     )
-    population = disagreement.expected_population
+    core_call = witness.core_receiver_originals[0]
+    composition = core_call.actual_checked_history_composition
+    expected_population = core_call.actual_checked_history_expected_population
+    assert composition is not None and expected_population is not None
+    assert len(composition.waves) == len(expected_population.waves) == 1
+    assert len(composition.waves[0].members) == 2
+    assert len(composition.ordinary_intervals) == 2
+    assert (
+        witness.compilation_result.checked_history_output_binding_agreement.expected_history_composition_root
+        == composition.composition_root
+    )
+    product = witness.compilation_result.frozen_output_product
+    assert product is not None
+    assert product.root_inventory.output_account.schema == (
+        timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA
+    )
+    assert product.root_inventory.output_account.profile == (
+        timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE
+    )
+    assert type(verify_timeline_frozen_output(product)) is TimelineOutputVerificationAgreement
+    pit_before = materialize_compiled_pit_ex(
+        witness.compilation_result,
+        "2026-01-25",
+        base=witness.actual_base,
+        label_norm=fi_label_norm,
+    )
+    pit = materialize_compiled_pit_ex(
+        witness.compilation_result,
+        "2026-01-26",
+        base=witness.actual_base,
+        label_norm=fi_label_norm,
+    )
+    pit_after = materialize_compiled_pit_ex(
+        witness.compilation_result,
+        "2026-01-27",
+        base=witness.actual_base,
+        label_norm=fi_label_norm,
+    )
+    assert tuple(
+        result.materialization_status for result in (pit_before, pit, pit_after)
+    ) == ("materialized", "materialized", "materialized")
+    incumbent = _run_incumbent_replay_with_fixed_selection(
+        witness,
+        monkeypatch=monkeypatch,
+    )
+    _assert_incumbent_replay_matches_parent_pit(
+        witness,
+        incumbent,
+        (pit_before, pit, pit_after),
+    )
+    committed_terminals = tuple(
+        terminal
+        for terminal in (
+            *composition.waves[0].account.member_terminals,
+            *composition.waves[0].account.account_residual_terminals,
+        )
+        if type(terminal) is TimelineCommittedVersionInput
+    )
+    assert committed_terminals
+    for terminal in committed_terminals:
+        base_section = _traverse_checked_legal_path(
+            witness.actual_base.body,
+            terminal.resolved_target_path,
+        )
+        before_section = _traverse_checked_legal_path(
+            pit_before.statute.body,
+            terminal.resolved_target_path,
+        )
+        at_section = _traverse_checked_legal_path(
+            pit.statute.body,
+            terminal.resolved_target_path,
+        )
+        after_section = _traverse_checked_legal_path(
+            pit_after.statute.body,
+            terminal.resolved_target_path,
+        )
+        assert ImmutableIRStateSnapshot(exclusively_owned_root=before_section) == (
+            ImmutableIRStateSnapshot(exclusively_owned_root=base_section)
+        )
+        assert ImmutableIRStateSnapshot(exclusively_owned_root=at_section) == (
+            terminal.landed_section
+        )
+        assert ImmutableIRStateSnapshot(exclusively_owned_root=after_section) == (
+            terminal.landed_section
+        )
+    influence = witness.compilation_result.required_effect_influence_account
+    assert influence is not None
+    assert influence.influence_count == sum(
+        wave.account.influence_count for wave in composition.waves
+    )
+
+    population = finland_agreement.expected_population
     assert population.initial_state.to_ir_node() != (
         receiving_input.finalization.before_state.to_ir_node()
     )
     substituted_finalization = dataclasses.replace(
-        disagreement.candidate.finalization,
+        finland_agreement.candidate.finalization,
         returned_state=population.initial_state,
     )
     substituted_candidate = dataclasses.replace(
-        disagreement.candidate,
+        finland_agreement.candidate,
         finalization=substituted_finalization,
     )
     substituted_disagreement = _require_finland_parent_disagreement(
@@ -3772,6 +4103,195 @@ def test_parent_receiving_live_singleton_uses_retained_fixed_selection(
     )
 
 
+def test_archived_replication_singleton_reaches_parent_pit(
+    parent_replication_singleton_witness: _ParentReceivingPositiveWitness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The declared archived 2026/100 witness composes one checked source wave."""
+
+    witness = parent_replication_singleton_witness
+    assert witness.selected_source_ids == ("2026/100",)
+    assert witness.source_selection.oracle_version_amendment_id == "2026/100"
+    assert witness.source_selection.cutoff_date == dt.date(2026, 2, 1)
+    source_record = witness.source_selection.records[0]
+    assert source_record["statute_id"] == "2026/100"
+    assert source_record["effective_date"] == "2026-02-01"
+    assert source_record["selection_basis"] == (
+        "declared_archived_replication_witness_2026-10-09"
+    )
+    assert len(witness.core_agreements) == 2
+    assert witness.core_inputs[0] is witness.core_inputs[1]
+    assert witness.compilation_result.parent_composition_output_binding_agreement is (
+        witness.output_binding
+    )
+    parent_agreement = witness.finland_agreement
+    assert tuple(
+        (slot.source_work_id, slot.effective_date, slot.edge_kind)
+        for slot in parent_agreement.expected_population.source_slots
+    ) == (("2026/100", "2026-02-01", "oracle_amendedBy"),)
+    terminal = parent_agreement.candidate.source_terminals[0]
+    assert terminal.source_formula_request_present
+    assert terminal.source_formula_occurrence_result is not None
+    assert terminal.source_formula_occurrence_result.request == (
+        FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+            affecting_work_id="2026/100",
+            affected_work_id="2024/716",
+            labels=("1",),
+        )
+    )
+    assert tuple(item.source_work_id for item in witness.source_byte_witnesses) == (
+        "2026/100",
+    )
+    assert (
+        witness.source_byte_witnesses[0].provenance == "finlex_archive_read_only"
+    )
+    assert witness.source_byte_witnesses[0].sha256 == witness.real_amendment_sha256
+    core_call = witness.core_receiver_originals[0]
+    composition = core_call.actual_checked_history_composition
+    expected_population = core_call.actual_checked_history_expected_population
+    assert composition is not None and expected_population is not None
+    assert len(composition.waves) == len(expected_population.waves) == 1
+    assert len(composition.waves[0].members) == 1
+    assert len(composition.ordinary_intervals) == 2
+    assert expected_population.waves[0].effective_date == "2026-02-01"
+    product = witness.compilation_result.frozen_output_product
+    assert product is not None
+    assert product.root_inventory.output_account.schema == (
+        timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA
+    )
+    assert product.root_inventory.output_account.profile == (
+        timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE
+    )
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+    pit_before = materialize_compiled_pit_ex(
+        witness.compilation_result,
+        "2026-01-31",
+        base=witness.actual_base,
+        label_norm=fi_label_norm,
+    )
+    pit = materialize_compiled_pit_ex(
+        witness.compilation_result,
+        "2026-02-01",
+        base=witness.actual_base,
+        label_norm=fi_label_norm,
+    )
+    pit_after = materialize_compiled_pit_ex(
+        witness.compilation_result,
+        "2026-02-02",
+        base=witness.actual_base,
+        label_norm=fi_label_norm,
+    )
+    assert tuple(
+        result.materialization_status for result in (pit_before, pit, pit_after)
+    ) == ("materialized", "materialized", "materialized")
+    incumbent = _run_incumbent_replay_with_fixed_selection(
+        witness,
+        monkeypatch=monkeypatch,
+    )
+    _assert_incumbent_replay_matches_parent_pit(
+        witness,
+        incumbent,
+        (pit_before, pit, pit_after),
+    )
+    committed_terminals = tuple(
+        terminal
+        for terminal in (
+            *composition.waves[0].account.member_terminals,
+            *composition.waves[0].account.account_residual_terminals,
+        )
+        if type(terminal) is TimelineCommittedVersionInput
+    )
+    assert committed_terminals
+    for terminal in committed_terminals:
+        base_section = _traverse_checked_legal_path(
+            witness.actual_base.body,
+            terminal.resolved_target_path,
+        )
+        before_section = _traverse_checked_legal_path(
+            pit_before.statute.body,
+            terminal.resolved_target_path,
+        )
+        at_section = _traverse_checked_legal_path(
+            pit.statute.body,
+            terminal.resolved_target_path,
+        )
+        after_section = _traverse_checked_legal_path(
+            pit_after.statute.body,
+            terminal.resolved_target_path,
+        )
+        assert ImmutableIRStateSnapshot(exclusively_owned_root=before_section) == (
+            ImmutableIRStateSnapshot(exclusively_owned_root=base_section)
+        )
+        assert ImmutableIRStateSnapshot(exclusively_owned_root=at_section) == (
+            terminal.landed_section
+        )
+        assert ImmutableIRStateSnapshot(exclusively_owned_root=after_section) == (
+            terminal.landed_section
+        )
+
+
+def test_composition_output_account_profiles_enforce_distinct_wave_cardinality(
+    parent_singleton_witness: _ParentReceivingPositiveWitness,
+    parent_positive_two_wave_witness: _ParentReceivingPositiveWitness,
+) -> None:
+    """The v9 profile stays multi-wave and v10 refuses more than one wave."""
+
+    singleton_product = parent_singleton_witness.compilation_result.frozen_output_product
+    assert singleton_product is not None
+    singleton_projection_bytes = (
+        singleton_product.output_account.checked_history_composition_expectation
+    )
+    assert type(singleton_projection_bytes) is bytes
+    singleton_projection = json.loads(singleton_projection_bytes)
+    assert type(singleton_projection) is dict
+    legacy_singleton = _frozen_product_with_composition_projection(
+        singleton_product,
+        singleton_projection,
+        account_profile="multi_wave_v9",
+    )
+    legacy_refusal = verify_timeline_frozen_output(legacy_singleton)
+    assert type(legacy_refusal) is TimelineOutputVerificationDisagreement
+    assert legacy_refusal.code is (
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
+    )
+    assert legacy_refusal.path == (
+        "account.checked_transition_history_composition.waves"
+    )
+    assert "at least two waves" in legacy_refusal.detail
+
+    multi_wave_product = (
+        parent_positive_two_wave_witness.compilation_result.frozen_output_product
+    )
+    assert multi_wave_product is not None
+    assert multi_wave_product.root_inventory.output_account.schema == (
+        timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA
+    )
+    multi_wave_projection_bytes = (
+        multi_wave_product.output_account.checked_history_composition_expectation
+    )
+    assert type(multi_wave_projection_bytes) is bytes
+    multi_wave_projection = json.loads(multi_wave_projection_bytes)
+    assert type(multi_wave_projection) is dict
+    singleton_profile_multi_wave = _frozen_product_with_composition_projection(
+        multi_wave_product,
+        multi_wave_projection,
+        account_profile="single_wave_v10",
+    )
+    singleton_profile_refusal = verify_timeline_frozen_output(
+        singleton_profile_multi_wave
+    )
+    assert type(singleton_profile_refusal) is TimelineOutputVerificationDisagreement
+    assert singleton_profile_refusal.code is (
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
+    )
+    assert singleton_profile_refusal.path == (
+        "account.checked_transition_history_composition.waves"
+    )
+    assert "exactly one wave" in singleton_profile_refusal.detail
+
+
 def test_parent_receiving_mixed_five_source_completes_member_emission_and_output_binding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3796,6 +4316,17 @@ def test_parent_receiving_mixed_five_source_completes_member_emission_and_output
     assert type(witness.output_binding) is TimelineParentCompositionOutputBindingAgreement
     assert witness.compilation_result.parent_composition_output_binding_agreement is (
         witness.output_binding
+    )
+    frozen_product = witness.compilation_result.frozen_output_product
+    assert frozen_product is not None
+    assert frozen_product.root_inventory.output_account.schema == (
+        timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA
+    )
+    assert frozen_product.root_inventory.output_account.profile == (
+        timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE
+    )
+    assert type(verify_timeline_frozen_output(frozen_product)) is (
+        TimelineOutputVerificationAgreement
     )
     assert tuple(call.source_work_id for call in witness.process_calls) == (
         witness.selected_source_ids
@@ -5379,10 +5910,10 @@ def test_parent_receiving_mixed_source_production_guard(
     )
 
 
-def test_parent_receiving_zero_output_with_single_checked_wave_refuses_before_core(
+def test_parent_receiving_zero_output_with_single_checked_wave_keeps_source_custody(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two original source slots with one checked request remain FI-only."""
+    """A distinct zero-output source remains accounted beside one checked wave."""
 
     zero_fact = _FixedSourceSelectionFact(
         source_work_id="2098/124",
@@ -5418,17 +5949,15 @@ def test_parent_receiving_zero_output_with_single_checked_wave_refuses_before_co
         synthetic_archive=True,
         selection_basis="isolated_zero_output_test_population",
         expect_core_refusal=False,
-        expect_fi_only_refusal=True,
+        expect_core_only_refusal=True,
+        expected_core_refusal_path="source_terminals[0].process_evidence",
     )
 
-    assert type(witness) is _ParentReceivingOutcomeWitness
+    assert type(witness) is _ParentReceivingCoreOnlyWitness
     assert witness.selected_source_ids == ("2098/124", "2026/87")
-    assert witness.resolver_call_count == 1
     assert witness.finland_receiver_call_count == 1
-    assert witness.core_receiver_call_count == 0
-    assert witness.core_receiver_originals == ()
-    population = witness.finland_disagreement.expected_population
-    candidate = witness.finland_disagreement.candidate
+    population = witness.finland_agreement.expected_population
+    candidate = witness.finland_agreement.candidate
     assert len(population.source_slots) == 2
     assert tuple(slot.source_work_id for slot in population.source_slots) == (
         "2098/124",
@@ -5456,8 +5985,7 @@ def test_parent_receiving_zero_output_with_single_checked_wave_refuses_before_co
         "2098/124",
         "2026/87",
     )
-    neutral_input = witness.receiving_refusal.parent_receiving_input
-    assert neutral_input is witness.assembly_signals.parent_receiving_input
+    neutral_input = witness.refused_neutral_input
     assert tuple(
         terminal.source_work_id for terminal in neutral_input.source_terminals
     ) == ("2098/124", "2026/87")
@@ -5486,10 +6014,41 @@ def test_parent_receiving_zero_output_with_single_checked_wave_refuses_before_co
         assert neutral_terminal.input_revision == fi_terminal.input_revision
         assert neutral_terminal.returned_state == fi_terminal.returned_state
         assert neutral_terminal.returned_revision == fi_terminal.returned_revision
-    assert len(witness.finland_disagreement.findings) == 1
-    finding = witness.finland_disagreement.findings[0]
-    assert finding.code is FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE
-    assert finding.path == "source_slots"
+    zero_terminal = candidate.source_terminals[0]
+    assert zero_terminal.terminal_kind is FinlandParentSourceTerminalKind.ZERO_OUTPUT
+    assert zero_terminal.returned_state is not None
+    assert (
+        zero_terminal.input_state.to_ir_node()
+        == zero_terminal.returned_state.to_ir_node()
+    )
+    assert zero_terminal.input_revision == zero_terminal.returned_revision
+    assert witness.copy_check_findings == ()
+    core_call = witness.core_receiver_originals[0]
+    assert core_call.receiving_input is neutral_input
+    composition = core_call.actual_checked_history_composition
+    expected_population = core_call.actual_checked_history_expected_population
+    assert composition is not None and expected_population is not None
+    assert len(composition.waves) == len(expected_population.waves) == 1
+    assert len(composition.waves[0].members) == 2
+    assert len(composition.ordinary_intervals) == 2
+    assert expected_population.waves[0].effective_date == "2026-01-26"
+    disagreement = witness.core_refusal.evidence.disagreement
+    assert type(disagreement) is TimelineParentCompositionDisagreement
+    assert disagreement.code is TimelineParentCompositionRefusalCode.PROCESS_JOIN
+    assert disagreement.path == "source_terminals[0].process_evidence"
+    assert any(
+        finding.code is TimelineParentCompositionRefusalCode.PROCESS_JOIN
+        and finding.path == "source_terminals[0].process_evidence"
+        and finding.detail
+        == "ordinary source terminal lacks its complete original process, apply, and admission evidence"
+        for finding in disagreement.findings
+    )
+    assert tuple(item.source_work_id for item in witness.source_byte_witnesses) == (
+        "2098/124",
+        "2026/87",
+    )
+    assert witness.source_byte_witnesses[0].provenance == "synthetic_test_fixture"
+    assert witness.source_byte_witnesses[1].provenance == "finlex_archive_read_only"
 
 
 def test_parent_receiving_zero_output_retains_population_before_named_core_refusal(
@@ -10964,12 +11523,36 @@ def _counterfeit_composition_output_projection(
 def _frozen_product_with_composition_projection(
     product: TimelineFrozenOutputProduct,
     projection: JsonValue,
+    *,
+    account_profile: Literal["multi_wave_v9", "single_wave_v10"] = (
+        "multi_wave_v9"
+    ),
 ) -> TimelineFrozenOutputProduct:
-    """Replace only the retained composition projection and its account roots."""
+    """Rebuild one versioned composition projection and its account root."""
 
     projection_bytes = canonical_json_bytes(projection)
     account_preimage = json.loads(product.output_account.canonical_preimage)
     assert type(account_preimage) is dict
+    if account_profile == "multi_wave_v9":
+        account_schema = (
+            timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA
+        )
+        account_profile_id = (
+            timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE
+        )
+        account_root = _timeline_output_account_composition_root
+    else:
+        account_schema = (
+            timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA
+        )
+        account_profile_id = (
+            timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE
+        )
+        account_root = (
+            timeline_occurrence._timeline_output_account_single_wave_composition_root
+        )
+    account_preimage["schema"] = account_schema
+    account_preimage["profile"] = account_profile_id
     account_preimage["checked_transition_history_composition"] = projection
     account_preimage["checked_history_composition_expectation_root"] = (
         timeline_identity_hash(projection)
@@ -10983,12 +11566,10 @@ def _frozen_product_with_composition_projection(
     original_entry = product.root_inventory.output_account
     output_account_entry = dataclasses.replace(
         original_entry,
-        schema=timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA,
-        profile=timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE,
+        schema=account_schema,
+        profile=account_profile_id,
         canonical_preimage=account_preimage_bytes,
-        baseline_root=_timeline_output_account_composition_root(
-            account_preimage_bytes
-        ),
+        baseline_root=account_root(account_preimage_bytes),
     )
     root_inventory = dataclasses.replace(
         product.root_inventory,
@@ -15911,7 +16492,7 @@ def test_composition_carriers_reject_wrong_species_and_mutable_aliases(
             run_input,
             "expected_waves",
             ValueError,
-            "TimelineCheckedHistoryCompositionRunInput.expected_waves requires at least two retained waves",
+            "TimelineCheckedHistoryCompositionRunInput.expected_waves requires at least one retained wave",
             "TimelineCheckedHistoryCompositionRunInput.expected_waves must contain exact source expectations",
         ),
         _CompositionTupleFieldSlot(
@@ -15946,7 +16527,7 @@ def test_composition_carriers_reject_wrong_species_and_mutable_aliases(
             population,
             "waves",
             ValueError,
-            "TimelineCheckedHistoryCompositionExpectedPopulation.waves requires at least two exact waves",
+            "TimelineCheckedHistoryCompositionExpectedPopulation.waves requires at least one exact wave",
             "TimelineCheckedHistoryCompositionExpectedPopulation.waves must contain exact expected waves",
         ),
         _CompositionTupleFieldSlot(
@@ -16448,9 +17029,14 @@ def test_run_input_rejects_scope_and_cardinality_mismatches_without_a_consumer(
             run_input,
             expected_waves=(changed_expected, *run_input.expected_waves[1:]),
         )
-    with pytest.raises(ValueError, match="at least two retained waves"):
-        dataclasses.replace(run_input, expected_waves=run_input.expected_waves[:1])
-    with pytest.raises(ValueError, match="at least two retained waves"):
+    one_wave = dataclasses.replace(
+        run_input,
+        selected_source_work_ids=(run_input.expected_waves[0].affecting_work_id,),
+        expected_waves=run_input.expected_waves[:1],
+        waves=run_input.waves[:1],
+    )
+    assert len(one_wave.expected_waves) == len(one_wave.waves) == 1
+    with pytest.raises(ValueError, match="at least one retained wave"):
         dataclasses.replace(run_input, expected_waves=())
     with pytest.raises(ValueError, match="non-empty exact tuple"):
         dataclasses.replace(run_input, selected_source_work_ids=())
@@ -16475,7 +17061,7 @@ def test_expected_population_enforces_source_and_interval_relations(
     population = two_wave_composition.expected_population
     with pytest.raises(ValueError, match="must join the affected work"):
         dataclasses.replace(population, affected_work_id="2023/foreign")
-    with pytest.raises(ValueError, match="at least two exact waves"):
+    with pytest.raises(ValueError, match="at least one exact wave"):
         dataclasses.replace(population, waves=())
     with pytest.raises(ValueError, match="prefix, every inter-wave bridge, and suffix"):
         dataclasses.replace(

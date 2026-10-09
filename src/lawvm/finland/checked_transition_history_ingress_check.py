@@ -1766,11 +1766,11 @@ def check_finland_parent_composition_receiving(
     checked_source_request_count = sum(
         1 for slot in slots if slot.source_formula_request is not None
     )
-    if checked_source_request_count < 2:
+    if checked_source_request_count < 1:
         refuse(
             FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
             "source_slots",
-            "the retained composition relation requires at least two original checked source requests",
+            "the retained composition relation requires at least one original checked source request",
         )
 
     if (

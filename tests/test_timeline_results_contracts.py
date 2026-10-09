@@ -2044,6 +2044,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             # Additive account profiles retain the same closed root owner.
             "_timeline_output_account_zero_only_history_root",
             "_timeline_output_account_composition_root",
+            "_timeline_output_account_single_wave_composition_root",
             "_timeline_produced_output_primitive",
             "_timeline_production_join_primitive",
             "_timeline_reconciliation_receipt_primitive",

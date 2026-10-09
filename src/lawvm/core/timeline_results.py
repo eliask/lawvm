@@ -6636,8 +6636,8 @@ class TimelineCheckedHistoryCompositionRunInput:
             _require_text(work_id, f"{name}.selected_source_work_ids[{index}]")
         if len(self.selected_source_work_ids) != len(set(self.selected_source_work_ids)):
             raise ValueError(f"{name}.selected_source_work_ids must preserve unique selected sources")
-        if type(self.expected_waves) is not tuple or len(self.expected_waves) < 2:
-            raise ValueError(f"{name}.expected_waves requires at least two retained waves")
+        if type(self.expected_waves) is not tuple or not self.expected_waves:
+            raise ValueError(f"{name}.expected_waves requires at least one retained wave")
         if not all(type(wave) is TimelineHistoryCompositionExpectedWave for wave in self.expected_waves):
             raise TypeError(f"{name}.expected_waves must contain exact source expectations")
         if type(self.waves) is not tuple or not all(
@@ -6805,8 +6805,8 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
             _require_root(root, f"{name}.{field_name}")
         _require_int(self.base_revision, f"{name}.base_revision")
         _require_int(self.final_revision, f"{name}.final_revision")
-        if type(self.waves) is not tuple or len(self.waves) < 2:
-            raise ValueError(f"{name}.waves requires at least two exact waves")
+        if type(self.waves) is not tuple or not self.waves:
+            raise ValueError(f"{name}.waves requires at least one exact wave")
         if not all(type(wave) is TimelineHistoryCompositionExpectedWave for wave in self.waves):
             raise TypeError(f"{name}.waves must contain exact expected waves")
         if type(self.ordinary_intervals) is not tuple or not all(
@@ -9662,11 +9662,11 @@ def check_timeline_parent_composition_receiving(
             "compiler_input_account",
             "the compiler input account does not name the actual parent base",
         )
-    if len(slots) < 2:
+    if not slots:
         refuse(
             TimelineParentCompositionRefusalCode.COMPOSITION_UNREPRESENTABLE,
             "source_slots",
-            "the retained composition relation cannot represent a singleton parent run",
+            "the retained composition relation requires at least one source slot",
         )
     if population.selection_residuals:
         refuse(
