@@ -711,10 +711,17 @@ def test_r4_request_shaped_population_is_unchanged_and_the_account_is_request_fr
     baseline = parse_clause(_EXACT_REPLACE, statute_id=_STATUTE_ID)
     observed = parse_clause(_EXACT_REPLACE, statute_id=_STATUTE_ID, source_expression_request=request)
 
-    assert baseline.source_expression_population is None
+    assert baseline.source_expression_population is not None
     assert observed.source_expression_population is not None
+    assert (
+        observed.source_expression_population.observation_root
+        == baseline.source_expression_population.observation_root
+    )
     assert observed.source_expression_denominator == baseline.source_expression_denominator
-    assert replace(observed, source_expression_population=None) == baseline
+    assert replace(observed, source_expression_population=None) == replace(
+        baseline,
+        source_expression_population=None,
+    )
 
 
 def _digest_repr(value: object) -> str:

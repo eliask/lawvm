@@ -1,11 +1,15 @@
 """Detached parser evidence for one Finnish source expression.
 
-The recorder is an opt-in observation seam at the construction grammar.  It
+The recorder is a parse-frame observation seam at the construction grammar.  It
 copies the typed ``ParsedSection`` facts needed to describe a source expression
-and its member fanout, then freezes the result when parsing returns.  It does
-not retain parser nodes, source text, legal operations, or legal identity and
-authority roots.  Its own versioned observation commitment is evidence only;
-it cannot authorize replay.
+and its member fanout, then freezes the result when parsing returns.  Bounded
+events may be recorded before a profile request is bound; only the close
+transaction consults that profile.  An explicit caller request still profiles
+an observation; the maintained parse may also close a producer-derived whole-
+clause proposal when unique retained footing exists.  It does not retain parser
+nodes, source text, legal operations, or legal identity and authority roots.
+Its own versioned observation commitment is evidence only; it cannot authorize
+replay.
 """
 
 import hashlib
@@ -582,7 +586,12 @@ class SourceExpressionTerminal:
 
 @dataclass(frozen=True, slots=True)
 class SourceExpressionPopulationRequest:
-    """Explicit request for the bounded whole-section replacement profile."""
+    """Profile proposal for the bounded whole-section replacement shape.
+
+    Callers may supply this explicitly.  The maintained parse may also derive
+    one from retained parser footing.  Either way it only proposes a profile
+    for the close transaction; it is not mutation authority.
+    """
 
     statute_id: str
     expected_action: SourceVerb
@@ -1599,6 +1608,14 @@ class _TerminalAccumulator:
         """Return whether a code occurred, including in the omitted suffix."""
         return code in self._seen_codes
 
+    def is_empty(self) -> bool:
+        """Return whether no ordinary, priority, or omitted terminal was retained."""
+        return (
+            not self._retained
+            and not self._priority
+            and self._omitted_count == 0
+        )
+
     def snapshot(self) -> tuple[SourceExpressionTerminal, ...]:
         """Close the bounded view with one row per category and any suffix."""
         priority = tuple(
@@ -1702,6 +1719,11 @@ class _CardinalityAccumulator:
     def total_count(self) -> int:
         return self._retained_count + self._omitted_count
 
+    @property
+    def has_omitted(self) -> bool:
+        """Return whether any input was committed beyond the retained prefix."""
+        return self._omitted_count > 0
+
     def clone(self) -> "_CardinalityAccumulator":
         """Copy counters and digest state for a transactional finish."""
         clone = _CardinalityAccumulator(self._category, self._limit)
@@ -1737,11 +1759,26 @@ class _CardinalityAccumulator:
 
 
 class SourceExpressionPopulationRecorder:
-    """Mutable call-local recorder that freezes into a population."""
+    """Mutable call-local recorder that freezes into a population.
 
-    def __init__(self, request: SourceExpressionPopulationRequest) -> None:
-        _require_exact(request, SourceExpressionPopulationRequest, "recorder request")
-        _validate_request(request)
+    Event methods record bounded parser facts without consulting a profile.
+    An explicit caller request may be supplied at construction, or a producer-
+    derived profile may be bound once before ``finish``.  Close still runs the
+    existing one-action/one-expression, residual, and surface-conservation
+    checks; binding a request only proposes a profile.
+    """
+
+    def __init__(
+        self,
+        request: SourceExpressionPopulationRequest | None = None,
+    ) -> None:
+        if request is not None:
+            _require_exact(
+                request,
+                SourceExpressionPopulationRequest,
+                "recorder request",
+            )
+            _validate_request(request)
         self._request = request
         self._sections: list[_RecordedSection] = []
         self._actions: list[SourceVerb] = []
@@ -1763,6 +1800,62 @@ class SourceExpressionPopulationRecorder:
     def _ensure_open(self) -> None:
         if self._closed:
             raise ValueError("source-expression recorder is closed")
+
+    def bind_profile_request(
+        self,
+        request: SourceExpressionPopulationRequest,
+    ) -> None:
+        """Bind the sole profile proposal before the close transaction."""
+        self._ensure_open()
+        if self._request is not None:
+            raise ValueError("source-expression recorder profile is already bound")
+        _require_exact(
+            request,
+            SourceExpressionPopulationRequest,
+            "recorder request",
+        )
+        _validate_request(request)
+        self._request = request
+
+    def unique_whole_clause_member_labels(
+        self,
+        *,
+        statute_id: str,
+    ) -> tuple[str, ...] | None:
+        """Return ordered labels when retained events admit one whole-clause proposal.
+
+        Unique footing requires one retained action, one retained expression,
+        nonempty member labels, and no residual or cardinality-overflow
+        population already recorded.  The source identifier must also fit the
+        request carrier before a proposal can be bound.  Returning labels does
+        not prove the profile matches; ``finish`` still runs every existing
+        close check.
+        """
+        self._ensure_open()
+        _require_exact(statute_id, str, "parser statute_id")
+        if not statute_id or len(statute_id) > _MAX_LABEL_CHARS:
+            return None
+        if not self._terminals.is_empty():
+            return None
+        if (
+            self._section_cardinality.has_omitted
+            or self._action_cardinality.has_omitted
+            or self._residual_cardinality.has_omitted
+        ):
+            return None
+        if self._section_cardinality.total_count != 1 or len(self._sections) != 1:
+            return None
+        if self._action_cardinality.total_count != 1 or len(self._actions) != 1:
+            return None
+        labels = tuple(
+            number.number + number.suffix
+            for number in self._sections[0].draft.numbers
+        )
+        if not labels:
+            return None
+        if len(labels) > _MAX_REQUEST_LABELS:
+            return None
+        return labels
 
     def record_verb_group(self, action: SourceVerb) -> None:
         """Record one grammar verb before its target list is emitted."""
@@ -1847,6 +1940,10 @@ class SourceExpressionPopulationRecorder:
     ) -> SourceExpressionPopulation:
         """Close all parser facts exactly once into detached evidence."""
         self._ensure_open()
+        if self._request is None:
+            raise ValueError(
+                "source-expression recorder has no bound profile request"
+            )
         self._closed = True
         return self._finish_transaction(
             parser_lane=parser_lane,
@@ -1872,14 +1969,19 @@ class SourceExpressionPopulationRecorder:
         if parse_error is not None:
             _require_exact(parse_error, str, "parser error")
         _require_exact(residual_kinds, tuple, "parser residual kinds")
+        request = self._request
+        if type(request) is not SourceExpressionPopulationRequest:
+            raise ValueError(
+                "source-expression recorder has no bound profile request"
+            )
         terminals = self._terminals.clone()
         residual_cardinality = self._residual_cardinality.clone()
-        if statute_id != self._request.statute_id:
+        if statute_id != request.statute_id:
             terminals.add(
                 _new_terminal(
                     SourceExpressionTerminalCode.SOURCE_REQUEST_MISMATCH,
                     (
-                        f"request_statute_id={self._request.statute_id!r};"
+                        f"request_statute_id={request.statute_id!r};"
                         f" parse_statute_id={statute_id!r}"
                     ),
                 )
@@ -1956,7 +2058,7 @@ class SourceExpressionPopulationRecorder:
             if overflow is not None:
                 terminals.add_priority(overflow)
 
-        if len(self._actions) == 1 and self._actions[0] is not self._request.expected_action:
+        if len(self._actions) == 1 and self._actions[0] is not request.expected_action:
             terminals.add(
                 _new_terminal(
                     SourceExpressionTerminalCode.UNSUPPORTED_ACTION,
@@ -1965,14 +2067,14 @@ class SourceExpressionPopulationRecorder:
                 )
             )
         for recorded in self._sections:
-            _validate_request_shape(recorded, self._request, terminals)
+            _validate_request_shape(recorded, request, terminals)
         if (
             parser_lane == "grammar_owned"
             and self._section_cardinality.total_count == 1
             and len(self._sections) == 1
             and not _surface_profile_conservation_holds(
                 surface_clause,
-                request=self._request,
+                request=request,
                 recorded=self._sections[0],
             )
         ):
@@ -2001,7 +2103,7 @@ class SourceExpressionPopulationRecorder:
             else ()
         )
         result = SourceExpressionPopulation(
-            request=self._request,
+            request=request,
             observed_actions=tuple(self._actions),
             observed_expressions=observed_expressions,
             expressions=expressions,

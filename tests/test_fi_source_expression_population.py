@@ -1,17 +1,27 @@
 from typing import Any, cast
-"""Focused tests for the opt-in Finland source-expression observation seam."""
+"""Focused tests for the Finland source-expression observation seam."""
 
+from collections.abc import Callable
 import dataclasses
 from dataclasses import fields, is_dataclass, replace
 
 import pytest
 
-from lawvm.finland.johtolause.api import parse_clause
+from lawvm.finland.johtolause.api import ClauseParseResult, parse_clause
 from lawvm.finland.johtolause.grammar.combinators import Span
 from lawvm.finland.johtolause.grammar.sections import (
     ParsedSection,
     SectionForm,
     _source_expression_draft,
+)
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionDenominatorAccount,
+    SourceExpressionResidualKind,
+)
+from lawvm.finland.johtolause.source_expression_denominator_check import (
+    SourceExpressionDenominatorAgreement,
+    SourceExpressionSourceHashBinding,
+    check_source_expression_denominator,
 )
 from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionCardinalityOverflow,
@@ -36,6 +46,148 @@ from lawvm.finland.source_verb import SourceVerb
 
 _STATUTE_ID = "2026/87"
 _EXACT_REPLACE = "muutetaan asetuksen (127/2023) 3 ja 4 § seuraavasti:"
+
+# Self-contained explicit-request compatibility controls; tests must not read
+# .tmp at runtime.
+_EXPLICIT_REQUEST_ROOT_CONTROLS = (
+    {
+        "name": "full",
+        "text": "muutetaan asetuksen (127/2023) 3 ja 4 § seuraavasti:",
+        "parse_id": "2026/87",
+        "request_id": "2026/87",
+        "labels": ("3", "4"),
+        "observation_root": (
+            "sha256:1d237f66d9c1c68a57410b0ffd532784784649de71a0608c812f224472fc5aee"
+        ),
+        "denominator_root": (
+            "sha256:cdb55e699b0d7d612b175b7fe02fe8aea35d6cb6161dd464f73972524b88eba6"
+        ),
+        "status": "shape_matched",
+        "terminals": (),
+    },
+    {
+        "name": "single",
+        "text": "muutetaan asetuksen (716/2024) 1 § seuraavasti:",
+        "parse_id": "2026/100",
+        "request_id": "2026/100",
+        "labels": ("1",),
+        "observation_root": (
+            "sha256:8bc93fba8545b8e86c48ee70eb7aa618b1ecb0ea4aee83870aa2ab3ba8e6ea9a"
+        ),
+        "denominator_root": (
+            "sha256:46056d08f6b4c53c75b60fb1e8fb25ea20dbd4f0c4aa5b4f8ccee260c252599b"
+        ),
+        "status": "shape_matched",
+        "terminals": (),
+    },
+    {
+        "name": "range",
+        "text": "muutetaan 3–4 §",
+        "parse_id": "2026/87",
+        "request_id": "2026/87",
+        "labels": ("3", "4"),
+        "observation_root": (
+            "sha256:cd038a35b97d571cfde6cb48d3e9c459bfa8f1a22d517387fcbe9d6dee1783c9"
+        ),
+        "denominator_root": (
+            "sha256:7812116c58751b8332203e8c45820c7035164fe91c3ab176652c0f874e9735b2"
+        ),
+        "status": "withheld",
+        "terminals": ("unsupported_target_shape", "non_conjunctive_fanout"),
+    },
+    {
+        "name": "mixed",
+        "text": "muutetaan 3 § ja lisätään 4 §",
+        "parse_id": "2026/87",
+        "request_id": "2026/87",
+        "labels": ("3", "4"),
+        "observation_root": (
+            "sha256:2f7674edd70034c83ee60a457ef0c49b0fd14fd76bb12e5dd31cc459e8cf7eb1"
+        ),
+        "denominator_root": (
+            "sha256:5002222e009e48d326c8e00bab8268fdb57b22f307e1134f872183fcfff13eeb"
+        ),
+        "status": "withheld",
+        "terminals": (
+            "multiple_verb_groups",
+            "multiple_expressions",
+            "unsupported_target_shape",
+            "member_correspondence_ambiguous",
+            "unsupported_target_shape",
+        ),
+    },
+    {
+        "name": "outside",
+        "text": "kumotaan 3 ja 4 §",
+        "parse_id": "2026/87",
+        "request_id": "2026/87",
+        "labels": ("3", "4"),
+        "observation_root": (
+            "sha256:02594361b4908132639f2f7da68152ceba051ca6c95ffdb53c28ca057796ed6e"
+        ),
+        "denominator_root": (
+            "sha256:8ba304f0a4044118155344c6604325e60c48ec36465a29b063d5480b2dec1f14"
+        ),
+        "status": "withheld",
+        "terminals": (
+            "unsupported_action",
+            "unsupported_target_shape",
+            "non_profile_surface_output",
+        ),
+    },
+    {
+        "name": "hostile_tail",
+        "text": "muutetaan 3 ja 4 § sekä liite seuraavasti:",
+        "parse_id": "2026/87",
+        "request_id": "2026/87",
+        "labels": ("3", "4"),
+        "observation_root": (
+            "sha256:74ce417e9af7d5301552b426144f4a8951f984d20ac66a2297829e19de0ab91a"
+        ),
+        "denominator_root": (
+            "sha256:a9e14a3153a3aa9dae947d7380ac6cb010cdb05e7748b081a464b5ba3060091f"
+        ),
+        "status": "withheld",
+        "terminals": ("unsupported_target_shape", "non_profile_surface_output"),
+    },
+    {
+        "name": "identity_mismatch",
+        "text": "muutetaan 3 ja 4 §",
+        "parse_id": "2026/87",
+        "request_id": "2026/100",
+        "labels": ("3", "4"),
+        "observation_root": (
+            "sha256:836facdd03b2e6d229ab1b946b3a5b6ffa0f15866d8857547244193de3c5124a"
+        ),
+        "denominator_root": (
+            "sha256:fc945b2ab28ab8daeb418f5ccf4c8803db1201b549749236348b36c2000f4bfd"
+        ),
+        "status": "withheld",
+        "terminals": ("source_request_mismatch",),
+    },
+    {
+        "name": "many_members",
+        "text": (
+            "muutetaan 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, "
+            "16, 17, 18, 19 ja 20 §"
+        ),
+        "parse_id": "2026/87",
+        "request_id": "2026/87",
+        "labels": ("3", "4"),
+        "observation_root": (
+            "sha256:7f14e3008dc3cff431c541c2b2afae204487803e8a941ddd1119e471fd8797c7"
+        ),
+        "denominator_root": (
+            "sha256:6b0551d93f0785bcb899bf705062aabf3dab6be0cefea343449bdf7e7f4cf907"
+        ),
+        "status": "withheld",
+        "terminals": (
+            "unsupported_target_shape",
+            "member_correspondence_ambiguous",
+            "non_profile_surface_output",
+        ),
+    },
+)
 
 
 def _population(
@@ -292,7 +444,101 @@ def test_clause_terminator_punctuation_is_benign(text: str) -> None:
     )
 
 
-def test_source_expression_observation_is_default_inert() -> None:
+def test_request_free_whole_clause_profiles_with_actual_statute_labels() -> None:
+    result = parse_clause(_EXACT_REPLACE, statute_id=_STATUTE_ID)
+    population = result.source_expression_population
+    assert population is not None
+    assert population.population_status is SourceExpressionPopulationStatus.SHAPE_MATCHED
+    assert population.request.statute_id == _STATUTE_ID
+    assert population.request.expected_action is SourceVerb.MUUTTAA
+    assert population.request.expected_labels == ("3", "4")
+    validate_source_expression_population(population)
+
+
+def test_request_free_statute_id_uses_the_population_owner_bound() -> None:
+    accepted_id = "x" * 200
+    unavailable_id = "x" * 201
+    accepted = parse_clause(_EXACT_REPLACE, statute_id=accepted_id)
+    unavailable = parse_clause(_EXACT_REPLACE, statute_id=unavailable_id)
+
+    population = accepted.source_expression_population
+    assert population is not None
+    assert population.population_status is SourceExpressionPopulationStatus.SHAPE_MATCHED
+    assert population.request.statute_id == accepted_id
+    assert unavailable.source_expression_population is None
+    assert unavailable.parse_error is None
+    assert unavailable.clause_ast == accepted.clause_ast
+    assert unavailable.parsed_ops == accepted.parsed_ops
+    assert (
+        unavailable.source_expression_denominator
+        == accepted.source_expression_denominator
+    )
+
+
+def test_request_free_profile_requires_the_complete_checked_denominator() -> None:
+    text = "muutetaan 3 §, lukuun ottamatta 3 §:n 1 momenttia"
+    request = SourceExpressionPopulationRequest.exact_whole_section_replace(
+        statute_id=_STATUTE_ID,
+    )
+    request_free = parse_clause(text, statute_id=_STATUTE_ID)
+    explicit = parse_clause(
+        text,
+        statute_id=_STATUTE_ID,
+        source_expression_request=request,
+    )
+
+    assert request_free.parse_error is None
+    assert not any(
+        isinstance(row, dict) and "kind" in row
+        for row in request_free.residuals
+    )
+    assert request_free.source_expression_population is None
+    assert explicit.source_expression_population is not None
+    denominator = request_free.source_expression_denominator
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    assert denominator.actions == (SourceVerb.MUUTTAA,)
+    assert denominator.action_count == 1
+    assert denominator.expression_count == 2
+    assert denominator.unit_count == denominator.expression_count + denominator.residual_count
+    assert len({unit.root for unit in denominator.expressions}) == 2
+    assert any(unit.draft.subreferences for unit in denominator.expressions)
+    assert denominator.residual_count > 0
+    assert any(
+        residual.kind is SourceExpressionResidualKind.CONTINUATION_CONSUMED
+        for residual in denominator.residuals
+    )
+    assert denominator.overflows == ()
+
+    verdict = check_source_expression_denominator(
+        denominator,
+        parser_input_text=request_free.parser_input_text,
+    )
+    assert type(verdict) is SourceExpressionDenominatorAgreement
+    assert verdict.account_root == denominator.account_root
+    assert verdict.source_hash_binding is SourceExpressionSourceHashBinding.BOUND_TO_PARSER_INPUT
+    assert verdict.expression_count == denominator.expression_count
+    assert verdict.residual_count == denominator.residual_count
+    assert verdict.unit_count == denominator.unit_count
+    assert replace(request_free, source_expression_population=None) == replace(
+        explicit,
+        source_expression_population=None,
+    )
+
+
+def test_missing_source_id_keeps_population_unavailable() -> None:
+    with_id = parse_clause(_EXACT_REPLACE, statute_id=_STATUTE_ID)
+    without_id = parse_clause(_EXACT_REPLACE)
+    assert with_id.source_expression_population is not None
+    assert without_id.source_expression_population is None
+    assert without_id.parsed_ops == with_id.parsed_ops
+    assert without_id.clause_ast == with_id.clause_ast
+    assert (
+        without_id.source_expression_denominator
+        == with_id.source_expression_denominator
+    )
+
+
+def test_request_presence_does_not_choose_ordinary_semantic_ops() -> None:
     baseline = parse_clause(_EXACT_REPLACE, statute_id=_STATUTE_ID)
     observed = parse_clause(
         _EXACT_REPLACE,
@@ -304,8 +550,144 @@ def test_source_expression_observation_is_default_inert() -> None:
         ),
     )
 
-    assert baseline.source_expression_population is None
-    assert replace(observed, source_expression_population=None) == baseline
+    assert baseline.source_expression_population is not None
+    assert observed.source_expression_population is not None
+    assert (
+        observed.source_expression_population.observation_root
+        == baseline.source_expression_population.observation_root
+    )
+    assert replace(observed, source_expression_population=None) == replace(
+        baseline,
+        source_expression_population=None,
+    )
+
+
+@pytest.mark.parametrize("control", _EXPLICIT_REQUEST_ROOT_CONTROLS, ids=lambda row: row["name"])
+def test_explicit_request_observation_roots_match_frozen_controls(
+    control: dict[str, object],
+) -> None:
+    request = SourceExpressionPopulationRequest.exact_whole_section_replace(
+        statute_id=str(control["request_id"]),
+        labels=cast(tuple[str, ...], control["labels"]),
+    )
+    result = parse_clause(
+        str(control["text"]),
+        statute_id=str(control["parse_id"]),
+        source_expression_request=request,
+    )
+    population = result.source_expression_population
+    assert population is not None
+    validate_source_expression_population(population)
+    assert population.observation_root == control["observation_root"]
+    denominator = result.source_expression_denominator
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    assert denominator.account_root == control["denominator_root"]
+    assert population.population_status.value == control["status"]
+    assert tuple(terminal.code.value for terminal in population.terminals) == control[
+        "terminals"
+    ]
+
+
+def test_request_free_hostile_tail_and_non_profile_families_stay_withheld_or_unavailable() -> None:
+    def assert_unavailable_or_withheld(
+        result: ClauseParseResult,
+        *,
+        withheld_codes: tuple[SourceExpressionTerminalCode, ...],
+        unavailable_fact: Callable[[SourceExpressionDenominatorAccount], bool],
+    ) -> SourceExpressionDenominatorAccount:
+        account = result.source_expression_denominator
+        assert type(account) is SourceExpressionDenominatorAccount
+        verdict = check_source_expression_denominator(
+            account,
+            parser_input_text=result.parser_input_text,
+        )
+        assert type(verdict) is SourceExpressionDenominatorAgreement
+        assert verdict.account_root == account.account_root
+        assert verdict.source_hash_binding is SourceExpressionSourceHashBinding.BOUND_TO_PARSER_INPUT
+        population = result.source_expression_population
+        if population is None:
+            assert (
+                account.actions != (SourceVerb.MUUTTAA,)
+                or account.action_count != 1
+                or account.expression_count != 1
+                or account.residual_count != 0
+                or account.residuals
+                or account.overflows
+                or account.unit_count != 1
+                or unavailable_fact(account)
+            )
+        else:
+            assert population.population_status is SourceExpressionPopulationStatus.WITHHELD
+            assert population.expressions == ()
+            assert any(code in _codes(population) for code in withheld_codes)
+        return account
+
+    hostile = parse_clause(
+        "muutetaan 3 ja 4 § sekä liite seuraavasti:",
+        statute_id=_STATUTE_ID,
+    )
+    hostile_account = assert_unavailable_or_withheld(
+        hostile,
+        withheld_codes=(SourceExpressionTerminalCode.NON_PROFILE_SURFACE_OUTPUT,),
+        unavailable_fact=lambda account: account.residual_count > 0,
+    )
+    assert hostile.source_expression_population is None
+    assert hostile_account.residual_count > 0
+    assert not any(
+        isinstance(row, dict) and "kind" in row
+        for row in hostile.residuals
+    )
+
+    ranged = parse_clause("muutetaan 3–4 §", statute_id=_STATUTE_ID)
+    assert_unavailable_or_withheld(
+        ranged,
+        withheld_codes=(
+            SourceExpressionTerminalCode.UNSUPPORTED_TARGET_SHAPE,
+            SourceExpressionTerminalCode.NON_CONJUNCTIVE_FANOUT,
+        ),
+        unavailable_fact=lambda account: any(
+            expression.draft.numeric_intervals for expression in account.expressions
+        ),
+    )
+
+    scoped = parse_clause("muutetaan 3 luvun 3 ja 4 §", statute_id=_STATUTE_ID)
+    assert_unavailable_or_withheld(
+        scoped,
+        withheld_codes=(SourceExpressionTerminalCode.UNSUPPORTED_SCOPE,),
+        unavailable_fact=lambda account: any(
+            expression.draft.chapter_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
+            or expression.draft.part_scope.kind is not SourceExpressionScopeKind.UNSPECIFIED
+            for expression in account.expressions
+        ),
+    )
+
+    for text, required_code in (
+        (
+            "muutetaan 3 ja 4 § sekä liite seuraavasti:",
+            SourceExpressionTerminalCode.NON_PROFILE_SURFACE_OUTPUT,
+        ),
+        ("muutetaan 3–4 §", SourceExpressionTerminalCode.NON_CONJUNCTIVE_FANOUT),
+        ("muutetaan 3 luvun 3 ja 4 §", SourceExpressionTerminalCode.UNSUPPORTED_SCOPE),
+    ):
+        requested = parse_clause(
+            text,
+            statute_id=_STATUTE_ID,
+            source_expression_request=(
+                SourceExpressionPopulationRequest.exact_whole_section_replace(
+                    statute_id=_STATUTE_ID,
+                    labels=("3", "4"),
+                )
+            ),
+        )
+        population = requested.source_expression_population
+        assert population is not None
+        assert population.population_status is SourceExpressionPopulationStatus.WITHHELD
+        assert required_code in _codes(population)
+        assert population.expressions == ()
+
+    mixed = parse_clause("muutetaan 3 § ja lisätään 4 §", statute_id=_STATUTE_ID)
+    assert mixed.source_expression_population is None
+    assert type(mixed.source_expression_denominator) is SourceExpressionDenominatorAccount
 
 
 @pytest.mark.parametrize(

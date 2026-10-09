@@ -30,6 +30,8 @@ from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionScope,
     SourceExpressionScopeKind,
     SourceExpressionSectionDraft,
+    SourceExpressionPopulationStatus,
+    validate_source_expression_population,
 )
 from lawvm.finland.parser_denominator_eligibility import (
     EligibleExactWholeSectionReplace,
@@ -437,7 +439,21 @@ def test_real_request_free_process_derives_actual_source_subjects(
     amendment_id: str,
     parent_id: str,
     labels: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    captured_parses: list[Any] = []
+    captured_parse_kwargs: list[dict[str, Any]] = []
+    real_parse_clause = process_pipeline.parse_clause
+
+    def capture_parse(*args: Any, **kwargs: Any) -> Any:
+        captured_parse_kwargs.append(dict(kwargs))
+        result = real_parse_clause(*args, **kwargs)
+        captured_parses.append(result)
+        return result
+
+    # Capture the maintained process parse(s) so the same parse-frame population
+    # can join the unchanged eligibility subjects without a fabricated source.
+    monkeypatch.setattr(process_pipeline, "parse_clause", capture_parse)
     run = _run_process(amendment_id, parent_id)
     assert len(run.eligibility) == 1
     checked = run.eligibility[0]
@@ -449,6 +465,24 @@ def test_real_request_free_process_derives_actual_source_subjects(
     assert terminal.subject.affecting_work_id == amendment_id
     assert terminal.subject.affected_work_id == parent_id
     assert terminal.subject.profile.target_labels == labels
+    assert len(captured_parses) == 1
+    assert len(captured_parse_kwargs) == 1
+    assert "source_expression_request" not in captured_parse_kwargs[0]
+    (parse_result,) = captured_parses
+    denominator = parse_result.source_expression_denominator
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    assert denominator.account_root == terminal.subject.denominator_account_root
+    assert denominator.source_hash == terminal.subject.parser_input_source_hash
+    assert len(denominator.expressions) == 1
+    (expression_unit,) = denominator.expressions
+    assert expression_unit.root == terminal.subject.expression_unit_root
+    population = parse_result.source_expression_population
+    assert population is not None
+    validate_source_expression_population(population)
+    assert population.population_status is SourceExpressionPopulationStatus.SHAPE_MATCHED
+    assert population.request.statute_id == amendment_id
+    assert population.request.expected_labels == labels
+    assert terminal.subject.profile.target_labels == population.request.expected_labels
 
 
 def test_caller_request_presence_does_not_change_eligibility() -> None:

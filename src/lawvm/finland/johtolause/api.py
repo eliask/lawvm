@@ -63,8 +63,10 @@ from lawvm.finland.johtolause.source_expression_denominator import (
 from lawvm.finland.johtolause.source_expression_denominator_check import (
     SourceExpressionDenominatorAgreement,
     SourceExpressionDenominatorDisagreement,
+    SourceExpressionSourceHashBinding,
     check_source_expression_denominator,
 )
+from lawvm.finland.source_verb import SourceVerb
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.surface_model import (
         SurfaceClause as _SurfaceClauseType,
@@ -74,7 +76,6 @@ if TYPE_CHECKING:
     from lawvm.finland.parser_facade import GrammarDeclineEvidence
     from lawvm.finland.johtolause.source_expression_population import (
         SourceExpressionPopulation,
-        SourceExpressionPopulationRecorder,
         SourceExpressionPopulationRequest,
     )
 
@@ -503,9 +504,13 @@ class ClauseParseResult:
                                  frontend diagnostics.
         typed_diagnostics:      Typed diagnostic rows backing phase_surface.
         source_expression_population:
-                                 Optional detached observation of an explicitly
-                                 requested source-expression shape; it is never
-                                 replay authority and is ``None`` by default.
+                                 Optional detached observation of a source-
+                                 expression shape.  An explicit caller request
+                                 still profiles that observation; the maintained
+                                 parse may also retain a producer-derived whole-
+                                 clause observation when unique footing exists.
+                                 It is never replay authority and remains
+                                 ``None`` when no justified population is closed.
         source_expression_denominator:
                                  Request-free, non-authorizing account over every
                                  section expression the grammar recognized and
@@ -603,8 +608,10 @@ def parse_clause(
     No legacy bridge modules.  No hidden middle authority.
 
     ``source_expression_request`` is an explicit, call-local observation opt-in.
-    It records only the requested production-grammar expression and leaves the
-    default parse result unchanged.
+    It profiles one observation through the same parse-frame recorder.  Without
+    it, the maintained parse may still close a producer-derived whole-clause
+    observation when unique retained footing exists; ordinary AST/ops and the
+    request-free denominator stay independently conserved either way.
 
     ``totality_policy`` is an explicit typed control. The low-level parser
     defaults to OFF; the production frontend compiler carries SAMPLED, and FULL
@@ -656,18 +663,21 @@ def parse_clause(
     # bench is net-positive (smoke structural 96.18% -> 96.24%, Levenshtein flat).
     # Set LAWVM_FI_NEW_PARSER=0 to force the old surface_parse as primary.
     _jolloin_arg = _jolloin_pairs if _jolloin_pairs else None
-    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None
-    if source_expression_request is not None:
-        from lawvm.finland.johtolause.source_expression_population import (
-            SourceExpressionPopulationRecorder,
-        )
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionPopulationRecorder,
+        SourceExpressionPopulationRequest,
+    )
 
-        source_expression_recorder = SourceExpressionPopulationRecorder(
-            source_expression_request
-        )
+    # The population recorder collects the same bounded parser events whether or
+    # not a caller supplied a profile.  Explicit requests bind at construction;
+    # request-free evidence defers binding until unique whole-clause footing is
+    # known after the denominator closes.
+    source_expression_recorder = SourceExpressionPopulationRecorder(
+        source_expression_request
+    )
     # The request-free denominator is recorded on every maintained parse; the
     # observer forwards the same parser events, unchanged and in order, to the
-    # optional request-shaped recorder so that observation stays byte-identical.
+    # population recorder so explicit-request observation stays byte-identical.
     denominator_recorder = SourceExpressionDenominatorRecorder(
         source_hash=core_token_tape.source_hash,
         parser_token_count=len(parser_tokens),
@@ -855,28 +865,13 @@ def parse_clause(
             "diagnostics": list(lowering_diagnostics),
         })
 
-    # Close the opt-in source-expression observation only after the parser,
-    # resolver, lowerer, decline lane, and API residual facts are known.  The
-    # carrier receives only residual kinds, never the mutable residual rows.
+    # Close source-expression observation only after the parser, resolver,
+    # lowerer, decline lane, and API residual facts are known.  The carrier
+    # receives only residual kinds, never the mutable residual rows.
     residual_kinds = tuple(
         str(row["kind"])
         for row in residuals
         if isinstance(row, dict) and "kind" in row
-    )
-    source_expression_population = (
-        source_expression_recorder.finish(
-            parser_lane=parser_lane,
-            statute_id=statute_id,
-            surface_clause=(
-                enriched_surface_clause
-                if enriched_surface_clause is not None
-                else original_surface_clause
-            ),
-            parse_error=parse_error,
-            residual_kinds=residual_kinds,
-        )
-        if source_expression_recorder is not None
-        else None
     )
     source_expression_denominator = denominator_recorder.finish(
         parser_lane=parser_lane,
@@ -905,6 +900,68 @@ def parse_clause(
             )
         case _:
             assert_never(denominator_verdict)
+
+    # Close population only after the complete denominator is finished and
+    # checked.  An explicit caller request keeps its historical close path.
+    # Request-free evidence may bind a producer-derived MUUTTAA proposal from
+    # the sole retained draft's ordered labels when unique whole-clause footing
+    # exists; otherwise population stays None beside the complete denominator.
+    surface_for_population = (
+        enriched_surface_clause
+        if enriched_surface_clause is not None
+        else original_surface_clause
+    )
+    source_expression_population = None
+    if source_expression_request is not None:
+        source_expression_population = source_expression_recorder.finish(
+            parser_lane=parser_lane,
+            statute_id=statute_id,
+            surface_clause=surface_for_population,
+            parse_error=parse_error,
+            residual_kinds=residual_kinds,
+        )
+    elif (
+        type(source_expression_denominator) is SourceExpressionDenominatorAccount
+        and type(denominator_verdict) is SourceExpressionDenominatorAgreement
+        and denominator_verdict.account_root == source_expression_denominator.account_root
+        and denominator_verdict.source_hash_binding
+        is SourceExpressionSourceHashBinding.BOUND_TO_PARSER_INPUT
+        and denominator_verdict.expression_count
+        == source_expression_denominator.expression_count
+        and denominator_verdict.residual_count
+        == source_expression_denominator.residual_count
+        and denominator_verdict.unit_count == source_expression_denominator.unit_count
+        and source_expression_denominator.actions == (SourceVerb.MUUTTAA,)
+        and source_expression_denominator.action_count == 1
+        and len(source_expression_denominator.expressions) == 1
+        and source_expression_denominator.expression_count == 1
+        and source_expression_denominator.residuals == ()
+        and source_expression_denominator.residual_count == 0
+        and source_expression_denominator.overflows == ()
+        and source_expression_denominator.unit_count == 1
+        and statute_id
+        and parse_error is None
+        and not residual_kinds
+    ):
+        derived_labels = (
+            source_expression_recorder.unique_whole_clause_member_labels(
+                statute_id=statute_id,
+            )
+        )
+        if derived_labels is not None:
+            source_expression_recorder.bind_profile_request(
+                SourceExpressionPopulationRequest.exact_whole_section_replace(
+                    statute_id=statute_id,
+                    labels=derived_labels,
+                )
+            )
+            source_expression_population = source_expression_recorder.finish(
+                parser_lane=parser_lane,
+                statute_id=statute_id,
+                surface_clause=surface_for_population,
+                parse_error=parse_error,
+                residual_kinds=residual_kinds,
+            )
 
     if statute_id:
         diagnostics.append(f"statute_id={statute_id!r}")
