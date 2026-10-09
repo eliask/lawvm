@@ -11,6 +11,7 @@ import copy
 import dataclasses
 import datetime as dt
 import hashlib
+import inspect
 import json
 import sys
 from collections import Counter
@@ -129,7 +130,11 @@ from lawvm.core.timeline_output_verification import (
     verify_timeline_frozen_output,
 )
 from lawvm.finland.actual_enacted_fixed_date_plan import PlanUnavailable
-from lawvm.finland.amendment_selection import AmendmentSelectionResolution
+from lawvm.finland import amendment_index
+from lawvm.finland.amendment_selection import (
+    AmendmentSelectionResolution,
+    AmendmentSourcePathology,
+)
 from lawvm.finland.checked_transition_history_ingress import (
     FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID,
     FinlandParentCompositionReceivingCandidate,
@@ -195,7 +200,8 @@ from lawvm.finland.source_revision_physical_occurrence import (
     build_finland_source_formula_occurrence_terminal_account,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
-from lawvm.finland.statute import ReplayResult
+from lawvm.finland.statute import FiReplayRunAccount, ReplayResult
+from lawvm.finland.statute_id import FiBaseWorkIdentityBinding
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.finland.consolidated_store import ConsolidatedArtifactSelector
@@ -1154,7 +1160,7 @@ def _run_parent_receiving_replay(
         or oracle_selector is not None
     ):
         raise ValueError("the synthetic source adapter is pinned to its retained parent inputs")
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
     try:
         base_source = archive.get(statute_url(parent_id))
         real_amendment_source = archive.get(statute_url(archived_amendment_work_id))
@@ -3307,7 +3313,7 @@ def _require_archived_exact_embedded_oracle_context(
         pytest.skip(
             "data/finlex.farchive not present; skipping live parent receiving path"
         )
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
     try:
         corpus = TransparentCorpusStore(archive, cache_only=True)
         ctx = get_consolidated_oracle_context(parent_id, corpus, selector)
@@ -3472,7 +3478,7 @@ def _run_incumbent_replay_with_fixed_selection(
         version_tag=selector_value,
         oracle_version_amendment_id=amendment_id,
     )
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
     resolver_calls: list[AmendmentSelectionResolution] = []
     resolver_selectors: list[ConsolidatedArtifactSelector | None] = []
     compilation_results: list[TimelineCompilationResult] = []
@@ -3961,7 +3967,7 @@ def test_parent_formula_route_rejects_reduced_replay_before_source_work(
 def test_replay_xml_without_parent_routes_keeps_ordinary_reduced_products() -> None:
     """No-parent reduced replay still returns through its ordinary product path."""
 
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
     try:
         corpus = TransparentCorpusStore(archive, cache_only=True)
         result = replay_entrypoint_module.replay_xml(
@@ -7540,7 +7546,7 @@ def two_wave_composition() -> _TwoWaveCompositionFixture:
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
     initial_state = ReplayState(ir=context.base_ir)
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
     source_store = TransparentCorpusStore(
         _SyntheticTransitionArchive(archive),
         cache_only=True,
@@ -7761,7 +7767,7 @@ def test_parent_replay_receives_opt_in_process_composition_evidence() -> None:
     parent_xml = get_corpus().read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
     source_store = TransparentCorpusStore(archive, cache_only=True)
     initial_state = ReplayState(ir=context.base_ir)
     plan = ReplayPlan(
@@ -7905,7 +7911,7 @@ def composition_with_absent_section_effect(
     parent_xml = corpus.read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
     source_store = TransparentCorpusStore(
         _SyntheticAbsentSectionArchive(archive),
         cache_only=True,
@@ -8066,7 +8072,7 @@ def composition_with_blocked_private_positive(
     parent_xml = corpus.read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
     source_store = TransparentCorpusStore(
         _SyntheticBlockedPositiveArchive(archive),
         cache_only=True,
@@ -8242,7 +8248,7 @@ def composition_with_unchanged_consumer(
     parent_xml = corpus.read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
     source_store = TransparentCorpusStore(
         _SyntheticWaveControlArchive(archive),
         cache_only=True,
@@ -8410,7 +8416,7 @@ def _build_dependent_wave_after_blocked(
     parent_xml = corpus.read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
     source_store = TransparentCorpusStore(
         _SyntheticWaveControlArchive(archive),
         cache_only=True,
@@ -20744,3 +20750,745 @@ def test_parent_source_produced_unchanged_checked_consumer_empty_ordinary_accoun
         witness.output_binding
     )
     assert witness.returned_products is witness.products[-1]
+
+_FINLEX_ARCHIVE_PATH = (Path(__file__).resolve().parents[1] / "data/finlex.farchive")
+_AMENDMENT_INDEX_CSV = (Path(__file__).resolve().parents[1] / ".cache/finland/amendment_parents.csv")
+_AMENDMENT_INDEX_META = _AMENDMENT_INDEX_CSV.with_suffix(".meta.json")
+_INDEX_MUTATION_OWNERS = (
+    "_amendment_index_cache_lock",
+    "build_amendment_index",
+    "_write_amendment_index_cache",
+    "_write_cache_meta_atomic",
+)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ActualSelectorParentCase:
+    parent_id: str
+    oracle_version_tag: str
+    source_work_id: str
+    labels: tuple[str, ...]
+    expected_oracle_cutoff: str
+    expected_effective_date: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _CapturedCompileInvocation:
+    base: IRStatute
+    operations: tuple[LegalOperation, ...]
+    temporal_events: tuple[TemporalEvent, ...]
+    migration_events: tuple[MigrationEvent, ...]
+    authorizations: tuple[ExecutionAuthorization, ...]
+    authority_context: BranchContext
+    parent_composition_receiving_input: TimelineParentCompositionReceivingInput | None
+    checked_history_composition: TimelineCheckedHistoryComposition | None
+    checked_history_composition_expected_population: (
+        TimelineCheckedHistoryCompositionExpectedPopulation | None
+    )
+    checked_transition_history_input: TimelineCheckedTransitionHistoryInputAccount | None
+    result: TimelineCompilationResult
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _CapturedReplayProductAssembly:
+    request: ReplayProductAssemblyRequest
+    products: ReplayProducts
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ActualSelectorRouteCapture:
+    result: ReplayResult
+    plan: ReplayPlan
+    compile_invocation: _CapturedCompileInvocation
+    assembly: _CapturedReplayProductAssembly
+
+
+_ACTUAL_SELECTOR_PARENT_CASES = (
+    _ActualSelectorParentCase(
+        parent_id="2023/127",
+        oracle_version_tag="20260087",
+        source_work_id="2026/87",
+        labels=("3", "4"),
+        expected_oracle_cutoff="2026-01-22",
+        expected_effective_date="2026-01-26",
+    ),
+    _ActualSelectorParentCase(
+        parent_id="2024/716",
+        oracle_version_tag="20260100",
+        source_work_id="2026/100",
+        labels=("1",),
+        expected_oracle_cutoff="2026-01-29",
+        expected_effective_date="2026-02-01",
+    ),
+)
+
+
+def _refuse_amendment_index_mutation(*_args: object, **_kwargs: object) -> None:
+    raise RuntimeError(
+        "refusing amendment-index rebuild/write during actual-selector history regression"
+    )
+
+
+def _instants_from_qualified_effective(effective_date: str) -> tuple[str, str, str]:
+    day = dt.date.fromisoformat(effective_date)
+    return (
+        (day + dt.timedelta(days=-1)).isoformat(),
+        day.isoformat(),
+        (day + dt.timedelta(days=1)).isoformat(),
+    )
+
+
+def _assert_cache_inputs_unchanged(
+    *,
+    archive_path: Path,
+    index_csv: Path,
+    index_meta: Path,
+    archive_stat_before: tuple[int, int],
+    index_csv_before: bytes,
+    index_meta_before: bytes,
+    corpus: TransparentCorpusStore,
+) -> None:
+    archive_stat_after = archive_path.stat()
+    if (archive_stat_after.st_size, archive_stat_after.st_mtime_ns) != archive_stat_before:
+        raise AssertionError("source archive changed during cache-only actual-selector replay")
+    if index_csv.read_bytes() != index_csv_before:
+        raise AssertionError("amendment index changed during actual-selector replay")
+    if index_meta.read_bytes() != index_meta_before:
+        raise AssertionError("amendment index metadata changed during actual-selector replay")
+    fingerprint = amendment_index._corpus_source_fingerprint(corpus)
+    if fingerprint is None or not amendment_index._amendment_index_cache_is_current(
+        index_csv, fingerprint
+    ):
+        raise AssertionError("amendment index freshness changed during actual-selector replay")
+
+
+def _assert_run_account_bound(result: ReplayResult, *, parent_id: str) -> None:
+    run_account = result.run_account
+    if type(run_account) is not FiReplayRunAccount:
+        raise AssertionError("replay omitted its exact FiReplayRunAccount")
+    if run_account.subject.parent_id != parent_id:
+        raise AssertionError("run account parent subject drift")
+    if run_account.source_read_results is not result.source_read_results:
+        raise AssertionError("run account lost exact source_read_results custody")
+    if run_account.source_compilation is not result.source_compilation:
+        raise AssertionError("run account lost exact source_compilation custody")
+    if run_account.findings != result.findings:
+        raise AssertionError("run account findings disagree with ReplayResult")
+    for component in run_account.component_accounts:
+        if not component.coverage.is_partition():
+            raise AssertionError(
+                f"run component {component.component.value} coverage does not partition"
+            )
+    for source_read in result.source_read_results:
+        if not source_read.account.coverage.is_partition():
+            raise AssertionError(
+                f"source read {source_read.claim.request_id} coverage does not partition"
+            )
+    for stage in result.source_compilation.stages:
+        if not stage.stage.coverage.is_partition():
+            raise AssertionError(
+                f"source compilation {stage.amendment_id} coverage does not partition"
+            )
+    canonical = run_account.to_canonical_dict()
+    if canonical["account_root"] != run_account.recompute_account_root():
+        raise AssertionError("run account canonical projection root does not recompute")
+    if len(canonical["source_read_results"]) != len(result.source_read_results):
+        raise AssertionError("run account canonical projection omitted source-read rows")
+    if len(canonical["source_compilation"]) != len(result.source_compilation.stages):
+        raise AssertionError(
+            "run account canonical projection omitted source-compilation rows"
+        )
+    if len(canonical["findings"]) != len(result.findings):
+        raise AssertionError("run account canonical projection omitted findings")
+
+
+def _assert_pit_observable_parity(
+    left: MaterializationResult,
+    right: MaterializationResult,
+) -> None:
+    if ImmutableIRStateSnapshot(exclusively_owned_root=left.statute.body) != (
+        ImmutableIRStateSnapshot(exclusively_owned_root=right.statute.body)
+    ):
+        raise AssertionError("cross-route PIT statute.body snapshot drifted")
+    if (
+        left.statute.statute_id,
+        left.statute.title,
+        dict(left.statute.metadata),
+    ) != (
+        right.statute.statute_id,
+        right.statute.title,
+        dict(right.statute.metadata),
+    ):
+        raise AssertionError("cross-route PIT statute identity/metadata drifted")
+    if len(left.statute.supplements) != len(right.statute.supplements):
+        raise AssertionError("cross-route PIT supplement cardinality drifted")
+    for left_node, right_node in zip(
+        left.statute.supplements, right.statute.supplements, strict=True
+    ):
+        if ImmutableIRStateSnapshot(exclusively_owned_root=left_node) != (
+            ImmutableIRStateSnapshot(exclusively_owned_root=right_node)
+        ):
+            raise AssertionError("cross-route PIT ordered supplement snapshot drifted")
+    left_account = left.account
+    right_account = right.account
+    if (
+        left.materialization_status,
+        left_account.materialization_status,
+        left_account.statute_id,
+        left_account.as_of,
+        left_account.query_type,
+        left_account.territory,
+        left_account.certificate,
+        left_account.required_dimensions,
+        left_account.ambiguous_addresses,
+        left_account.issues,
+        left_account.tombstones,
+        left_account.temporary_expiry_presence_account,
+        left_account.residuals,
+    ) != (
+        right.materialization_status,
+        right_account.materialization_status,
+        right_account.statute_id,
+        right_account.as_of,
+        right_account.query_type,
+        right_account.territory,
+        right_account.certificate,
+        right_account.required_dimensions,
+        right_account.ambiguous_addresses,
+        right_account.issues,
+        right_account.tombstones,
+        right_account.temporary_expiry_presence_account,
+        right_account.residuals,
+    ):
+        raise AssertionError("cross-route PIT observable account dimensions drifted")
+
+
+def _run_actual_selector_route(
+    *,
+    monkeypatcher: pytest.MonkeyPatch,
+    corpus: TransparentCorpusStore,
+    parent_id: str,
+    oracle_selector: ConsolidatedArtifactSelector,
+    routes: tuple[_ReplayParentSourceFormulaRoute, ...],
+) -> _ActualSelectorRouteCapture:
+    plans: list[ReplayPlan] = []
+    compile_captures: list[_CapturedCompileInvocation] = []
+    assembly_captures: list[_CapturedReplayProductAssembly] = []
+    real_execute = replay_entrypoint_module.execute_replay_plan
+    real_compile = timeline_module.compile_timelines_ex
+    real_assembly = replay_entrypoint_module.assemble_replay_products
+
+    execute_fn = cast(Callable[..., object], real_execute)
+    compile_fn = cast(Callable[..., object], real_compile)
+
+    def observed_execute(plan: ReplayPlan, **kwargs: object) -> object:
+        plans.append(plan)
+        return execute_fn(plan, **kwargs)
+
+    def observed_compile(*args: object, **kwargs: object) -> object:
+        compiled = compile_fn(*args, **kwargs)
+        if type(compiled) is TimelineCompilationResult:
+            bound = inspect.signature(compile_fn).bind(*args, **kwargs)
+            bound.apply_defaults()
+            arguments = bound.arguments
+            base = arguments["base"]
+            ops = arguments["ops"]
+            temporal_events = tuple(arguments["temporal_events"])
+            migration_events = tuple(arguments["migration_events"])
+            authorizations = tuple(arguments["authorizations"])
+            authority_context = arguments["authority_context"]
+            if type(base) is not IRStatute:
+                raise AssertionError("original compile base is not IRStatute")
+            if type(authority_context) is not BranchContext:
+                raise AssertionError("original compile authority_context type drift")
+            if any(type(item) is not ExecutionAuthorization for item in authorizations):
+                raise AssertionError("original compile authorizations type drift")
+            if type(temporal_events) is not tuple or type(migration_events) is not tuple:
+                raise AssertionError("original compile event populations are not tuples")
+            compile_captures.append(
+                _CapturedCompileInvocation(
+                    base=base,
+                    operations=tuple(ops),
+                    temporal_events=temporal_events,
+                    migration_events=migration_events,
+                    authorizations=authorizations,
+                    authority_context=authority_context,
+                    parent_composition_receiving_input=arguments[
+                        "parent_composition_receiving_input"
+                    ],
+                    checked_history_composition=arguments["checked_history_composition"],
+                    checked_history_composition_expected_population=arguments[
+                        "checked_history_composition_expected_population"
+                    ],
+                    checked_transition_history_input=arguments[
+                        "checked_transition_history_input"
+                    ],
+                    result=compiled,
+                )
+            )
+        return compiled
+
+    def observed_assembly(
+        request: ReplayProductAssemblyRequest,
+    ) -> ReplayProducts:
+        products = real_assembly(request)
+        assembly_captures.append(
+            _CapturedReplayProductAssembly(request=request, products=products)
+        )
+        return products
+
+    with monkeypatcher.context() as scoped:
+        scoped.setattr(
+            replay_entrypoint_module,
+            "execute_replay_plan",
+            observed_execute,
+        )
+        scoped.setattr(
+            timeline_module,
+            "compile_timelines_ex",
+            observed_compile,
+        )
+        scoped.setattr(
+            replay_entrypoint_module,
+            "assemble_replay_products",
+            observed_assembly,
+        )
+        result = replay_entrypoint_module.replay_xml(
+            request=ReplayXmlRequest(
+                parent_id=parent_id,
+                mode="official_consolidation",
+                corpus=corpus,
+                quiet=True,
+                oracle_selector=oracle_selector,
+                _parent_source_formula_routes=routes,
+            )
+        )
+    if type(result) is not ReplayResult:
+        raise AssertionError("actual-selector replay_xml did not return ReplayResult")
+    if len(plans) != 1:
+        raise AssertionError("expected exactly one original execute_replay_plan call")
+    if len(assembly_captures) != 1:
+        raise AssertionError("expected exactly one original assemble_replay_products call")
+    absence_context = result.products.absence_admission_context
+    matching = tuple(
+        capture
+        for capture in compile_captures
+        if capture.result.absence_admission_context is absence_context
+    )
+    if len(matching) != 1:
+        raise AssertionError(
+            "expected one original compile joined by absence_admission_context identity"
+        )
+    assembly = assembly_captures[0]
+    compile_invocation = matching[0]
+    if assembly.request.plan is not plans[0]:
+        raise AssertionError("product assembly did not receive the executed replay plan")
+    if assembly.request.parent_composition_receiving_input is not None:
+        raise AssertionError("source-route assembly received a prebuilt Core input")
+    if (
+        assembly.request.signals.parent_receiving_input
+        is not compile_invocation.parent_composition_receiving_input
+    ):
+        raise AssertionError("product assembly output custody differs from original compile")
+    if assembly.products is not result.products:
+        raise AssertionError("ReplayResult did not retain the original assembled products")
+    return _ActualSelectorRouteCapture(
+        result=result,
+        plan=plans[0],
+        compile_invocation=compile_invocation,
+        assembly=assembly,
+    )
+
+
+def _assert_actual_selector_route(
+    *,
+    case: _ActualSelectorParentCase,
+    route: _ActualSelectorRouteCapture,
+    expect_composition: bool,
+) -> tuple[str, tuple[MaterializationResult, MaterializationResult, MaterializationResult]]:
+    plan = route.plan
+    result = route.result
+    capture = route.compile_invocation
+    compiled = capture.result
+    if plan.cutoff_date is None or plan.cutoff_date.isoformat() != (
+        case.expected_oracle_cutoff
+    ):
+        raise AssertionError("actual selector cutoff drifted from expected constant")
+    if plan.oracle_version_amendment_id != case.source_work_id:
+        raise AssertionError("actual selector oracle amendment identity drifted")
+    if list(plan.amendment_ids) != [case.source_work_id]:
+        raise AssertionError("actual selector amendment population drifted")
+    if plan.amendment_ids != [str(record["statute_id"]) for record in plan.amendment_records]:
+        raise AssertionError("plan amendment_ids disagree with ordered amendment_records")
+    if any(
+        type(item) is not AmendmentSourcePathology
+        for item in plan.amendment_selection_residuals
+    ):
+        raise AssertionError("plan carries a noncanonical amendment selection residual")
+    if len(plan.amendment_records) != 1:
+        raise AssertionError("expected exactly one selected amendment record")
+    record = plan.amendment_records[0]
+    qualification = record.get("effective_date_qualification")
+    if type(qualification) is not dict or qualification.get("qualification_status") != (
+        "qualified"
+    ):
+        raise AssertionError("selected record lacks typed qualified effective authority")
+    authority = qualification.get("authority")
+    if type(authority) is not dict:
+        raise AssertionError("selected qualification omitted its exact authority")
+    selected_effective = authority.get("effective_date")
+    if (
+        record.get("statute_id") != case.source_work_id
+        or authority.get("source_ref") != case.source_work_id
+        or type(selected_effective) is not str
+        or record.get("effective_date") != selected_effective
+        or selected_effective != case.expected_effective_date
+    ):
+        raise AssertionError("selected source/authority/effective date drifted")
+    if (
+        type(authority.get("rule_id")) is not str
+        or not authority.get("rule_id")
+        or type(authority.get("source_locator")) is not str
+        or not authority.get("source_locator")
+    ):
+        raise AssertionError("selected authority omitted its source witness")
+    if plan.cutoff_date.isoformat() == selected_effective:
+        raise AssertionError("oracle cutoff must stay distinct from qualified effective date")
+    _assert_run_account_bound(result, parent_id=case.parent_id)
+
+    input_account = compiled.input_account
+    complete = compiled.complete_history_input_account
+    if type(input_account) is not TimelineCompilationInputAccount:
+        raise AssertionError("compile omitted its exact original input account")
+    if (
+        type(complete) is not TimelineCompleteHistoryInputAccount
+        or complete.legacy_input_account is not input_account
+    ):
+        raise AssertionError("complete history input did not retain the original input account")
+    ordered_root = timeline_occurrence._ordered_temporal_event_population_root(
+        capture.temporal_events
+    )
+    if complete.ordered_temporal_event_root != ordered_root:
+        raise AssertionError("complete ordered temporal-event root lost the compile population")
+    if (
+        input_account.base_statute_id != capture.base.statute_id
+        or input_account.operation_count != len(capture.operations)
+        or input_account.temporal_event_count != len(capture.temporal_events)
+        or input_account.migration_event_count != len(capture.migration_events)
+        or input_account.authorization_count != len(capture.authorizations)
+    ):
+        raise AssertionError("compile input account does not join captured original arguments")
+    if (
+        compiled.absence_admission_context is None
+        or compiled.absence_admission_context.input_account is not input_account
+        or result.products.absence_admission_context is not compiled.absence_admission_context
+    ):
+        raise AssertionError("absence context lost its exact input-account join")
+
+    product = compiled.frozen_output_product
+    history_output_binding = compiled.checked_history_output_binding_agreement
+    if product is None:
+        raise AssertionError("frozen_output_product absent")
+    if type(history_output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+        raise AssertionError("checked-history output binding agreement absent")
+    if (
+        history_output_binding.output_account_root
+        != product.root_inventory.output_account.baseline_root
+    ):
+        raise AssertionError("checked-history output binding does not join the frozen output")
+    verification = verify_timeline_frozen_output(product)
+    if type(verification) is not TimelineOutputVerificationAgreement:
+        raise AssertionError("actual frozen product failed independent verification")
+    if compiled.finish_bundle is None or compiled.finish_bundle.frozen_product is not product:
+        raise AssertionError("finish_bundle does not bind the frozen product")
+    compiled.finish_bundle.require_frozen_consistency()
+    if not (
+        history_output_binding.output_account_root
+        == verification.output_account_root
+        == product.root_inventory.output_account.baseline_root
+    ):
+        raise AssertionError("verifier, output binding, and frozen output roots differ")
+
+    if expect_composition:
+        composition = compiled.checked_history_composition
+        if type(composition) is not TimelineCheckedHistoryComposition:
+            raise AssertionError("parent route omitted its exact composition")
+        if (
+            capture.checked_history_composition is not composition
+            or capture.checked_history_composition_expected_population
+            is not composition.expected_population
+            or capture.parent_composition_receiving_input
+            is not composition.parent_receiving_input
+        ):
+            raise AssertionError("compile changed the receiving/composition/population join")
+        contribution_roots: list[str] = []
+        for wave in composition.waves:
+            account = wave.account
+            if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+                raise AssertionError("wave account species drift")
+            check = check_timeline_complete_history_input_account(account)
+            if type(check) is not TimelineCompleteHistoryInputAgreement:
+                raise AssertionError("checked wave failed complete-history input agreement")
+            contribution_roots.extend(account.contribution_occurrence_roots)
+            committed_roots = tuple(
+                terminal.contribution_occurrence_root
+                for terminal in (
+                    *account.member_terminals,
+                    *account.account_residual_terminals,
+                )
+                if type(terminal) is TimelineCommittedVersionInput
+            )
+            if account.contribution_occurrence_roots != committed_roots:
+                raise AssertionError("wave contribution population lost multiplicity custody")
+        if Counter(complete.contribution_occurrence_roots) != Counter(contribution_roots):
+            raise AssertionError(
+                "complete contribution population Counter disagrees with wave aggregate"
+            )
+        influence = compiled.required_effect_influence_account
+        if influence is None or result.products.required_effect_influence_account is not (
+            influence
+        ):
+            raise AssertionError("checked influence is not the compile-produced product object")
+        expected_influences = tuple(
+            sorted(
+                (
+                    row
+                    for wave in composition.waves
+                    for row in wave.account.influence_account.influences
+                ),
+                key=lambda row: row.history_input_terminal_root,
+            )
+        )
+        if influence.influences != expected_influences:
+            raise AssertionError("checked influence population drifted from wave accounts")
+        parent_binding = compiled.parent_composition_output_binding_agreement
+        if type(parent_binding) is not TimelineParentCompositionOutputBindingAgreement:
+            raise AssertionError("parent route omitted its exact output binding")
+        if (
+            type(parent_binding.parent_agreement) is not TimelineParentCompositionAgreement
+            or parent_binding.parent_agreement.actual_input_account is not input_account
+            or parent_binding.parent_agreement.checked_history_composition is not composition
+            or parent_binding.parent_agreement.parent_receiving_input
+            is not capture.parent_composition_receiving_input
+            or parent_binding.parent_agreement.checked_history_expected_population
+            is not capture.checked_history_composition_expected_population
+            or parent_binding.input_account is not input_account
+            or parent_binding.finished_product is not product
+            or parent_binding.bound_product is not product
+            or parent_binding.finish_bundle is not compiled.finish_bundle
+            or parent_binding.checked_history_output_binding is not history_output_binding
+        ):
+            raise AssertionError("parent output binding lost exact input/product/finish joins")
+        parent_binding.finish_bundle.require_frozen_consistency()
+        if len(parent_binding.returned_timelines) != len(compiled.timelines) or any(
+            address not in parent_binding.returned_timelines
+            or parent_binding.returned_timelines[address] is not timeline
+            for address, timeline in compiled.timelines.items()
+        ):
+            raise AssertionError("parent binding returned timelines differ from compile result")
+    else:
+        if compiled.checked_history_composition is not None:
+            raise AssertionError("ordinary route must remain composition-free")
+        if compiled.parent_composition_output_binding_agreement is not None:
+            raise AssertionError("ordinary route must not carry parent output binding")
+        if (
+            complete.contribution_count != 0
+            or complete.contribution_occurrence_roots != ()
+        ):
+            raise AssertionError("ordinary route changed the empty contribution population")
+        if (
+            compiled.required_effect_influence_account is not None
+            or result.products.required_effect_influence_account is not None
+        ):
+            raise AssertionError("ordinary route must preserve influence absence")
+        if (
+            history_output_binding.expected_history_input_account_root is not None
+            or history_output_binding.expected_history_composition_root is not None
+        ):
+            raise AssertionError("ordinary output binding retained checked-history expectation")
+        if (
+            capture.parent_composition_receiving_input is not None
+            or capture.checked_history_composition is not None
+            or capture.checked_history_composition_expected_population is not None
+        ):
+            raise AssertionError("ordinary compile retained a foreign parent relation")
+
+    binding = plan.ctx.work_identity_binding
+    if (
+        type(binding) is not FiBaseWorkIdentityBinding
+        or binding.engine_work_id != case.parent_id
+        or binding.source_doc_number != plan.ctx.id
+    ):
+        raise AssertionError("actual source-to-engine base identity binding drift")
+    if plan.ctx.id == case.parent_id:
+        raise AssertionError("source context.id must remain docNumber, not engine parent id")
+    base = capture.base
+    if (
+        base.statute_id != case.parent_id
+        or base.title != plan.ctx.title
+        or base.body is not plan.ctx.base_ir
+    ):
+        raise AssertionError("PIT base differs from the actual compile base")
+
+    instants = _instants_from_qualified_effective(selected_effective)
+    pits = tuple(
+        materialize_compiled_pit_ex(
+            compiled,
+            instant,
+            base=base,
+            query_type="governing",
+            label_norm=fi_label_norm,
+        )
+        for instant in instants
+    )
+    if len(pits) != 3:
+        raise AssertionError("expected pre/at/post PIT materializations")
+    for instant, pit in zip(instants, pits, strict=True):
+        certificate = pit.account.certificate
+        if (
+            certificate is None
+            or pit.materialization_status != "materialized"
+            or pit.account.as_of != instant
+            or pit.account.query_type != "governing"
+            or pit.account.territory is not None
+            or certificate.as_of != instant
+            or certificate.query_type != "governing"
+            or certificate.territory is not None
+        ):
+            raise AssertionError("PIT query context or certificate was not retained")
+    return selected_effective, cast(
+        tuple[MaterializationResult, MaterializationResult, MaterializationResult],
+        pits,
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    _ACTUAL_SELECTOR_PARENT_CASES,
+    ids=lambda case: case.parent_id.replace("/", "_"),
+)
+def test_actual_ordinary_selector_parent_formula_route_matches_ordinary_pit(
+    case: _ActualSelectorParentCase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Actual selector plus private parent route preserves ordinary pre/at/post PIT."""
+
+    if not _farchive_available():
+        pytest.skip(
+            "data/finlex.farchive not present; skipping live actual-selector parent path"
+        )
+    archive_path = _FINLEX_ARCHIVE_PATH.resolve(strict=True)
+    index_csv = _AMENDMENT_INDEX_CSV.resolve()
+    index_meta = _AMENDMENT_INDEX_META.resolve()
+    if not index_csv.is_file() or not index_meta.is_file():
+        raise AssertionError("maintained amendment index CSV/meta required for this regression")
+
+    archive: Farchive | None = None
+    corpus: TransparentCorpusStore | None = None
+    try:
+        with monkeypatch.context() as scoped:
+            for owner_name in _INDEX_MUTATION_OWNERS:
+                scoped.setattr(
+                    amendment_index,
+                    owner_name,
+                    _refuse_amendment_index_mutation,
+                )
+            archive = Farchive(str(archive_path), readonly=True)
+            corpus = TransparentCorpusStore(archive, cache_only=True)
+            if corpus._cache_only is not True:
+                raise AssertionError("corpus store is not cache-only")
+            if amendment_index._default_cache_csv().resolve() != index_csv:
+                raise AssertionError("unexpected amendment index path")
+            fingerprint = amendment_index._corpus_source_fingerprint(corpus)
+            if fingerprint is None:
+                raise AssertionError("cannot fingerprint the maintained source archive")
+            if Path(str(fingerprint["path"])).resolve() != archive_path:
+                raise AssertionError("amendment index fingerprint names a different archive")
+            if not amendment_index._amendment_index_cache_is_current(index_csv, fingerprint):
+                raise AssertionError("amendment index is stale; refusing rebuild or selection")
+            archive_stat = archive_path.stat()
+            archive_stat_before = (archive_stat.st_size, archive_stat.st_mtime_ns)
+            index_csv_before = index_csv.read_bytes()
+            index_meta_before = index_meta.read_bytes()
+
+            oracle_selector = _require_archived_exact_embedded_oracle_context(
+                parent_id=case.parent_id,
+                version_tag=case.oracle_version_tag,
+                oracle_version_amendment_id=case.source_work_id,
+            )
+            formula_route = _ReplayParentSourceFormulaRoute(
+                source_work_id=case.source_work_id,
+                request=FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+                    affecting_work_id=case.source_work_id,
+                    affected_work_id=case.parent_id,
+                    labels=case.labels,
+                ),
+            )
+            parent_route = _run_actual_selector_route(
+                monkeypatcher=monkeypatch,
+                corpus=corpus,
+                parent_id=case.parent_id,
+                oracle_selector=oracle_selector,
+                routes=(formula_route,),
+            )
+            _assert_cache_inputs_unchanged(
+                archive_path=archive_path,
+                index_csv=index_csv,
+                index_meta=index_meta,
+                archive_stat_before=archive_stat_before,
+                index_csv_before=index_csv_before,
+                index_meta_before=index_meta_before,
+                corpus=corpus,
+            )
+            ordinary_route = _run_actual_selector_route(
+                monkeypatcher=monkeypatch,
+                corpus=corpus,
+                parent_id=case.parent_id,
+                oracle_selector=oracle_selector,
+                routes=(),
+            )
+            _assert_cache_inputs_unchanged(
+                archive_path=archive_path,
+                index_csv=index_csv,
+                index_meta=index_meta,
+                archive_stat_before=archive_stat_before,
+                index_csv_before=index_csv_before,
+                index_meta_before=index_meta_before,
+                corpus=corpus,
+            )
+
+            parent_effective, parent_pits = _assert_actual_selector_route(
+                case=case,
+                route=parent_route,
+                expect_composition=True,
+            )
+            ordinary_effective, ordinary_pits = _assert_actual_selector_route(
+                case=case,
+                route=ordinary_route,
+                expect_composition=False,
+            )
+            if parent_route.plan.amendment_records != ordinary_route.plan.amendment_records:
+                raise AssertionError("route-specific plan amendment_records differ")
+            if (
+                parent_route.plan.amendment_selection_residuals
+                != ordinary_route.plan.amendment_selection_residuals
+            ):
+                raise AssertionError("route-specific plan selection residuals differ")
+            if parent_effective != ordinary_effective:
+                raise AssertionError("route-specific qualified effective dates differ")
+            for parent_pit, ordinary_pit in zip(parent_pits, ordinary_pits, strict=True):
+                _assert_pit_observable_parity(parent_pit, ordinary_pit)
+            _assert_cache_inputs_unchanged(
+                archive_path=archive_path,
+                index_csv=index_csv,
+                index_meta=index_meta,
+                archive_stat_before=archive_stat_before,
+                index_csv_before=index_csv_before,
+                index_meta_before=index_meta_before,
+                corpus=corpus,
+            )
+    finally:
+        if corpus is not None:
+            corpus.close()
+        elif archive is not None:
+            archive.close()
