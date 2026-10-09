@@ -1,17 +1,16 @@
-> **Status (2026-08-02):** Current. Kind: Normative (spec-first companion to
+> **Status (2026-10-08):** Current. Kind: Normative (spec-first companion to
 > CERTIFICATE_SCHEMA_V0, spec_version 0.3). Trace grammar + L1/L2/L3 naming
-> remain authoritative. The independent read-only L3 fold is implemented at
-> `lawvm.substrate.trace_checker.check_certified_trace` and is exercised against
-> a real 482/2024 bundle, including declared coverage attribution links. The
-> independent structural envelope checker now composes that fold, while the
-> full source→operation entailment checker remains open. `export-transition-graph`
-> CLI verified live.
+> remain authoritative. The independent L3 fold and structural envelope
+> checker models are retained under
+> `tests/fixtures/certificate_checker_model/` as test evidence. No maintained
+> production envelope/L3 admission consumer exists; full source→operation
+> entailment remains open. `export-transition-graph` CLI verified live.
 
 ---
 title: LawVM Certified Tree-Transition Trace v0 — Replayable Patch Grammar
 schema: lawvm.certified_tree_transition_trace.v0
 spec_version: 0.3
-status: normative draft (spec-first; bundle writer and checker v0 follow it)
+status: normative draft (spec-first; bundle writer and test checker model follow it)
 ---
 
 # LawVM Certified Tree-Transition Trace v0

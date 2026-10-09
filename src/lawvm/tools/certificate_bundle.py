@@ -15,15 +15,15 @@ experimental-writer boundary of certificate spec §11.3:
   change date, exactly the shape ``export_transition_graph`` computes.
 
 THE OUTPUT IS A BUNDLE-WRITER FIXTURE, NOT A PUBLICLY CHECKED CERTIFICATE.
-The independent structural envelope checker
-(``lawvm.substrate.certificate_checker``) exists and re-derives the committed
-roots and the state universe from the committed artifacts, but full
-source-to-operation entailment (§7.2 family verification, L2) and public
-admission do not exist. The writer-side self-check (:func:`verify_bundle`)
-recomputes every committed root from the bundle artifacts independently so
-the WRITER cannot ship an internally inconsistent bundle — it asserts
-nothing beyond the writer's own consistency. Bundles MUST NOT be published
-or presented as checkable public claims (certificate spec §10, §11.3).
+Independent L3 trace and structural envelope checker models are retained at
+``tests.fixtures.certificate_checker_model`` as test evidence; no maintained
+production envelope or L3 admission consumer exists. Full source-to-operation
+entailment (§7.2 family verification, L2) and public admission also remain
+open. The writer-side self-check (:func:`verify_bundle`) recomputes every
+committed root from the bundle artifacts so the WRITER cannot ship an
+internally inconsistent bundle — it asserts nothing beyond the writer's own
+consistency. Bundles MUST NOT be published or presented as checkable public
+claims (certificate spec §10, §11.3).
 
 The interim decisions this writer surfaced on first emission were ratified
 (or resolved) into certificate spec 0.4.1 §11.4; remaining engine-surface
@@ -4646,8 +4646,9 @@ def main(args: Any) -> None:
     )
     print("", flush=True)
     print("  EXPERIMENTAL schema-pressure fixture — NOT a publicly checked certificate.", flush=True)
-    print("  Only the structural envelope checker exists (no §7.2 family verification", flush=True)
-    print("  or public admission); do not publish or present as a verified claim.", flush=True)
+    print("  Independent L3 and envelope checker models are test evidence only.", flush=True)
+    print("  No maintained production admission or §7.2 family verification exists;", flush=True)
+    print("  do not publish or present as a verified claim.", flush=True)
     print("", flush=True)
     print(f"  statute:            {result.statute_id}  ({result.title})", flush=True)
     print(f"  bundle dir:         {result.bundle_dir}", flush=True)

@@ -264,8 +264,9 @@ projection objects and cannot authorize legal-state mutation.
 - `src/lawvm/core/claim_assumption_binding.py`: claim/non-guarantee binding;
 - `src/lawvm/substrate/checker.py`: integrity, certification, totality, and local
   compatibility top-line results;
-- `trace_checker.py` and `certificate_checker.py`: independent transition and
-  certificate checks;
+- `tests/fixtures/certificate_checker_model/`: independent transition and
+  certificate-envelope checker models retained as test evidence; no maintained
+  production envelope/L3 admission consumer exists;
 - `src/lawvm/substrate/totality.py` and `corpus_totality.py`: bounded totality
   evidence, currently not a positive claim owner without an independently
   verified universe/trust anchor;

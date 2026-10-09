@@ -1,9 +1,9 @@
-"""Independent L3 certified-transition fold tests.
+"""Tests for the banked independent L3 certified-transition fold model.
 
-These tests drive the real substrate checker, not a writer-side helper.  They
-also pin the important negative cases: an invalid precondition, a missing
-payload blob, same-date target duplication, checkpoint drift, and the
-anchor-or-residual rule.
+These tests drive the test-only checker model, not a production checker or
+writer-side helper. They also pin the important negative cases: an invalid
+precondition, a missing payload blob, same-date target duplication,
+checkpoint drift, and the anchor-or-residual rule.
 """
 
 import hashlib
@@ -12,7 +12,7 @@ from typing import cast
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, seq_root, set_root
-from lawvm.substrate.trace_checker import (
+from tests.fixtures.certificate_checker_model.trace_checker import (
     TRACE_CONTENT_DOMAIN,
     TRACE_CONTENT_ROOT_DOMAIN,
     TRACE_COVERAGE_DOMAIN,
@@ -137,7 +137,7 @@ def test_valid_trace_folds_and_recomputes_all_roots() -> None:
     )
 
 
-def test_pre_hash_mismatch_is_rejected_on_production_fold() -> None:
+def test_pre_hash_mismatch_is_rejected_by_fixture_fold() -> None:
     valid = _input()
     row = dict(valid.transition_rows[0])
     row["pre_hash"] = "sha256:" + "a" * 64

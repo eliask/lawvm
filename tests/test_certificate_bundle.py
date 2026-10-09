@@ -5,9 +5,11 @@ algebra, and the §5.5 certification-status mapping synthetically. The
 real-corpus tests build a bundle for 482/2024 (fixed-term with extension)
 and are skipped when data/finlex.farchive is absent.
 
-The bundle is a schema-pressure fixture; the real-corpus checker test below
-asserts only the independently folded trace and declared coverage links, not a
-public certificate or any VALID_* verdict.
+The bundle is a schema-pressure fixture. Independent trace and envelope
+checker models are retained under ``tests/fixtures/certificate_checker_model``
+as test evidence; they remain separate from the writer's ``verify_bundle``
+self-check. Real-artifact tests check committed roots and fault dispositions,
+not a public certificate or a public ``VALID_*`` claim.
 """
 
 import dataclasses
@@ -69,23 +71,56 @@ from lawvm.tools.certificate_bundle import (
     verify_bundle,
 )
 from lawvm.tools.provision_state import build_provision_state_response
-from lawvm.substrate.trace_checker import (
+from tests.fixtures.certificate_checker_model.trace_checker import (
     TraceCheckInput,
     TraceCheckStatus,
     check_certified_trace,
 )
-from lawvm.substrate.certificate_checker import (
+from tests.fixtures.certificate_checker_model.certificate_checker import (
     CertificateEnvelopeCheckStatus,
     CertificateEnvelopeViolationCode,
     check_certificate_bundle,
 )
-from lawvm.substrate import certificate_checker as substrate_certificate_checker
+from tests.fixtures.certificate_checker_model import (
+    certificate_checker as substrate_certificate_checker,
+)
 
 _CORPUS = Path("data/finlex.farchive")
 _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus bundle tests",
 )
+
+
+def test_experimental_checker_exports_are_retired_and_l0_l1_remain() -> None:
+    import lawvm.substrate as substrate
+
+    retired_exports = (
+        "TRACE_SCHEMA_V0",
+        "TRACE_SCHEMA_V1",
+        "TraceCheckInput",
+        "TraceCheckResult",
+        "TraceCheckStatus",
+        "TraceViolation",
+        "TraceViolationCode",
+        "check_certified_trace",
+        "CertificateEnvelopeCheckResult",
+        "CertificateEnvelopeCheckStatus",
+        "CertificateEnvelopeViolation",
+        "CertificateEnvelopeViolationCode",
+        "check_certificate_bundle",
+    )
+
+    assert set(retired_exports).isdisjoint(substrate.__all__)
+    assert set(retired_exports).isdisjoint(substrate._LAZY_EXPORTS)
+    for name in retired_exports:
+        with pytest.raises(AttributeError):
+            getattr(substrate, name)
+
+    for name in ("CheckLevel", "Checker", "CheckerVerdict", "check_pack"):
+        assert name in substrate.__all__
+        assert substrate._LAZY_EXPORTS[name] == "lawvm.substrate.checker"
+        assert getattr(substrate, name) is not None
 
 JsonObj = dict[str, Any]
 
@@ -1203,9 +1238,10 @@ def test_independent_l3_trace_checker_matches_writer_roots(bundle_482: Path) -> 
     """The real certificate producer is consumed by the independent L3 fold.
 
     ``verify_bundle`` is intentionally only the writer's self-check.  This
-    guard drives the separate substrate checker through a real 482/2024
-    bundle, proving that transition/checkpoint/blob roots and source-anchor
-    residuals are independently reproducible without importing replay code.
+    guard drives the independent test-model checker from the fixture-only
+    bank through a real 482/2024 bundle, proving that transition/checkpoint/blob
+    roots and source-anchor residuals are independently reproducible without
+    importing replay code.
     """
 
     def rows(relative: str) -> tuple[dict[str, Any], ...]:

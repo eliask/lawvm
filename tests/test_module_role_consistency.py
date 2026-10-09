@@ -21,7 +21,9 @@ Assertions (the design's "highest-ROI first build", §7):
   (c) TRAP FIXTURES — ``qwen_local`` is NOT dead (optional backend), and
       synthetic registry-edge cases exercise the production scan helpers.
 """
+import ast
 import json
+import tomllib
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
@@ -300,25 +302,6 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
 
 
 FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
-    FrontierOwnership(
-        module="lawvm.substrate.trace_checker",
-        classification="test_only_live",
-        owner="substrate/certified-trace-checker",
-        expires_on=date(2026, 9, 30),
-        stop_condition=(
-            "Stop extending the L3 trace checker until a maintained certificate "
-            "bundle consumer owns checked admission over committed roots."
-        ),
-        banked_artifact="tests/substrate/test_trace_checker.py",
-        parity_or_replacement=(
-            "The checker folds declared patches over an explicitly supplied covering "
-            "state and never parses legal prose, lowers operations, or calls replay."
-        ),
-        deletion_trigger=(
-            "Delete or wire after a production certificate-verification consumer "
-            "preserves root, checkpoint, and residual parity without a second kernel."
-        ),
-    ),
     FrontierOwnership(
         module="lawvm.tools.a6_private_bundle_preflight",
         classification="dead",
@@ -1329,6 +1312,81 @@ def _load_baseline() -> dict[str, Any]:
 @lru_cache(maxsize=1)
 def _state() -> dict[str, Any]:
     return _INV.scan_module_roles(_REPO_ROOT)
+
+
+_CERTIFICATE_CHECKER_MODEL_FILES = frozenset(
+    {
+        "__init__.py",
+        "README.md",
+        "certificate_checker.py",
+        "trace_checker.py",
+    }
+)
+
+
+def _assert_certificate_checker_model_inventory(bank_root: Path) -> None:
+    entries = {path.name: path for path in bank_root.iterdir()}
+    allowed_names = _CERTIFICATE_CHECKER_MODEL_FILES | {"__pycache__"}
+    unexpected_names = set(entries) - allowed_names
+    assert not unexpected_names, f"unexpected checker-model entries: {sorted(unexpected_names)}"
+    assert _CERTIFICATE_CHECKER_MODEL_FILES <= set(entries)
+    assert all(entries[name].is_file() for name in _CERTIFICATE_CHECKER_MODEL_FILES)
+    cache_dir = entries.get("__pycache__")
+    assert cache_dir is None or cache_dir.is_dir()
+
+
+def test_certificate_checker_models_are_fixture_only_and_not_packaged() -> None:
+    import importlib
+
+    importlib.import_module("tests.fixtures.certificate_checker_model.trace_checker")
+    source_root = _REPO_ROOT / "src"
+    bank_root = _REPO_ROOT / "tests/fixtures/certificate_checker_model"
+
+    _assert_certificate_checker_model_inventory(bank_root)
+    assert not bank_root.is_relative_to(source_root)
+    assert not (source_root / "lawvm/substrate/trace_checker.py").exists()
+    assert not (source_root / "lawvm/substrate/certificate_checker.py").exists()
+
+    project = tomllib.loads((_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert project["tool"]["setuptools"]["packages"]["find"]["where"] == ["src"]
+
+    bank_import = "tests.fixtures.certificate_checker_model"
+    for source_path in sorted((source_root / "lawvm").rglob("*.py")):
+        tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+        imported_modules: list[str] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported_modules.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                imported_modules.append(node.module)
+                imported_modules.extend(
+                    f"{node.module}.{alias.name}" for alias in node.names
+                )
+        assert not any(
+            name == bank_import or name.startswith(f"{bank_import}.")
+            for name in imported_modules
+        ), f"production source imports the checker bank: {source_path}"
+
+
+def test_certificate_checker_model_inventory_allows_only_cache_and_known_files(
+    tmp_path: Path,
+) -> None:
+    bank_root = tmp_path / "certificate_checker_model"
+    bank_root.mkdir()
+    for filename in _CERTIFICATE_CHECKER_MODEL_FILES:
+        (bank_root / filename).touch()
+
+    (bank_root / "__pycache__").mkdir()
+    _assert_certificate_checker_model_inventory(bank_root)
+
+    (bank_root / "unknown_checker.py").touch()
+    with pytest.raises(AssertionError, match="unexpected checker-model entries"):
+        _assert_certificate_checker_model_inventory(bank_root)
+    (bank_root / "unknown_checker.py").unlink()
+
+    (bank_root / "vendor").mkdir()
+    with pytest.raises(AssertionError, match="unexpected checker-model entries"):
+        _assert_certificate_checker_model_inventory(bank_root)
 
 
 # ---------------------------------------------------------------------------

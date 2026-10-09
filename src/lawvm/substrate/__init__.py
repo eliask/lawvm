@@ -27,11 +27,7 @@ Phase-3 layers built on those primitives:
   (applicability facts, selection rows, mandatory candidate sets, the closed
   ``ScopePredicate``, the selection universe, and the multi-root build).
 * :mod:`lawvm.substrate.checker` — the L0/L1 checker and the three-axis
-  (integrity × certification × totality) verdict algebra.
-* :mod:`lawvm.substrate.trace_checker` — the independent, read-only L3
-  certified-transition fold (source→operation meaning remains out of scope).
-* :mod:`lawvm.substrate.certificate_checker` — the independent envelope/root
-  checker that composes the L3 fold without granting mutation authority."""
+  (integrity × certification × totality) verdict algebra."""
 
 import importlib
 from typing import Any
@@ -288,27 +284,9 @@ __all__ = [
     "Pack",
     "Checker",
     "check_pack",
-    "TRACE_SCHEMA_V0",
-    "TRACE_SCHEMA_V1",
-    "TraceCheckInput",
-    "TraceCheckResult",
-    "TraceCheckStatus",
-    "TraceViolation",
-    "TraceViolationCode",
-    "check_certified_trace",
-    "CertificateEnvelopeCheckResult",
-    "CertificateEnvelopeCheckStatus",
-    "CertificateEnvelopeViolation",
-    "CertificateEnvelopeViolationCode",
-    "check_certificate_bundle",
 ]
 
 _LAZY_EXPORTS: dict[str, str] = {
-    "CertificateEnvelopeCheckResult": "lawvm.substrate.certificate_checker",
-    "CertificateEnvelopeCheckStatus": "lawvm.substrate.certificate_checker",
-    "CertificateEnvelopeViolation": "lawvm.substrate.certificate_checker",
-    "CertificateEnvelopeViolationCode": "lawvm.substrate.certificate_checker",
-    "check_certificate_bundle": "lawvm.substrate.certificate_checker",
     "CertificationVerdict": "lawvm.substrate.checker",
     "CheckLevel": "lawvm.substrate.checker",
     "CheckMode": "lawvm.substrate.checker",
@@ -501,14 +479,6 @@ _LAZY_EXPORTS: dict[str, str] = {
     "SourceUseOccurrenceStatus": "lawvm.substrate.source_use",
     "SourceUsePlanAccount": "lawvm.substrate.source_use",
     "check_source_use_closure": "lawvm.substrate.source_use",
-    "TRACE_SCHEMA_V0": "lawvm.substrate.trace_checker",
-    "TRACE_SCHEMA_V1": "lawvm.substrate.trace_checker",
-    "TraceCheckInput": "lawvm.substrate.trace_checker",
-    "TraceCheckResult": "lawvm.substrate.trace_checker",
-    "TraceCheckStatus": "lawvm.substrate.trace_checker",
-    "TraceViolation": "lawvm.substrate.trace_checker",
-    "TraceViolationCode": "lawvm.substrate.trace_checker",
-    "check_certified_trace": "lawvm.substrate.trace_checker",
     "CAPABILITY_PROFILE_IDENTITY_SCHEMA": "lawvm.substrate.verification_identity",
     "CORPUS_SNAPSHOT_IDENTITY_SCHEMA": "lawvm.substrate.verification_identity",
     "CORPUS_SOURCE_ENTRY_MANIFEST_SCHEMA": "lawvm.substrate.verification_identity",

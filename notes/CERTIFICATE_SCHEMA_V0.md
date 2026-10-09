@@ -1,21 +1,18 @@
-> **Status (2026-08-02):** Current. Kind: Normative (spec-first, spec_version
-> 0.4.1). Schema is authoritative; the `lawvm certificate-bundle` path remains
-> an experimental fixture writer. The substrate now has an independent,
-> read-only L3 certified-transition fold
-> (`lawvm.substrate.trace_checker.check_certified_trace`) in addition to its
-> deterministic L0/L1 pack checker. An independent structural envelope checker
-> (`lawvm.substrate.certificate_checker.check_certificate_bundle`) now composes
-> source-byte, root, projection, residue, declared-coverage, and L3 checks on
-> the real fixture family. No full `lawvm.certificate.v0`
-> source→operation/L2 entailment or public admission checker exists, so these
-> checks do not make the envelope a checked public certificate. Cross-refs to
-> SEAM_SPEC §5.1 + companion trace spec resolve.
+> **Status (2026-10-08):** Current. Kind: Normative (spec-first, spec_version
+> 0.4.1). The schema remains authoritative; `lawvm certificate-bundle` is an
+> experimental fixture writer. The maintained substrate still has its L0/L1
+> pack checker. Independent L3 trace and structural envelope checker models
+> are retained under `tests/fixtures/certificate_checker_model/` as test
+> evidence. No maintained production envelope/L3 admission consumer exists. Full
+> `lawvm.certificate.v0` source→operation/L2 entailment and public admission
+> remain open; these structural tests do not make an envelope a checked public
+> certificate. Cross-refs to SEAM_SPEC §5.1 + companion trace spec resolve.
 
 ---
 title: LawVM Certificate Schema v0 — Temporal Dossier and Checker Contract
 schema: lawvm.certificate.v0
 spec_version: 0.4.1
-status: normative draft (spec-first; bundle writer and checker v0 follow it)
+status: normative draft (spec-first; bundle writer and test checker model follow it)
 ---
 
 # LawVM Certificate Schema v0

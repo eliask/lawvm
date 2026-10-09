@@ -2247,6 +2247,37 @@ def test_test_shard_maps_only_banked_legal_state_commit_model_files() -> None:
             module.affected_shards([unknown_path])
 
 
+def test_test_shard_maps_banked_certificate_checkers_to_both_test_owners() -> None:
+    module = _load_test_shard_module()
+    bank_paths = (
+        "src/lawvm/substrate/__init__.py",
+        "src/lawvm/substrate/certificate_checker.py",
+        "src/lawvm/substrate/trace_checker.py",
+        "tests/fixtures/certificate_checker_model/__init__.py",
+        "tests/fixtures/certificate_checker_model/README.md",
+        "tests/fixtures/certificate_checker_model/certificate_checker.py",
+        "tests/fixtures/certificate_checker_model/trace_checker.py",
+    )
+
+    for path in bank_paths:
+        plan = module.affected_path_plan(path)
+        assert plan["shards"] == ["substrate", "tools_runtime_io"]
+        assert plan.get("blocking") is not True
+        assert {"substrate", "tools_runtime_io"}.issubset(
+            set(module.affected_shards([path]))
+        )
+
+    for unknown_path in (
+        "tests/fixtures/certificate_checker_model/unreviewed.py",
+        "tests/fixtures/certificate_checker_model_unreviewed/model.py",
+    ):
+        assert module.affected_path_plan(unknown_path)["blocking"] is True
+
+    assert module.TOOL_SOURCE_SHARD_PATHS[
+        "src/lawvm/tools/certificate_bundle.py"
+    ] == ("finland", "tools_runtime_io")
+
+
 def test_test_shard_maps_repo_hygiene_and_ratchet_baselines_narrowly() -> None:
     module = _load_test_shard_module()
 

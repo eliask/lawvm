@@ -189,9 +189,10 @@ Production work reuses these owners:
   candidates, candidate sets, rows, profiles, and sparse universes;
 - `src/lawvm/substrate/selection_certification_rc.py`: the current narrow,
   externally anchored, observation-only singleton verifier;
-- `src/lawvm/substrate/checker.py` and
-  `src/lawvm/substrate/certificate_checker.py`: independent pack and certificate
-  checks;
+- `src/lawvm/substrate/checker.py`: maintained L0/L1 pack checks;
+- `tests/fixtures/certificate_checker_model/`: banked L3 trace and structural
+  envelope checker models retained as independent test evidence, not production
+  owners or an admission route;
 - `src/lawvm/core/timeline_selection.py`: typed temporal ambiguity and
   precedence behavior;
 - `src/lawvm/core/materialization_universe.py`: declared PIT/materialization

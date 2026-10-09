@@ -1,11 +1,11 @@
-"""Independent checker for the certified tree-transition trace.
+"""Test-only model of an independent certified tree-transition trace checker.
 
-This module owns the *L3* side of the certificate boundary described by
-``notes/CERTIFIED_TREE_TRANSITION_TRACE_V0.md``.  It folds declared tree
-patches over an explicitly supplied covering state and checks the resulting
-state roots and checkpoints.  It never parses legal prose, lowers operations,
-or calls the replay engine; source-to-operation meaning therefore remains a
-separate (and deliberately open) assurance axis.
+This fixture preserves the *L3* check described by
+``notes/CERTIFIED_TREE_TRANSITION_TRACE_V0.md`` as independent test evidence.
+It folds declared tree patches over an explicitly supplied covering state and
+checks the resulting state roots and checkpoints. It never parses legal
+prose, lowers operations, or calls the replay engine; source-to-operation
+meaning therefore remains a separate (and deliberately open) assurance axis.
 
 The input is already decoded JSON objects.  A bundle reader is responsible for
 checking the transport ``{object_hash, object}`` wrapper and for supplying the

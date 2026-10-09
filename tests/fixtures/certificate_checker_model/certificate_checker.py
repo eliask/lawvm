@@ -1,10 +1,11 @@
-"""Independent structural checker for a LawVM certificate bundle.
+"""Test-only model of an independent structural checker for a bundle.
 
-This module is deliberately a bundle *checker*, not a compiler, replay engine,
-or writer self-check.  It reads the committed envelope and artifacts, verifies
-their roots and cross-links, and delegates only the certified tree-transition
-fold to :mod:`lawvm.substrate.trace_checker`.  It never parses legal prose and
-never emits a mutation permit or an authority-bearing result.
+This fixture preserves a bundle *checker* as independent test evidence, not a
+compiler, replay engine, or writer self-check. It reads the committed envelope
+and artifacts, verifies their roots and cross-links, and delegates only the
+certified tree-transition fold to :mod:`.trace_checker`. It never parses legal
+prose and never emits a mutation permit or an authority-bearing result. No
+maintained production envelope or L3 admission consumer exists.
 
 The first implementation closes the deterministic envelope boundary for the
 current v0.4.1 fixture family: source bytes, base tree, trace/materialization,
@@ -26,7 +27,7 @@ from typing import cast
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.substrate.roots import RootError, leaf_hash, set_root
-from lawvm.substrate.trace_checker import (
+from .trace_checker import (
     TRACE_SCHEMA_V1,
     TRACE_SOURCE_ANCHOR_RESIDUAL_CODE,
     TraceCheckInput,

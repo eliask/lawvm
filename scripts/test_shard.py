@@ -4198,6 +4198,27 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/fixtures/public_reliance_model/assumption_expiry.py": ("substrate",),
     "tests/fixtures/public_reliance_model/certificate.py": ("substrate",),
     "tests/fixtures/public_reliance_model/queries.py": ("substrate",),
+    # The banked independent checker models are exercised both by the direct
+    # substrate trace tests and by the real certificate-bundle artifact tests.
+    "src/lawvm/substrate/__init__.py": ("substrate", "tools_runtime_io"),
+    "src/lawvm/substrate/certificate_checker.py": ("substrate", "tools_runtime_io"),
+    "src/lawvm/substrate/trace_checker.py": ("substrate", "tools_runtime_io"),
+    "tests/fixtures/certificate_checker_model/__init__.py": (
+        "substrate",
+        "tools_runtime_io",
+    ),
+    "tests/fixtures/certificate_checker_model/README.md": (
+        "substrate",
+        "tools_runtime_io",
+    ),
+    "tests/fixtures/certificate_checker_model/certificate_checker.py": (
+        "substrate",
+        "tools_runtime_io",
+    ),
+    "tests/fixtures/certificate_checker_model/trace_checker.py": (
+        "substrate",
+        "tools_runtime_io",
+    ),
     # The dossier and successor tests consume this frozen evidence package;
     # route only its exact package files and README to both direct owners.
     "tests/fixtures/result_containment_model/__init__.py": (
