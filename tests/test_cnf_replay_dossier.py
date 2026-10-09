@@ -22,7 +22,7 @@ from lawvm.core.cnf_selected_state_qualification import (
     CNFSelectedStateOwnerEvidence,
 )
 from lawvm.core.ir import IRNode
-from lawvm.core.result_containment import (
+from tests.fixtures.result_containment_model.result_containment import (
     BlockerEntry,
     BlockerLedger,
     CheckedReconstructionInput,
@@ -92,30 +92,30 @@ def _owner() -> CNFSelectedStateOwnerEvidence:
     )
 
 
-def _rc1_context() -> ResultContext:
+def _result_context() -> ResultContext:
     return ResultContext(
         jurisdiction="fi",
         work_id="fi:2021/978",
         as_of="legal_pit",
-        source_bundle_root=_hash("rc1-source"),
+        source_bundle_root=_hash("result-containment-source"),
     )
 
 
-def _rc1_provisional(*, blockers: BlockerLedger | None = None) -> ProvisionalReplay:
+def _provisional_replay(*, blockers: BlockerLedger | None = None) -> ProvisionalReplay:
     state = IRNode(
         kind=IRNodeKind.BODY,
         children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Wording"),),
     )
     return ProvisionalReplay(
-        context=_rc1_context(),
+        context=_result_context(),
         state=state,
         transition_account=TransitionAccountReference(
             owner_id="test.transition-account-owner",
-            account_root=_hash("rc1-transition-account"),
+            account_root=_hash("result-containment-transition-account"),
         ),
         execution_policy_id="fi.replay.legal_pit.v1",
         assessment_profile_id="fi.assessment.provisional.v1",
-        evidence_root=_hash("rc1-evidence"),
+        evidence_root=_hash("result-containment-evidence"),
         blockers=blockers or BlockerLedger(),
     )
 
@@ -342,16 +342,16 @@ def test_real_fi_replay_product_reports_exact_cnf_prerequisites() -> None:
     assert "cnf_dossier_projection_root_mismatch" in invalid.reason_codes
 
 
-def test_rc1_blocker_ledger_is_canonical_and_retains_bounded_evidence() -> None:
+def test_result_containment_blocker_ledger_is_canonical_and_retains_bounded_evidence() -> None:
     later = BlockerEntry(
-        code="FI.S2.PRE_OCCUPANCY_NOT_COMPUTED",
+        code="TEST.PRE_OCCUPANCY_NOT_COMPUTED",
         stage="apply.pre_occupancy",
         subject_id="op_8",
         detail="apply-owned occupancy was not computed",
         source_excerpt="3 ja 4 §",
     )
     earlier = BlockerEntry(
-        code="FI.S2.APPLY_TERMINAL_MISSING",
+        code="TEST.APPLY_TERMINAL_MISSING",
         stage="apply.terminal",
         subject_id="op_9",
         detail="no apply-owned terminal was emitted",
@@ -366,14 +366,14 @@ def test_rc1_blocker_ledger_is_canonical_and_retains_bounded_evidence() -> None:
     assert {entry.source_excerpt for entry in left.entries} == {"", "3 ja 4 §"}
 
 
-def test_rc1_provisional_binds_state_policies_profiles_and_blockers() -> None:
+def test_result_containment_provisional_binds_state_policies_profiles_and_blockers() -> None:
     blocker = BlockerEntry(
-        code="FI.S2.PRE_OCCUPANCY_NOT_COMPUTED",
+        code="TEST.PRE_OCCUPANCY_NOT_COMPUTED",
         stage="apply.pre_occupancy",
         subject_id="op_7",
         detail="resolver occupancy owner is absent",
     )
-    result = _rc1_provisional(blockers=BlockerLedger((blocker,)))
+    result = _provisional_replay(blockers=BlockerLedger((blocker,)))
 
     assert result.has_blockers is True
     assert result.replay_authorized is False
@@ -385,8 +385,8 @@ def test_rc1_provisional_binds_state_policies_profiles_and_blockers() -> None:
     assert result.is_self_consistent() is True
 
 
-def test_rc1_tampering_a_derived_root_is_detected_before_consumption() -> None:
-    result = _rc1_provisional()
+def test_result_containment_tampering_a_derived_root_is_detected_before_consumption() -> None:
+    result = _provisional_replay()
     object.__setattr__(result, "execution_policy_id", "forged.policy")
 
     assert result.is_self_consistent() is False
@@ -395,21 +395,21 @@ def test_rc1_tampering_a_derived_root_is_detected_before_consumption() -> None:
     assert error.value.code is ResultContainmentCode.ROOT_MISMATCH
 
 
-def test_rc1_checked_constructor_is_explicitly_unavailable() -> None:
-    result = _rc1_provisional()
+def test_result_containment_checked_constructor_is_explicitly_unavailable() -> None:
+    result = _provisional_replay()
     with pytest.raises(ResultContainmentError) as error:
         construct_checked_reconstruction(result)
     assert error.value.code is ResultContainmentCode.PROVISIONAL_NOT_CHECKED
 
     checked_input = CheckedReconstructionInput(
         state_root=result.state_root,
-        source_bundle_root=_hash("rc1-source"),
+        source_bundle_root=_hash("result-containment-source"),
         transition_account_root=result.transition_account.account_root,
-        checker_result_root=_hash("rc1-checker"),
+        checker_result_root=_hash("result-containment-checker"),
         checker_level="operation-account",
-        capability_profile_root=_hash("rc1-capability"),
-        residual_root=_hash("rc1-residual"),
-        coverage_root=_hash("rc1-coverage"),
+        capability_profile_root=_hash("result-containment-capability"),
+        residual_root=_hash("result-containment-residual"),
+        coverage_root=_hash("result-containment-coverage"),
     )
     with pytest.raises(ResultContainmentError) as error:
         construct_checked_reconstruction(checked_input)
@@ -418,9 +418,9 @@ def test_rc1_checked_constructor_is_explicitly_unavailable() -> None:
 
 @pytest.mark.skipif(
     not os.environ.get("LAWVM_CANONICAL_DATA_ROOT"),
-    reason="real FI archive path is required for the production-shaped RC1 witness",
+    reason="real FI archive path is required for the production replay witness",
 )
-def test_rc1_real_fi_blocker_path_wraps_without_authority() -> None:
+def test_result_containment_real_fi_blocker_path_wraps_without_authority() -> None:
     groups = []
     replay = replay_xml_for_test(
         "2021/978",

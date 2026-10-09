@@ -476,27 +476,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
     ),
     FrontierOwnership(
-        module="lawvm.core.result_containment",
-        classification="dead",
-        owner="result-containment/rc1",
-        expires_on=date(2026, 9, 30),
-        stop_condition=(
-            "Stop extending the provisional waist until RC2 names a real clean/publication "
-            "consumer and ALG-CHECK1/ALG-PACK1 own checked admission."
-        ),
-        banked_artifact="tests/test_cnf_replay_dossier.py",
-        parity_or_replacement=(
-            "The carrier is an evidence-only nominal boundary over existing replay roots; "
-            "RC2 consumer refusal and the future checked carrier must preserve blocker, "
-            "state, and receipt parity."
-        ),
-        deletion_trigger=(
-            "Delete the isolated waist if RC2/ALG-CHECK1 replaces it with one established "
-            "result envelope; otherwise wire the same module into the named consumer "
-            "without adding a second compiler."
-        ),
-    ),
-    FrontierOwnership(
         module="lawvm.tools.a6_private_bundle_preflight",
         classification="dead",
         owner="complexity-reduction/fi-rc2-private-bundle",

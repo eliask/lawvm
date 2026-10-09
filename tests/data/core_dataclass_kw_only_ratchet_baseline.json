@@ -151,7 +151,6 @@
     "src/lawvm/core/replay_contracts.py": 6,
     "src/lawvm/core/replay_determinism_audit.py": 2,
     "src/lawvm/core/resolver_binding.py": 2,
-    "src/lawvm/core/result_containment.py": 6,
     "src/lawvm/core/retraction_taint_projection.py": 2,
     "src/lawvm/core/section_text.py": 1,
     "src/lawvm/core/selector.py": 1,
@@ -205,5 +204,5 @@
     "src/lawvm/core/verification_contracts.py": 7,
     "src/lawvm/core/write_receipt.py": 1
   },
-  "total_missing_kw_only": 875
+  "total_missing_kw_only": 869
 }

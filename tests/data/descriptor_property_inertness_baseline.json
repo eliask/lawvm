@@ -1,6 +1,6 @@
 {
   "_doc": "Shrink-only banked @property sites on frozen @dataclass carriers in semantic-profile core+substrate (Packet1 #2 DETECTOR_REFINED). Protocol @property stubs are excluded. Hard-zero: cached_property, custom __get__/__set__/__delete__, parse_failure. New unbanked frozen-carrier properties fail. Regenerate with `uv run python scripts/inventory_descriptor_property_inertness.py --update-baseline` after paying down sites. Does not authorize replay or claim all banked properties were line-reviewed.",
-  "banked_count": 646,
+  "banked_count": 644,
   "banked_sites": [
     "src/lawvm/core/akn_projection.py:AknProjectionDiagnostic.severity",
     "src/lawvm/core/akn_projection.py:AknProjectionResult.blocking_diagnostic_count",
@@ -261,8 +261,6 @@
     "src/lawvm/core/resource_budget/protocol.py:IngressAccount.accepted_members",
     "src/lawvm/core/resource_budget/protocol.py:IngressAccount.claims_complete_success",
     "src/lawvm/core/resource_budget/protocol.py:IngressAccount.rejected_members",
-    "src/lawvm/core/result_containment.py:BlockerLedger.has_blockers",
-    "src/lawvm/core/result_containment.py:ProvisionalReplay.has_blockers",
     "src/lawvm/core/selector.py:ParsedSelector.is_section_scope",
     "src/lawvm/core/semantic_types.py:SourceNormalizationFact.basis_value",
     "src/lawvm/core/semantic_types.py:SourceNormalizationFact.kind_value",

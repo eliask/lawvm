@@ -2297,6 +2297,30 @@ def test_test_shard_maps_nested_test_paths_by_relative_test_name() -> None:
     ]
 
 
+def test_test_shard_maps_result_containment_fixture_paths_exactly() -> None:
+    module = _load_test_shard_module()
+    fixture_paths = (
+        "tests/fixtures/result_containment_model/__init__.py",
+        "tests/fixtures/result_containment_model/result_containment.py",
+        "tests/fixtures/result_containment_model/README.md",
+    )
+    expected_shards = ["core_compile_projection", "core_discipline_gates"]
+
+    for path in fixture_paths:
+        assert module.affected_shards([path]) == expected_shards
+    assert module.affected_shards(list(fixture_paths)) == expected_shards
+    assert module.affected_shards(
+        ["src/lawvm/core/result_containment.py"]
+    ) == ["all"]
+
+    for unowned_sibling in (
+        "tests/fixtures/result_containment_model/unowned_helper.py",
+        "tests/fixtures/result_containment_model/unowned_document.md",
+    ):
+        with pytest.raises(ValueError, match=re.escape(unowned_sibling)):
+            module.affected_shards([unowned_sibling])
+
+
 def test_test_shard_maps_finland_source_defect_fixes_to_bounded_fi_shards() -> None:
     module = _load_test_shard_module()
 

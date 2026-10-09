@@ -167,7 +167,7 @@ from lawvm.core.temporal_resolution import (
 )
 from lawvm.core.source_locator import SourceLocator
 from lawvm.core.resolver_binding import ResolverBinding, ResolverCandidateSet
-from lawvm.core.result_containment import (
+from tests.fixtures.result_containment_model.result_containment import (
     BlockerEntry,
     BlockerLedger,
     CheckedReconstructionInput,
@@ -3314,12 +3314,6 @@ _SUCCESSOR1_DELETED_KEYS: tuple[str, ...] = (
     "lawvm.core.provision_identity:IdentityNotComputedResidual",
     "lawvm.core.provision_identity:IdentityCrosswalk",
     "lawvm.core.source_locator:SourceLocator",
-    "lawvm.core.result_containment:ResultContext",
-    "lawvm.core.result_containment:BlockerEntry",
-    "lawvm.core.result_containment:BlockerLedger",
-    "lawvm.core.result_containment:TransitionAccountReference",
-    "lawvm.core.result_containment:ProvisionalReplay",
-    "lawvm.core.result_containment:CheckedReconstructionInput",
     "lawvm.core.source_instruction_scope:SourceInstructionOccurrence",
 )
 
@@ -3334,6 +3328,25 @@ class TestSuccessor1DeletedFalseApis:
             record = by_key[key]
             assert "with_fields" not in record.named_successor_methods, key
             assert "with_status" not in record.named_successor_methods, key
+
+    @pytest.mark.parametrize(
+        ("carrier_name", "carrier_type"),
+        (
+            ("ResultContext", ResultContext),
+            ("BlockerEntry", BlockerEntry),
+            ("BlockerLedger", BlockerLedger),
+            ("TransitionAccountReference", TransitionAccountReference),
+            ("ProvisionalReplay", ProvisionalReplay),
+            ("CheckedReconstructionInput", CheckedReconstructionInput),
+        ),
+    )
+    def test_banked_result_containment_carriers_have_no_generic_successors(
+        self,
+        carrier_name: str,
+        carrier_type: type[object],
+    ) -> None:
+        assert not hasattr(carrier_type, "with_fields"), carrier_name
+        assert not hasattr(carrier_type, "with_status"), carrier_name
 
     def test_source_instruction_occurrence_has_no_with_status(self) -> None:
         from lawvm.finland.fi_draft_scope_manifest import build_fi_draft_scope_manifest

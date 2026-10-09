@@ -1,16 +1,13 @@
-"""Nominal result-containment waists for provisional replay products.
+"""Frozen test-owned model of provisional result-containment evidence.
 
-This module is the small RC1 boundary from the topological implementation
-plan.  It deliberately sits *above* the existing phase, replay, and artifact
-carriers; it does not parse source, choose operations, apply mutations, or
-mint authority.  A :class:`ProvisionalReplay` is an evidence-bearing value
-that may contain blockers and therefore cannot be presented as a checked or
-clean reconstruction.
+The carriers preserve roots, blockers, and refusal behavior for tests.  A
+:class:`ProvisionalReplay` is evidence-bearing and cannot be presented as a
+checked or clean reconstruction.  This model does not parse source, choose
+operations, apply mutations, or grant authority.
 
-The checked side is intentionally only an input protocol for now.  The
-operation-account checker and pack owners must supply the missing positive
-constructor.  Keeping that constructor unavailable is safer than accepting a
-``status="checked"`` string or a caller-carried boolean.
+Checked admission is unavailable in this frozen model.  Its constructor
+refuses provisional replay and checked-input values; it never accepts a
+caller-carried status or boolean.
 """
 
 from dataclasses import dataclass, field
@@ -39,13 +36,13 @@ _DOMAIN_CHECKED_INPUT = "result_containment.checked_input.v1"
 class ResultContainmentCode(StrEnum):
     """Stable diagnostics emitted by this nominal boundary."""
 
-    ROOT_MISMATCH = "RC1.RESULT_ROOT_MISMATCH"
-    CHECKED_CONSTRUCTOR_UNAVAILABLE = "RC1.CHECKED_CONSTRUCTOR_UNAVAILABLE"
-    PROVISIONAL_NOT_CHECKED = "RC1.PROVISIONAL_NOT_CHECKED"
+    ROOT_MISMATCH = "RESULT_CONTAINMENT.RESULT_ROOT_MISMATCH"
+    CHECKED_CONSTRUCTOR_UNAVAILABLE = "RESULT_CONTAINMENT.CHECKED_CONSTRUCTOR_UNAVAILABLE"
+    PROVISIONAL_NOT_CHECKED = "RESULT_CONTAINMENT.PROVISIONAL_NOT_CHECKED"
 
 
 class ResultContainmentError(ValueError):
-    """A result cannot cross the RC1 nominal boundary."""
+    """A result cannot cross the model's nominal boundary."""
 
     def __init__(self, code: ResultContainmentCode, detail: str) -> None:
         self.code = code
@@ -332,11 +329,11 @@ class ProvisionalReplay:
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class CheckedReconstructionInput:
-    """Exact input protocol reserved for the future CHECK/PACK owners.
+    """Input record for the permanently refusing checked constructor.
 
     This is not a checked result and deliberately has no ``clean`` or
-    ``certified`` field.  It records the roots a positive checker must consume
-    once ALG-CHECK1/ALG-PACK1 own the admission decision.
+    ``certified`` field.  It records roots for inspection only; checked
+    admission is unavailable in this frozen model.
     """
 
     state_root: str
@@ -380,7 +377,7 @@ class CheckedReconstructionInput:
 def construct_checked_reconstruction(
     value: ProvisionalReplay | CheckedReconstructionInput,
 ) -> NoReturn:
-    """Refuse checked construction until CHECK/PACK own a positive path."""
+    """Refuse checked construction; this model has no successful admission path."""
 
     if type(value) is ProvisionalReplay:
         raise ResultContainmentError(
@@ -390,9 +387,9 @@ def construct_checked_reconstruction(
     if type(value) is CheckedReconstructionInput:
         raise ResultContainmentError(
             ResultContainmentCode.CHECKED_CONSTRUCTOR_UNAVAILABLE,
-            "ALG-CHECK1/ALG-PACK1 must provide the checked admission constructor",
+            "checked admission is unavailable in this frozen model",
         )
-    raise TypeError("checked construction requires the typed RC1 input protocol")
+    raise TypeError("checked construction requires the typed result-containment input protocol")
 
 
 __all__ = [

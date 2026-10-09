@@ -275,7 +275,7 @@
     "sparse_slot_candidate_certificates",
     "sv_expression_certificate"
   ],
-  "public_schema_count": 297,
+  "public_schema_count": 296,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",
@@ -472,7 +472,6 @@
     "lawvm.residual_ledger.v0",
     "lawvm.residual_ledger_validation.v1",
     "lawvm.resolve.v1",
-    "lawvm.result_containment.v1",
     "lawvm.scope_predicate.v1",
     "lawvm.se_anchor_manifest.v1",
     "lawvm.se_coverage_universe.v0",

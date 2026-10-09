@@ -4198,6 +4198,20 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # needs an explicit owner instead of silently treating them as unknown.
     "tests/promotion_chain_carrier_cases_core.py": ("core_discipline_gates",),
     "tests/promotion_chain_carrier_cases_negative.py": ("core_discipline_gates",),
+    # The dossier and successor tests consume this frozen evidence package;
+    # route only its exact package files and README to both direct owners.
+    "tests/fixtures/result_containment_model/__init__.py": (
+        "core_compile_projection",
+        "core_discipline_gates",
+    ),
+    "tests/fixtures/result_containment_model/result_containment.py": (
+        "core_compile_projection",
+        "core_discipline_gates",
+    ),
+    "tests/fixtures/result_containment_model/README.md": (
+        "core_compile_projection",
+        "core_discipline_gates",
+    ),
     # #21 golden AssessmentBundle fixture (consumed by test_he_assessment_bundle_golden.py +
     
     "tests/fixtures/he_assessment_bundle_golden.json": ("finland_sources",),
