@@ -1,6 +1,8 @@
 import hashlib
 import json
+import re
 from argparse import Namespace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -13,6 +15,10 @@ from lawvm.core.timeline import ConsistencyDivergence
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools import cli, ee_replay, no_replay, uk_replay
 from lawvm.tools.replay_payloads import build_uk_replay_payload
+
+_FINLEX_ARCHIVE = Path("data/finlex.farchive")
+_SOURCE_BACKED_REPLAY_STATUTE = "2009/953"
+_SOURCE_BACKED_REPLAY_AS_OF = "2024-01-01"
 
 def test_cli_parser_accepts_generic_replay_json() -> None:
     parser = cli._build_parser()
@@ -570,6 +576,117 @@ def test_fi_replay_selector_uses_existing_parser_diagnostic_for_malformed_addres
 
     assert raised.value.code == 2
     assert "LAWVM_REPLAY_SECTION_ADDRESS_INVALID" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(
+    not _FINLEX_ARCHIVE.exists(),
+    reason="data/finlex.farchive not present; skipping source-backed selector qualification",
+)
+def test_source_backed_fi_replay_advertised_section_selector_roundtrips_full_text(
+    monkeypatch, capsys
+) -> None:
+    """Actual FI product advertisements must feed ordinary --section full text.
+
+    One archived witness (2009/953 @ 2024-01-01 legal_pit): chapter-wrapped
+    sections advertise selectors; an advertised long selector returns the same
+    typed address and complete selected section text beyond the 300-character
+    preview. Uses the real replay_xml owner through an observing wrapper and
+    canonical product timelines — not the synthetic _section_timeline_map.
+    Qualifies the renderer/selector boundary only; not current-law authority.
+    """
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.finland.replay_entrypoint import replay_xml as real_replay_xml
+    assert _FINLEX_ARCHIVE.is_symlink() or _FINLEX_ARCHIVE.is_file()
+
+    products: list[Any] = []
+
+    def observing_replay(*, request: Any, sinks: Any = None) -> Any:
+        assert request.parent_id == _SOURCE_BACKED_REPLAY_STATUTE
+        assert request.mode == "legal_pit"
+        assert request.as_of == _SOURCE_BACKED_REPLAY_AS_OF
+        result = real_replay_xml(request=request, sinks=sinks)
+        products.append(result)
+        return result
+
+    monkeypatch.setattr(
+        "lawvm.finland.replay_entrypoint.replay_xml", observing_replay
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "replay",
+            _SOURCE_BACKED_REPLAY_STATUTE,
+            "--as-of",
+            _SOURCE_BACKED_REPLAY_AS_OF,
+            "--show-text",
+        ],
+    )
+    cli.main()
+    show_out = capsys.readouterr().out
+
+    assert len(products) == 1
+    product = products[0]
+    assert product.ir is not None
+    assert product.timelines is not None
+    assert any(child.kind is IRNodeKind.CHAPTER for child in product.ir.children)
+
+    views = cli._replay_section_views(product.ir, product.timelines)
+    available = [
+        view
+        for view in views
+        if view.selector_availability
+        is cli._ReplaySectionSelectorAvailability.AVAILABLE
+        and view.address is not None
+    ]
+    assert available
+    assert all("chapter:" in str(view.address) for view in available)
+
+    advertised = re.findall(r"use --section '([^']+)' for full text", show_out)
+    assert advertised, "expected at least one advertised full-text selector"
+    selector = advertised[0]
+    parsed = cli._parse_replay_section_address(selector)
+    assert parsed is not None
+    assert str(parsed) == selector
+    assert "chapter:" in selector
+
+    matching = [view for view in available if view.address == parsed]
+    assert len(matching) == 1
+    expected_full = irnode_to_text(matching[0].node)
+    assert len(expected_full) > 300
+    assert (
+        f"[truncated after 300 characters; use --section '{selector}' for full text]"
+        in show_out
+    )
+    assert expected_full[:300] in show_out
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "replay",
+            _SOURCE_BACKED_REPLAY_STATUTE,
+            "--as-of",
+            _SOURCE_BACKED_REPLAY_AS_OF,
+            "--section",
+            selector,
+        ],
+    )
+    cli.main()
+    selected_out = capsys.readouterr().out
+
+    assert len(products) == 2
+    assert f"Selected section: {selector}" in selected_out
+    assert "[truncated" not in selected_out
+    selected_body = selected_out.split(f"Selected section: {selector}\n", 1)[1]
+    assert selected_body.rstrip("\n") == expected_full
+
+    second_views = cli._replay_section_views(
+        products[1].ir, products[1].timelines
+    )
+    second_match = [view for view in second_views if view.address == parsed]
+    assert len(second_match) == 1
+    assert irnode_to_text(second_match[0].node) == expected_full
 
 
 @pytest.mark.parametrize(
