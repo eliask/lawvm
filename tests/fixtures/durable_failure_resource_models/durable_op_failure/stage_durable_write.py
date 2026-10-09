@@ -1,14 +1,14 @@
-"""Narrow stage-durable-write owner over the shared failure-account interface.
+"""Test-only model for supplied stage durable-write account inputs.
 
-One side-effecting waist (stage artifact durable write) implements the
-shared attempt / idempotency / disposition / retry / recovery account.
-Family-local subject ids stay here; no universal operation-status enum.
+It builds account values from stage/artifact/operation inputs and optional
+recovery labels. It does not write artifacts, persist attempts, or execute
+recovery; labels are supplied inputs only.
 """
 
 from dataclasses import dataclass
 from typing import ClassVar, Final
 
-from lawvm.core.durable_op_failure.protocol import (
+from tests.fixtures.durable_failure_resource_models.durable_op_failure.protocol import (
     AttemptIdentity,
     DurableDisposition,
     DurableOpFailureAccount,
@@ -67,7 +67,11 @@ class StageDurableWriteSubject:
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StageDurableWriteOwner:
-    """Narrow owner: stage durable writes only; shared failure-account interface."""
+    """Test-only model owner for supplied stage durable-write account inputs.
+
+    Its methods build account values; they do not write stage artifacts or run
+    recovery.
+    """
 
     policy_root: str
     retry_class: RetryClass = RetryClass.AT_LEAST_ONCE

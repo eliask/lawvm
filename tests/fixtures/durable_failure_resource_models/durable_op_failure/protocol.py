@@ -1,14 +1,11 @@
-"""Typed failure-account interface for durable, side-effecting operations.
+"""Typed failure-account model for durable, side-effecting operations.
 
-Pro 21e §21 intervention: each side-effecting waist needs an attempt
-identity, idempotency key, durable disposition, retry class, and recovery
-procedure — implemented as a shared *account interface*, not one global
-status enum.
+The carriers preserve attempt identity, idempotency, owner-local disposition,
+retry class, and recovery labels as test evidence. Supplied records do not
+establish that I/O occurred and cannot authorize mutation or replay.
 
-PY-716: a boundary retry preserves the exact subject/operation, carries
-attempt accounting, and must not invent a second proposition or silently
-duplicate side effects when an idempotency key is available.  Uncertain
-completion surfaces as ``SideEffectStatus.UNKNOWN``.
+PY-716 retry behavior is represented by exact subjects, prior attempts, and
+explicit UNKNOWN side effects; the model remains evidence-only.
 """
 
 from collections.abc import Mapping, Sequence

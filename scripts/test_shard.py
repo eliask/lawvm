@@ -4173,6 +4173,16 @@ TOOLING_BLOCKED_PREFIXES = (
     "src/lawvm/tools/",
 )
 SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
+    # Frozen durable-failure and resource-budget behavior remains test evidence.
+    # Route only its exact fixture files to the evidence owner.
+    "tests/fixtures/durable_failure_resource_models/__init__.py": ("evidence_claims",),
+    "tests/fixtures/durable_failure_resource_models/durable_op_failure/__init__.py": ("evidence_claims",),
+    "tests/fixtures/durable_failure_resource_models/durable_op_failure/protocol.py": ("evidence_claims",),
+    "tests/fixtures/durable_failure_resource_models/durable_op_failure/stage_durable_write.py": ("evidence_claims",),
+    "tests/fixtures/durable_failure_resource_models/resource_budget/__init__.py": ("evidence_claims",),
+    "tests/fixtures/durable_failure_resource_models/resource_budget/protocol.py": ("evidence_claims",),
+    "tests/fixtures/durable_failure_resource_models/README.md": ("evidence_claims",),
+    "tests/fixtures/durable_failure_resource_models/golden_expectations.json": ("evidence_claims",),
     # Directory selectors are accepted as well as individual Poland files so
     # the bounded gate can be invoked with the natural package path.
     "src/lawvm/poland": ("poland",),

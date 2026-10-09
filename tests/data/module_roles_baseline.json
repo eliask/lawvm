@@ -3,7 +3,7 @@
   "counts": {
     "dead": 122,
     "live": 1636,
-    "test_only_live": 92
+    "test_only_live": 87
   },
   "replay_counts": {
     "exercised": 238,
@@ -145,9 +145,6 @@
     "lawvm.core.coverage_totality",
     "lawvm.core.ctsf_admission_gate",
     "lawvm.core.ctsf_rules",
-    "lawvm.core.durable_op_failure",
-    "lawvm.core.durable_op_failure.protocol",
-    "lawvm.core.durable_op_failure.stage_durable_write",
     "lawvm.core.exact_node_replace_translation",
     "lawvm.core.exact_node_replace_translation.carriers",
     "lawvm.core.exact_node_replace_translation.reference",
@@ -160,8 +157,6 @@
     "lawvm.core.public_claim_evaluation",
     "lawvm.core.public_claim_lifecycle",
     "lawvm.core.public_schema_ratification",
-    "lawvm.core.resource_budget",
-    "lawvm.core.resource_budget.protocol",
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
     "lawvm.finland.checked_transition_history_ingress",

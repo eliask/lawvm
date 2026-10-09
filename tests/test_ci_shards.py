@@ -3010,3 +3010,49 @@ def test_ci_sharded_docs_only_affected_is_noop_green() -> None:
     assert "=== SHARDED CI GREEN ===" in result.stdout
     assert "=== [1/6] ruff check ===" not in result.stdout
     assert "=== [6/6] release hygiene ===" not in result.stdout
+
+
+def test_durable_failure_resource_evidence_routes_are_exact() -> None:
+    module = _load_test_shard_module()
+    fixture_paths = (
+        "tests/fixtures/durable_failure_resource_models/__init__.py",
+        "tests/fixtures/durable_failure_resource_models/durable_op_failure/__init__.py",
+        "tests/fixtures/durable_failure_resource_models/durable_op_failure/protocol.py",
+        "tests/fixtures/durable_failure_resource_models/durable_op_failure/stage_durable_write.py",
+        "tests/fixtures/durable_failure_resource_models/resource_budget/__init__.py",
+        "tests/fixtures/durable_failure_resource_models/resource_budget/protocol.py",
+        "tests/fixtures/durable_failure_resource_models/README.md",
+        "tests/fixtures/durable_failure_resource_models/golden_expectations.json",
+    )
+    for path in fixture_paths:
+        assert module.SOURCE_SHARD_PATHS[path] == ("evidence_claims",)
+        assert module.affected_shards([path]) == ["evidence_claims"]
+    assert module.affected_shards(
+        ["tests/test_durable_op_failure_and_resource_budget.py"]
+    ) == ["evidence_claims"]
+    assert module.affected_shards(fixture_paths) == ["evidence_claims"]
+    assert module.affected_shards(
+        [
+            *fixture_paths,
+            "tests/test_durable_op_failure_and_resource_budget.py",
+        ]
+    ) == ["evidence_claims"]
+
+    for unknown_path in (
+        "tests/fixtures/durable_failure_resource_models/unlisted.py",
+        "tests/fixtures/durable_failure_resource_models/unlisted.md",
+        "tests/fixtures/durable_failure_resource_models/unlisted.json",
+        "tests/fixtures/durable_failure_resource_models/sibling",
+    ):
+        assert module.affected_path_plan(unknown_path)["blocking"] is True
+        with pytest.raises(ValueError, match="cannot compute affected shards"):
+            module.affected_shards([unknown_path])
+
+    for retired_path in (
+        "src/lawvm/core/durable_op_failure/__init__.py",
+        "src/lawvm/core/durable_op_failure/protocol.py",
+        "src/lawvm/core/durable_op_failure/stage_durable_write.py",
+        "src/lawvm/core/resource_budget/__init__.py",
+        "src/lawvm/core/resource_budget/protocol.py",
+    ):
+        assert module.affected_shards([retired_path]) == ["all"]

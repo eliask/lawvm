@@ -1,0 +1,394 @@
+{
+  "_doc": "Fixed independent model goldens. Expected roots use b'lawvm:' + UTF-8 domain + NUL + canonical JSON bytes; see README for the finite derivation.",
+  "expected": {
+    "budget_exhaustion": {
+      "attempted": 2,
+      "blocking": true,
+      "detail": "pathological-name count would exceed the ingress budget",
+      "dimension": "pathological_name_count",
+      "exhaustion_id": "sha256:1011a5ee90352b766203ecf219f01d99b23745f473e57b17aa99c5bacf8184fe",
+      "limit": 1,
+      "member_name": "archive/Å😀/pathological.bin",
+      "schema": "lawvm.resource_budget.exhaustion.internal.v0"
+    },
+    "durable_op_attempt": {
+      "attempt_id": "sha256:23608880535e2f20c4f5bb089ac26a000f7d2b6d6c1c1d43aa5dc9476bfde14f",
+      "attempt_ordinal": 3,
+      "authorizes_mutation": false,
+      "operation_root": "sha256:053074264d02133a309174d597cb6b2993181c3345ba808ec771b370cbcfa0bb",
+      "policy_root": "sha256:ab2e100cfeae53f42d01879d40cb829a3746b8fa1af08d68d16112ce6a0917e9",
+      "replay_authorized": false,
+      "schema": "lawvm.durable_op_failure.attempt.internal.v0",
+      "subject_root": "sha256:db4a3601eba3a288c96a96ebbba068f7730988a50ee141db4179699dcf2f825c",
+      "waist_id": "lawvm.stage_durable_write.waist.v1"
+    },
+    "durable_op_failure_account": {
+      "account_root": "sha256:8b3aa2b8c3e3772b40bb7cc096fe44fbc5cf639ee2d330f48aa3bc0ba9bbb8a8",
+      "attempt": {
+        "attempt_id": "sha256:23608880535e2f20c4f5bb089ac26a000f7d2b6d6c1c1d43aa5dc9476bfde14f",
+        "attempt_ordinal": 3,
+        "authorizes_mutation": false,
+        "operation_root": "sha256:053074264d02133a309174d597cb6b2993181c3345ba808ec771b370cbcfa0bb",
+        "policy_root": "sha256:ab2e100cfeae53f42d01879d40cb829a3746b8fa1af08d68d16112ce6a0917e9",
+        "replay_authorized": false,
+        "schema": "lawvm.durable_op_failure.attempt.internal.v0",
+        "subject_root": "sha256:db4a3601eba3a288c96a96ebbba068f7730988a50ee141db4179699dcf2f825c",
+        "waist_id": "lawvm.stage_durable_write.waist.v1"
+      },
+      "authorizes_mutation": false,
+      "disposition": "blocked",
+      "idempotency": {
+        "binding_id": "sha256:6f35a75b166443e8715053a86930297e91df5d4e1d5eab27a1bbf391a13dee38",
+        "key": "retry-key-Ω😀",
+        "operation_root": "sha256:053074264d02133a309174d597cb6b2993181c3345ba808ec771b370cbcfa0bb",
+        "schema": "lawvm.durable_op_failure.idempotency.internal.v0",
+        "subject_root": "sha256:db4a3601eba3a288c96a96ebbba068f7730988a50ee141db4179699dcf2f825c"
+      },
+      "prior_attempt_id": "sha256:4561867599f7af7f892bb84748a28fc1b2b10b7165223b7945462cab95f05ede",
+      "protocol_id": "lawvm.durable_op_failure.protocol.v1",
+      "recovery": {
+        "authorizes_mutation": false,
+        "detail": "re-read durable commit record before claiming applied side effects",
+        "procedure_id": "stage_durable_write.reconcile_observed_bytes",
+        "recovery_root": "sha256:4d9a641707a7076abf42d8d6f44ae266bc4543601735a6abd655548b84656fe9",
+        "replay_authorized": false,
+        "schema": "lawvm.durable_op_failure.recovery.internal.v0"
+      },
+      "replay_authorized": false,
+      "residuals": [
+        {
+          "blocking": true,
+          "code": "retry_changes_proposition",
+          "detail": "retry attempt changed waist/subject/operation roots",
+          "references": [
+            "prior-a",
+            "prior-z"
+          ],
+          "residual_id": "sha256:0eda0bd60725d4279edbbbc99e4fd919ddbf68c597591a6ddaa4b55e069ecf39",
+          "schema": "lawvm.durable_op_failure.residual.internal.v0",
+          "subject": "sha256:23608880535e2f20c4f5bb089ac26a000f7d2b6d6c1c1d43aa5dc9476bfde14f"
+        },
+        {
+          "blocking": true,
+          "code": "retry_without_recovery_on_unknown",
+          "detail": "retry after UNKNOWN side effects requires a named recovery procedure",
+          "references": [
+            "sha256:4561867599f7af7f892bb84748a28fc1b2b10b7165223b7945462cab95f05ede"
+          ],
+          "residual_id": "sha256:c516fb265e911250b9d0ace9286b83677362e5e01008a1a0b20c35ce9dee1a9f",
+          "schema": "lawvm.durable_op_failure.residual.internal.v0",
+          "subject": "sha256:23608880535e2f20c4f5bb089ac26a000f7d2b6d6c1c1d43aa5dc9476bfde14f"
+        }
+      ],
+      "retry_class": "unknown_until_recovery",
+      "schema": "lawvm.durable_op_failure.account.internal.v0",
+      "side_effect_status": "unknown"
+    },
+    "durable_op_failure_residual": {
+      "blocking": true,
+      "code": "retry_changes_proposition",
+      "detail": "retry attempt changed waist/subject/operation roots",
+      "references": [
+        "prior-a",
+        "prior-z"
+      ],
+      "residual_id": "sha256:0eda0bd60725d4279edbbbc99e4fd919ddbf68c597591a6ddaa4b55e069ecf39",
+      "schema": "lawvm.durable_op_failure.residual.internal.v0",
+      "subject": "sha256:23608880535e2f20c4f5bb089ac26a000f7d2b6d6c1c1d43aa5dc9476bfde14f"
+    },
+    "durable_op_idempotency": {
+      "binding_id": "sha256:6f35a75b166443e8715053a86930297e91df5d4e1d5eab27a1bbf391a13dee38",
+      "key": "retry-key-Ω😀",
+      "operation_root": "sha256:053074264d02133a309174d597cb6b2993181c3345ba808ec771b370cbcfa0bb",
+      "schema": "lawvm.durable_op_failure.idempotency.internal.v0",
+      "subject_root": "sha256:db4a3601eba3a288c96a96ebbba068f7730988a50ee141db4179699dcf2f825c"
+    },
+    "durable_op_recovery": {
+      "authorizes_mutation": false,
+      "detail": "re-read durable commit record before claiming applied side effects",
+      "procedure_id": "stage_durable_write.reconcile_observed_bytes",
+      "recovery_root": "sha256:4d9a641707a7076abf42d8d6f44ae266bc4543601735a6abd655548b84656fe9",
+      "replay_authorized": false,
+      "schema": "lawvm.durable_op_failure.recovery.internal.v0"
+    },
+    "ingress_account": {
+      "account_root": "sha256:374f9b34bf1977252233722b377b05210b6b83ddb4f78e052ebbb3d6360eb95e",
+      "authorizes_mutation": false,
+      "budget": {
+        "authorizes_mutation": false,
+        "budget_id": "sha256:6c111f11fb114789560ad775459ba4296b4e9bcbd633f7e361adb26df4959595",
+        "max_compression_ratio": 8,
+        "max_duplicate_name_count": 3,
+        "max_expanded_bytes": 64,
+        "max_member_count": 9,
+        "max_memory_bytes": 40,
+        "max_nesting_depth": 4,
+        "max_pathological_name_count": 2,
+        "max_streamed_bytes": 128,
+        "max_wall_time_ms": 60,
+        "protocol_id": "lawvm.resource_budget.protocol.v1",
+        "replay_authorized": false,
+        "schema": "lawvm.resource_budget.budget.internal.v0"
+      },
+      "duplicate_name_count": 0,
+      "exhaustions": [
+        {
+          "attempted": 68,
+          "blocking": true,
+          "detail": "cumulative expanded bytes would exceed the ingress budget",
+          "dimension": "expanded_bytes",
+          "exhaustion_id": "sha256:a004017216e01fdfe2ea8777d09f8ae1262aa1a0f3830dd39ca990e693277d0a",
+          "limit": 64,
+          "member_name": "archive/Å😀/second.bin",
+          "schema": "lawvm.resource_budget.exhaustion.internal.v0"
+        }
+      ],
+      "expanded_bytes_used": 4,
+      "ingress_id": "ingress.golden",
+      "ingress_status": "partial_blocked",
+      "members": [
+        {
+          "compressed_bytes": 0,
+          "declared_expanded_bytes": 4,
+          "disposition": "accepted",
+          "exhaustion": null,
+          "is_duplicate_name": false,
+          "is_pathological_name": false,
+          "member_id": "sha256:cfa9dd0bfa2e4e3068879f1865cad6c6ca42d6acad1261fcdee2b1be3e98a4e5",
+          "member_name": "archive/Å😀/first.bin",
+          "memory_bytes": 3,
+          "nesting_depth": 1,
+          "schema": "lawvm.resource_budget.member.internal.v0",
+          "streamed_bytes": 4,
+          "wall_time_ms": 2
+        },
+        {
+          "compressed_bytes": 0,
+          "declared_expanded_bytes": 64,
+          "disposition": "rejected_budget",
+          "exhaustion": {
+            "attempted": 68,
+            "blocking": true,
+            "detail": "cumulative expanded bytes would exceed the ingress budget",
+            "dimension": "expanded_bytes",
+            "exhaustion_id": "sha256:a004017216e01fdfe2ea8777d09f8ae1262aa1a0f3830dd39ca990e693277d0a",
+            "limit": 64,
+            "member_name": "archive/Å😀/second.bin",
+            "schema": "lawvm.resource_budget.exhaustion.internal.v0"
+          },
+          "is_duplicate_name": false,
+          "is_pathological_name": false,
+          "member_id": "sha256:4f3e37296ba290a75263b1b5be59c884221fc1e521d2c60c6590e10041b46e87",
+          "member_name": "archive/Å😀/second.bin",
+          "memory_bytes": 7,
+          "nesting_depth": 1,
+          "schema": "lawvm.resource_budget.member.internal.v0",
+          "streamed_bytes": 64,
+          "wall_time_ms": 3
+        }
+      ],
+      "memory_bytes_high_water": 3,
+      "pathological_name_count": 0,
+      "protocol_id": "lawvm.resource_budget.protocol.v1",
+      "replay_authorized": false,
+      "schema": "lawvm.resource_budget.ingress_account.internal.v0",
+      "seen_names": [
+        "archive/Å😀/first.bin",
+        "archive/Å😀/second.bin"
+      ],
+      "streamed_bytes_used": 4,
+      "wall_time_ms_used": 2
+    },
+    "ingress_member": {
+      "compressed_bytes": 0,
+      "declared_expanded_bytes": 8,
+      "disposition": "accepted",
+      "exhaustion": null,
+      "is_duplicate_name": false,
+      "is_pathological_name": false,
+      "member_id": "sha256:7b0711f6300e4d1623c5c6cce9734bfdee4edc26e5ed3f1c46275d680709abb4",
+      "member_name": "archive/Å😀/member.bin",
+      "memory_bytes": 0,
+      "nesting_depth": 0,
+      "schema": "lawvm.resource_budget.member.internal.v0",
+      "streamed_bytes": 8,
+      "wall_time_ms": 0
+    },
+    "resource_budget": {
+      "authorizes_mutation": false,
+      "budget_id": "sha256:6c111f11fb114789560ad775459ba4296b4e9bcbd633f7e361adb26df4959595",
+      "max_compression_ratio": 8,
+      "max_duplicate_name_count": 3,
+      "max_expanded_bytes": 64,
+      "max_member_count": 9,
+      "max_memory_bytes": 40,
+      "max_nesting_depth": 4,
+      "max_pathological_name_count": 2,
+      "max_streamed_bytes": 128,
+      "max_wall_time_ms": 60,
+      "protocol_id": "lawvm.resource_budget.protocol.v1",
+      "replay_authorized": false,
+      "schema": "lawvm.resource_budget.budget.internal.v0"
+    },
+    "stage_durable_write_operation": {
+      "operation_root": "sha256:716f39ded685d96a7ab2907869b8d832b277ea1c967372f8f5524b294e3ce62b"
+    },
+    "stage_durable_write_subject": {
+      "subject_root": "sha256:86cf563e5db2f249e14b89aceb6d6419c1cd94e45586fa8759416de35a08b18e"
+    }
+  },
+  "inputs": {
+    "budget_exhaustion": {
+      "attempted": 2,
+      "blocking": true,
+      "detail": "pathological-name count would exceed the ingress budget",
+      "dimension": "pathological_name_count",
+      "limit": 1,
+      "member_name": "archive/Å😀/pathological.bin"
+    },
+    "durable_op_account": {
+      "disposition": "blocked",
+      "prior_attempt_ordinal": 2,
+      "prior_attempt_id": "sha256:4561867599f7af7f892bb84748a28fc1b2b10b7165223b7945462cab95f05ede",
+      "residuals": [
+        {
+          "blocking": true,
+          "code": "retry_changes_proposition",
+          "detail": "retry attempt changed waist/subject/operation roots",
+          "references": [
+            "prior-z",
+            "prior-a",
+            "prior-z"
+          ],
+          "subject": "sha256:23608880535e2f20c4f5bb089ac26a000f7d2b6d6c1c1d43aa5dc9476bfde14f"
+        },
+        {
+          "blocking": true,
+          "code": "retry_without_recovery_on_unknown",
+          "detail": "retry after UNKNOWN side effects requires a named recovery procedure",
+          "references": [
+            "sha256:4561867599f7af7f892bb84748a28fc1b2b10b7165223b7945462cab95f05ede"
+          ],
+          "subject": "sha256:23608880535e2f20c4f5bb089ac26a000f7d2b6d6c1c1d43aa5dc9476bfde14f"
+        }
+      ],
+      "retry_class": "unknown_until_recovery",
+      "side_effect_status": "unknown"
+    },
+    "durable_op_attempt": {
+      "attempt_ordinal": 3,
+      "operation_root": "sha256:053074264d02133a309174d597cb6b2993181c3345ba808ec771b370cbcfa0bb",
+      "policy_root": "sha256:ab2e100cfeae53f42d01879d40cb829a3746b8fa1af08d68d16112ce6a0917e9",
+      "subject_root": "sha256:db4a3601eba3a288c96a96ebbba068f7730988a50ee141db4179699dcf2f825c",
+      "waist_id": "lawvm.stage_durable_write.waist.v1"
+    },
+    "durable_op_idempotency": {
+      "key": "retry-key-Ω😀",
+      "operation_root": "sha256:053074264d02133a309174d597cb6b2993181c3345ba808ec771b370cbcfa0bb",
+      "subject_root": "sha256:db4a3601eba3a288c96a96ebbba068f7730988a50ee141db4179699dcf2f825c"
+    },
+    "durable_op_recovery": {
+      "detail": "re-read durable commit record before claiming applied side effects",
+      "procedure_id": "stage_durable_write.reconcile_observed_bytes"
+    },
+    "durable_op_residual": {
+      "blocking": true,
+      "code": "retry_changes_proposition",
+      "detail": "retry attempt changed waist/subject/operation roots",
+      "references": [
+        "prior-z",
+        "prior-a",
+        "prior-z"
+      ],
+      "subject": "sha256:23608880535e2f20c4f5bb089ac26a000f7d2b6d6c1c1d43aa5dc9476bfde14f"
+    },
+    "ingress_account": {
+      "ingress_id": "ingress.golden",
+      "member_calls": [
+        {
+          "compressed_bytes": 0,
+          "declared_expanded_bytes": 4,
+          "member_name": "archive/Å😀/first.bin",
+          "memory_bytes": 3,
+          "nesting_depth": 1,
+          "pathological_name": false,
+          "streamed_bytes": null,
+          "wall_time_ms": 2
+        },
+        {
+          "compressed_bytes": 0,
+          "declared_expanded_bytes": 64,
+          "member_name": "archive/Å😀/second.bin",
+          "memory_bytes": 7,
+          "nesting_depth": 1,
+          "pathological_name": false,
+          "streamed_bytes": null,
+          "wall_time_ms": 3
+        }
+      ]
+    },
+    "ingress_member": {
+      "compressed_bytes": 0,
+      "declared_expanded_bytes": 8,
+      "disposition": "accepted",
+      "exhaustion": null,
+      "is_duplicate_name": false,
+      "is_pathological_name": false,
+      "member_name": "archive/Å😀/member.bin",
+      "memory_bytes": 0,
+      "nesting_depth": 0,
+      "streamed_bytes": 8,
+      "wall_time_ms": 0
+    },
+    "resource_budget": {
+      "max_compression_ratio": 8,
+      "max_duplicate_name_count": 3,
+      "max_expanded_bytes": 64,
+      "max_member_count": 9,
+      "max_memory_bytes": 40,
+      "max_nesting_depth": 4,
+      "max_pathological_name_count": 2,
+      "max_streamed_bytes": 128,
+      "max_wall_time_ms": 60
+    },
+    "stage_durable_write": {
+      "artifact_root": "sha256:0a108b7ce5aee40d7df3095035389e66bdce80502e88b497daa7d601c21e4acc",
+      "operation_kind": "publish",
+      "stage_id": "stage.golden"
+    }
+  },
+  "properties": {
+    "durable_op_failure_account.claims_success": false
+  },
+  "witness_roots": {
+    "artifact": {
+      "domain": "golden_artifact_witness",
+      "preimage": {
+        "artifact": "artifact-Å😀"
+      },
+      "root": "sha256:0a108b7ce5aee40d7df3095035389e66bdce80502e88b497daa7d601c21e4acc"
+    },
+    "operation": {
+      "domain": "golden_operation_witness",
+      "preimage": {
+        "action": "publish",
+        "ordinal": 1
+      },
+      "root": "sha256:053074264d02133a309174d597cb6b2993181c3345ba808ec771b370cbcfa0bb"
+    },
+    "policy": {
+      "domain": "golden_policy_witness",
+      "preimage": {
+        "policy": "fixture"
+      },
+      "root": "sha256:ab2e100cfeae53f42d01879d40cb829a3746b8fa1af08d68d16112ce6a0917e9"
+    },
+    "subject": {
+      "domain": "golden_subject_witness",
+      "preimage": {
+        "subject": "subject-Å😀"
+      },
+      "root": "sha256:db4a3601eba3a288c96a96ebbba068f7730988a50ee141db4179699dcf2f825c"
+    }
+  }
+}

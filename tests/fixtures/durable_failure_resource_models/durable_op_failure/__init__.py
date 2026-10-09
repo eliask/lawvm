@@ -1,13 +1,13 @@
-"""Shared durable-op failure / retry / idempotence account interface.
+"""Test-only model for durable-operation failure and retry accounts.
 
-Side-effecting waists implement this shared *account* shape; they do not
-share one universal operation-status enum.  Each owner binds its own
-subject vocabulary and recovery procedure id.
+The fixture evaluates attempts and recovery labels supplied by its callers.
+It records model outcomes; it performs no side effects or recovery I/O and
+does not implement a shared production waist.
 
 Nonclaims: accounts never authorize replay or legal-state mutation.
 """
 
-from lawvm.core.durable_op_failure.protocol import (
+from tests.fixtures.durable_failure_resource_models.durable_op_failure.protocol import (
     DURABLE_OP_FAILURE_PROTOCOL_ID,
     AttemptIdentity,
     DurableDisposition,
@@ -23,7 +23,7 @@ from lawvm.core.durable_op_failure.protocol import (
     record_durable_op_attempt,
     resolve_idempotent_retry,
 )
-from lawvm.core.durable_op_failure.stage_durable_write import (
+from tests.fixtures.durable_failure_resource_models.durable_op_failure.stage_durable_write import (
     STAGE_DURABLE_WRITE_OWNER_ID,
     STAGE_DURABLE_WRITE_WAIST,
     StageDurableWriteOwner,

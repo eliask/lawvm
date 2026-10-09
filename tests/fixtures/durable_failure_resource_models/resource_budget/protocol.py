@@ -14,7 +14,7 @@ _MEMBER_DOMAIN: Final[str] = "ingress_member"
 _EXHAUSTION_DOMAIN: Final[str] = "budget_exhaustion"
 
 # Secure defaults mirror archive_safety's 1 GiB per-member spirit while
-# adding cumulative dimensions Pro §17 requires.  Callers pass explicit
+# adding cumulative dimensions represented by this evidence model.  Callers pass explicit
 # budgets at ingress boundaries; ambient process env is never consulted.
 _DEFAULT_EXPANDED_BYTES: Final[int] = 1024 * 1024 * 1024
 _DEFAULT_MEMBER_COUNT: Final[int] = 100_000

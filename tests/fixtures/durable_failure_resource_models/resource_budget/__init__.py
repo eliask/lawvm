@@ -1,16 +1,11 @@
-"""Cumulative ingress resource budgets with fail-loud exhaustion.
+"""Cumulative resource-budget evidence model for ingress accounting.
 
-Pro 21e §17 intervention: archive safety's per-member cap is one resource
-dimension.  This package owns the cumulative ``ResourceBudget`` +
-``IngressAccount`` contract — every accepted and rejected member is
-retained, and a limit terminates through a typed partial/blocked result
-rather than a silent stderr skip or bare exception alone.
-
-Nonclaims: budgets never authorize replay; exhaustion is evidence of a
-blocked ingress, not success or absence.
+The test-only carriers retain accepted and rejected members, supplied counters,
+and typed exhaustion. They do not establish measured acquisition or authorize
+replay.
 """
 
-from lawvm.core.resource_budget.protocol import (
+from tests.fixtures.durable_failure_resource_models.resource_budget.protocol import (
     RESOURCE_BUDGET_PROTOCOL_ID,
     BudgetDimension,
     BudgetExhaustion,

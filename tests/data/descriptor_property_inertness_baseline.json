@@ -1,6 +1,6 @@
 {
   "_doc": "Shrink-only banked @property sites on frozen @dataclass carriers in semantic-profile core+substrate (Packet1 #2 DETECTOR_REFINED). Protocol @property stubs are excluded. Hard-zero: cached_property, custom __get__/__set__/__delete__, parse_failure. New unbanked frozen-carrier properties fail. Regenerate with `uv run python scripts/inventory_descriptor_property_inertness.py --update-baseline` after paying down sites. Does not authorize replay or claim all banked properties were line-reviewed.",
-  "banked_count": 644,
+  "banked_count": 640,
   "banked_sites": [
     "src/lawvm/core/akn_projection.py:AknProjectionDiagnostic.severity",
     "src/lawvm/core/akn_projection.py:AknProjectionResult.blocking_diagnostic_count",
@@ -101,7 +101,6 @@
     "src/lawvm/core/downgrade_witness.py:DowngradeRecord.is_witnessed",
     "src/lawvm/core/downgrade_witness.py:DowngradeRecord.requires_witness",
     "src/lawvm/core/duplicate_child_classification.py:DuplicateChildFinding.child_address",
-    "src/lawvm/core/durable_op_failure/protocol.py:DurableOpFailureAccount.claims_success",
     "src/lawvm/core/effect_lifecycle.py:SourceProvisionRef.witness_id",
     "src/lawvm/core/elaboration_context.py:TargetContext.target_exists",
     "src/lawvm/core/execution_authorization.py:ExecutionAuthorization.assessment_satisfied",
@@ -258,9 +257,6 @@
     "src/lawvm/core/replay_contracts.py:ReplaySignalRange.length",
     "src/lawvm/core/replay_determinism_audit.py:LeakageCandidate.location",
     "src/lawvm/core/resolver_binding.py:ResolverCandidateSet.candidate_count",
-    "src/lawvm/core/resource_budget/protocol.py:IngressAccount.accepted_members",
-    "src/lawvm/core/resource_budget/protocol.py:IngressAccount.claims_complete_success",
-    "src/lawvm/core/resource_budget/protocol.py:IngressAccount.rejected_members",
     "src/lawvm/core/selector.py:ParsedSelector.is_section_scope",
     "src/lawvm/core/semantic_types.py:SourceNormalizationFact.basis_value",
     "src/lawvm/core/semantic_types.py:SourceNormalizationFact.kind_value",
@@ -644,9 +640,9 @@
   ],
   "disposition_counts": {
     "AUTHORITY_ADJACENT": 42,
-    "CONSTANT_SENTINEL": 40,
+    "CONSTANT_SENTINEL": 39,
     "FIELD_ALIAS": 44,
-    "PURE_DERIVED_PROJECTION": 322,
+    "PURE_DERIVED_PROJECTION": 319,
     "PURE_IDENTITY_ROOT": 198
   },
   "schema_id": "lawvm.descriptor_property_inertness_baseline",

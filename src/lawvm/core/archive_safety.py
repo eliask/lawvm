@@ -12,11 +12,10 @@ The cap defaults to 1 GB. Operators may raise it by passing
 ``env=os.environ`` (or an explicit ``cap_bytes=``) at acquisition call sites;
 semantic helpers do not read process environment directly.
 
-This module owns the *per-member declared-size* dimension only. Cumulative
-expanded-bytes / member-count / nesting / ratio / time / memory / duplicate-
-name budgets live in ``lawvm.core.resource_budget`` (``ResourceBudget`` +
-``IngressAccount``) so exhaustion is a typed blocked ingress account rather
-than a local exception or stderr line alone.
+This module owns the *per-member declared-size* dimension only. It does not
+provide or connect cumulative accounting. Acquisition owners must keep any
+whole-ingress budget and accepted/rejected member accounting at their own
+boundary.
 
 This module is intentionally small and dependency-free: it lives below the
 frontend/core boundary so every acquisition lane (FI HE ZIP ingest, EU
