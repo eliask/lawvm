@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalAddress
+    from lawvm.core.timeline_results import TimelineRequiredEffectInfluenceAccount
 
 def main(args) -> None:
     asyncio.run(_main(args))
@@ -61,6 +62,9 @@ async def _main(args) -> None:
             materialize_pit_ex,
             query_type,
             admission_context=master.products.absence_admission_context,
+            required_effect_influence_account=(
+                master.products.required_effect_influence_account
+            ),
         )
     elif args.export:
         _cmd_export(timelines, args.export)
@@ -163,6 +167,7 @@ def _cmd_as_of(
     query_type: str = "governing",
     *,
     admission_context=None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None,
 ) -> None:
     result = materialize_pit_ex(
         timelines,
@@ -170,6 +175,7 @@ def _cmd_as_of(
         base=base_ir,
         query_type=query_type,
         admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
     )
     if result.materialization_status != "materialized":
         print(

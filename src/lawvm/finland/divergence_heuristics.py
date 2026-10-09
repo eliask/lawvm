@@ -515,7 +515,14 @@ def replay_section_matches_text_at_cutoff(
         expires_as_of=cutoff_iso,
         migration_events=migration_events,
         admission_context=replay_result.products.absence_admission_context,
+        required_effect_influence_account=(
+            replay_result.products.required_effect_influence_account
+        ),
     )
+    # Degraded / withheld rematerialization is not staleness evidence, even when
+    # the reconstructed body would still text-match the oracle surface.
+    if witness.materialization_status != "materialized":
+        return False
     witness_sections = extract_ir_sections(witness.statute.body)
     witness_node = witness_sections.get(section_key)
     if witness_node is None:

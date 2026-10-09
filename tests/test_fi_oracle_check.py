@@ -9,11 +9,13 @@ from lxml import etree
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRStatute
 from lawvm.core.ir import LegalAddress
 from lawvm.core.ir import ProvisionTimeline
 from lawvm.core.ir import ProvisionVersion
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline import compile_timelines_ex
 from lawvm.core.timeline_results import Timelines
 from lawvm.tools.divergence_heuristics import (
     blame_source_postdates_oracle_version,
@@ -24,6 +26,12 @@ from lawvm.tools.divergence_heuristics import (
     oracle_text_has_removable_duplicate_sentence,
     oracle_text_reduces_to_replay_by_dropping_sentences,
     replay_section_matches_text_at_cutoff,
+)
+from tests.test_timeline_history_input_account import (
+    _AFFECTED,
+    _INSTANT,
+    _account,
+    _unresolved,
 )
 from lawvm.tools.editorial_hygiene import (
     is_presentation_structural_diff,
@@ -1579,6 +1587,300 @@ def test_cutoff_witness_matches_mixed_oracle_section_for_2016_258() -> None:
         title=replay.title,
         label_norm=fi_label_norm,
     ) is True
+
+
+def test_cutoff_helper_refuses_degraded_influence_despite_matching_body(
+    monkeypatch,
+) -> None:
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.timeline import materialize_pit_ex as real_materialize_pit_ex
+    from lawvm.core.timeline_results import MaterializationResult
+    from lawvm.finland.section_keys import extract_ir_sections
+
+    oracle_text = "3 §Oracle and cutoff wording."
+    body_base = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text=oracle_text),),
+            ),
+        ),
+    )
+    base = IRStatute(statute_id=_AFFECTED, title="Cutoff influence", body=body_base)
+    history = _account((_unresolved(),), ())
+    compiled = compile_timelines_ex(
+        base,
+        [],
+        checked_transition_history_input=history,
+    )
+    influence = compiled.required_effect_influence_account
+    assert influence is history.influence_account
+    assert influence is not None
+    assert influence.influence_count > 0
+
+    replay_result = SimpleNamespace(
+        timelines=compiled.timelines,
+        replay_fold_state=SimpleNamespace(ir=body_base),
+        products=SimpleNamespace(
+            migration_events=(),
+            absence_admission_context=compiled.absence_admission_context,
+            required_effect_influence_account=influence,
+        ),
+    )
+    forwarded: dict[str, object] = {}
+    witnesses: list[MaterializationResult] = []
+
+    def _spy_materialize(*args, **kwargs):
+        forwarded["required_effect_influence_account"] = kwargs.get(
+            "required_effect_influence_account"
+        )
+        result = real_materialize_pit_ex(*args, **kwargs)
+        witnesses.append(result)
+        return result
+
+    monkeypatch.setattr("lawvm.core.timeline.materialize_pit_ex", _spy_materialize)
+
+    assert (
+        replay_section_matches_text_at_cutoff(
+            replay_result,
+            "section:3",
+            oracle_text,
+            _INSTANT,
+            statute_id=_AFFECTED,
+            title=base.title,
+        )
+        is False
+    )
+
+    assert forwarded["required_effect_influence_account"] is influence
+    (witness,) = witnesses
+    assert witness.materialization_status == "degraded_timeline_issues"
+    assert any(
+        issue.kind == "required_effect_influence_active" for issue in witness.issues
+    )
+    retained = extract_ir_sections(witness.statute.body)["section:3"]
+    assert oracle_text == irnode_to_text(retained)
+
+
+def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
+    monkeypatch,
+) -> None:
+    oracle_root = etree.fromstring(
+        """
+        <act>
+          <body>
+            <section eId="sec_3">
+              <num>3 §</num>
+              <content><p>Oracle and cutoff wording.</p></content>
+            </section>
+          </body>
+        </act>
+        """
+    )
+    oracle_text = _el_text(
+        extract_oracle_sections(oracle_root, exclude_kumottu_stubs=False)["section:3"]
+    )
+    current = "Different current wording."
+    body_base = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text=oracle_text),),
+            ),
+        ),
+    )
+    body_current = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text=current),),
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id=_AFFECTED,
+        title="Checked cutoff influence",
+        body=body_base,
+    )
+    history = _account((_unresolved(),), ())
+    compiled = compile_timelines_ex(
+        base,
+        [],
+        checked_transition_history_input=history,
+    )
+    influence = compiled.required_effect_influence_account
+    assert influence is not None and influence.influence_count > 0
+
+    def _master(*, account):
+        return SimpleNamespace(
+            title=base.title,
+            timelines=compiled.timelines,
+            replay_fold_state=SimpleNamespace(ir=body_base),
+            products=SimpleNamespace(
+                migration_events=(),
+                absence_admission_context=compiled.absence_admission_context,
+                required_effect_influence_account=account,
+            ),
+            materialized_state=SimpleNamespace(ir=body_current),
+            source_adjudication=SimpleNamespace(
+                source_pathologies=[],
+                oracle_suspect="",
+            ),
+            findings=(),
+            serialize_text=lambda: current,
+            source_pathology_rows=lambda: (),
+        )
+
+    monkeypatch.setattr(
+        "lawvm.finland.oracle_classify_impl.get_consolidated_meta",
+        lambda _sid: (date(2026, 1, 26), None),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.oracle_classify_impl.get_consolidated_oracle_context",
+        lambda _sid, selector=None: SimpleNamespace(
+            locator=None,
+            cutoff_date=date(2026, 1, 26),
+            oracle_version_amendment_id=None,
+            selector_mode="latest_cached_editorial",
+        ),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.oracle_classify_impl._batch_pre_blame_sections",
+        lambda _sid, _sources, _mode: {},
+    )
+    html_audit = SimpleNamespace(
+        missing_from_xml=[],
+        extra_in_xml=[],
+        html_error="",
+        noncommensurable_reason="",
+    )
+
+    refused = _classify_statute(
+        _AFFECTED,
+        "official_consolidation",
+        replay_result=_master(account=influence),
+        oracle_root=oracle_root,
+        html_audit_result=html_audit,
+    )
+    assert refused is not None
+    assert refused.section_results[0]["diagnosis"] != "ORACLE_STALE"
+    assert refused.section_results[0]["diagnosis"] == "UNKNOWN"
+
+    control = _classify_statute(
+        _AFFECTED,
+        "official_consolidation",
+        replay_result=_master(account=None),
+        oracle_root=oracle_root,
+        html_audit_result=html_audit,
+    )
+    assert control is not None
+    assert control.section_results[0]["diagnosis"] == "ORACLE_STALE"
+
+
+def test_cutoff_helper_delegates_inactive_malformed_and_foreign_influence_to_core() -> None:
+    oracle_text = "3 §Oracle and cutoff wording."
+    body_base = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text=oracle_text),),
+            ),
+        ),
+    )
+    base = IRStatute(statute_id=_AFFECTED, title="Cutoff influence", body=body_base)
+
+    # Nonempty compile-owned account with known instant: inactive before the
+    # instant (clean matching), active at the instant (refusal). Same account.
+    history = _account((_unresolved(),), ())
+    compiled = compile_timelines_ex(
+        base,
+        [],
+        checked_transition_history_input=history,
+    )
+    influence = compiled.required_effect_influence_account
+    assert influence is history.influence_account
+    assert influence is not None
+    assert influence.influence_count > 0
+    replay_result = SimpleNamespace(
+        timelines=compiled.timelines,
+        replay_fold_state=SimpleNamespace(ir=body_base),
+        products=SimpleNamespace(
+            migration_events=(),
+            absence_admission_context=compiled.absence_admission_context,
+            required_effect_influence_account=influence,
+        ),
+    )
+    pre_instant = "2026-01-25"
+    assert pre_instant < _INSTANT
+    assert (
+        replay_section_matches_text_at_cutoff(
+            replay_result,
+            "section:3",
+            oracle_text,
+            pre_instant,
+            statute_id=_AFFECTED,
+            title=base.title,
+        )
+        is True
+    )
+    assert (
+        replay_section_matches_text_at_cutoff(
+            replay_result,
+            "section:3",
+            oracle_text,
+            _INSTANT,
+            statute_id=_AFFECTED,
+            title=base.title,
+        )
+        is False
+    )
+    assert replay_result.products.required_effect_influence_account is influence
+
+    malformed = SimpleNamespace(
+        timelines=compiled.timelines,
+        replay_fold_state=SimpleNamespace(ir=body_base),
+        products=SimpleNamespace(
+            migration_events=(),
+            absence_admission_context=compiled.absence_admission_context,
+            required_effect_influence_account=object(),
+        ),
+    )
+    with pytest.raises(TypeError, match="TimelineRequiredEffectInfluenceAccount"):
+        replay_section_matches_text_at_cutoff(
+            malformed,
+            "section:3",
+            oracle_text,
+            _INSTANT,
+            statute_id=_AFFECTED,
+            title=base.title,
+        )
+
+    foreign = SimpleNamespace(
+        timelines=compiled.timelines,
+        replay_fold_state=SimpleNamespace(ir=body_base),
+        products=SimpleNamespace(
+            migration_events=(),
+            absence_admission_context=compiled.absence_admission_context,
+            required_effect_influence_account=influence,
+        ),
+    )
+    with pytest.raises(ValueError, match="different affected works"):
+        replay_section_matches_text_at_cutoff(
+            foreign,
+            "section:3",
+            oracle_text,
+            _INSTANT,
+            statute_id="2000/1",
+            title=base.title,
+        )
 
 
 def test_classify_statute_treats_future_dated_replay_version_as_oracle_stale(

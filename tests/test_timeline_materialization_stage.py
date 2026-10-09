@@ -86,7 +86,8 @@ from lawvm.tools.certificate_bundle import (
     canonical_json_bytes,
     verify_bundle,
 )
-from lawvm.tools.timeline import _cmd_as_of, _cmd_provision
+from lawvm.tools.timeline import _cmd_as_of, _cmd_provision, _main as timeline_main
+from tests.test_timeline_history_input_account import _AFFECTED, _account, _unresolved
 
 _CORPUS = Path("data/finlex.farchive")
 _corpus_skip = pytest.mark.skipif(
@@ -903,6 +904,7 @@ def test_timeline_cli_as_of_requires_checked_repeal_context(capsys: pytest.Captu
         lambda node: node.text,
         materialize_pit_ex,
         admission_context=context,
+        required_effect_influence_account=None,
     )
     assert "Ensimmainen" not in capsys.readouterr().out
 
@@ -913,8 +915,108 @@ def test_timeline_cli_as_of_requires_checked_repeal_context(capsys: pytest.Captu
             base,
             lambda node: node.text,
             materialize_pit_ex,
+            required_effect_influence_account=None,
         )
     assert "selected_absence_operation_context_missing" in capsys.readouterr().err
+
+
+def test_timeline_cli_as_of_ordinary_none_influence_stays_materialized(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base = _small_statute()
+    compiled = compile_timelines_ex(base, [])
+    assert compiled.required_effect_influence_account is None
+
+    _cmd_as_of(
+        compiled.timelines,
+        "2010-01-01",
+        base,
+        irnode_to_text,
+        materialize_pit_ex,
+        admission_context=compiled.absence_admission_context,
+        required_effect_influence_account=compiled.required_effect_influence_account,
+    )
+    captured = capsys.readouterr()
+    assert "Ensimmainen pykala." in captured.out
+    assert "timeline materialization withheld" not in captured.err
+
+
+def test_timeline_cli_main_forwards_active_influence_and_withholds_text(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Production ``_main`` must forward the exact Core-produced account."""
+
+    import asyncio
+    from types import SimpleNamespace
+
+    base = IRStatute(
+        statute_id=_AFFECTED,
+        title="Checked influence CLI",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="3",
+                    children=(
+                        IRNode(kind=IRNodeKind.CONTENT, text="3 § Live wording."),
+                    ),
+                ),
+            ),
+        ),
+    )
+    history = _account((_unresolved(),), ())
+    compiled = compile_timelines_ex(
+        base,
+        [],
+        checked_transition_history_input=history,
+    )
+    influence = compiled.required_effect_influence_account
+    assert influence is history.influence_account
+    assert influence is not None
+    assert influence.influence_count > 0
+
+    master = SimpleNamespace(
+        timelines=compiled.timelines,
+        title=base.title,
+        ctx=SimpleNamespace(base_ir=base.body),
+        products=SimpleNamespace(
+            absence_admission_context=compiled.absence_admission_context,
+            required_effect_influence_account=influence,
+        ),
+    )
+    forwarded: dict[str, object] = {}
+    real_materialize = materialize_pit_ex
+
+    def _spy_materialize(*args: Any, **kwargs: Any) -> Any:
+        forwarded["required_effect_influence_account"] = kwargs.get(
+            "required_effect_influence_account"
+        )
+        return real_materialize(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "lawvm.finland.replay_request.call_replay_xml",
+        lambda *_args, **_kwargs: master,
+    )
+    monkeypatch.setattr("lawvm.core.timeline.materialize_pit_ex", _spy_materialize)
+
+    args = SimpleNamespace(
+        statute_id=_AFFECTED,
+        list=False,
+        provision=None,
+        as_of="2026-01-26",
+        export=None,
+        query_type="governing",
+    )
+    with pytest.raises(SystemExit, match="2"):
+        asyncio.run(timeline_main(args))
+    captured = capsys.readouterr()
+    assert forwarded["required_effect_influence_account"] is influence
+    assert "timeline materialization withheld: degraded_timeline_issues" in captured.err
+    assert "required_effect_influence_active" in captured.err
+    assert "3 § Live wording." not in captured.out
+    assert f"=== {_AFFECTED} at 2026-01-26" not in captured.out
 
 
 def test_materialize_pit_ex_admits_move_event_source_vacancy() -> None:
