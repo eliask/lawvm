@@ -9,18 +9,56 @@ relation, or replay authority.
 """
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal, Protocol
 from lawvm.core.provenance import SourceAnchor
-from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+from lawvm.finland.johtolause.api import (
+    ClauseParseResult,
+    ClauseParserEvidenceTape,
+)
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionDenominatorAccount,
+    SourceExpressionUnit,
+)
+from lawvm.finland.johtolause.source_expression_denominator_check import (
+    SourceExpressionDenominatorAgreement,
+    SourceExpressionDenominatorDisagreement,
+    check_source_expression_denominator,
+)
 from lawvm.finland.johtolause.source_expression_population import (
+    SourceExpressionNumber,
     SourceExpressionPopulation,
     SourceExpressionPopulationRequest,
     validate_source_expression_population,
 )
+from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.metadata import (
     FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
     FinlandOperativeClauseSelection,
+)
+from lawvm.finland.parser_denominator_eligibility import (
+    EligibleExactWholeSectionReplace,
+    FinlandExactWholeSectionReplaceEligibilityAccount,
+)
+from lawvm.finland.parser_denominator_eligibility_check import (
+    FinlandParserDenominatorEligibilityAgreement,
+    FinlandParserDenominatorEligibilityResult,
+    check_finland_parser_denominator_eligibility,
+)
+from lawvm.finland.parser_denominator_receiving import (
+    FinlandParserDenominatorReceivingRelation,
+    FinlandParserDenominatorEmittedAccountCheck,
+    FinlandParserDenominatorObservedAccountCheckReturn,
+    FinlandParserDenominatorReceived,
+    FinlandParserDenominatorSelectionFact,
+    FinlandParserDenominatorSelectionDisposition,
+    build_finland_parser_denominator_receiving_relation,
+    retain_finland_parser_denominator_emitted_account_check,
+)
+from lawvm.finland.parser_denominator_receiving_check import (
+    FinlandParserDenominatorReceivingAgreement,
+    FinlandParserDenominatorReceivingResult,
+    check_finland_parser_denominator_receiving,
 )
 from lawvm.finland.source_coordinate_provenance import (
     FinlandSourceCoordinateCoverage,
@@ -41,6 +79,9 @@ from lawvm.finland.source_revision_physical_occurrence import (
 )
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.substrate.source import LogicalKind, SourceRole
+
+if TYPE_CHECKING:
+    from lawvm.finland.process_acquisition import ProcessAcquisitionResult
 
 FINLAND_SOURCE_FORMULA_AFFECTING_WORK_ID = "2026/87"
 FINLAND_SOURCE_FORMULA_AFFECTED_WORK_ID = "2023/127"
@@ -944,6 +985,545 @@ def observe_finland_source_formula_occurrence_into_sink(
             failure=failure,
         )
         sink.replace(request, withheld.account)
+
+
+class _CheckedSubjectDenominatorChecker(Protocol):
+    def __call__(
+        self,
+        account: SourceExpressionDenominatorAccount,
+        *,
+        parser_input_text: str | None = None,
+    ) -> (
+        SourceExpressionDenominatorAgreement
+        | SourceExpressionDenominatorDisagreement
+    ): ...
+
+
+class _CheckedSubjectEmittedAccountRetain(Protocol):
+    def __call__(
+        self,
+        result: FinlandParserDenominatorObservedAccountCheckReturn,
+    ) -> FinlandParserDenominatorEmittedAccountCheck: ...
+
+
+class _CheckedSubjectReceivingRelationBuilder(Protocol):
+    def __call__(
+        self,
+        *,
+        raw_source_bytes: bytes,
+        acquired_clause_text: str,
+        acquisition_raw_clause_text: str,
+        acquisition_preamble_text: str,
+        acquisition_selected_lane: str,
+        selection: FinlandParserDenominatorSelectionFact,
+        received_denominator: FinlandParserDenominatorReceived,
+        parse_result: ClauseParseResult,
+        emitted_account_check: FinlandParserDenominatorEmittedAccountCheck,
+        affecting_work_id: str,
+        affected_work_id: str,
+    ) -> FinlandParserDenominatorReceivingRelation: ...
+
+
+class _CheckedSubjectReceivingChecker(Protocol):
+    def __call__(
+        self,
+        relation: FinlandParserDenominatorReceivingRelation,
+        *,
+        raw_source_bytes: bytes,
+        acquired_clause_text: str,
+        acquisition_raw_clause_text: str,
+        acquisition_preamble_text: str,
+        acquisition_selected_lane: str,
+        selection: FinlandParserDenominatorSelectionFact,
+        received_denominator: FinlandParserDenominatorReceived,
+        parser_input_text: str,
+        normalized_parser_text: str | None,
+        parser_tokens: list[Token] | None,
+        normalization_rule_ids: tuple[str, ...] | None,
+        emitted_account_check: FinlandParserDenominatorEmittedAccountCheck,
+        affecting_work_id: str,
+        affected_work_id: str,
+    ) -> FinlandParserDenominatorReceivingResult: ...
+
+
+class _CheckedSubjectEligibilityChecker(Protocol):
+    def __call__(
+        self,
+        account: FinlandExactWholeSectionReplaceEligibilityAccount,
+        *,
+        denominator: SourceExpressionDenominatorAccount,
+        receiving_relation_root: str,
+        selection_disposition: FinlandParserDenominatorSelectionDisposition,
+        affecting_work_id: str,
+        affected_work_id: str,
+    ) -> FinlandParserDenominatorEligibilityResult: ...
+
+
+def _checked_subject_expression_labels(
+    unit: SourceExpressionUnit,
+) -> tuple[str, ...] | None:
+    numbers = unit.draft.numbers
+    if type(numbers) is not tuple:
+        return None
+    labels: list[str] = []
+    for number in numbers:
+        if (
+            type(number) is not SourceExpressionNumber
+            or type(number.number) is not str
+            or not number.number
+            or type(number.suffix) is not str
+        ):
+            return None
+        labels.append(number.number + number.suffix)
+    return tuple(labels)
+
+
+def _require_checked_subject_work_id(value: str, field_name: str) -> str:
+    if type(value) is not str or not value or not value.strip():
+        raise FinlandSourceFormulaAccountInvalid(
+            f"FI_SOURCE_FORMULA_ACCOUNT_INVALID: {field_name} must be "
+            "non-blank text"
+        )
+    return value
+
+
+def _checked_subject_has_complete_denominator_footing(
+    denominator: SourceExpressionDenominatorAccount,
+    expression_unit: SourceExpressionUnit,
+) -> bool:
+    return (
+        denominator.action_count == 1
+        and denominator.expression_count == 1
+        and denominator.residual_count == 0
+        and denominator.unit_count == 1
+        and len(denominator.overflows) == 0
+        and denominator.actions == (SourceVerb.MUUTTAA,)
+        and len(denominator.expressions) == 1
+        and denominator.expressions[0] == expression_unit
+        and expression_unit.action is SourceVerb.MUUTTAA
+    )
+
+
+def _checked_subject_population_matches_selected_expression(
+    population: SourceExpressionPopulation,
+    expression_unit: SourceExpressionUnit,
+) -> bool:
+    if len(population.expressions) != 1:
+        return False
+    record = population.expressions[0]
+    draft = expression_unit.draft
+    return (
+        record.action is expression_unit.action
+        and record.form is draft.form
+        and record.span == draft.span
+        and record.witness_rule_id == draft.witness_rule_id
+        and record.numbers == draft.numbers
+        and record.numeric_intervals == draft.numeric_intervals
+        and record.chapter_scope == draft.chapter_scope
+        and record.part_scope == draft.part_scope
+        and record.subreferences == draft.subreferences
+        and record.renumber_targets == draft.renumber_targets
+        and record.renumber_backref_subreferences
+        == draft.renumber_backref_subreferences
+        and record.renumber_base_span_end == draft.renumber_base_span_end
+        and record.last_separator_is_conjunction
+        == draft.last_separator_is_conjunction
+    )
+
+
+def _checked_subject_nonpositive_formula_result(
+    *,
+    request: "FinlandSourceFormulaOccurrenceRequest",
+    detail: str,
+) -> "FinlandSourceFormulaOccurrenceResult":
+    return FinlandSourceFormulaOccurrenceResult(
+        request=request,
+        account=build_finland_source_formula_occurrence_terminal_account(
+            disposition=(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+            ),
+            detail=detail,
+        ),
+    )
+
+
+def _source_formula_result_from_checked_subject(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    acquisition: "ProcessAcquisitionResult",
+    parse_result: ClauseParseResult,
+    receiving_agreement: FinlandParserDenominatorReceivingAgreement,
+    eligibility_agreement: FinlandParserDenominatorEligibilityAgreement,
+    selected_terminal: EligibleExactWholeSectionReplace,
+) -> FinlandSourceFormulaOccurrenceResult:
+    """Private subject-indexed formula result from original checked products.
+
+    The call surface accepts no checker injection. Canonical checker
+    dependencies are retained at definition time inside the private
+    implementation helper.
+    """
+
+    return _source_formula_result_from_checked_subject_impl(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        acquisition=acquisition,
+        parse_result=parse_result,
+        receiving_agreement=receiving_agreement,
+        eligibility_agreement=eligibility_agreement,
+        selected_terminal=selected_terminal,
+    )
+
+
+def _source_formula_result_from_checked_subject_impl(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    acquisition: "ProcessAcquisitionResult",
+    parse_result: ClauseParseResult,
+    receiving_agreement: FinlandParserDenominatorReceivingAgreement,
+    eligibility_agreement: FinlandParserDenominatorEligibilityAgreement,
+    selected_terminal: EligibleExactWholeSectionReplace,
+    _check_denominator: _CheckedSubjectDenominatorChecker = (
+        check_source_expression_denominator
+    ),
+    _retain_emitted_account_check: _CheckedSubjectEmittedAccountRetain = (
+        retain_finland_parser_denominator_emitted_account_check
+    ),
+    _build_receiving_relation: _CheckedSubjectReceivingRelationBuilder = (
+        build_finland_parser_denominator_receiving_relation
+    ),
+    _check_receiving: _CheckedSubjectReceivingChecker = (
+        check_finland_parser_denominator_receiving
+    ),
+    _check_eligibility: _CheckedSubjectEligibilityChecker = (
+        check_finland_parser_denominator_eligibility
+    ),
+) -> FinlandSourceFormulaOccurrenceResult:
+    """Private implementation with definition-time retained checker defaults."""
+
+    from lawvm.finland.process_acquisition import ProcessAcquisitionResult
+
+    amendment_id = _require_checked_subject_work_id(
+        amendment_id, "amendment_id"
+    )
+    parent_id = _require_checked_subject_work_id(parent_id, "parent_id")
+    if amendment_id == parent_id:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: amendment and parent work ids "
+            "must remain distinct"
+        )
+    if type(acquisition) is not ProcessAcquisitionResult:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: acquisition must be exactly "
+            "ProcessAcquisitionResult"
+        )
+    if type(parse_result) is not ClauseParseResult:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: parse_result must be exactly "
+            "ClauseParseResult"
+        )
+    if type(receiving_agreement) is not FinlandParserDenominatorReceivingAgreement:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: receiving_agreement must be "
+            "exactly FinlandParserDenominatorReceivingAgreement"
+        )
+    if (
+        type(eligibility_agreement)
+        is not FinlandParserDenominatorEligibilityAgreement
+    ):
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: eligibility_agreement must be "
+            "exactly FinlandParserDenominatorEligibilityAgreement"
+        )
+    if type(selected_terminal) is not EligibleExactWholeSectionReplace:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: selected_terminal must be "
+            "exactly EligibleExactWholeSectionReplace"
+        )
+
+    raw_bytes = acquisition.source_model.source_bytes
+    if type(raw_bytes) is not bytes:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: original acquisition did not "
+            "retain exact source bytes"
+        )
+    acquisition_lane = acquisition.acquisition
+    if (
+        type(acquisition.johto) is not str
+        or type(acquisition_lane.decision.chosen_operative_text) is not str
+        or type(acquisition_lane.preamble_text) is not str
+        or type(acquisition_lane.decision.selected_lane) is not str
+    ):
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: original acquisition lane "
+            "facts are unavailable"
+        )
+    if type(parse_result.parser_input_text) is not str:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: original parser input text is "
+            "unavailable"
+        )
+
+    received_denominator = parse_result.source_expression_denominator
+    if type(received_denominator) is not SourceExpressionDenominatorAccount:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: original parse did not retain "
+            "a complete source-expression denominator account"
+        )
+
+    denominator_verdict = _check_denominator(
+        received_denominator,
+        parser_input_text=parse_result.parser_input_text,
+    )
+    if type(denominator_verdict) is not SourceExpressionDenominatorAgreement:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: complete denominator failed "
+            "canonical recheck"
+        )
+    if (
+        denominator_verdict.account_root != received_denominator.account_root
+        or denominator_verdict.expression_count
+        != received_denominator.expression_count
+        or denominator_verdict.residual_count
+        != received_denominator.residual_count
+        or denominator_verdict.unit_count != received_denominator.unit_count
+    ):
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: denominator agreement does not "
+            "correspond to the submitted account roots and counts"
+        )
+
+    emitted_account_check = _retain_emitted_account_check(denominator_verdict)
+    rebuilt_relation = _build_receiving_relation(
+        raw_source_bytes=raw_bytes,
+        acquired_clause_text=acquisition.johto,
+        acquisition_raw_clause_text=(
+            acquisition_lane.decision.chosen_operative_text
+        ),
+        acquisition_preamble_text=acquisition_lane.preamble_text,
+        acquisition_selected_lane=acquisition_lane.decision.selected_lane,
+        selection=acquisition.operative_clause_selection,
+        received_denominator=received_denominator,
+        parse_result=parse_result,
+        emitted_account_check=emitted_account_check,
+        affecting_work_id=amendment_id,
+        affected_work_id=parent_id,
+    )
+    if type(rebuilt_relation) is not FinlandParserDenominatorReceivingRelation:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: receiving relation builder "
+            "returned a foreign carrier"
+        )
+
+    parser_evidence = parse_result.parser_evidence
+    if type(parser_evidence) is ClauseParserEvidenceTape:
+        normalized_parser_text: str | None = parser_evidence.parser_text
+        parser_tokens = parser_evidence.parser_tokens
+        normalization_rule_ids = parser_evidence.normalization_rule_ids
+    else:
+        normalized_parser_text = None
+        parser_tokens = None
+        normalization_rule_ids = None
+
+    fresh_receiving = _check_receiving(
+        rebuilt_relation,
+        raw_source_bytes=raw_bytes,
+        acquired_clause_text=acquisition.johto,
+        acquisition_raw_clause_text=(
+            acquisition_lane.decision.chosen_operative_text
+        ),
+        acquisition_preamble_text=acquisition_lane.preamble_text,
+        acquisition_selected_lane=acquisition_lane.decision.selected_lane,
+        selection=acquisition.operative_clause_selection,
+        received_denominator=received_denominator,
+        parser_input_text=parse_result.parser_input_text,
+        normalized_parser_text=normalized_parser_text,
+        parser_tokens=parser_tokens,
+        normalization_rule_ids=normalization_rule_ids,
+        emitted_account_check=emitted_account_check,
+        affecting_work_id=amendment_id,
+        affected_work_id=parent_id,
+    )
+    if type(fresh_receiving) is not FinlandParserDenominatorReceivingAgreement:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: receiving relation failed "
+            "fresh canonical recheck"
+        )
+    if (
+        receiving_agreement.relation != rebuilt_relation
+        or fresh_receiving.relation != rebuilt_relation
+        or receiving_agreement.relation_root != rebuilt_relation.relation_root
+        or fresh_receiving.relation_root != rebuilt_relation.relation_root
+        or receiving_agreement.relation_root != fresh_receiving.relation_root
+        or receiving_agreement.account_root != received_denominator.account_root
+        or fresh_receiving.account_root != received_denominator.account_root
+        or receiving_agreement.affecting_work_id != amendment_id
+        or receiving_agreement.affected_work_id != parent_id
+        or fresh_receiving.affecting_work_id != amendment_id
+        or fresh_receiving.affected_work_id != parent_id
+        or receiving_agreement.selection_disposition
+        != fresh_receiving.selection_disposition
+    ):
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: receiving agreement does not "
+            "correspond to the original relation, roots, counts, and work pair"
+        )
+
+    fresh_eligibility = _check_eligibility(
+        eligibility_agreement.account,
+        denominator=received_denominator,
+        receiving_relation_root=fresh_receiving.relation_root,
+        selection_disposition=fresh_receiving.selection_disposition,
+        affecting_work_id=amendment_id,
+        affected_work_id=parent_id,
+    )
+    if (
+        type(fresh_eligibility)
+        is not FinlandParserDenominatorEligibilityAgreement
+    ):
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: eligibility account failed "
+            "fresh canonical recheck"
+        )
+    submitted_account = eligibility_agreement.account
+    if (
+        fresh_eligibility.account != submitted_account
+        or fresh_eligibility.account_root != eligibility_agreement.account_root
+        or fresh_eligibility.account_root != submitted_account.account_root
+        or fresh_eligibility.denominator_unit_count
+        != eligibility_agreement.denominator_unit_count
+        or fresh_eligibility.denominator_unit_count
+        != submitted_account.denominator_unit_count
+        or fresh_eligibility.subject_count != eligibility_agreement.subject_count
+        or fresh_eligibility.subject_count != submitted_account.subject_count
+        or submitted_account.denominator_account_root
+        != received_denominator.account_root
+        or submitted_account.receiving_relation_root
+        != fresh_receiving.relation_root
+        or submitted_account.affecting_work_id != amendment_id
+        or submitted_account.affected_work_id != parent_id
+        or submitted_account.denominator_unit_count
+        != received_denominator.unit_count
+    ):
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: eligibility agreement does not "
+            "correspond to the submitted account, roots, counts, and work pair"
+        )
+
+    eligible_terminals = tuple(
+        terminal
+        for terminal in submitted_account.terminals
+        if type(terminal) is EligibleExactWholeSectionReplace
+    )
+    matching_terminals = tuple(
+        terminal
+        for terminal in eligible_terminals
+        if terminal == selected_terminal
+    )
+    if len(matching_terminals) != 1 or selected_terminal not in submitted_account.terminals:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: selected eligible terminal is "
+            "not exact unique membership in the full eligibility account"
+        )
+
+    matching_units = tuple(
+        unit
+        for unit in received_denominator.expressions
+        if (
+            unit.root == selected_terminal.source_unit_root
+            and unit.source_order == selected_terminal.source_order
+        )
+    )
+    if len(matching_units) != 1:
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: selected terminal does not join "
+            "exactly one original denominator expression"
+        )
+    expression_unit = matching_units[0]
+    ordered_labels = _checked_subject_expression_labels(expression_unit)
+    subject = selected_terminal.subject
+    if (
+        ordered_labels is None
+        or expression_unit.action is not SourceVerb.MUUTTAA
+        or type(expression_unit.draft.span) is not tuple
+        or ordered_labels != subject.profile.target_labels
+        or (
+            expression_unit.draft.last_separator_is_conjunction
+            != subject.profile.last_separator_is_conjunction
+        )
+        or subject.expression_unit_root != expression_unit.root
+        or subject.affecting_work_id != amendment_id
+        or subject.affected_work_id != parent_id
+        or subject.parser_input_source_hash != received_denominator.source_hash
+        or subject.denominator_account_root != received_denominator.account_root
+        or subject.receiving_relation_root != fresh_receiving.relation_root
+        or selected_terminal.source_unit_root != expression_unit.root
+    ):
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: selected subject does not join "
+            "the original action, draft, span, labels, conjunction, work pair, "
+            "parser hash, and denominator/receiving roots"
+        )
+
+    request = FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+        affecting_work_id=amendment_id,
+        affected_work_id=parent_id,
+        labels=ordered_labels,
+    )
+    if not _checked_subject_has_complete_denominator_footing(
+        received_denominator,
+        expression_unit,
+    ):
+        return _checked_subject_nonpositive_formula_result(
+            request=request,
+            detail=(
+                "eligible subject lacks complete sole-MUUTTAA denominator "
+                "footing for a positive whole-clause formula account"
+            ),
+        )
+    source_expression_population = parse_result.source_expression_population
+    if type(source_expression_population) is SourceExpressionPopulation and (
+        not _checked_subject_population_matches_selected_expression(
+            source_expression_population,
+            expression_unit,
+        )
+    ):
+        return _checked_subject_nonpositive_formula_result(
+            request=request,
+            detail=(
+                "original sole population record does not match the selected "
+                "denominator expression action and draft facts"
+            ),
+        )
+    if (
+        type(parse_result.parser_lane) is not str
+        or parse_result.parser_lane != "grammar_owned"
+        or parse_result.parse_error is not None
+    ):
+        raise FinlandSourceFormulaAccountInvalid(
+            "FI_SOURCE_FORMULA_ACCOUNT_INVALID: actual parser frame must be "
+            "grammar_owned with no parse error before positive handoff"
+        )
+    return build_finland_source_formula_occurrence_result(
+        request=request,
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        raw_bytes=raw_bytes,
+        source_witness=acquisition.source_witness_projection.record,
+        selection=(
+            acquisition.operative_clause_selection
+            if type(acquisition.operative_clause_selection)
+            is FinlandOperativeClauseSelection
+            else None
+        ),
+        parser_evidence=(
+            parser_evidence
+            if type(parser_evidence) is ClauseParserEvidenceTape
+            else None
+        ),
+        source_expression_population=source_expression_population,
+    )
 
 
 __all__ = [

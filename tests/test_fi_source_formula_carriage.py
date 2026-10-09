@@ -1,6 +1,7 @@
 """Tests for the opt-in carriage of the fixed Finland source account."""
 
 import copy
+import dataclasses
 from dataclasses import FrozenInstanceError, fields, replace
 import hashlib
 import os
@@ -36,6 +37,7 @@ from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaOccurrenceResult,
     bounded_exception_type_and_message,
     build_finland_source_formula_occurrence_result,
+    _source_formula_result_from_checked_subject,
 )
 from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionCoverage,
@@ -60,6 +62,12 @@ from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionPopulationRequest,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.parser_denominator_receiving_check import (
+    FinlandParserDenominatorReceivingAgreement,
+)
+from tests.test_fi_parser_denominator_eligibility import (
+    capture_checked_subject_products,
+)
 
 def _request() -> FinlandSourceFormulaOccurrenceRequest:
     return FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
@@ -1809,3 +1817,176 @@ print("ROOT", rows[0].account.evidence_root)
         roots.append(printed[0].split(" ", 1)[1])
     assert roots[0] == roots[1]
     assert roots[0].startswith("sha256:")
+
+
+def test_checked_subject_coherent_reroot_does_not_excuse_foreign_parse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    second = capture_checked_subject_products(
+        monkeypatch, "2026/100", "2024/716", ("1",)
+    )
+    # Coherent second-pair agreements remain valid alone, but cannot authorize
+    # the first pair's original acquisition/parse products.
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="correspond|join"):
+        _source_formula_result_from_checked_subject(
+            amendment_id=first.amendment_id,
+            parent_id=first.parent_id,
+            acquisition=first.acquisition,
+            parse_result=first.parse_result,
+            receiving_agreement=second.receiving_agreement,
+            eligibility_agreement=second.eligibility_agreement,
+            selected_terminal=second.selected_terminal,
+        )
+
+
+def test_checked_subject_foreign_expression_terminal_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    second = capture_checked_subject_products(
+        monkeypatch, "2026/100", "2024/716", ("1",)
+    )
+    with pytest.raises(
+        FinlandSourceFormulaAccountInvalid,
+        match="membership|join|correspond",
+    ):
+        _source_formula_result_from_checked_subject(
+            amendment_id=first.amendment_id,
+            parent_id=first.parent_id,
+            acquisition=first.acquisition,
+            parse_result=first.parse_result,
+            receiving_agreement=first.receiving_agreement,
+            eligibility_agreement=first.eligibility_agreement,
+            selected_terminal=second.selected_terminal,
+        )
+
+
+def test_checked_subject_authored_receiving_agreement_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    authored = FinlandParserDenominatorReceivingAgreement(
+        relation=dataclasses.replace(
+            capture.receiving_agreement.relation,
+            affecting_work_id="authored-affecting/1",
+            affected_work_id="authored-affected/1",
+        )
+    )
+    assert type(authored) is FinlandParserDenominatorReceivingAgreement
+    with pytest.raises(FinlandSourceFormulaAccountInvalid, match="correspond"):
+        _source_formula_result_from_checked_subject(
+            amendment_id=capture.amendment_id,
+            parent_id=capture.parent_id,
+            acquisition=capture.acquisition,
+            parse_result=capture.parse_result,
+            receiving_agreement=authored,
+            eligibility_agreement=capture.eligibility_agreement,
+            selected_terminal=capture.selected_terminal,
+        )
+
+
+def test_checked_subject_population_swap_keeps_control_products_valid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    second = capture_checked_subject_products(
+        monkeypatch, "2026/100", "2024/716", ("1",)
+    )
+    swapped = dataclasses.replace(
+        first.parse_result,
+        source_expression_population=second.parse_result.source_expression_population,
+    )
+    formula = _source_formula_result_from_checked_subject(
+        amendment_id=first.amendment_id,
+        parent_id=first.parent_id,
+        acquisition=first.acquisition,
+        parse_result=swapped,
+        receiving_agreement=first.receiving_agreement,
+        eligibility_agreement=first.eligibility_agreement,
+        selected_terminal=first.selected_terminal,
+    )
+    assert formula.account.disposition is (
+        FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+    control = _source_formula_result_from_checked_subject(
+        amendment_id=first.amendment_id,
+        parent_id=first.parent_id,
+        acquisition=first.acquisition,
+        parse_result=first.parse_result,
+        receiving_agreement=first.receiving_agreement,
+        eligibility_agreement=first.eligibility_agreement,
+        selected_terminal=first.selected_terminal,
+    )
+    assert control.account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+
+
+def test_checked_subject_missing_selection_is_formula_account_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    from lawvm.finland.parser_denominator_receiving import (
+        FinlandParserDenominatorSelectionUnavailable,
+    )
+
+    acquisition = dataclasses.replace(
+        capture.acquisition,
+        operative_clause_selection=(
+            FinlandParserDenominatorSelectionUnavailable.from_diagnostic(
+                exception_type="RuntimeError",
+                detail="synthetic selection absence for checked-subject negative",
+            )
+        ),
+    )
+    # Missing selection facts needed to re-establish receiving must error, not
+    # manufacture a request-bearing positive.
+    with pytest.raises(
+        FinlandSourceFormulaAccountInvalid,
+        match="receiving|correspond|recheck",
+    ):
+        _source_formula_result_from_checked_subject(
+            amendment_id=capture.amendment_id,
+            parent_id=capture.parent_id,
+            acquisition=acquisition,
+            parse_result=capture.parse_result,
+            receiving_agreement=capture.receiving_agreement,
+            eligibility_agreement=capture.eligibility_agreement,
+            selected_terminal=capture.selected_terminal,
+        )
+
+
+def test_checked_subject_missing_evidence_is_receiving_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    parse_without_evidence = dataclasses.replace(
+        capture.parse_result,
+        parser_evidence=None,
+    )
+    # Missing parser evidence must fail the receiving boundary, not an
+    # unreachable later formula disposition.
+    with pytest.raises(
+        FinlandSourceFormulaAccountInvalid,
+        match="receiving|correspond|recheck",
+    ):
+        _source_formula_result_from_checked_subject(
+            amendment_id=capture.amendment_id,
+            parent_id=capture.parent_id,
+            acquisition=capture.acquisition,
+            parse_result=parse_without_evidence,
+            receiving_agreement=capture.receiving_agreement,
+            eligibility_agreement=capture.eligibility_agreement,
+            selected_terminal=capture.selected_terminal,
+        )

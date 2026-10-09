@@ -43,6 +43,7 @@ from lawvm.finland.source_coordinate_provenance import (
 from lawvm.finland.source_formula_carriage import (
     FINLAND_SOURCE_FORMULA_LABELS,
     FinlandSourceFormulaOccurrenceRequest,
+    _source_formula_result_from_checked_subject,
     validate_finland_source_formula_occurrence_account,
     validate_finland_source_formula_occurrence_request,
 )
@@ -70,8 +71,21 @@ from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
-    from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+    from lawvm.finland.johtolause.api import (
+        ClauseParseResult,
+        ClauseParserEvidenceTape,
+    )
     from lawvm.finland.metadata import FinlandOperativeClauseSelection
+    from lawvm.finland.parser_denominator_eligibility import (
+        EligibleExactWholeSectionReplace,
+    )
+    from lawvm.finland.parser_denominator_eligibility_check import (
+        FinlandParserDenominatorEligibilityAgreement,
+    )
+    from lawvm.finland.parser_denominator_receiving_check import (
+        FinlandParserDenominatorReceivingAgreement,
+    )
+    from lawvm.finland.process_acquisition import ProcessAcquisitionResult
 
 # Primary-witness label coordinates only (regression factory). Runtime
 # populations seed from the request's expected_labels.
@@ -406,6 +420,64 @@ def member_effect_compile_inputs_from_formula_products(
         source_expression_population=source_expression_population,
         coordinate_observation=coordinate_observation,
     )
+
+
+def _member_effect_compile_inputs_from_checked_subject(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    acquisition: "ProcessAcquisitionResult",
+    parse_result: "ClauseParseResult",
+    receiving_agreement: "FinlandParserDenominatorReceivingAgreement",
+    eligibility_agreement: "FinlandParserDenominatorEligibilityAgreement",
+    selected_terminal: "EligibleExactWholeSectionReplace",
+) -> FinlandMemberEffectCompileInputs:
+    """Private subject-indexed member inputs from original checked products.
+
+    Calls the formula checked-subject construction, then the existing
+    formula-product compile-input builder. Accepts no caller-supplied formula
+    proof and no checker injection.
+    """
+
+    from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+    from lawvm.finland.metadata import FinlandOperativeClauseSelection
+    from lawvm.finland.process_acquisition import ProcessAcquisitionResult
+
+    if type(acquisition) is not ProcessAcquisitionResult:
+        raise TypeError(
+            "checked-subject member inputs require exact ProcessAcquisitionResult"
+        )
+    formula_result = _source_formula_result_from_checked_subject(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        acquisition=acquisition,
+        parse_result=parse_result,
+        receiving_agreement=receiving_agreement,
+        eligibility_agreement=eligibility_agreement,
+        selected_terminal=selected_terminal,
+    )
+    selection = acquisition.operative_clause_selection
+    return member_effect_compile_inputs_from_formula_products(
+        request=formula_result.request,
+        formula_account=formula_result.account,
+        source_expression_population=parse_result.source_expression_population,
+        raw_bytes=acquisition.source_model.source_bytes
+        if type(acquisition.source_model.source_bytes) is bytes
+        else None,
+        source_witness=acquisition.source_witness_projection.record,
+        selection=(
+            selection
+            if type(selection) is FinlandOperativeClauseSelection
+            else None
+        ),
+        parser_evidence=(
+            parse_result.parser_evidence
+            if type(parse_result.parser_evidence) is ClauseParserEvidenceTape
+            else None
+        ),
+    )
+
+
 _IDENTITY_DOMAIN = "fi.amendment_member_identity.v2"
 _BINDING_OBSERVATION_DOMAIN = "fi.amendment_member_payload_binding_observation.v1"
 _PAYLOAD_VALUE_DOMAIN = "fi.amendment_member_payload_value.v1"

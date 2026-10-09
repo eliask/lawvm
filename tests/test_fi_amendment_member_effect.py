@@ -24,6 +24,8 @@ from lawvm.finland.amendment_member_effect import (
     build_finland_amendment_member_effect_population,
     observe_finland_member_effect_population,
     prove_finland_member_payload_binding,
+    _member_effect_compile_inputs_from_checked_subject,
+    member_effect_compile_inputs_from_formula_products,
 )
 from lawvm.core.expression_account import (
     ExpressionAddressRef,
@@ -2178,3 +2180,122 @@ def test_checker_does_not_hardcode_two_member_cardinality() -> None:
     assert "expected_count != 2" not in source
     assert "coverage_total != 2" not in source
     assert "two seeded members" not in source
+
+
+def test_checked_subject_member_inputs_match_explicit_request_consumer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+    )
+    from tests.test_fi_parser_denominator_eligibility import (
+        capture_checked_subject_products,
+    )
+
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    from lawvm.finland.metadata import FinlandOperativeClauseSelection
+
+    selection = capture.acquisition.operative_clause_selection
+    assert type(selection) is FinlandOperativeClauseSelection
+    assert capture.parse_count == 1
+    member_inputs = _member_effect_compile_inputs_from_checked_subject(
+        amendment_id=capture.amendment_id,
+        parent_id=capture.parent_id,
+        acquisition=capture.acquisition,
+        parse_result=capture.parse_result,
+        receiving_agreement=capture.receiving_agreement,
+        eligibility_agreement=capture.eligibility_agreement,
+        selected_terminal=capture.selected_terminal,
+    )
+    assert type(member_inputs) is FinlandMemberEffectCompileInputs
+    assert member_inputs.formula_account.disposition is (
+        FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    explicit_request = FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+        affecting_work_id="2026/87",
+        affected_work_id="2023/127",
+        labels=("3", "4"),
+    )
+    from lawvm.finland.source_formula_carriage import (
+        build_finland_source_formula_occurrence_result,
+    )
+
+    explicit_formula = build_finland_source_formula_occurrence_result(
+        request=explicit_request,
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        raw_bytes=capture.acquisition.source_model.source_bytes,
+        source_witness=capture.acquisition.source_witness_projection.record,
+        selection=selection,
+        parser_evidence=capture.parse_result.parser_evidence,
+        source_expression_population=(
+            capture.parse_result.source_expression_population
+        ),
+    )
+    explicit_member = member_effect_compile_inputs_from_formula_products(
+        request=explicit_request,
+        formula_account=explicit_formula.account,
+        source_expression_population=(
+            capture.parse_result.source_expression_population
+        ),
+        raw_bytes=capture.acquisition.source_model.source_bytes,
+        source_witness=capture.acquisition.source_witness_projection.record,
+        selection=selection,
+        parser_evidence=capture.parse_result.parser_evidence,
+    )
+    assert member_inputs.request == explicit_member.request
+    assert member_inputs.formula_account.evidence_root == (
+        explicit_member.formula_account.evidence_root
+    )
+    population = observe_finland_member_effect_population(
+        member_effect_inputs=member_inputs,
+        source_model=capture.acquisition.source_model,
+    )
+    explicit_population = observe_finland_member_effect_population(
+        member_effect_inputs=explicit_member,
+        source_model=capture.acquisition.source_model,
+    )
+    check_finland_amendment_member_effect_population(population)
+    check_finland_amendment_member_effect_population(explicit_population)
+    assert population.population_root == explicit_population.population_root
+    assert population.coverage_owned == 2
+    assert capture.parse_count == 1
+
+
+def test_checked_subject_member_preserves_negative_formula_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+    )
+    from tests.test_fi_parser_denominator_eligibility import (
+        capture_checked_subject_products,
+    )
+
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/100", "2024/716", ("1",)
+    )
+    parse_without_population = dataclasses.replace(
+        capture.parse_result,
+        source_expression_population=None,
+    )
+    member_inputs = _member_effect_compile_inputs_from_checked_subject(
+        amendment_id=capture.amendment_id,
+        parent_id=capture.parent_id,
+        acquisition=capture.acquisition,
+        parse_result=parse_without_population,
+        receiving_agreement=capture.receiving_agreement,
+        eligibility_agreement=capture.eligibility_agreement,
+        selected_terminal=capture.selected_terminal,
+    )
+    assert member_inputs.formula_account.disposition is (
+        FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+    )
+    population = observe_finland_member_effect_population(
+        member_effect_inputs=member_inputs,
+        source_model=capture.acquisition.source_model,
+    )
+    check_finland_amendment_member_effect_population(population)
+    assert population.coverage_owned == 0
