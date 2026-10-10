@@ -8,6 +8,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
     IRNode,
     IRStatute,
     LegalAddress,
@@ -1104,6 +1105,221 @@ def test_provision_state_response_uses_base_source_locator_for_sourceless_base_v
         "unavailable_no_operation_source_raw_text"
     )
     assert "source_witness" not in payload["source_locator"]["detail"]
+
+
+def _sha256_root(tag: str) -> str:
+    return "sha256:" + hashlib.sha256(tag.encode("utf-8")).hexdigest()
+
+
+def _projected_committed_contribution_version() -> ProvisionVersion:
+    """Synthetic committed-contribution version from the derive_* owners.
+
+    Terminal roots are synthetic fixture labels only. Origin and
+    ProvisionVersion come from the existing contribution-derivation owners;
+    this helper does not claim upstream acceptance.
+    """
+
+    from lawvm.core.promotion_chain_carriers.state_snapshot import (
+        ImmutableIRStateSnapshot,
+    )
+    from lawvm.core.timeline_results import (
+        TimelineCommittedVersionInput,
+        TimelineHistoryInputSourceTerminalKind,
+        derive_committed_contribution_candidate,
+        derive_committed_contribution_version_producer,
+        derive_committed_contribution_write_origin,
+    )
+
+    landed = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="3",
+        text="",
+        children=(
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                label=None,
+                text="Checked contribution duty.",
+            ),
+        ),
+    )
+    terminal = TimelineCommittedVersionInput(
+        profile_id="lawvm.test.history_input_profile.v1",
+        source_terminal_kind=(
+            TimelineHistoryInputSourceTerminalKind.REPLACE_SUCCESSOR_INPUT
+        ),
+        input_unit_ref=_sha256_root("locator-occ"),
+        input_owner_ref=_sha256_root("locator-act"),
+        compiled_occurrence_root=_sha256_root("locator-occ"),
+        plan_value_root=_sha256_root("locator-plan"),
+        plan_member_ref=_sha256_root("locator-member"),
+        checked_transition_outcome_root=_sha256_root("locator-outcome"),
+        transition_check_root=_sha256_root("locator-check"),
+        disposition_root=_sha256_root("locator-disposition"),
+        affecting_work_id="2026/87",
+        affected_work_id="2023/127",
+        resolved_target_path=(("section", "3"),),
+        transition_instant="2026-01-26",
+        state_revision=0,
+        source_member_order=0,
+        landed_section=ImmutableIRStateSnapshot(exclusively_owned_root=landed),
+        checked_postcondition_root=_sha256_root("locator-after"),
+        returned_afterstate_root=_sha256_root("locator-after"),
+    )
+    producer = derive_committed_contribution_version_producer(terminal)
+    origin = derive_committed_contribution_write_origin(terminal, producer)
+    candidate = derive_committed_contribution_candidate(terminal, producer, origin)
+    version = candidate.candidate
+    assert type(version) is ProvisionVersion
+    assert type(version.replay_origin) is CommittedContributionWriteOrigin
+    assert version.source is None
+    return version
+
+
+@pytest.mark.parametrize(
+    "inadequate_source",
+    [
+        None,
+        OperationSource(statute_id=""),
+    ],
+    ids=["absent_operation_source", "empty_statute_id_operation_source"],
+)
+def test_committed_contribution_without_adequate_operation_source_withholds_source_locator(
+    inadequate_source: OperationSource | None,
+) -> None:
+    """Exact committed origin + absent/empty OperationSource is unavailable_no_source.
+
+    Adjacent sourceless base and ordinary operation-source controls stay on
+    their existing locator paths. No amendment locator is inferred from
+    affecting_work_id. An XML-provider sentinel proves no source XML lookup
+    runs for the inadequate-locator cases.
+    """
+    from dataclasses import replace as dc_replace
+
+    address = LegalAddress(path=(("section", "3"),))
+    projected = _projected_committed_contribution_version()
+    assert type(projected.replay_origin) is CommittedContributionWriteOrigin
+    assert projected.source is None
+    contribution_version = (
+        projected
+        if inadequate_source is None
+        else dc_replace(projected, source=inadequate_source)
+    )
+    assert type(contribution_version.replay_origin) is CommittedContributionWriteOrigin
+    if inadequate_source is None:
+        assert contribution_version.source is None
+    else:
+        assert type(contribution_version.source) is OperationSource
+        assert contribution_version.source.statute_id == ""
+
+    def _forbidden_source_xml_provider(sid: str) -> bytes | None:
+        raise AssertionError(
+            "source XML lookup must not run for inadequate committed-contribution "
+            f"locator; requested statute_id={sid!r}"
+        )
+
+    timelines = {
+        address: ProvisionTimeline(
+            address=address,
+            versions=[contribution_version],
+        )
+    }
+    honest_payload = build_provision_state_response(
+        timelines=timelines,
+        statute_id="2023/127",
+        jurisdiction="fi",
+        provision="section:3",
+        as_of="2026-01-26",
+    )
+    contribution_payload = build_provision_state_response(
+        timelines=timelines,
+        statute_id="2023/127",
+        jurisdiction="fi",
+        provision="section:3",
+        as_of="2026-01-26",
+        source_xml_provider=_forbidden_source_xml_provider,
+    )
+    assert contribution_payload["provision_status"] == "selected"
+    assert contribution_payload["text"]["available"] is True
+    assert contribution_payload["text"]["rendered"] == "Checked contribution duty."
+    assert contribution_payload["source_locator"] is None
+    assert contribution_payload["source_locator_status"] == "unavailable_no_source"
+    if inadequate_source is None:
+        assert contribution_payload["source"] is None
+    else:
+        assert contribution_payload["source"] is not None
+        assert contribution_payload["source"]["statute_id"] == ""
+    assert contribution_payload["hashes"]["content_hash"] == (
+        contribution_version.content_hash
+    )
+    assert contribution_payload["hashes"]["content_hash"] == irnode_content_hash(
+        contribution_version.content
+    )
+    assert len(contribution_payload["hashes"]["derived_state_hash"]) == 64
+    assert contribution_payload["hashes"]["content_hash"] == (
+        honest_payload["hashes"]["content_hash"]
+    )
+    assert contribution_payload["hashes"]["derived_state_hash"] == (
+        honest_payload["hashes"]["derived_state_hash"]
+    )
+
+    base_content = _section("Base duty.")
+    base_payload = build_provision_state_response(
+        timelines={
+            address: ProvisionTimeline(
+                address=address,
+                versions=[
+                    ProvisionVersion(
+                        effective="2000-01-01",
+                        enacted="2000-01-01",
+                        content=base_content,
+                        content_hash=irnode_content_hash(base_content),
+                    )
+                ],
+            )
+        },
+        statute_id="2023/127",
+        jurisdiction="fi",
+        provision="section:3",
+        as_of="2021-01-01",
+    )
+    assert base_payload["source"] is None
+    assert base_payload["source_locator_status"] == "canonical_document_locator"
+    assert base_payload["source_locator"]["artifact_kind"] == "base_statute_xml"
+    assert base_payload["source_locator"]["statute_id"] == "2023/127"
+
+    ordinary_content = _section("Ordinary amendment duty.")
+    ordinary_payload = build_provision_state_response(
+        timelines={
+            address: ProvisionTimeline(
+                address=address,
+                versions=[
+                    ProvisionVersion(
+                        effective="2026-01-26",
+                        enacted="2026-01-22",
+                        content=ordinary_content,
+                        source=OperationSource(
+                            statute_id="2026/87",
+                            title="Amending Act",
+                            enacted="2026-01-22",
+                            effective="2026-01-26",
+                            raw_text="Section 3 is replaced.",
+                        ),
+                        content_hash=irnode_content_hash(ordinary_content),
+                    )
+                ],
+            )
+        },
+        statute_id="2023/127",
+        jurisdiction="fi",
+        provision="section:3",
+        as_of="2026-01-26",
+    )
+    assert ordinary_payload["source"]["statute_id"] == "2026/87"
+    assert ordinary_payload["source_locator_status"] == "canonical_document_locator"
+    assert ordinary_payload["source_locator"]["artifact_kind"] == (
+        "operation_source_statute_xml"
+    )
+    assert ordinary_payload["source_locator"]["statute_id"] == "2026/87"
 
 
 def test_base_source_locator_xml_spans_do_not_affect_state_hashes() -> None:

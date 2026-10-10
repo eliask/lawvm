@@ -16,7 +16,14 @@ from typing import Any, Literal, get_args
 from collections.abc import Callable, Mapping
 
 from lawvm.corpus_store import statute_url
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    ProvisionTimeline,
+    ProvisionVersion,
+)
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_to_text
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
@@ -3046,6 +3053,18 @@ def _source_locator_payload(
     version: ProvisionVersion | None,
     source_xml_provider: Callable[[str], bytes | None] | None = None,
 ) -> dict[str, Any] | None:
+    # Exact committed-contribution provenance is not a base statute locator.
+    # Without an adequate OperationSource, withhold rather than invent a
+    # base or amendment locator/span from affecting_work_id.
+    if (
+        version is not None
+        and type(version.replay_origin) is CommittedContributionWriteOrigin
+        and (
+            version.source is None
+            or not version.source.statute_id
+        )
+    ):
+        return None
     source_sid = statute_id
     artifact_kind = "base_statute_xml"
     locator_status = "base_statute_locator"
