@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 .tmp
 .codex
+# Local agent worktrees retain their files in their own Git branches.
+/.agents/
 /notes_internal
 /docs/archive/
 *.farchive
