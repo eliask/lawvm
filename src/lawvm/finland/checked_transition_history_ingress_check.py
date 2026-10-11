@@ -110,6 +110,8 @@ from lawvm.finland.checked_transition_history_ingress import (
     FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID,
     FinlandParentCompositionReceivingCandidate,
     FinlandParentCompositionReceivingDisagreement,
+    FinlandParentOutsideCompositionAgreement,
+    FinlandParentOutsideCompositionDisagreement,
     FinlandParentReceivingFinding,
     FinlandParentReceivingFindingCode,
     FinlandParentSourcePopulation,
@@ -1721,8 +1723,76 @@ class FinlandParentCompositionReceivingAgreement:
 
 FinlandParentCompositionReceivingCheckResult = (
     FinlandParentCompositionReceivingAgreement
+    | FinlandParentOutsideCompositionAgreement
     | FinlandParentCompositionReceivingDisagreement
+    | FinlandParentOutsideCompositionDisagreement
 )
+
+
+FinlandParentOutsideCompositionCheckResult = (
+    FinlandParentOutsideCompositionAgreement
+    | FinlandParentOutsideCompositionDisagreement
+)
+
+
+class FinlandParentOutsideCompositionOutcomeRefusal(ValueError):
+    """Retain Outside disagreement without inventing checked Core custody."""
+
+    __slots__ = ("finland_disagreement",)
+
+    def __init__(
+        self,
+        *,
+        finland_disagreement: FinlandParentOutsideCompositionDisagreement,
+    ) -> None:
+        if type(finland_disagreement) is not FinlandParentOutsideCompositionDisagreement:
+            raise TypeError("Outside outcome refusal requires Outside disagreement")
+        self.finland_disagreement = finland_disagreement
+        super().__init__("Finland whole-parent Outside composition receiving refused")
+
+
+def _same_typed_occurrence_refs[T](left: tuple[T, ...], right: tuple[T, ...]) -> bool:
+    return (
+        type(left) is tuple
+        and type(right) is tuple
+        and len(left) == len(right)
+        and all(a is b for a, b in zip(left, right, strict=True))
+    )
+
+
+def parent_candidate_complete_nonempty_all_outside(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+) -> bool:
+    """Structural eligibility to attempt the Outside arm; not Agreement proof."""
+
+    if type(expected_population) is not FinlandParentSourcePopulation:
+        raise TypeError("Outside eligibility requires the exact frozen population")
+    if type(candidate) is not FinlandParentCompositionReceivingCandidate:
+        raise TypeError("Outside eligibility requires the exact process candidate")
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+
+    slots = expected_population.source_slots
+    terminals = candidate.source_terminals
+    if not slots or len(slots) != len(terminals):
+        return False
+    for terminal in terminals:
+        rows = terminal.parser_operation_partition_results
+        original = terminal.original_process_result
+        if (
+            type(original) is not FinlandProcessPhaseResult
+            or len(rows) != 1
+            or type(rows[0]) is not ParserOperationOutsideFamilyAgreement
+            or not _same_typed_occurrence_refs(
+                rows, original.parser_operation_partition_results
+            )
+            or terminal.checked_wave_evidence is not None
+            or terminal.expected_source_wave is not None
+            or terminal.terminal_kind is FinlandParentSourceTerminalKind.CHECKED
+        ):
+            return False
+    return True
 
 
 def _append_parent_receiving_finding(
@@ -2143,7 +2213,10 @@ def check_finland_parent_composition_receiving(
     expected_population: FinlandParentSourcePopulation,
     candidate: FinlandParentCompositionReceivingCandidate,
     prepared_input_relation: TimelineParentCompilerInputRelation | None = None,
-) -> FinlandParentCompositionReceivingCheckResult:
+) -> (
+    FinlandParentCompositionReceivingAgreement
+    | FinlandParentCompositionReceivingDisagreement
+):
     """Check a real parent's frozen source population and actual finalizer return.
 
     This receiver consumes only captured bodies and typed process returns. It
@@ -2296,6 +2369,541 @@ def check_finland_parent_composition_receiving(
         prepared_input_relation=prepared_input_relation,
     )
 
+
+def _check_parent_outside_source_proofs(
+    *,
+    index: int,
+    slot: FinlandParentSourcePlanSlot,
+    terminal: FinlandParentSourceProcessTerminal,
+    expected_population: FinlandParentSourcePopulation,
+    findings: list[FinlandParentReceivingFinding],
+) -> None:
+    """Recheck retained Outside partition proof; no selected-family conversion."""
+
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceResult,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+    )
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAccount,
+    )
+
+    path = f"source_terminals[{index}]"
+    if terminal.terminal_kind is FinlandParentSourceTerminalKind.CHECKED:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_CHECKED_PARTICIPATION,
+            f"{path}.terminal_kind",
+            "Outside arm cannot admit a checked-family process terminal",
+        )
+    if (
+        terminal.checked_wave_evidence is not None
+        or terminal.expected_source_wave is not None
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_CHECKED_PARTICIPATION,
+            f"{path}.checked_wave_evidence",
+            "Outside arm cannot retain checked-wave participation",
+        )
+    if terminal.terminal_kind not in {
+        FinlandParentSourceTerminalKind.ORDINARY,
+        FinlandParentSourceTerminalKind.ZERO_OUTPUT,
+    }:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
+            f"{path}.terminal_kind",
+            f"Outside arm refuses unresolved source disposition {terminal.terminal_kind.value}",
+        )
+    original = terminal.original_process_result
+    if type(original) is not FinlandProcessPhaseResult:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_PROOF_ABSENT,
+            f"{path}.original_process_result",
+            "Outside arm requires the exact original FI process returned body",
+        )
+        return
+    original_rows = original.parser_operation_partition_results
+    if len(original.parent_source_slots) != 1 or original.parent_source_slots[0] is not slot:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.parent_source_slots",
+            "original process return does not retain its exact frozen selection slot",
+        )
+    rows = terminal.parser_operation_partition_results
+    if not _same_typed_occurrence_refs(rows, original_rows):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.parser_operation_partition_results",
+            "terminal partition rows do not join the original returned-body occurrences",
+        )
+        return
+    if len(rows) != 1:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_PROOF_ABSENT,
+            f"{path}.parser_operation_partition_results",
+            "Outside arm requires exactly one retained source/process Outside result",
+        )
+        return
+    retained = rows[0]
+    if type(retained) is ParserOperationPartitionAgreement:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_SELECTED_PARTICIPATION,
+            f"{path}.parser_operation_partition_results[0]",
+            "selected-family partition Agreement cannot use the Outside arm",
+        )
+        return
+    if type(retained) is ParserOperationPartitionDisagreement:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_PROOF_ABSENT,
+            f"{path}.parser_operation_partition_results[0]",
+            "blocked or negative partition Disagreement cannot prove Outside",
+        )
+        return
+    if type(retained) is not ParserOperationOutsideFamilyAgreement:
+        raise TypeError(
+            "Outside retained partition result is outside the closed result union"
+        )
+    proof_inputs = retained.evidence.inputs
+    if (
+        proof_inputs.affecting_work_id != slot.source_work_id
+        or proof_inputs.affected_work_id != expected_population.parent_id
+        or slot.source_parent_id != expected_population.parent_id
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.affecting_affected_work",
+            "Outside proof work pair does not join the frozen source slot and parent",
+        )
+    denominator = proof_inputs.received_denominator
+    if type(denominator) is not SourceExpressionDenominatorAccount:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_MALFORMED_RESULT,
+            f"{path}.received_denominator",
+            "Outside proof lacks the exact denominator account",
+        )
+    elif denominator.unit_count <= 0:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_EMPTY_DENOMINATOR,
+            f"{path}.received_denominator.unit_count",
+            "empty parser denominator is not vacuous all-Outside",
+        )
+    # TypeError/ValueError from the nested checker remain software faults.
+    fresh = check_parser_operation_partition(
+        inputs=retained.evidence.inputs,
+        proposal=retained.evidence.proposal,
+    )
+    if type(fresh) is ParserOperationPartitionAgreement:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_SELECTED_PARTICIPATION,
+            f"{path}.parser_operation_partition_results[0]",
+            "fresh partition reconstructed a selected-family Agreement",
+        )
+        return
+    if type(fresh) is ParserOperationPartitionDisagreement:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_PROOF_ABSENT,
+            f"{path}.parser_operation_partition_results[0]",
+            "fresh partition Disagreement cannot prove Outside admission",
+        )
+        return
+    if type(fresh) is not ParserOperationOutsideFamilyAgreement:
+        raise TypeError(
+            "Outside fresh partition result is outside the closed result union"
+        )
+    if not _same_typed_occurrence_refs(
+        fresh.original_operations, retained.original_operations
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.original_operations",
+            "Outside recheck changed first-lowering operation custody",
+        )
+    if not _same_typed_occurrence_refs(
+        fresh.normalized_operations, retained.normalized_operations
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.normalized_operations",
+            "Outside recheck changed normalized capture custody",
+        )
+    if fresh.normalized_operation_value_roots != retained.normalized_operation_value_roots:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.normalized_operation_value_roots",
+            "Outside recheck changed normalized value-root capture",
+        )
+    composition_rows = original.composition_process_evidence
+    if len(composition_rows) != 1 or terminal.process_evidence is not composition_rows[0]:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.process_evidence",
+            "terminal process evidence does not join the original composition member",
+        )
+    else:
+        process_evidence = terminal.process_evidence
+        if not _same_typed_occurrence_refs(
+            terminal.operations, process_evidence.emitted_operations
+        ):
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                f"{path}.operations",
+                "terminal operations do not join process-emitted operations by occurrence",
+            )
+        if not _same_typed_occurrence_refs(
+            terminal.temporal_events, original.temporal_events
+        ):
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                f"{path}.temporal_events",
+                "terminal temporal events do not join the original phase-result events",
+            )
+        if not _same_typed_occurrence_refs(
+            terminal.migration_events, original.migration_events
+        ):
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                f"{path}.migration_events",
+                "terminal migration events do not join the original phase-result events",
+            )
+        if process_evidence.rollback is None:
+            if not _same_typed_occurrence_refs(
+                terminal.mutation_events, process_evidence.attempted_mutation_events
+            ):
+                _append_parent_receiving_finding(
+                    findings,
+                    FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                    f"{path}.mutation_events",
+                    "without rollback, terminal mutations must join process capture boundaries",
+                )
+            if not _same_typed_occurrence_refs(
+                terminal.write_audits, process_evidence.attempted_write_audits
+            ):
+                _append_parent_receiving_finding(
+                    findings,
+                    FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                    f"{path}.write_audits",
+                    "without rollback, terminal write audits must join process capture boundaries",
+                )
+            if not _same_typed_occurrence_refs(
+                terminal.write_receipts, process_evidence.attempted_write_receipts
+            ):
+                _append_parent_receiving_finding(
+                    findings,
+                    FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                    f"{path}.write_receipts",
+                    "without rollback, terminal write receipts must join process capture boundaries",
+                )
+        else:
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                f"{path}.process_evidence.rollback",
+                "Outside rollback requires qualified installed-population custody; "
+                "attempted writes remain retained but cannot stand in for restored output",
+            )
+    if terminal.source_formula_construction_accounts:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_SELECTED_PARTICIPATION,
+            f"{path}.source_formula_construction_accounts",
+            "Outside source has unexpected selected-family construction accounts",
+        )
+    expected_formula_request_present = slot.source_formula_request is not None
+    if expected_formula_request_present:
+        source_formula_results = terminal.source_formula_occurrence_results
+        if not source_formula_results:
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+                f"{path}.source_formula_occurrence_results",
+                "optional exact source request has no retained occurrence result",
+            )
+        elif len(source_formula_results) > 1:
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                f"{path}.source_formula_occurrence_results",
+                "one exact source request returned multiple source formula result rows",
+            )
+        else:
+            source_formula_result = source_formula_results[0]
+            if type(source_formula_result) is not FinlandSourceFormulaOccurrenceResult:
+                _append_parent_receiving_finding(
+                    findings,
+                    FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+                    f"{path}.source_formula_occurrence_results[0]",
+                    "source formula result row is not the exact parser-owned carrier",
+                )
+            elif source_formula_result.request != slot.source_formula_request:
+                _append_parent_receiving_finding(
+                    findings,
+                    FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                    f"{path}.source_formula_occurrence_results[0].request",
+                    "parser-owned source formula result differs from the frozen exact request",
+                )
+            elif (
+                source_formula_result.account.disposition
+                is not FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+            ):
+                # Genuine all-Outside producers project PROFILE_MISMATCH for a
+                # requested occurrence. VERIFIED or other dispositions refuse.
+                _append_parent_receiving_finding(
+                    findings,
+                    FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
+                    f"{path}.source_formula_occurrence_results[0].account",
+                    "optional Outside request must retain its exact PROFILE_MISMATCH projection",
+                )
+    elif terminal.source_formula_occurrence_results or (
+        terminal.source_formula_occurrence_result is not None
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.POPULATION_ORDER,
+            f"{path}.source_formula_occurrence_result",
+            "source formula result has no predeclared exact source request",
+        )
+
+
+def _check_parent_outside_finalizer_population_join(
+    *,
+    candidate: FinlandParentCompositionReceivingCandidate,
+    findings: list[FinlandParentReceivingFinding],
+) -> None:
+    """Join concatenated terminal occurrences to both finalizer populations."""
+
+    terminals = candidate.source_terminals
+    finalization = candidate.finalization
+    concatenated_operations = tuple(
+        operation for terminal in terminals for operation in terminal.operations
+    )
+    concatenated_temporal = tuple(
+        event for terminal in terminals for event in terminal.temporal_events
+    )
+    concatenated_migrations = tuple(
+        event for terminal in terminals for event in terminal.migration_events
+    )
+    concatenated_receipts = tuple(
+        receipt for terminal in terminals for receipt in terminal.write_receipts
+    )
+    concatenated_mutations = tuple(
+        event for terminal in terminals for event in terminal.mutation_events
+    )
+    concatenated_audits = tuple(
+        audit for terminal in terminals for audit in terminal.write_audits
+    )
+    if not _same_typed_occurrence_refs(
+        concatenated_operations, finalization.operations_before
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.operations_before",
+            "finalizer input operations do not join concatenated terminal populations",
+        )
+    if not _same_typed_occurrence_refs(
+        concatenated_temporal, finalization.temporal_events_before
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.temporal_events_before",
+            "finalizer input temporal events do not join concatenated terminal populations",
+        )
+    if not _same_typed_occurrence_refs(
+        concatenated_migrations, finalization.migration_events_before
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.migration_events_before",
+            "finalizer input migrations do not join concatenated terminal populations",
+        )
+    if not _same_typed_occurrence_refs(
+        concatenated_receipts, finalization.write_receipts_before
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.write_receipts_before",
+            "finalizer input write receipts do not join concatenated terminal populations",
+        )
+    if not _same_typed_occurrence_refs(
+        concatenated_mutations, finalization.mutation_events_before
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.mutation_events_before",
+            "finalizer input mutations do not join concatenated terminal populations",
+        )
+    if not _same_typed_occurrence_refs(
+        concatenated_audits, finalization.write_audits_before
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.write_audits_before",
+            "finalizer input write audits do not join concatenated terminal populations",
+        )
+    if not _same_typed_occurrence_refs(concatenated_operations, finalization.operations_after):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.operations_after",
+            "finalizer output operations do not retain original terminal occurrences",
+        )
+    if not _same_typed_occurrence_refs(concatenated_temporal, finalization.temporal_events_after):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.temporal_events_after",
+            "finalizer output temporal events do not retain original terminal occurrences",
+        )
+    if not _same_typed_occurrence_refs(concatenated_migrations, finalization.migration_events_after):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.migration_events_after",
+            "finalizer output migrations do not retain original terminal occurrences",
+        )
+    if not _same_typed_occurrence_refs(concatenated_receipts, finalization.write_receipts_after):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.write_receipts_after",
+            "finalizer output receipts do not retain original terminal occurrences",
+        )
+    if not _same_typed_occurrence_refs(concatenated_mutations, finalization.mutation_events_after):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.mutation_events_after",
+            "finalizer output mutations do not retain original terminal occurrences",
+        )
+    if not _same_typed_occurrence_refs(concatenated_audits, finalization.write_audits_after):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            "finalization.write_audits_after",
+            "finalizer output audits do not retain original terminal occurrences",
+        )
+
+
+def check_finland_parent_outside_composition_receiving(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+    prepared_input_relation: TimelineParentCompilerInputRelation | None = None,
+) -> FinlandParentOutsideCompositionCheckResult:
+    """Check complete nonempty all-Outside parent intake for ordinary routing.
+
+    Consumes retained process bodies and the independently accepted source/
+    process Outside result. Positive Outside is non-membership routing, not
+    mutation certification, and never builds checked-parent Core custody.
+    """
+
+    if type(expected_population) is not FinlandParentSourcePopulation:
+        raise TypeError("Outside receiver requires the exact pre-outcome population")
+    if type(candidate) is not FinlandParentCompositionReceivingCandidate:
+        raise TypeError("Outside receiver requires the exact returned candidate")
+    if prepared_input_relation is not None and type(
+        prepared_input_relation
+    ) is not TimelineParentCompilerInputRelation:
+        raise TypeError("Outside receiver requires exact prepared-input proposal")
+    findings: list[FinlandParentReceivingFinding] = []
+    if not expected_population.source_slots:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.OUTSIDE_PROOF_ABSENT,
+            "source_slots",
+            "zero-source base-only completion is outside this Outside arm",
+        )
+    _check_parent_population_and_initial_state(
+        expected_population=expected_population,
+        candidate=candidate,
+        findings=findings,
+    )
+    slots = expected_population.source_slots
+    terminals = candidate.source_terminals
+    previous_state = candidate.pre_process_state
+    previous_revision = candidate.pre_process_revision
+    for index, (slot, terminal) in enumerate(zip(slots, terminals, strict=False)):
+        _check_parent_source_input_chain(
+            index=index,
+            slot=slot,
+            terminal=terminal,
+            expected_population=expected_population,
+            previous_state=previous_state,
+            previous_revision=previous_revision,
+            findings=findings,
+        )
+        _check_parent_outside_source_proofs(
+            index=index,
+            slot=slot,
+            terminal=terminal,
+            expected_population=expected_population,
+            findings=findings,
+        )
+        _check_parent_source_return_and_process_body(
+            index=index,
+            terminal=terminal,
+            findings=findings,
+        )
+        if terminal.returned_state is not None and terminal.returned_revision is not None:
+            previous_state = terminal.returned_state
+            previous_revision = terminal.returned_revision
+    _check_parent_compiler_input_relation(
+        expected_population=expected_population,
+        terminals=terminals,
+        prepared_input_relation=prepared_input_relation,
+        findings=findings,
+    )
+    _check_parent_finalization(
+        expected_population=expected_population,
+        candidate=candidate,
+        previous_state=previous_state,
+        previous_revision=previous_revision,
+        findings=findings,
+    )
+    _check_parent_outside_finalizer_population_join(
+        candidate=candidate,
+        findings=findings,
+    )
+    if not findings and prepared_input_relation is not None:
+        return FinlandParentOutsideCompositionAgreement(
+            expected_population=expected_population,
+            candidate=candidate,
+            prepared_input_relation=prepared_input_relation,
+        )
+    return FinlandParentOutsideCompositionDisagreement(
+        expected_population=expected_population,
+        candidate=candidate,
+        findings=tuple(findings),
+        prepared_input_relation=prepared_input_relation,
+    )
 
 
 if TYPE_CHECKING:
@@ -2821,7 +3429,10 @@ def _finland_parent_storage_root_prefix_from_original_capture(
 
 
 def adapt_finland_parent_receiving_to_core_input(
-    disagreement: FinlandParentCompositionReceivingCheckResult,
+    disagreement: (
+        FinlandParentCompositionReceivingAgreement
+        | FinlandParentCompositionReceivingDisagreement
+    ),
 ) -> FiParentNeutralProjection:
     """Copy checked-parent originals into Core-neutral custody without admission."""
 
@@ -2829,7 +3440,7 @@ def adapt_finland_parent_receiving_to_core_input(
         FinlandParentCompositionReceivingDisagreement,
         FinlandParentCompositionReceivingAgreement,
     }:
-        raise TypeError("Core parent custody adapter requires an exact FI check result")
+        raise TypeError("Core parent custody adapter requires an exact checked FI result")
     population = disagreement.expected_population
     candidate = disagreement.candidate
     neutral_population = TimelineParentCompositionSourcePopulation(
@@ -4971,11 +5582,15 @@ __all__ = [
     "FinlandCheckedTransitionHistoryIngressDisagreementCode",
     "FinlandParentCompositionReceivingAgreement",
     "FinlandParentCompositionReceivingCheckResult",
+    "FinlandParentOutsideCompositionCheckResult",
+    "FinlandParentOutsideCompositionOutcomeRefusal",
     "FiNeutralMemberEmissionBinding",
     "FiParentNeutralProjection",
     "check_finland_checked_transition_history_ingress",
     "check_finland_parent_composition_receiving",
+    "check_finland_parent_outside_composition_receiving",
     "check_finland_parent_neutral_original_copy",
     "adapt_finland_parent_receiving_to_core_input",
     "finland_parent_original_member_emission_profile_supported",
+    "parent_candidate_complete_nonempty_all_outside",
 ]

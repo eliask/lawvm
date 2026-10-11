@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
+    from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
     from lawvm.core.promotion_chain_carriers.commitments import (
         TransitionContextDescriptorV2,
     )
@@ -114,3 +115,5 @@ class ProcessAmendmentRequest:
     # checked-history composition receiving path. This changes evidence
     # retention only; it does not select sources or authorize mutation.
     retain_history_composition_process_evidence: bool = False
+    # Exact frozen parent selection input; custody, not commencement authority.
+    parent_source_slot: "FinlandParentSourcePlanSlot | None" = None

@@ -46,7 +46,6 @@ from lawvm.finland.johtolause.source_expression_population import (
 from lawvm.finland.ops import AmendmentOp, OpType, ScopeConfidence
 from lawvm.finland.parser_denominator_eligibility import (
     EligibleExactWholeSectionReplace,
-    FinlandEligibilityUnitKind,
     FinlandExactWholeSectionReplaceEligibilityAccount,
     FinlandExactWholeSectionReplaceOutsideReason,
     OutsideExactWholeSectionReplaceFamily,
@@ -689,11 +688,11 @@ def check_parser_operation_partition(
         return disagreement()
     if _complete_all_outside_population(
         denominator=denominator, receiving=receiving_check, eligibility=eligibility_check, inputs=inputs,
-    ) and any(
-        terminal.reason is not FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION
-        or terminal.unit_kind is not FinlandEligibilityUnitKind.EXPRESSION
-        for terminal in eligibility_check.account.terminals
     ):
+        # Complete nonempty all-Outside populations, including every
+        # SCOPED_SECTION/EXPRESSION Outside terminal, use the distinct Outside
+        # handoff. Selected/mixed populations keep the narrow partition owner
+        # below; empty selected_operations alone never proves Outside.
         return ParserOperationOutsideFamilyAgreement(
             evidence=evidence, original_operations=original, normalized_operations=normalized,
             normalized_operation_value_roots=captured_roots,

@@ -602,18 +602,14 @@ def _synthetic_partition_inputs(text: str):
     )
 
 
-@pytest.mark.parametrize(
-    ("text", "selected"),
-    ((_TEXT, True), ("muutetaan asetuksen (127/2023) 2 luvun 3 § seuraavasti:", False)),
-)
 def test_partition_accepts_synthetic_source_stamp_without_relowering(
-    text: str, selected: bool, monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationPartitionAgreement, check_parser_operation_partition,
     )
-    inputs = _synthetic_partition_inputs(text)
+    inputs = _synthetic_partition_inputs(_TEXT)
 
     def forbidden(*_args: object, **_kwargs: object) -> object:
         pytest.fail("partition checker reparsed, relowered or reran normalization")
@@ -629,10 +625,51 @@ def test_partition_accepts_synthetic_source_stamp_without_relowering(
     )
     result = check_parser_operation_partition(inputs=inputs, proposal=proposal)
     assert type(result) is ParserOperationPartitionAgreement, result
-    admitted = result.selected_operations if selected else result.ordinary_operations
-    excluded = result.ordinary_operations if selected else result.selected_operations
-    assert excluded == ()
-    assert all(left is right for left, right in zip(admitted, inputs.normalization.ops, strict=True))
+    assert result.ordinary_operations == ()
+    assert all(
+        left is right
+        for left, right in zip(result.selected_operations, inputs.normalization.ops, strict=True)
+    )
+    assert result.authorizes_mutation is False
+
+
+def test_complete_scoped_section_population_uses_outside_handoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All-SCOPED_SECTION/EXPRESSION Outside populations use OutsideAgreement."""
+    from lawvm.finland.parser_denominator_eligibility import (
+        FinlandEligibilityUnitKind,
+        FinlandExactWholeSectionReplaceOutsideReason,
+        OutsideExactWholeSectionReplaceFamily,
+    )
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        check_parser_operation_partition,
+    )
+
+    text = "muutetaan asetuksen (127/2023) 2 luvun 3 § seuraavasti:"
+    inputs = _synthetic_partition_inputs(text)
+
+    def forbidden(*_args: object, **_kwargs: object) -> object:
+        pytest.fail("partition checker reparsed, relowered or reran normalization")
+
+    monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", forbidden)
+    monkeypatch.setattr(frontend_compile, "_enrich_ops_from_amendment_tree", forbidden)
+    monkeypatch.setattr(frontend_compile, "prepare_clause_parser_evidence", forbidden)
+    monkeypatch.setattr(johtolause, "clause_ast_to_legal_ops_with_diagnostics", forbidden)
+    proposal = propose_parser_operation_partition(
+        parse_result=inputs.parse_result,
+        original_product=inputs.normalization.original_legal_operation_product,
+        normalized_operations=inputs.normalization.ops,
+    )
+    result = check_parser_operation_partition(inputs=inputs, proposal=proposal)
+    assert type(result) is ParserOperationOutsideFamilyAgreement, result
+    assert result.normalized_operations is inputs.normalization.ops
+    (terminal,) = inputs.eligibility_result.account.terminals  # type: ignore[union-attr]
+    assert type(terminal) is OutsideExactWholeSectionReplaceFamily
+    assert terminal.reason is FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION
+    assert terminal.unit_kind is FinlandEligibilityUnitKind.EXPRESSION
     assert result.authorizes_mutation is False
 
 

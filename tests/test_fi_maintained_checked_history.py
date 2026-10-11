@@ -10,8 +10,6 @@ Nonclaims: no corpus-wide coverage; no release/public-seam claim; no
 permission-from-evidence.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import datetime as dt
 import hashlib

@@ -1272,6 +1272,7 @@ def _run_parent_receiving_replay(
         parent_adapter_original_results: list[FinlandParentCompositionReceivingCheckResult] = []
         copy_check_findings: list[tuple[FinlandParentReceivingFinding, ...]] = []
         parent_composition_inputs: list[TimelineParentCompositionReceivingInput] = []
+        withheld_original_relations: list[TimelineParentCompilerInputRelation] = []
         capture_current_execution = True
         mixed_fold_process_retain: bool | None = None
 
@@ -1300,6 +1301,14 @@ def _run_parent_receiving_replay(
         def observed_parent_adapter(
             fi_result: FinlandParentCompositionReceivingCheckResult,
         ) -> ingress_check.FiParentNeutralProjection:
+            if not isinstance(
+                fi_result,
+                (
+                    FinlandParentCompositionReceivingAgreement,
+                    FinlandParentCompositionReceivingDisagreement,
+                ),
+            ):
+                raise AssertionError("mixed parent adapter received an Outside result")
             original_projection = real_parent_adapter(fi_result)
             if type(original_projection) is not ingress_check.FiParentNeutralProjection:
                 raise TypeError("parent adapter must return the FI neutral projection")
@@ -1396,22 +1405,24 @@ def _run_parent_receiving_replay(
                 parent_adapter_returned_inputs.append(refused_input)
                 parent_adapter_original_results.append(fi_result)
                 return _projection(refused_input)
-            if neutral_copy_substitution in (
+            ordinary_indexes = tuple(
+                index
+                for index, terminal in enumerate(original_input.source_terminals)
+                if terminal.source_work_id == "2098/125"
+                and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+                and terminal.process_evidence_present
+                and terminal.execution_evidence is not None
+                and terminal.execution_evidence.applied_members
+            )
+            if len(ordinary_indexes) == 1:
+                suffix_index = ordinary_indexes[0]
+            elif neutral_copy_substitution in (
                 "missing_complete_section_refinement",
                 "foreign_complete_section_refinement",
             ):
-                ordinary_indexes = tuple(
-                    index
-                    for index, terminal in enumerate(original_input.source_terminals)
-                    if terminal.source_work_id == "2098/125"
-                    and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
-                    and terminal.process_evidence_present
-                    and terminal.execution_evidence is not None
-                    and terminal.execution_evidence.applied_members
+                raise AssertionError(
+                    "ordinary refinement substitution lacks the chapter-profile member"
                 )
-                if len(ordinary_indexes) != 1:
-                    raise AssertionError("ordinary refinement substitution lacks the chapter-profile member")
-                suffix_index = ordinary_indexes[0]
             else:
                 suffix_index = len(original_input.source_terminals) - 1
             suffix = original_input.source_terminals[suffix_index]
@@ -1498,11 +1509,23 @@ def _run_parent_receiving_replay(
                 )
             elif neutral_copy_substitution in ("foreign_normalized_operation", "foreign_member"):
                 member = suffix.execution_evidence.applied_members[0]
-                foreign_operation = original_input.source_terminals[0].operations[0]
-                foreign_member = dataclasses.replace(
-                    member,
-                    source_operation=foreign_operation,
+                donors = tuple(
+                    terminal
+                    for terminal in original_input.source_terminals
+                    if terminal.source_work_id == "2098/126"
+                    and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
                 )
+                if len(donors) != 1 or donors[0].execution_evidence is None:
+                    raise AssertionError(
+                        "ordinary substitution lacks the chapter bridge execution"
+                    )
+                donor_execution = donors[0].execution_evidence
+                if not donor_execution.applied_members or not donor_execution.member_emission_relations:
+                    raise AssertionError("foreign member lacks its original emission relation")
+                foreign_member = donor_execution.applied_members[0]
+                foreign_operation = foreign_member.normalized_operation
+                if foreign_member is member or foreign_operation is member.normalized_operation:
+                    raise AssertionError("foreign member must be a distinct original occurrence")
                 replacement_member = (
                     foreign_member
                     if neutral_copy_substitution == "foreign_member"
@@ -1554,24 +1577,41 @@ def _run_parent_receiving_replay(
                 parent_adapter_original_results.append(fi_result)
                 return _projection(refused_input)
             elif neutral_copy_substitution == "foreign_emitted_operation":
-                first = original_input.source_terminals[0]
-                foreign = original_input.source_terminals[2]
                 if (
-                    first.execution_evidence is None
-                    or not first.execution_evidence.emitted_operations
-                    or foreign.execution_evidence is None
-                    or not foreign.execution_evidence.emitted_operations
+                    suffix.execution_evidence is None
+                    or not suffix.execution_evidence.emitted_operations
                 ):
-                    raise AssertionError("foreign emission probe lacks two original emission rows")
+                    raise AssertionError(
+                        "foreign emission probe lacks the chapter ordinary emission row"
+                    )
+                donors = tuple(
+                    terminal
+                    for terminal in original_input.source_terminals
+                    if terminal.source_work_id == "2098/126"
+                    and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+                )
+                if len(donors) != 1 or donors[0].execution_evidence is None:
+                    raise AssertionError(
+                        "foreign emission probe lacks the chapter bridge execution"
+                    )
+                donor_execution = donors[0].execution_evidence
+                if not donor_execution.emitted_operations or not donor_execution.member_emission_relations:
+                    raise AssertionError("foreign emission lacks its original member relation")
+                foreign_operation = donor_execution.emitted_operations[0]
+                if not any(
+                    relation.emitted_operation is foreign_operation
+                    for relation in donor_execution.member_emission_relations
+                ):
+                    raise AssertionError("foreign emission lost its actual member binding")
                 replacement = dataclasses.replace(
-                    first,
+                    suffix,
                     execution_evidence=dataclasses.replace(
-                        first.execution_evidence,
-                        emitted_operations=(foreign.execution_evidence.emitted_operations[0],),
+                        suffix.execution_evidence,
+                        emitted_operations=(foreign_operation,),
                     ),
                 )
                 mutated_terminals = list(original_input.source_terminals)
-                mutated_terminals[0] = replacement
+                mutated_terminals[suffix_index] = replacement
                 refused_input = dataclasses.replace(original_input, source_terminals=tuple(mutated_terminals))
                 parent_adapter_original_inputs.append(original_input)
                 parent_adapter_returned_inputs.append(refused_input)
@@ -1622,7 +1662,7 @@ def _run_parent_receiving_replay(
                     execution_evidence=changed_execution,
                 )
                 mutated_terminals = list(original_input.source_terminals)
-                mutated_terminals[-1] = replacement
+                mutated_terminals[suffix_index] = replacement
                 refused_input = dataclasses.replace(original_input, source_terminals=tuple(mutated_terminals))
                 parent_adapter_original_inputs.append(original_input)
                 parent_adapter_returned_inputs.append(refused_input)
@@ -1643,7 +1683,7 @@ def _run_parent_receiving_replay(
                 )
                 replacement = dataclasses.replace(suffix, execution_evidence=changed_execution)
                 mutated_terminals = list(original_input.source_terminals)
-                mutated_terminals[-1] = replacement
+                mutated_terminals[suffix_index] = replacement
                 refused_input = dataclasses.replace(original_input, source_terminals=tuple(mutated_terminals))
                 parent_adapter_original_inputs.append(original_input)
                 parent_adapter_returned_inputs.append(refused_input)
@@ -1658,7 +1698,7 @@ def _run_parent_receiving_replay(
                     ),
                 )
                 mutated_terminals = list(original_input.source_terminals)
-                mutated_terminals[-1] = replacement
+                mutated_terminals[suffix_index] = replacement
                 refused_input = dataclasses.replace(original_input, source_terminals=tuple(mutated_terminals))
                 parent_adapter_original_inputs.append(original_input)
                 parent_adapter_returned_inputs.append(refused_input)
@@ -1674,7 +1714,7 @@ def _run_parent_receiving_replay(
                     ),
                 )
                 mutated_terminals = list(original_input.source_terminals)
-                mutated_terminals[-1] = replacement
+                mutated_terminals[suffix_index] = replacement
                 refused_input = dataclasses.replace(original_input, source_terminals=tuple(mutated_terminals))
                 parent_adapter_original_inputs.append(original_input)
                 parent_adapter_returned_inputs.append(refused_input)
@@ -1712,7 +1752,7 @@ def _run_parent_receiving_replay(
                 )
                 replacement = dataclasses.replace(suffix, execution_evidence=changed_execution)
                 mutated_terminals = list(original_input.source_terminals)
-                mutated_terminals[-1] = replacement
+                mutated_terminals[suffix_index] = replacement
                 refused_input = dataclasses.replace(original_input, source_terminals=tuple(mutated_terminals))
                 parent_adapter_original_inputs.append(original_input)
                 parent_adapter_returned_inputs.append(refused_input)
@@ -2117,6 +2157,7 @@ def _run_parent_receiving_replay(
             )
             if type(relation) is not TimelineParentCompilerInputRelation:
                 raise TypeError("parent relation builder returned an unknown carrier")
+            withheld_original_relations.append(relation)
             return dataclasses.replace(relation, operation_occurrences=())
 
         def observed_assembly(
@@ -3008,12 +3049,16 @@ def _run_parent_receiving_replay(
             relation = final_parent_input.prepared_input_relation
             if relation is None:
                 raise AssertionError("withheld occurrence proposal lost its prepared relation")
-            if (
-                len(relation.source_operations),
-                len(relation.operations_before_preparation),
-                len(relation.prepared_operations),
-                len(relation.operation_occurrences),
-            ) != (3, 3, 3, 0):
+            if len(withheld_original_relations) != 1:
+                raise AssertionError("withheld relation lacks its actual builder return")
+            original_relation = withheld_original_relations[0]
+            if not original_relation.operation_occurrences:
+                raise AssertionError("withheld control has no original ordinary occurrence")
+            if relation.operation_occurrences or any(
+                getattr(relation, field.name) is not getattr(original_relation, field.name)
+                for field in dataclasses.fields(relation)
+                if field.name != "operation_occurrences"
+            ):
                 raise AssertionError("the withheld test input changed beyond its occurrence collector")
             if {finding.code for finding in fi_result.findings} != {
                 FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP
@@ -3809,6 +3854,63 @@ def _assert_chapter_scoped_ordinary_prefix(
     assert outside.reason is FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION
 
 
+def _assert_chapter_ordinary_prefix_ready_for_adversarial(
+    observer: FinlandParserDenominatorEligibilityObserver,
+    *,
+    original_neutral_input: TimelineParentCompositionReceivingInput,
+) -> None:
+    """Chapter Outside eligibility plus nonempty ordinary emission before mutation."""
+
+    _assert_chapter_scoped_ordinary_prefix(observer)
+    ordinary = tuple(
+        terminal
+        for terminal in original_neutral_input.source_terminals
+        if terminal.source_work_id == "2098/125"
+        and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+    )
+    assert len(ordinary) == 1
+    execution = ordinary[0].execution_evidence
+    assert execution is not None
+    assert ordinary[0].operations
+    assert execution.applied_members
+    assert execution.emitted_operations
+    assert execution.member_emission_relations
+
+
+def _assert_chapter_ordinary_bridge_ready_for_adversarial(
+    observer: FinlandParserDenominatorEligibilityObserver,
+    *,
+    original_neutral_input: TimelineParentCompositionReceivingInput,
+) -> None:
+    """Require a second parsed Outside source and its actual member emission."""
+
+    agreements = tuple(
+        row
+        for row in observer.observed
+        if type(row) is FinlandParserDenominatorEligibilityAgreement
+        and row.account.affecting_work_id == "2098/126"
+        and row.account.affected_work_id == "2023/127"
+    )
+    assert len(agreements) == 1
+    account = agreements[0].account
+    assert account.denominator_unit_count == 1
+    (outside,) = account.terminals
+    assert type(outside) is OutsideExactWholeSectionReplaceFamily
+    assert outside.reason is FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION
+    (bridge,) = tuple(
+        terminal
+        for terminal in original_neutral_input.source_terminals
+        if terminal.source_work_id == "2098/126"
+        and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+    )
+    execution = bridge.execution_evidence
+    assert execution is not None
+    assert bridge.operations
+    assert execution.applied_members
+    assert execution.emitted_operations
+    assert execution.member_emission_relations
+
+
 def _mixed_five_source_inputs() -> tuple[
     tuple[_FixedSourceSelectionFact, ...],
     AmendmentSelectionResolution,
@@ -3879,6 +3981,7 @@ def _install_synthetic_storage_profile(
     *,
     profile: Literal["direct", "wrapped", "chapter"],
     diagnostic_no_heading_bridge: bool = False,
+    ordinary_chapter_bridge: bool = False,
 ) -> None:
     base_source = {
         "direct": SYNTHETIC_PARENT_STORAGE_BASE_DIRECT_SOURCE_BYTES,
@@ -3889,6 +3992,12 @@ def _install_synthetic_storage_profile(
     if profile == "chapter":
         route_sources[statute_url("2098/125")] = (
             SYNTHETIC_PARENT_CHAPTER_PREFIX_SOURCE_BYTES
+        )
+    if ordinary_chapter_bridge:
+        if profile != "chapter" or diagnostic_no_heading_bridge:
+            raise AssertionError("ordinary bridge requires the unambiguous chapter profile")
+        route_sources[statute_url("2098/126")] = (
+            SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES
         )
     if diagnostic_no_heading_bridge:
         route_sources[statute_url("2098/126")] = (
@@ -4808,7 +4917,10 @@ def test_parent_fi_composition_refuses_duplicate_ordinary_occurrence_before_inte
     """A repeated producer root becomes a typed FI refusal at construction."""
 
     facts, resolution, routes = _mixed_five_source_inputs()
+    _install_synthetic_storage_profile(monkeypatch, profile="chapter")
+    eligibility_observer = _observe_parser_denominator_eligibility(monkeypatch)
     original_builder = replay_products_module._build_parent_checked_history_composition
+    original_ordinary_operations: list[tuple[LegalOperation, ...]] = []
 
     def duplicate_one_operation_occurrence(
         *,
@@ -4824,6 +4936,11 @@ def test_parent_fi_composition_refuses_duplicate_ordinary_occurrence_before_inte
     ]:
         if not operations:
             raise AssertionError("duplicate-root witness has no ordinary operation")
+        original_ordinary_operations.append(operations)
+        _assert_chapter_ordinary_prefix_ready_for_adversarial(
+            eligibility_observer,
+            original_neutral_input=parent_input,
+        )
         return original_builder(
             parent_input=parent_input,
             base=base,
@@ -4849,6 +4966,8 @@ def test_parent_fi_composition_refuses_duplicate_ordinary_occurrence_before_inte
     )
     assert type(witness) is _ParentReceivingOutcomeWitness
     assert witness.selected_source_ids == tuple(fact.source_work_id for fact in facts)
+    assert original_ordinary_operations and original_ordinary_operations[0]
+    _assert_chapter_scoped_ordinary_prefix(eligibility_observer)
     refusal = witness.receiving_refusal
     receiving_input = refusal.parent_receiving_input
     assert receiving_input is witness.assembly_signals.parent_receiving_input
@@ -5726,6 +5845,15 @@ def test_mixed_ordinary_process_facts_refuse_through_production_adapter(
     """Actual ordinary-process mutations fail before parent composition."""
 
     facts, resolution, routes = _mixed_five_source_inputs()
+    requires_foreign_ordinary_donor = neutral_copy_substitution in {
+        "foreign_normalized_operation", "foreign_member", "foreign_emitted_operation"
+    }
+    _install_synthetic_storage_profile(
+        monkeypatch,
+        profile="chapter",
+        ordinary_chapter_bridge=requires_foreign_ordinary_donor,
+    )
+    eligibility_observer = _observe_parser_denominator_eligibility(monkeypatch)
     witness = _run_parent_receiving_replay(
         monkeypatcher=monkeypatch,
         resolution=resolution,
@@ -5744,6 +5872,15 @@ def test_mixed_ordinary_process_facts_refuse_through_production_adapter(
     assert witness.core_receiver_call_count == 0
     assert witness.parent_composition_call_count == 0
     assert type(witness.original_finland_result) is FinlandParentCompositionReceivingAgreement
+    _assert_chapter_ordinary_prefix_ready_for_adversarial(
+        eligibility_observer,
+        original_neutral_input=witness.original_neutral_input,
+    )
+    if requires_foreign_ordinary_donor:
+        _assert_chapter_ordinary_bridge_ready_for_adversarial(
+            eligibility_observer,
+            original_neutral_input=witness.original_neutral_input,
+        )
     assert witness.original_neutral_input is not witness.proposed_neutral_input
     assert type(witness.proposed_neutral_input) is TimelineParentCompositionReceivingInput
     assert witness.outcome_refusal.parent_receiving_input is witness.proposed_neutral_input
@@ -5770,7 +5907,8 @@ def test_parent_receiving_mixed_source_production_guard(
     """Keep an unsupported mixed-source relation from reaching Core producers."""
 
     facts, resolution, routes = _mixed_five_source_inputs()
-    _install_synthetic_storage_profile(monkeypatch, profile="direct")
+    _install_synthetic_storage_profile(monkeypatch, profile="chapter")
+    eligibility_observer = _observe_parser_denominator_eligibility(monkeypatch)
     witness = _run_parent_receiving_replay(
         monkeypatcher=monkeypatch,
         resolution=resolution,
@@ -5789,6 +5927,10 @@ def test_parent_receiving_mixed_source_production_guard(
     assert witness.assembly_received_parent_input
     assert witness.receiving_refusal.finland_disagreement is witness.finland_disagreement
     assert witness.selected_source_ids == tuple(fact.source_work_id for fact in facts)
+    _assert_chapter_ordinary_prefix_ready_for_adversarial(
+        eligibility_observer,
+        original_neutral_input=receiving_input,
+    )
     slots = witness.finland_disagreement.expected_population.source_slots
     terminals = witness.finland_disagreement.candidate.source_terminals
     assert witness.resolver_call_count == 1
@@ -5808,9 +5950,9 @@ def test_parent_receiving_mixed_source_production_guard(
     assert tuple(terminal.terminal_kind for terminal in terminals) == (
         FinlandParentSourceTerminalKind.ORDINARY,
         FinlandParentSourceTerminalKind.CHECKED,
-        FinlandParentSourceTerminalKind.ORDINARY,
         FinlandParentSourceTerminalKind.CHECKED,
-        FinlandParentSourceTerminalKind.ORDINARY,
+        FinlandParentSourceTerminalKind.CHECKED,
+        FinlandParentSourceTerminalKind.CHECKED,
     )
     assert tuple(call.source_work_id for call in witness.process_calls) == witness.selected_source_ids
     assert tuple(call.source_formula_request_present for call in witness.process_calls) == (
@@ -5823,16 +5965,16 @@ def test_parent_receiving_mixed_source_production_guard(
     assert tuple(call.expected_wave_count for call in witness.process_calls) == (
         0,
         1,
-        0,
         1,
-        0,
+        1,
+        1,
     )
     assert tuple(call.checked_wave_count for call in witness.process_calls) == (
         0,
         1,
-        0,
         1,
-        0,
+        1,
+        1,
     )
     source_formula_result_sinks = tuple(
         call.source_formula_result_sink for call in witness.process_calls
@@ -6018,7 +6160,7 @@ def test_parent_receiving_mixed_source_production_guard(
         len(relation.operations_before_preparation),
         len(relation.prepared_operations),
         len(relation.operation_occurrences),
-    ) == (3, 3, 3, 0)
+    ) == (1, 1, 1, 0)
 
     mismarked_terminal = dataclasses.replace(
         witness.finland_disagreement.candidate.source_terminals[0],
@@ -7654,6 +7796,23 @@ SYNTHETIC_PARENT_STORAGE_BASE_CHAPTER_SOURCE_BYTES = (
     b'<section eId="sec_6"><num>6 \xc2\xa7</num><content>'
     b"<p>Synthetic direct storage section six.</p></content></section>"
     b"</body></act></akomaNtoso>"
+)
+
+SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES = (
+    b"<akomaNtoso><act><meta><identification><FRBRWork>"
+    b'<FRBRdate name="dateIssued" date="2026-12-01"/>'
+    b"</FRBRWork><FRBRExpression><FRBRlanguage language=\"fin\"/>"
+    b"</FRBRExpression></identification></meta><preamble>"
+    b'<formula name="enactingClause"><blockContainer>'
+    b'<block name="substitutions">muutetaan asetuksen (127/2023) '
+    b"1 luvun 1 \xc2\xa7 seuraavasti:</block></blockContainer></formula>"
+    b"</preamble><body>"
+    b'<section eId="sec_1"><num>1 \xc2\xa7</num><content>'
+    b"<p>Synthetic later chapter-qualified bridge replacement.</p></content></section>"
+    b'<hcontainer eId="entryIntoForce" name="entryIntoForce"><content>'
+    b"<p>T\xc3\xa4m\xc3\xa4 asetus tulee voimaan 1 p\xc3\xa4iv\xc3\xa4n\xc3\xa4 "
+    b"tammikuuta 2027.</p>"
+    b"</content></hcontainer></body></act></akomaNtoso>"
 )
 
 SYNTHETIC_PARENT_CHAPTER_PREFIX_SOURCE_BYTES = (
@@ -21294,7 +21453,7 @@ def _assert_run_account_bound(result: ReplayResult, *, parent_id: str) -> None:
         raise AssertionError("run account canonical projection omitted findings")
 
 
-def _assert_pit_observable_parity(
+def _assert_checked_pit_observables_equal(
     left: MaterializationResult,
     right: MaterializationResult,
 ) -> None:
@@ -21759,11 +21918,15 @@ def _assert_actual_selector_route(
     _ACTUAL_SELECTOR_PARENT_CASES,
     ids=lambda case: case.parent_id.replace("/", "_"),
 )
-def test_actual_ordinary_selector_parent_formula_route_matches_ordinary_pit(
+def test_actual_selector_optional_formula_request_preserves_checked_pit(
     case: _ActualSelectorParentCase,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Actual selector plus private parent route preserves ordinary pre/at/post PIT."""
+    """Optional request preserves actual-selector checked pre/at/post PIT.
+
+    Both invocations use automatic checked execution; this is request neutrality,
+    not independent predecessor parity or independent legal interpretation.
+    """
 
     if not _farchive_available():
         pytest.skip(
@@ -21857,7 +22020,7 @@ def test_actual_ordinary_selector_parent_formula_route_matches_ordinary_pit(
             ordinary_effective, ordinary_pits = _assert_actual_selector_route(
                 case=case,
                 route=ordinary_route,
-                expect_composition=False,
+                expect_composition=True,
             )
             if parent_route.plan.amendment_records != ordinary_route.plan.amendment_records:
                 raise AssertionError("route-specific plan amendment_records differ")
@@ -21869,7 +22032,7 @@ def test_actual_ordinary_selector_parent_formula_route_matches_ordinary_pit(
             if parent_effective != ordinary_effective:
                 raise AssertionError("route-specific qualified effective dates differ")
             for parent_pit, ordinary_pit in zip(parent_pits, ordinary_pits, strict=True):
-                _assert_pit_observable_parity(parent_pit, ordinary_pit)
+                _assert_checked_pit_observables_equal(parent_pit, ordinary_pit)
             _assert_cache_inputs_unchanged(
                 archive_path=archive_path,
                 index_csv=index_csv,

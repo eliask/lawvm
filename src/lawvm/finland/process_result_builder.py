@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.checked_transition_history_ingress import (
         FinlandCheckedTransitionHistoryIngressInput,
+        FinlandParentSourcePlanSlot,
     )
     from lawvm.finland.checked_transition_history_ingress_check import (
         FinlandCheckedTransitionHistoryIngressAgreement,
@@ -478,6 +479,8 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
     ]
     composition_process_evidence: tuple[FinlandCompositionProcessEvidence, ...]
     source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...]
+    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...]
+    parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...]
 
     def __init__(
         self,
@@ -497,8 +500,18 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         ],
         composition_process_evidence: tuple[FinlandCompositionProcessEvidence, ...] = (),
         source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = (),
+        parser_operation_partition_results: tuple[
+            "ParserOperationPartitionResult", ...
+        ] = (),
+        parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...] = (),
     ) -> None:
         from lawvm.core.timeline_results import TimelineHistoryCompositionExpectedWave
+        from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
+        from lawvm.finland.parser_operation_partition_check import (
+            ParserOperationOutsideFamilyAgreement,
+            ParserOperationPartitionAgreement,
+            ParserOperationPartitionDisagreement,
+        )
 
         if type(expected_source_waves) is not tuple or not all(
             type(wave) is TimelineHistoryCompositionExpectedWave
@@ -520,14 +533,33 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             for account in source_formula_construction_accounts
         ):
             raise TypeError("source formula construction accounts must be an exact typed tuple")
+        if type(parser_operation_partition_results) is not tuple or any(
+            type(result)
+            not in (
+                ParserOperationPartitionAgreement,
+                ParserOperationOutsideFamilyAgreement,
+                ParserOperationPartitionDisagreement,
+            )
+            for result in parser_operation_partition_results
+        ):
+            raise TypeError(
+                "parser operation partition results must be an exact typed tuple"
+            )
         if (
             not checked_transition_history_evidence
             and not composition_process_evidence
             and not source_formula_construction_accounts
+            and not parser_operation_partition_results
+            and not parent_source_slots
         ):
             raise ValueError(
-                "FinlandProcessPhaseResult requires retained source construction, transition or composition evidence"
+                "FinlandProcessPhaseResult requires retained source construction, "
+                "transition, composition, or parser-partition evidence"
             )
+        if type(parent_source_slots) is not tuple or any(
+            type(slot) is not FinlandParentSourcePlanSlot for slot in parent_source_slots
+        ):
+            raise TypeError("parent source slots must be an exact typed tuple")
         if len(expected_source_waves) != len(checked_transition_history_evidence):
             raise ValueError("source expectations and process evidence must be conserved")
         if any(
@@ -567,6 +599,12 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         object.__setattr__(
             self, "source_formula_construction_accounts", source_formula_construction_accounts
         )
+        object.__setattr__(
+            self,
+            "parser_operation_partition_results",
+            parser_operation_partition_results,
+        )
+        object.__setattr__(self, "parent_source_slots", parent_source_slots)
 
     def merge(
         self,
@@ -578,11 +616,15 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         other_expectations: tuple["TimelineHistoryCompositionExpectedWave", ...] = ()
         other_composition_evidence: tuple[FinlandCompositionProcessEvidence, ...] = ()
         other_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
+        other_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
+        other_parent_slots: tuple["FinlandParentSourcePlanSlot", ...] = ()
         if type(other) is FinlandProcessPhaseResult:
             other_evidence = other.checked_transition_history_evidence
             other_expectations = other.expected_source_waves
             other_composition_evidence = other.composition_process_evidence
             other_construction_accounts = other.source_formula_construction_accounts
+            other_partition_results = other.parser_operation_partition_results
+            other_parent_slots = other.parent_source_slots
         elif type(other) is not PhaseResult:
             raise TypeError("Finland process result can merge only a phase result")
         return FinlandProcessPhaseResult(
@@ -617,6 +659,10 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             source_formula_construction_accounts=(
                 self.source_formula_construction_accounts + other_construction_accounts
             ),
+            parser_operation_partition_results=(
+                self.parser_operation_partition_results + other_partition_results
+            ),
+            parent_source_slots=self.parent_source_slots + other_parent_slots,
         )
 
 
@@ -1002,6 +1048,8 @@ class ProcessResultBuilder:
     expected_source_wave: "TimelineHistoryCompositionExpectedWave | None" = None
     composition_process_evidence: FinlandCompositionProcessEvidence | None = None
     source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
+    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
+    parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...] = ()
 
     def build(self, output_state: Any) -> PhaseResult[Any]:
         """Build PhaseResult from local phase-owned signals and project compat sinks."""
@@ -1097,6 +1145,8 @@ class ProcessResultBuilder:
             self.checked_transition_history_evidence is not None
             or self.composition_process_evidence is not None
             or self.source_formula_construction_accounts
+            or self.parser_operation_partition_results
+            or self.parent_source_slots
         ):
             return FinlandProcessPhaseResult(
                 output=output_state,
@@ -1118,6 +1168,8 @@ class ProcessResultBuilder:
                     else (self.composition_process_evidence,)
                 ),
                 source_formula_construction_accounts=self.source_formula_construction_accounts,
+                parser_operation_partition_results=self.parser_operation_partition_results,
+                parent_source_slots=self.parent_source_slots,
             )
         return PhaseResult(
             output=output_state,

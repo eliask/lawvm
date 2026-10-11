@@ -133,6 +133,7 @@ if TYPE_CHECKING:
     from lawvm.finland.process_result_builder import (
         FinlandCheckedTransitionHistoryProcessEvidence,
         FinlandCompositionProcessEvidence,
+        FinlandProcessPhaseResult,
     )
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceRequest,
@@ -1129,6 +1130,11 @@ class FinlandParentReceivingFindingCode(Enum):
     COMPILER_CONTEXT = "parent_compiler_context"
     FINALIZATION_BODY_LOSS = "parent_finalization_body_loss"
     FINALIZATION_INSTALLATION = "parent_finalization_installation_mismatch"
+    OUTSIDE_PROOF_ABSENT = "parent_outside_proof_absent"
+    OUTSIDE_SELECTED_PARTICIPATION = "parent_outside_selected_participation"
+    OUTSIDE_EMPTY_DENOMINATOR = "parent_outside_empty_denominator"
+    OUTSIDE_CHECKED_PARTICIPATION = "parent_outside_checked_participation"
+    OUTSIDE_MALFORMED_RESULT = "parent_outside_malformed_result"
 
 
 @final
@@ -1260,6 +1266,9 @@ class FinlandParentSourceProcessTerminal:
 
     parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
     source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
+    # Internal original FI process return body; not a second author-carried
+    # crosswalk. Exception/unavailable terminals leave this None.
+    original_process_result: "FinlandProcessPhaseResult | None" = None
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -1271,6 +1280,7 @@ class FinlandParentSourceProcessTerminal:
         from lawvm.finland.process_result_builder import (
             FinlandCheckedTransitionHistoryProcessEvidence,
             FinlandCompositionProcessEvidence,
+            FinlandProcessPhaseResult,
         )
         from lawvm.finland.source_formula_carriage import (
             FinlandSourceFormulaOccurrenceResult,
@@ -1330,6 +1340,28 @@ class FinlandParentSourceProcessTerminal:
             for account in self.source_formula_construction_accounts
         ):
             raise TypeError("parent process terminal has inexact source construction accounts")
+        if self.original_process_result is not None and type(
+            self.original_process_result
+        ) is not FinlandProcessPhaseResult:
+            raise TypeError(
+                "parent process terminal original_process_result must be the exact FI body"
+            )
+        if self.original_process_result is not None:
+            original_rows = self.original_process_result.parser_operation_partition_results
+            if (
+                len(self.parser_operation_partition_results) != len(original_rows)
+                or any(
+                    retained is not original
+                    for retained, original in zip(
+                        self.parser_operation_partition_results,
+                        original_rows,
+                        strict=True,
+                    )
+                )
+            ):
+                raise ValueError(
+                    "parent process terminal partition rows must be the original returned body"
+                )
         if len(self.source_formula_occurrence_results) == 1:
             if self.source_formula_occurrence_result is not self.source_formula_occurrence_results[0]:
                 raise ValueError(
@@ -1507,6 +1539,74 @@ class FinlandParentCompositionReceivingDisagreement:
             raise TypeError("parent refusal must retain exact prepared-input originals")
 
 
+class FinlandParentCompositionRouteKind(Enum):
+    """Closed FI whole-parent assembly route after exact receiving proof."""
+
+    CHECKED = "checked"
+    OUTSIDE = "outside"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentOutsideCompositionAgreement:
+    """Complete nonempty all-Outside parent intake; non-membership only."""
+
+    expected_population: FinlandParentSourcePopulation
+    candidate: FinlandParentCompositionReceivingCandidate
+    prepared_input_relation: TimelineParentCompilerInputRelation
+    route_kind: ClassVar[FinlandParentCompositionRouteKind] = (
+        FinlandParentCompositionRouteKind.OUTSIDE
+    )
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.expected_population) is not FinlandParentSourcePopulation:
+            raise TypeError("Outside agreement requires the exact frozen population")
+        if type(self.candidate) is not FinlandParentCompositionReceivingCandidate:
+            raise TypeError("Outside agreement requires the exact actual candidate")
+        if type(self.prepared_input_relation) is not TimelineParentCompilerInputRelation:
+            raise TypeError("Outside agreement requires exact prepared-input custody")
+        if not self.expected_population.source_slots:
+            raise ValueError("Outside agreement requires a nonempty frozen source plan")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentOutsideCompositionDisagreement:
+    """FI Outside-arm refusal retaining frozen plan and returned candidate."""
+
+    expected_population: FinlandParentSourcePopulation
+    candidate: FinlandParentCompositionReceivingCandidate
+    findings: tuple[FinlandParentReceivingFinding, ...]
+    prepared_input_relation: TimelineParentCompilerInputRelation | None = None
+    route_kind: ClassVar[FinlandParentCompositionRouteKind] = (
+        FinlandParentCompositionRouteKind.OUTSIDE
+    )
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.expected_population) is not FinlandParentSourcePopulation:
+            raise TypeError("Outside refusal requires original source population")
+        if type(self.candidate) is not FinlandParentCompositionReceivingCandidate:
+            raise TypeError("Outside refusal requires its submitted candidate")
+        if type(self.findings) is not tuple or not self.findings or not all(
+            type(finding) is FinlandParentReceivingFinding for finding in self.findings
+        ):
+            raise TypeError("Outside refusal requires typed disagreements")
+        if self.prepared_input_relation is not None and type(
+            self.prepared_input_relation
+        ) is not TimelineParentCompilerInputRelation:
+            raise TypeError("Outside refusal must retain exact prepared-input originals")
+
+
 __all__ = [
     "FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID",
     "FinlandCheckedTransitionHistoryIngressInput",
@@ -1521,6 +1621,9 @@ __all__ = [
     "FinlandParentCompositionReceivingCandidate",
     "FinlandParentReceivingFinding",
     "FinlandParentCompositionReceivingDisagreement",
+    "FinlandParentCompositionRouteKind",
+    "FinlandParentOutsideCompositionAgreement",
+    "FinlandParentOutsideCompositionDisagreement",
     "adapt_finland_checked_transitions_to_history_input",
     "produced_plan_requires_transition_bodies",
 ]

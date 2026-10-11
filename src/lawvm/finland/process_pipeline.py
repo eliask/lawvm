@@ -490,6 +490,10 @@ def _record_source_formula_cleanup_failure(
                 result.composition_process_evidence
             ),
             source_formula_construction_accounts=result.source_formula_construction_accounts,
+            parser_operation_partition_results=(
+                result.parser_operation_partition_results
+            ),
+            parent_source_slots=result.parent_source_slots,
         )
     return PhaseResult(
         output=result.output,
@@ -2008,6 +2012,24 @@ def process_muutoslaki_resolved(
     retain_composition_process_evidence = (
         process_call.retain_history_composition_process_evidence
     )
+    parent_source_slot = process_call.parent_source_slot
+    if parent_source_slot is not None:
+        from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
+
+        if type(parent_source_slot) is not FinlandParentSourcePlanSlot:
+            raise TypeError("FINLAND_PARENT_SOURCE_SLOT_TYPE: require the exact plan slot")
+        if (
+            not retain_composition_process_evidence
+            or parent_source_slot.source_work_id != process_call.amendment_id
+            or parent_source_slot.source_parent_id != process_call.parent_id
+            or parent_source_slot.edge_kind != process_call.amendment_edge_kind
+            or parent_source_slot.source_formula_request
+            is not process_call.source_formula_occurrence_request
+        ):
+            raise ValueError(
+                "FINLAND_PARENT_SOURCE_SLOT_CALL_MISMATCH: preserve the actual "
+                "retained call work pair, edge kind, and observation request"
+            )
     composition_initial_snapshot = (
         ImmutableIRStateSnapshot(exclusively_owned_root=state.ir)
         if retain_composition_process_evidence
@@ -2176,6 +2198,9 @@ def process_muutoslaki_resolved(
     migration_ledger = runtime.migration_ledger
     migration_ledger_initial_len = runtime.migration_ledger_initial_len
     result_builder = runtime.result_builder
+    result_builder.parent_source_slots = (
+        () if parent_source_slot is None else (parent_source_slot,)
+    )
     draft_candidate_sink_start = (
         len(draft_candidate_accounts_out)
         if draft_candidate_accounts_out is not None
@@ -3937,6 +3962,21 @@ def process_muutoslaki_resolved(
             inputs=parser_operation_partition_inputs,
             proposal=parser_operation_partition_proposal,
         )
+        # Anchor the original returned-body partition result once, before
+        # structural prep mutates the working op list. Optional sink receives
+        # the same occurrence.
+        if result_builder.parser_operation_partition_results:
+            raise RuntimeError(
+                "FI_PARSER_OPERATION_PARTITION_RESULT_DUPLICATE: "
+                "one process invocation already retained its partition result"
+            )
+        result_builder.parser_operation_partition_results = (
+            parser_operation_partition_result,
+        )
+        if parser_operation_partition_results_out is not None:
+            parser_operation_partition_results_out.append(
+                parser_operation_partition_result
+            )
         if type(parser_operation_partition_result) is ParserOperationPartitionAgreement:
             ops = list(parser_operation_partition_result.ordinary_operations)
         elif type(parser_operation_partition_result) is ParserOperationOutsideFamilyAgreement:
@@ -3967,8 +4007,6 @@ def process_muutoslaki_resolved(
             ))
         else:
             raise TypeError("partition checker returned outside its closed result union")
-        if parser_operation_partition_results_out is not None:
-            parser_operation_partition_results_out.append(parser_operation_partition_result)
         frontend_normalization_findings = (
             phase2_result.canonical_stage_findings
         )

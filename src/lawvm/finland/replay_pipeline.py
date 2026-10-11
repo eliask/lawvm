@@ -1826,6 +1826,7 @@ def execute_replay_plan(
         offsets: _ParentSourceProcessOffsets,
         parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = (),
         source_formula_construction_accounts: tuple["FinlandSourceFormulaOccurrenceAccount", ...] = (),
+        original_process_result: "FinlandProcessPhaseResult | None" = None,
         unresolved_detail: str = "",
     ) -> None:
         if initial_population is None:
@@ -1900,12 +1901,12 @@ def execute_replay_plan(
             source_formula_results[0] if len(source_formula_results) == 1 else None
         )
         incomplete_checked_custody = (expected_wave is None) != (checked_wave is None)
-        proved_outside = len(parser_operation_partition_results) == 1 and (
-            type(parser_operation_partition_results[0]) is ParserOperationOutsideFamilyAgreement
-            or (
-                type(parser_operation_partition_results[0]) is ParserOperationPartitionAgreement
-                and not parser_operation_partition_results[0].selected_operations
-            )
+        # Outside is only the distinct OutsideFamilyAgreement, never an empty
+        # selected_operations PartitionAgreement.
+        proved_outside = (
+            len(parser_operation_partition_results) == 1
+            and type(parser_operation_partition_results[0])
+            is ParserOperationOutsideFamilyAgreement
         )
         missing_requested_custody = request_present and not proved_outside and (
             expected_wave is None or checked_wave is None
@@ -1931,6 +1932,55 @@ def execute_replay_plan(
             if returned_state is not None
             else None
         )
+        # Outside terminals join populations to the original FI body's
+        # immutable evidence/tuple carriers. Checked terminals keep the
+        # existing signal-slice custody owners.
+        if (
+            proved_outside
+            and original_process_result is not None
+            and process_evidence is not None
+            and len(original_process_result.composition_process_evidence) == 1
+            and process_evidence
+            is original_process_result.composition_process_evidence[0]
+        ):
+            terminal_operations = process_evidence.emitted_operations
+            terminal_temporal = original_process_result.temporal_events
+            terminal_migrations = original_process_result.migration_events
+            if process_evidence.rollback is None:
+                terminal_mutations = process_evidence.attempted_mutation_events
+                terminal_audits = process_evidence.attempted_write_audits
+                terminal_receipts = process_evidence.attempted_write_receipts
+            else:
+                # Rollback preserves attempted evidence on the rollback carrier;
+                # installed terminal slices stay empty/restored.
+                terminal_mutations = tuple(
+                    signals.mutation_events[offsets.mutation_event_start:]
+                )
+                terminal_audits = tuple(
+                    signals.write_audits[offsets.write_audit_start:]
+                )
+                terminal_receipts = tuple(
+                    signals.write_receipts[offsets.write_receipt_start:]
+                )
+        else:
+            terminal_operations = (
+                tuple(lo_ops_out[offsets.operation_start:])
+                if lo_ops_out is not None
+                else ()
+            )
+            terminal_mutations = tuple(
+                signals.mutation_events[offsets.mutation_event_start:]
+            )
+            terminal_audits = tuple(signals.write_audits[offsets.write_audit_start:])
+            terminal_receipts = tuple(
+                signals.write_receipts[offsets.write_receipt_start:]
+            )
+            terminal_temporal = tuple(
+                signals.temporal_events[offsets.temporal_event_start:]
+            )
+            terminal_migrations = tuple(
+                signals.migration_events[offsets.migration_event_start:]
+            )
         signals.parent_source_terminals.append(
             FinlandParentSourceProcessTerminal(
                 source_work_id=slot.source_work_id,
@@ -1947,27 +1997,16 @@ def execute_replay_plan(
                 expected_source_wave=expected_wave,
                 checked_wave_evidence=checked_wave,
                 source_formula_occurrence_result=source_formula_result,
-                operations=(
-                    tuple(lo_ops_out[offsets.operation_start:])
-                    if lo_ops_out is not None
-                    else ()
-                ),
-                mutation_events=tuple(
-                    signals.mutation_events[offsets.mutation_event_start:]
-                ),
-                write_audits=tuple(signals.write_audits[offsets.write_audit_start:]),
-                write_receipts=tuple(
-                    signals.write_receipts[offsets.write_receipt_start:]
-                ),
-                temporal_events=tuple(
-                    signals.temporal_events[offsets.temporal_event_start:]
-                ),
-                migration_events=tuple(
-                    signals.migration_events[offsets.migration_event_start:]
-                ),
+                operations=terminal_operations,
+                mutation_events=terminal_mutations,
+                write_audits=terminal_audits,
+                write_receipts=terminal_receipts,
+                temporal_events=terminal_temporal,
+                migration_events=terminal_migrations,
                 source_formula_occurrence_results=source_formula_results,
                 parser_operation_partition_results=parser_operation_partition_results,
                 source_formula_construction_accounts=source_formula_construction_accounts,
+                original_process_result=original_process_result,
                 unresolved_detail=detail,
             )
         )
@@ -2152,6 +2191,7 @@ def execute_replay_plan(
                 expression_source_pair=expression_source_pair,
                 expression_source_gap=expression_source_gap,
                 amendment_edge_kind=record_edge_kinds.get(str(mid), "oracle_amendedBy"),
+                parent_source_slot=parent_slot,
                 source_formula_occurrence_request=(
                     parent_slot.source_formula_request
                     if parent_slot is not None
@@ -2380,15 +2420,25 @@ def execute_replay_plan(
                 - parent_process_offsets.expected_wave_start
             )
             from lawvm.finland.parser_operation_partition_check import (
-                ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement,
+                ParserOperationOutsideFamilyAgreement,
             )
-            source_partition_rows = tuple(parent_source_parser_partition_sink or ())
-            proved_outside = len(source_partition_rows) == 1 and (
-                type(source_partition_rows[0]) is ParserOperationOutsideFamilyAgreement
-                or (
-                    type(source_partition_rows[0]) is ParserOperationPartitionAgreement
-                    and not source_partition_rows[0].selected_operations
+            original_fi_result = (
+                _pm_result if type(_pm_result) is FinlandProcessPhaseResult else None
+            )
+            # Prefer the original returned-body partition anchor when present;
+            # exception paths may retain only the sink copy.
+            if original_fi_result is not None and (
+                original_fi_result.parser_operation_partition_results
+            ):
+                source_partition_rows = (
+                    original_fi_result.parser_operation_partition_results
                 )
+            else:
+                source_partition_rows = tuple(parent_source_parser_partition_sink or ())
+            proved_outside = (
+                len(source_partition_rows) == 1
+                and type(source_partition_rows[0])
+                is ParserOperationOutsideFamilyAgreement
             )
             if (
                 new_checked_wave_count == 1
@@ -2440,12 +2490,13 @@ def execute_replay_plan(
                 input_revision=parent_input_revision,
                 returned_state=state,
                 offsets=parent_process_offsets,
-                parser_operation_partition_results=tuple(parent_source_parser_partition_sink or ()),
+                parser_operation_partition_results=source_partition_rows,
                 source_formula_construction_accounts=(
-                    _pm_result.source_formula_construction_accounts
-                    if type(_pm_result) is FinlandProcessPhaseResult
+                    original_fi_result.source_formula_construction_accounts
+                    if original_fi_result is not None
                     else ()
                 ),
+                original_process_result=original_fi_result,
                 unresolved_detail=(
                     "checked-family custody did not return exactly one "
                     "expected wave and checked process body"

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Literal
 from collections.abc import Iterable
 
 if TYPE_CHECKING:
+    from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
     from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.promotion_chain_carriers.commitments import (
         TransitionContextDescriptorV2,
@@ -187,6 +188,7 @@ class ResolvedProcessAmendmentCall:
     ) = None
     e2_shadow_histories_out: list["FinlandE2ShadowHistory"] | None = None
     retain_history_composition_process_evidence: bool = False
+    parent_source_slot: "FinlandParentSourcePlanSlot | None" = None
 
 
 def resolve_process_amendment_call(
@@ -399,6 +401,7 @@ def resolve_process_amendment_call(
         expression_source_pair=request.expression_source_pair,
         expression_source_gap=request.expression_source_gap,
         amendment_edge_kind=request.amendment_edge_kind,
+        parent_source_slot=request.parent_source_slot,
         canonical_op_stages=sinks.canonical_op_stages,
         source_group_binding_results_out=(
             sinks.source_group_binding_results_out
