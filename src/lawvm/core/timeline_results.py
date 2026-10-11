@@ -7171,13 +7171,7 @@ class TimelineParentAppliedPathState:
     after_node: IRNode | None
 
     def __post_init__(self) -> None:
-        if type(self.path) is not tuple or not self.path or any(
-            type(part) is not tuple
-            or len(part) != 2
-            or any(type(value) is not str or not value for value in part)
-            for part in self.path
-        ):
-            raise TypeError("parent applied path state requires an exact non-empty path")
+        _require_canonical_path(self.path, "TimelineParentAppliedPathState.path")
         for name, node in (("before_node", self.before_node), ("after_node", self.after_node)):
             if node is not None and type(node) is not IRNode:
                 raise TypeError(f"parent applied path {name} must be an exact IRNode or None")
