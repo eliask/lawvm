@@ -7164,14 +7164,15 @@ class TimelineParentProcessTerminalKind(Enum):
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineParentAppliedPathState:
-    """One detached before/after path observation from an actual apply member."""
+    """One actual apply observation; () is the receipt frame's tree root."""
 
     path: tuple[tuple[str, str], ...]
     before_node: IRNode | None
     after_node: IRNode | None
 
     def __post_init__(self) -> None:
-        _require_canonical_path(self.path, "TimelineParentAppliedPathState.path")
+        if type(self.path) is not tuple or self.path != ():
+            _require_canonical_path(self.path, "TimelineParentAppliedPathState.path")
         for name, node in (("before_node", self.before_node), ("after_node", self.after_node)):
             if node is not None and type(node) is not IRNode:
                 raise TypeError(f"parent applied path {name} must be an exact IRNode or None")
