@@ -1,3 +1,4 @@
+import datetime as dt
 from dataclasses import replace
 from typing import Any, cast
 
@@ -31,6 +32,7 @@ from lawvm.finland.replay_request import (
     resolve_replay_xml_request,
 )
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
+from lawvm.finland.replay_horizon import ReplayHorizonRequest, choose_replay_horizon
 from lawvm.finland.statute import FiReplayRunAccount
 from tests.corpus_pin_helpers import replay_xml_for_test
 
@@ -198,7 +200,10 @@ def test_resolve_replay_capture_sinks_allocates_for_full_products() -> None:
     assert isinstance(sinks.legal_operations, ReplayLegalOperationCaptureList)
 
 
-def test_resolve_replay_capture_sinks_keeps_caller_lists_as_terminal_destinations() -> None:
+@pytest.mark.parametrize("build_full_products", [False, True])
+def test_resolve_replay_capture_sinks_keeps_caller_lists_as_terminal_destinations(
+    build_full_products: bool,
+) -> None:
     compiled_ops: list[dict[str, object]] = []
     legal_operations: list[object] = []
     failed_ops: list[object] = []
@@ -208,7 +213,7 @@ def test_resolve_replay_capture_sinks_keeps_caller_lists_as_terminal_destination
             compiled_ops_out=compiled_ops,
             lo_ops_out=legal_operations,
             failed_ops_out=failed_ops,
-            build_full_products=True,
+            build_full_products=build_full_products,
         )
     )
 
@@ -224,6 +229,9 @@ def test_resolve_replay_capture_sinks_keeps_caller_lists_as_terminal_destination
     sinks.compiled_ops.append({"op": "private"})
     sinks.legal_operations.append("private")
     sinks.failed_ops.append("private")
+    assert compiled_ops == []
+    assert legal_operations == []
+    assert failed_ops == []
     sinks.export_legacy_destinations()
     assert compiled_ops == [{"op": "private"}]
     assert legal_operations == ["private"]
@@ -280,7 +288,7 @@ def test_hostile_primary_destinations_cannot_mask_replay_result() -> None:
     assert failed_ops == ["failed-prefix"]
 
 
-def test_lightweight_replay_captures_only_internal_legal_operation_history() -> None:
+def test_reduced_replay_captures_internal_horizon_and_operation_history() -> None:
     sinks = resolve_replay_capture_sinks(
         ReplayCaptureRequest(
             compiled_ops_out=None,
@@ -290,12 +298,70 @@ def test_lightweight_replay_captures_only_internal_legal_operation_history() -> 
         )
     )
 
-    assert sinks.compiled_ops is None
+    assert sinks.compiled_ops == []
     assert isinstance(
         sinks.legal_operations,
         ReplayLegalOperationCaptureList,
     )
     assert sinks.failed_ops is None
+
+
+def test_reduced_capture_keeps_horizon_independent_of_caller_projection() -> None:
+    """Synthetic compiler rows exercise the real horizon owner, not source parsing."""
+    source_id = "2005/886"
+    cutoff = dt.date(2005, 11, 11)
+    row: dict[str, object] = {"source_statute": source_id, "action": "repeal"}
+    output_prefix: dict[str, object] = {"caller": "prefix"}
+    output = [output_prefix]
+    repeal = LegalOperation(
+        op_id="synthetic_repeal_section_19",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "19"),)),
+        source=OperationSource(statute_id=source_id, effective="2006-01-01"),
+    )
+    requests = []
+    captures = []
+    for destination in (None, output):
+        capture = resolve_replay_capture_sinks(ReplayCaptureRequest(
+            compiled_ops_out=destination,
+            lo_ops_out=None,
+            failed_ops_out=None,
+            build_full_products=False,
+        ))
+        assert capture.compiled_ops is not None
+        capture.compiled_ops.append(dict(row))
+        assert capture.legal_operations is not None
+        capture.legal_operations.append(repeal)
+        captures.append(capture)
+        requests.append(ReplayHorizonRequest(
+            mode="official_consolidation",
+            as_of="",
+            cutoff_date=cutoff,
+            amendment_records=[{
+                "statute_id": source_id,
+                "included": True,
+                "effective_date": dt.date(2006, 1, 1),
+                "issue_date": cutoff,
+            }],
+            oracle_version_amendment_id=source_id,
+            compiled_ops=capture.compiled_ops,
+            legal_operations=capture.legal_operations,
+            oracle_reflected_section_original_versions=(),
+            oracle_single_future_repeal_overlay_versions=(),
+            replay_print=lambda _message: None,
+        ))
+    first, second = (choose_replay_horizon(request) for request in requests)
+    assert first == second
+    assert first.materialize_as_of == first.expires_as_of == cutoff.isoformat()
+    missing_rows = choose_replay_horizon(replace(requests[0], compiled_ops=()))
+    assert missing_rows.materialize_as_of == "2006-01-01"
+    assert missing_rows.expires_as_of == cutoff.isoformat()
+    assert missing_rows != first
+    assert output == [output_prefix]
+    for capture in captures:
+        assert capture.export_legacy_destinations() == ()
+    assert output == [output_prefix, row]
 
 
 def test_replay_entrypoint_keeps_output_destinations_out_of_the_fold() -> None:

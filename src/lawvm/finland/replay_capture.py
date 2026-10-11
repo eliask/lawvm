@@ -211,22 +211,17 @@ class ReplayCaptureRequest:
 def resolve_replay_capture_sinks(request: ReplayCaptureRequest) -> ReplayCaptureSinks:
     """Return concrete capture lists needed by the replay/product pipeline.
 
-    Full product construction needs compiled ops, legal operations, and failed
-    ops even when the caller did not request those side channels. Legal
-    operations are also the canonical replay-history waist consumed by later
-    amendments, so their internal capture is unconditional; lightweight mode
-    still omits the optional compiled/failed projections.
+    Compiled operations feed horizon selection and legal operations feed
+    replay history, independently of caller projections and product mode.
+    Full product construction also needs failed operations; reduced mode
+    captures those only when their projection is requested.
     """
     # Never use a caller-provided list as a working buffer.  In particular,
     # ``lo_ops_out`` is later consumed by temporal lowering/materialization and
     # therefore cannot be an alias of an output projection.  The destination
     # is exported only after the immutable ReplayResult has been assembled.
     return ReplayCaptureSinks(
-        compiled_ops=(
-            []
-            if request.build_full_products or request.compiled_ops_out is not None
-            else None
-        ),
+        compiled_ops=[],
         legal_operations=ReplayLegalOperationCaptureList(),
         failed_ops=(
             []
