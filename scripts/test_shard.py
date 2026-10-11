@@ -2558,6 +2558,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Core-neutral checked-transition history input carriers, CORE-1
         # checker, CORE-2 producer derivation, and the pure influence relation.
         "test_timeline_history_input_account.py",
+        "test_timeline_parent_storage_path.py",
         "test_compile_timelines_ex_checked_history.py",
         "test_replay_products_checked_history.py",
         "test_checked_history_later_consumers.py",
