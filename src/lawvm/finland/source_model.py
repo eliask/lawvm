@@ -280,7 +280,7 @@ if TYPE_CHECKING:
         SourceChapter,
         SourcePseudoChapter,
     )
-    from lawvm.finland.frontend_compile import _AmendmentTreeMetadata
+    from lawvm.finland.frontend_compile import _AmendmentTreeMetadata, _LegalOperationProduct
     from lawvm.finland.ops import AmendmentOp, ResolvedOp
     from lawvm.finland.statute import ReplayState
     from lawvm.finland.uncovered_recovery_context import UncoveredRecoveryContext
@@ -9151,11 +9151,28 @@ class AmendmentSourceModel:
         parse_result: object | None,
         regex_recognition_coverage_out: list["RegexRecognitionCoverage"] | None,
         amendment_metadata: "_AmendmentTreeMetadata | None",
+        legal_operation_product_out: "list[_LegalOperationProduct] | None" = None,
     ) -> "PhaseResult[list[AmendmentOp]]":
         """Run frontend normalization with XML access owned by the source model."""
         from lawvm.finland.constraints import muutos_node_lookup_cache_scope
 
         with muutos_node_lookup_cache_scope():
+            if legal_operation_product_out is None:
+                return compile_ops(
+                    johto=johto,
+                    muutos_tree=self.muutos_tree,
+                    master=master,
+                    base_ir=base_ir,
+                    amendment_id=amendment_id,
+                    source_title=source_title,
+                    used_preamble_body_fallback=used_preamble_body_fallback,
+                    parent_id=parent_id,
+                    strict_profile=strict_profile,
+                    parse_result=parse_result,
+                    regex_recognition_coverage_out=regex_recognition_coverage_out,
+                    amendment_metadata=amendment_metadata,
+                    source_model=self,
+                )
             return compile_ops(
                 johto=johto,
                 # The canonical FI compiler receives the operation/metadata
@@ -9173,6 +9190,7 @@ class AmendmentSourceModel:
                 parse_result=parse_result,
                 regex_recognition_coverage_out=regex_recognition_coverage_out,
                 amendment_metadata=amendment_metadata,
+                legal_operation_product_out=legal_operation_product_out,
                 source_model=self,
             )
 

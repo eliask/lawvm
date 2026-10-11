@@ -101,6 +101,11 @@ from lawvm.core.timeline_results import (
     TimelineRequiredEffectInfluence,
     TimelineRequiredEffectInfluenceAccount,
     TimelineRequiredEffectUnresolvedInput,
+    TimelineSourceCompilationActionOverflowMetadata,
+    TimelineSourceCompilationCountedOverflow,
+    TimelineSourceCompilationProvenanceRoots,
+    TimelineSourceCompilationSourceNegativeArm,
+    TimelineSourceCompilationUnitRow,
     UnknownEffectiveInstant,
     UnknownInfluenceScope,
     check_timeline_complete_history_input_account,
@@ -237,6 +242,7 @@ _WITH_PLAN = {
 _UNRESOLVED_KINDS = (
     *_WITH_OCCURRENCE,
     _K.W2A_NON_POSITIVE_MEMBER,
+    _K.SOURCE_COMPILATION_UNIT_UNRESOLVED,
     _K.UNREADABLE_NON_POSITIVE_MEMBER_SLOT,
     _K.W2A_UPSTREAM_RESIDUAL,
     _K.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
@@ -258,20 +264,34 @@ def _unresolved(
     overrides: dict[str, object] | None = None,
 ) -> TimelineRequiredEffectUnresolvedInput:
     with_occurrence = kind in _WITH_OCCURRENCE
-    with_owner = with_occurrence or kind is _K.W2A_NON_POSITIVE_MEMBER
+    with_owner = (
+        with_occurrence
+        or kind is _K.W2A_NON_POSITIVE_MEMBER
+        or kind is _K.SOURCE_COMPILATION_UNIT_UNRESOLVED
+    )
     values: dict[str, object] = {
         "profile_id": _PROFILE,
         "source_terminal_kind": kind,
         "input_unit_ref": _root(f"unit-{tag}-{kind.value}"),
         "input_owner_ref": _root(f"owner-{tag}") if with_owner else None,
-        "source_member_order": 7 if with_owner else None,
+        "source_member_order": (
+            None
+            if kind is _K.SOURCE_COMPILATION_UNIT_UNRESOLVED
+            else (7 if with_owner else None)
+        ),
         "affected_work_id": _AFFECTED,
         "affecting_work_id": _AFFECTING,
         "compiled_occurrence_root": _root(f"occ-{tag}") if with_occurrence else None,
         "plan_member_ref": _root(f"member-{tag}") if kind in _WITH_PLAN else None,
         "checked_transition_outcome_root": (_root(f"outcome-{tag}") if kind in _WITH_PLAN else None),
         "outer_result_reason": (
-            "closed_input_unavailable" if kind is _K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN else None
+            "closed_input_unavailable"
+            if kind is _K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN
+            else (
+                "eligibility_unavailable"
+                if kind is _K.SOURCE_COMPILATION_UNIT_UNRESOLVED
+                else None
+            )
         ),
         "upstream_unresolved_root": _root(f"unresolved-{tag}"),
         "scope": (
@@ -298,6 +318,57 @@ def _roots(**overrides: object) -> TimelineCheckedTransitionSourceAccountRoots:
     values.update(overrides)
     return TimelineCheckedTransitionSourceAccountRoots(**values)
 
+
+def _compilation_roots(
+    terminal: TimelineRequiredEffectUnresolvedInput | None = None,
+    **overrides: object,
+) -> TimelineSourceCompilationProvenanceRoots:
+    if terminal is None:
+        row = TimelineSourceCompilationUnitRow(
+            source_unit_root=_root("source_unit0"),
+            eligibility_terminal_root=_root("elig0"),
+            represented_unit_count=1,
+            disposition=TimelineSourceCompilationSourceNegativeArm(
+                history_terminal_root=_root("unit0"),
+                upstream_negative_root=_root("upstream0"),
+            ),
+        )
+        eligibility_account_root = _root("eligibility")
+    else:
+        row = TimelineSourceCompilationUnitRow(
+            source_unit_root=terminal.input_unit_ref,
+            eligibility_terminal_root=terminal.upstream_unresolved_root,
+            represented_unit_count=1,
+            disposition=TimelineSourceCompilationSourceNegativeArm(
+                history_terminal_root=terminal.terminal_root,
+                upstream_negative_root=terminal.upstream_unresolved_root,
+            ),
+        )
+        eligibility_account_root = terminal.input_owner_ref or _root("eligibility")
+    values: dict[str, object] = {
+        "affecting_work_id": _AFFECTING,
+        "affected_work_id": _AFFECTED,
+        "acquired_revision_root": _root("acquired"),
+        "denominator_account_root": _root("denominator"),
+        "receiving_relation_root": _root("receiving"),
+        "eligibility_account_root": eligibility_account_root,
+        "unit_rows": (row,),
+        "expression_overflow": TimelineSourceCompilationCountedOverflow(
+            original_overflow_root=None,
+            omitted_count=0,
+            omitted_digest=None,
+        ),
+        "residual_overflow": TimelineSourceCompilationCountedOverflow(
+            original_overflow_root=None,
+            omitted_count=0,
+            omitted_digest=None,
+        ),
+        "action_overflow": TimelineSourceCompilationActionOverflowMetadata(
+            action_overflow_root=None
+        ),
+    }
+    values.update(overrides)
+    return TimelineSourceCompilationProvenanceRoots(**values)
 
 def _account(
     members: tuple[TimelineHistoryInputTerminal, ...] | None = None,
@@ -709,6 +780,8 @@ def _reseal_account_after_member_mutation(
         "account_residual_terminal_population_root",
         residual_root,
     )
+    checked_roots = resealed.source_account_roots
+    assert checked_roots is not None
     object.__setattr__(
         resealed,
         "history_input_account_root",
@@ -729,7 +802,7 @@ def _reseal_account_after_member_mutation(
                 "account_residual_terminal_population_root": residual_root,
                 "contribution_occurrence_roots": list(contribution_roots),
                 "influence_account_root": influence_account.influence_account_root,
-                "source_account_roots_root": resealed.source_account_roots.roots_root,
+                "source_account_roots_root": checked_roots.roots_root,
             }
         ),
     )
@@ -871,7 +944,7 @@ def _opposite_presence_value(
 
 def test_shared_unresolved_kind_grammar_is_exhaustive_and_live_at_receiver() -> None:
     shapes = timeline_results._TIMELINE_UNRESOLVED_KIND_CONSTRAINT_SHAPES
-    assert len(shapes) == len(_UNRESOLVED_KINDS) == 14
+    assert len(shapes) == len(_UNRESOLVED_KINDS) == 15
     assert {shape.source_terminal_kind for shape in shapes} == set(_UNRESOLVED_KINDS)
 
     checked = 0
@@ -932,6 +1005,23 @@ def test_shared_unresolved_kind_grammar_is_exhaustive_and_live_at_receiver() -> 
             )
             if shape.source_terminal_kind in _RESIDUAL_STAGE:
                 account = _account(members=(), residuals=(terminal,))
+            elif (
+                shape.source_terminal_kind
+                is _K.SOURCE_COMPILATION_UNIT_UNRESOLVED
+            ):
+                account = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+                    profile_id=_PROFILE,
+                    affecting_work_id=_AFFECTING,
+                    affected_work_id=_AFFECTED,
+                    member_terminals=(terminal,),
+                    account_residual_terminals=(),
+                    source_account_roots=None,
+                    source_compilation_provenance=_compilation_roots(terminal=terminal),
+                    schema=(
+                        timeline_results
+                        ._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+                    ),
+                )
             else:
                 account = _account(members=(terminal,), residuals=())
             result = check_timeline_complete_history_input_account(account)
@@ -945,7 +1035,7 @@ def test_shared_unresolved_kind_grammar_is_exhaustive_and_live_at_receiver() -> 
                 result,
             )
             checked += 1
-    assert checked == 120
+    assert checked == 128
 
 
 def test_constructor_and_receiver_consume_every_shared_unresolved_shape_axis() -> None:
@@ -1230,6 +1320,8 @@ def test_core_checker_guard_removal_meta(
             }
         )
         corrupted = _tampered(corrupted, "member_terminal_population_root", population_root)
+    checked_roots = corrupted.source_account_roots
+    assert checked_roots is not None
     account_root = timeline_identity_hash(
         {
             "schema": corrupted.schema,
@@ -1247,7 +1339,7 @@ def test_core_checker_guard_removal_meta(
             "account_residual_terminal_population_root": (corrupted.account_residual_terminal_population_root),
             "contribution_occurrence_roots": list(corrupted.contribution_occurrence_roots),
             "influence_account_root": corrupted.influence_account.influence_account_root,
-            "source_account_roots_root": corrupted.source_account_roots.roots_root,
+            "source_account_roots_root": checked_roots.roots_root,
         }
     )
     corrupted = _tampered(corrupted, "history_input_account_root", account_root)
@@ -1460,7 +1552,9 @@ def test_account_roots_are_stable_across_python_hash_seeds() -> None:
     for seed in ("1", "17", "random"):
         environment = dict(os.environ)
         environment["PYTHONHASHSEED"] = seed
-        environment["PYTHONPATH"] = str(repository)
+        environment["PYTHONPATH"] = (
+            f"{repository / 'src'}{os.pathsep}{repository}"
+        )
         completed = subprocess.run(
             [sys.executable, "-c", script],
             check=True,

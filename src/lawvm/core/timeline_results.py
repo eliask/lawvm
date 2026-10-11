@@ -4313,6 +4313,21 @@ _TIMELINE_HISTORY_INPUT_POPULATION_SCHEMA = (
 _TIMELINE_CHECKED_TRANSITION_SOURCE_ROOTS_SCHEMA = (
     "timeline.checked_transition_source_account_roots.internal.v1"
 )
+_TIMELINE_SOURCE_COMPILATION_PROVENANCE_ROOTS_SCHEMA = (
+    "timeline.source_compilation_provenance_roots.internal.v2"
+)
+_TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2 = (
+    "timeline.checked_transition_history_input_account.internal.v2"
+)
+_TIMELINE_SOURCE_COMPILATION_COUNTED_OVERFLOW_SCHEMA = (
+    "timeline.source_compilation_counted_overflow.internal.v2"
+)
+_TIMELINE_SOURCE_COMPILATION_ACTION_OVERFLOW_SCHEMA = (
+    "timeline.source_compilation_action_overflow.internal.v2"
+)
+_TIMELINE_SOURCE_COMPILATION_UNIT_ROW_SCHEMA = (
+    "timeline.source_compilation_unit_row.internal.v2"
+)
 _TIMELINE_REQUIRED_EFFECT_INFLUENCE_SCHEMA = (
     "timeline.required_effect_influence.internal.v1"
 )
@@ -4388,6 +4403,7 @@ class TimelineHistoryInputSourceTerminalKind(Enum):
     W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN = (
         "w2b_included_occurrence_without_produced_plan"
     )
+    SOURCE_COMPILATION_UNIT_UNRESOLVED = "source_compilation_unit_unresolved"
 
 
 _K = TimelineHistoryInputSourceTerminalKind
@@ -4422,6 +4438,7 @@ _UNRESOLVED_REQUIRED_EFFECT_KINDS = frozenset(
         _K.W2B_ACCOUNT_ONLY_CLOSURE_RESIDUAL,
         _K.W2C_ACCOUNT_ONLY_TRANSITION_RESIDUAL,
         _K.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN,
+        _K.SOURCE_COMPILATION_UNIT_UNRESOLVED,
     }
 )
 # The invalid-or-unreadable arm is declared by the closed union but no
@@ -4719,6 +4736,18 @@ _TIMELINE_UNRESOLVED_KIND_CONSTRAINT_SHAPES = (
         plan_member_ref=_ABSENT_UNRESOLVED_FIELD,
         checked_transition_outcome_root=_ABSENT_UNRESOLVED_FIELD,
         outer_result_reason=_ABSENT_UNRESOLVED_FIELD,
+        scope=_UNKNOWN_UNRESOLVED_SCOPE,
+        activation=_UNKNOWN_UNRESOLVED_ACTIVATION,
+    ),
+    _TimelineUnresolvedKindConstraintShape(
+        source_terminal_kind=_K.SOURCE_COMPILATION_UNIT_UNRESOLVED,
+        input_owner_ref=_REQUIRED_UNRESOLVED_FIELD,
+        source_member_order=_OPTIONAL_UNRESOLVED_FIELD,
+        affecting_work_id=_REQUIRED_UNRESOLVED_FIELD,
+        compiled_occurrence_root=_ABSENT_UNRESOLVED_FIELD,
+        plan_member_ref=_ABSENT_UNRESOLVED_FIELD,
+        checked_transition_outcome_root=_ABSENT_UNRESOLVED_FIELD,
+        outer_result_reason=_REQUIRED_UNRESOLVED_FIELD,
         scope=_UNKNOWN_UNRESOLVED_SCOPE,
         activation=_UNKNOWN_UNRESOLVED_ACTIVATION,
     ),
@@ -5816,6 +5845,582 @@ class TimelineCheckedTransitionSourceAccountRoots:
         )
 
 
+class TimelineSourceCompilationCheckedMemberOutcome(Enum):
+    """Closed checked-member outcome retained in a source-unit crosswalk."""
+
+    COMMITTED = "committed"
+    BENIGN_NO_WRITE = "benign_no_write"
+    REQUIRED_EFFECT_UNRESOLVED = "required_effect_unresolved"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineSourceCompilationCountedOverflow:
+    """Omitted-member overflow conservation: original root, count, digest.
+
+    Omitted identities are never invented. Zero omitted count keeps root and
+    digest absent; a nonzero count requires both.
+    """
+
+    original_overflow_root: str | None
+    omitted_count: int
+    omitted_digest: str | None
+    overflow_aggregate_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_SOURCE_COMPILATION_COUNTED_OVERFLOW_SCHEMA,
+    ) -> None:
+        name = "TimelineSourceCompilationCountedOverflow"
+        _require_int(self.omitted_count, f"{name}.omitted_count")
+        if self.omitted_count == 0:
+            if (
+                self.original_overflow_root is not None
+                or self.omitted_digest is not None
+            ):
+                raise ValueError(
+                    f"{name} original_overflow_root and omitted_digest must be "
+                    "absent when omitted_count is 0"
+                )
+        else:
+            if self.original_overflow_root is None or self.omitted_digest is None:
+                raise ValueError(
+                    f"{name} original_overflow_root and omitted_digest are "
+                    "required when omitted_count is nonzero"
+                )
+            _require_root(
+                self.original_overflow_root,
+                f"{name}.original_overflow_root",
+            )
+            _require_root(self.omitted_digest, f"{name}.omitted_digest")
+        object.__setattr__(
+            self,
+            "overflow_aggregate_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "original_overflow_root": self.original_overflow_root,
+                    "omitted_count": self.omitted_count,
+                    "omitted_digest": self.omitted_digest,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineSourceCompilationActionOverflowMetadata:
+    """Action-overflow metadata that never charges denominator unit weight."""
+
+    action_overflow_root: str | None
+    action_overflow_metadata_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_SOURCE_COMPILATION_ACTION_OVERFLOW_SCHEMA,
+    ) -> None:
+        name = "TimelineSourceCompilationActionOverflowMetadata"
+        if self.action_overflow_root is not None:
+            _require_root(self.action_overflow_root, f"{name}.action_overflow_root")
+        object.__setattr__(
+            self,
+            "action_overflow_metadata_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "action_overflow_root": self.action_overflow_root,
+                    "denominator_weight": 0,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineSourceCompilationSourceNegativeArm:
+    """Source-compilation unresolved disposition for one eligibility terminal.
+
+    ``history_terminal_root`` names the resulting required-effect history
+    terminal. ``upstream_negative_root`` names the genuine eligibility-negative
+    or blocked-handoff footing; it is not assumed identical to the row's
+    eligibility terminal.
+    """
+
+    history_terminal_root: str
+    upstream_negative_root: str
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    ) -> None:
+        name = "TimelineSourceCompilationSourceNegativeArm"
+        _require_root(self.history_terminal_root, f"{name}.history_terminal_root")
+        _require_root(self.upstream_negative_root, f"{name}.upstream_negative_root")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineSourceCompilationCheckedMemberRef:
+    """One checked-member crosswalk entry with its history terminal.
+
+    Contribution occurrence roots are not stored here; for committed members
+    they derive from the joined history terminal.
+    """
+
+    member_ref: str
+    history_terminal_root: str
+    member_outcome: TimelineSourceCompilationCheckedMemberOutcome
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    ) -> None:
+        name = "TimelineSourceCompilationCheckedMemberRef"
+        _require_root(self.member_ref, f"{name}.member_ref")
+        _require_root(self.history_terminal_root, f"{name}.history_terminal_root")
+        if type(self.member_outcome) is not TimelineSourceCompilationCheckedMemberOutcome:
+            raise TypeError(
+                f"{name}.member_outcome must be exactly "
+                "TimelineSourceCompilationCheckedMemberOutcome"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineSourceCompilationCheckedMemberArm:
+    """Complete checked-member crosswalk for one eligibility terminal.
+
+    Retains committed, benign, and unresolved members. Contribution roots alone
+    are not a complete crosswalk.
+    """
+
+    member_crosswalk: tuple[TimelineSourceCompilationCheckedMemberRef, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        name = "TimelineSourceCompilationCheckedMemberArm"
+        if type(self.member_crosswalk) is not tuple or not self.member_crosswalk:
+            raise ValueError(f"{name}.member_crosswalk must be a non-empty exact tuple")
+        seen_members: set[str] = set()
+        seen_terminals: set[str] = set()
+        for index, entry in enumerate(self.member_crosswalk):
+            if type(entry) is not TimelineSourceCompilationCheckedMemberRef:
+                raise TypeError(
+                    f"{name}.member_crosswalk[{index}] must be exactly "
+                    "TimelineSourceCompilationCheckedMemberRef"
+                )
+            if entry.member_ref in seen_members:
+                raise ValueError(f"{name}.member_crosswalk member_ref must be unique")
+            if entry.history_terminal_root in seen_terminals:
+                raise ValueError(
+                    f"{name}.member_crosswalk history_terminal_root must be unique"
+                )
+            seen_members.add(entry.member_ref)
+            seen_terminals.add(entry.history_terminal_root)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineSourceCompilationOrdinaryHandoffArm:
+    """Ordinary outside-family handoff disposition for one eligibility terminal.
+
+    Presence of this arm is not applied-state success. Exactly one of a complete
+    ordinary operation population root or a genuine zero-output receipt root is
+    required. Full population membership join against parent/ordinary owners
+    requires ``TimelineSourceCompilationOrdinaryHandoffJoinInput``.
+    """
+
+    checked_partition_handoff_ref: str
+    ordinary_operation_population_root: str | None
+    ordinary_zero_output_receipt_root: str | None
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    ) -> None:
+        name = "TimelineSourceCompilationOrdinaryHandoffArm"
+        _require_root(
+            self.checked_partition_handoff_ref,
+            f"{name}.checked_partition_handoff_ref",
+        )
+        has_population = self.ordinary_operation_population_root is not None
+        has_zero = self.ordinary_zero_output_receipt_root is not None
+        if has_population == has_zero:
+            raise ValueError(
+                f"{name} requires exactly one of ordinary_operation_population_root "
+                "or ordinary_zero_output_receipt_root"
+            )
+        if has_population:
+            _require_root(
+                self.ordinary_operation_population_root,
+                f"{name}.ordinary_operation_population_root",
+            )
+        if has_zero:
+            _require_root(
+                self.ordinary_zero_output_receipt_root,
+                f"{name}.ordinary_zero_output_receipt_root",
+            )
+
+
+TimelineSourceCompilationUnitDisposition = (
+    TimelineSourceCompilationSourceNegativeArm
+    | TimelineSourceCompilationCheckedMemberArm
+    | TimelineSourceCompilationOrdinaryHandoffArm
+)
+_SOURCE_COMPILATION_UNIT_DISPOSITION_TYPES: frozenset[type] = frozenset(
+    {
+        TimelineSourceCompilationSourceNegativeArm,
+        TimelineSourceCompilationCheckedMemberArm,
+        TimelineSourceCompilationOrdinaryHandoffArm,
+    }
+)
+
+
+def _source_compilation_disposition_wire(
+    disposition: TimelineSourceCompilationUnitDisposition,
+) -> dict[str, WireValue]:
+    if type(disposition) is TimelineSourceCompilationSourceNegativeArm:
+        return {
+            "arm": "source_negative",
+            "history_terminal_root": disposition.history_terminal_root,
+            "upstream_negative_root": disposition.upstream_negative_root,
+        }
+    if type(disposition) is TimelineSourceCompilationCheckedMemberArm:
+        return {
+            "arm": "checked_member",
+            "member_crosswalk": [
+                {
+                    "member_ref": entry.member_ref,
+                    "history_terminal_root": entry.history_terminal_root,
+                    "member_outcome": entry.member_outcome.value,
+                }
+                for entry in disposition.member_crosswalk
+            ],
+        }
+    if type(disposition) is TimelineSourceCompilationOrdinaryHandoffArm:
+        return {
+            "arm": "ordinary_handoff",
+            "checked_partition_handoff_ref": (
+                disposition.checked_partition_handoff_ref
+            ),
+            "ordinary_operation_population_root": (
+                disposition.ordinary_operation_population_root
+            ),
+            "ordinary_zero_output_receipt_root": (
+                disposition.ordinary_zero_output_receipt_root
+            ),
+        }
+    raise TypeError("source-compilation disposition is outside the closed arm union")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineSourceCompilationUnitRow:
+    """One closed source-unit row for one retained eligibility terminal."""
+
+    source_unit_root: str
+    eligibility_terminal_root: str
+    represented_unit_count: int
+    disposition: TimelineSourceCompilationUnitDisposition
+    row_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_SOURCE_COMPILATION_UNIT_ROW_SCHEMA,
+    ) -> None:
+        name = "TimelineSourceCompilationUnitRow"
+        _require_root(self.source_unit_root, f"{name}.source_unit_root")
+        _require_root(
+            self.eligibility_terminal_root,
+            f"{name}.eligibility_terminal_root",
+        )
+        _require_int(self.represented_unit_count, f"{name}.represented_unit_count")
+        if self.represented_unit_count < 1:
+            raise ValueError(f"{name}.represented_unit_count must be >= 1")
+        if type(self.disposition) not in _SOURCE_COMPILATION_UNIT_DISPOSITION_TYPES:
+            raise TypeError(
+                f"{name}.disposition must be an exact closed source-compilation arm"
+            )
+        object.__setattr__(
+            self,
+            "row_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "source_unit_root": self.source_unit_root,
+                    "eligibility_terminal_root": self.eligibility_terminal_root,
+                    "represented_unit_count": self.represented_unit_count,
+                    "disposition": _source_compilation_disposition_wire(
+                        self.disposition
+                    ),
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineSourceCompilationOrdinaryHandoffJoinInput:
+    """Phase-local witness for ordinary-handoff population membership join.
+
+    Complete-account checking validates ordinary-arm closed grammar without this
+    input and never treats arm presence as applied success. Full ordinary
+    population reconstruction against parent/ordinary owners requires this exact
+    input; fabricating that join inside Core is refused.
+    """
+
+    checked_partition_handoff_ref: str
+    ordinary_operation_population_root: str | None
+    ordinary_zero_output_receipt_root: str | None
+    ordinary_operation_refs: tuple[str, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    ) -> None:
+        name = "TimelineSourceCompilationOrdinaryHandoffJoinInput"
+        _require_root(
+            self.checked_partition_handoff_ref,
+            f"{name}.checked_partition_handoff_ref",
+        )
+        has_population = self.ordinary_operation_population_root is not None
+        has_zero = self.ordinary_zero_output_receipt_root is not None
+        if has_population == has_zero:
+            raise ValueError(
+                f"{name} requires exactly one of ordinary_operation_population_root "
+                "or ordinary_zero_output_receipt_root"
+            )
+        if type(self.ordinary_operation_refs) is not tuple:
+            raise TypeError(f"{name}.ordinary_operation_refs must be an exact tuple")
+        if has_population:
+            _require_root(
+                self.ordinary_operation_population_root,
+                f"{name}.ordinary_operation_population_root",
+            )
+            for index, ref in enumerate(self.ordinary_operation_refs):
+                _require_root(ref, f"{name}.ordinary_operation_refs[{index}]")
+            if len(self.ordinary_operation_refs) != len(
+                set(self.ordinary_operation_refs)
+            ):
+                raise ValueError(f"{name}.ordinary_operation_refs must be unique")
+        else:
+            _require_root(
+                self.ordinary_zero_output_receipt_root,
+                f"{name}.ordinary_zero_output_receipt_root",
+            )
+            if self.ordinary_operation_refs:
+                raise ValueError(
+                    f"{name}.ordinary_operation_refs must be empty for a "
+                    "zero-output ordinary receipt"
+                )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineSourceCompilationProvenanceRoots:
+    """Closed source-compilation provenance with typed unit rows and overflows.
+
+    Alternative to ``TimelineCheckedTransitionSourceAccountRoots`` for units that
+    never reach checked occurrence/plan stages, and for mixed accounts that also
+    retain checked-stage provenance. One row per retained eligibility terminal.
+    Expression and residual overflow conserve omitted members only as
+    root/count/digest. Action overflow is metadata with denominator weight 0.
+    Represented unit weight, retained source-negative count, and checked-member
+    ref count are distinct populations.
+    """
+
+    affecting_work_id: str
+    affected_work_id: str
+    acquired_revision_root: str
+    denominator_account_root: str
+    receiving_relation_root: str
+    eligibility_account_root: str
+    unit_rows: tuple[TimelineSourceCompilationUnitRow, ...]
+    expression_overflow: TimelineSourceCompilationCountedOverflow
+    residual_overflow: TimelineSourceCompilationCountedOverflow
+    action_overflow: TimelineSourceCompilationActionOverflowMetadata
+    roots_root: str = field(init=False)
+    represented_unit_weight: int = field(init=False)
+    retained_source_negative_count: int = field(init=False)
+    checked_member_ref_count: int = field(init=False)
+    ordinary_handoff_row_count: int = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_text: Callable[..., str] = _require_text,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+        _schema: str = _TIMELINE_SOURCE_COMPILATION_PROVENANCE_ROOTS_SCHEMA,
+    ) -> None:
+        name = "TimelineSourceCompilationProvenanceRoots"
+        _require_text(self.affecting_work_id, f"{name}.affecting_work_id")
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        if self.affecting_work_id == self.affected_work_id:
+            raise ValueError(f"{name} affecting and affected work ids must differ")
+        for field_name, value in (
+            ("acquired_revision_root", self.acquired_revision_root),
+            ("denominator_account_root", self.denominator_account_root),
+            ("receiving_relation_root", self.receiving_relation_root),
+            ("eligibility_account_root", self.eligibility_account_root),
+        ):
+            _require_root(value, f"{name}.{field_name}")
+        if type(self.unit_rows) is not tuple:
+            raise TypeError(f"{name}.unit_rows must be an exact tuple")
+        if type(self.expression_overflow) is not TimelineSourceCompilationCountedOverflow:
+            raise TypeError(
+                f"{name}.expression_overflow must be exactly "
+                "TimelineSourceCompilationCountedOverflow"
+            )
+        if type(self.residual_overflow) is not TimelineSourceCompilationCountedOverflow:
+            raise TypeError(
+                f"{name}.residual_overflow must be exactly "
+                "TimelineSourceCompilationCountedOverflow"
+            )
+        if type(self.action_overflow) is not (
+            TimelineSourceCompilationActionOverflowMetadata
+        ):
+            raise TypeError(
+                f"{name}.action_overflow must be exactly "
+                "TimelineSourceCompilationActionOverflowMetadata"
+            )
+        eligibility_roots: list[str] = []
+        source_negative = 0
+        checked_member_refs = 0
+        ordinary_rows = 0
+        represented_weight = 0
+        for index, row in enumerate(self.unit_rows):
+            if type(row) is not TimelineSourceCompilationUnitRow:
+                raise TypeError(
+                    f"{name}.unit_rows[{index}] must be exactly "
+                    "TimelineSourceCompilationUnitRow"
+                )
+            eligibility_roots.append(row.eligibility_terminal_root)
+            represented_weight += row.represented_unit_count
+            disposition = row.disposition
+            if type(disposition) is TimelineSourceCompilationSourceNegativeArm:
+                source_negative += 1
+            elif type(disposition) is TimelineSourceCompilationCheckedMemberArm:
+                checked_member_refs += len(disposition.member_crosswalk)
+            elif type(disposition) is TimelineSourceCompilationOrdinaryHandoffArm:
+                ordinary_rows += 1
+        if len(eligibility_roots) != len(set(eligibility_roots)):
+            raise ValueError(
+                f"{name}.unit_rows eligibility_terminal_root values must be unique"
+            )
+        object.__setattr__(self, "represented_unit_weight", represented_weight)
+        object.__setattr__(self, "retained_source_negative_count", source_negative)
+        object.__setattr__(self, "checked_member_ref_count", checked_member_refs)
+        object.__setattr__(self, "ordinary_handoff_row_count", ordinary_rows)
+        object.__setattr__(
+            self,
+            "roots_root",
+            _identity_hash(
+                {
+                    "schema": _schema,
+                    "affecting_work_id": self.affecting_work_id,
+                    "affected_work_id": self.affected_work_id,
+                    "acquired_revision_root": self.acquired_revision_root,
+                    "denominator_account_root": self.denominator_account_root,
+                    "receiving_relation_root": self.receiving_relation_root,
+                    "eligibility_account_root": self.eligibility_account_root,
+                    "unit_rows": [
+                        {
+                            "source_unit_root": row.source_unit_root,
+                            "eligibility_terminal_root": row.eligibility_terminal_root,
+                            "represented_unit_count": row.represented_unit_count,
+                            "disposition": _source_compilation_disposition_wire(
+                                row.disposition
+                            ),
+                            "row_root": row.row_root,
+                        }
+                        for row in self.unit_rows
+                    ],
+                    "expression_overflow_root": (
+                        self.expression_overflow.overflow_aggregate_root
+                    ),
+                    "residual_overflow_root": (
+                        self.residual_overflow.overflow_aggregate_root
+                    ),
+                    "action_overflow_metadata_root": (
+                        self.action_overflow.action_overflow_metadata_root
+                    ),
+                    "represented_unit_weight": represented_weight,
+                    "retained_source_negative_count": source_negative,
+                    "checked_member_ref_count": checked_member_refs,
+                    "ordinary_handoff_row_count": ordinary_rows,
+                }
+            ),
+        )
+
+
+def _empty_source_compilation_counted_overflow() -> (
+    TimelineSourceCompilationCountedOverflow
+):
+    return TimelineSourceCompilationCountedOverflow(
+        original_overflow_root=None,
+        omitted_count=0,
+        omitted_digest=None,
+    )
+
+
+def _empty_source_compilation_action_overflow() -> (
+    TimelineSourceCompilationActionOverflowMetadata
+):
+    return TimelineSourceCompilationActionOverflowMetadata(action_overflow_root=None)
+
+
 def _terminal_stage_kind(
     terminal: TimelineHistoryInputTerminal,
 ) -> TimelineHistoryInputSourceTerminalKind:
@@ -6013,13 +6618,16 @@ class TimelineCheckedTransitionHistoryInputAccount:
     ``all_other_terminal_successor_count == 0``
 
     Four-way field freedom: the terminal tuples and the retained source
-    account roots are the independent values; the affected/affecting work and
+    provenance arms are the independent values; the affected/affecting work and
     profile anchors are jointly constrained (every terminal must anchor them);
     counts, contribution occurrence roots, the influence account, population
-    roots, and ``history_input_account_root`` are derived; the source account
-    roots are independent evidence the frontend checker joins.  Both terminal tuples
-    must already be in canonical encoding order (see ``from_terminals``), so a
-    permutation of the same terminals cannot produce a second root.
+    roots, and ``history_input_account_root`` are derived.  Checked-stage
+    ``source_account_roots`` remain mandatory and fully shaped whenever that arm
+    is present; ``source_compilation_provenance`` is the closed alternative for
+    pre-occurrence unresolved units and may appear alone or mixed.  Both
+    terminal tuples must already be in canonical encoding order (see
+    ``from_terminals``), so a permutation of the same terminals cannot produce a
+    second root.
     """
 
     profile_id: str
@@ -6027,7 +6635,10 @@ class TimelineCheckedTransitionHistoryInputAccount:
     affected_work_id: str
     member_terminals: tuple[TimelineHistoryInputTerminal, ...]
     account_residual_terminals: tuple[TimelineHistoryInputTerminal, ...]
-    source_account_roots: TimelineCheckedTransitionSourceAccountRoots
+    source_account_roots: TimelineCheckedTransitionSourceAccountRoots | None = None
+    source_compilation_provenance: TimelineSourceCompilationProvenanceRoots | None = (
+        None
+    )
     schema: str = TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA
     member_terminal_count: int = field(init=False)
     account_residual_terminal_count: int = field(init=False)
@@ -6061,7 +6672,11 @@ class TimelineCheckedTransitionHistoryInputAccount:
         affected_work_id: str,
         member_terminals: tuple[TimelineHistoryInputTerminal, ...],
         account_residual_terminals: tuple[TimelineHistoryInputTerminal, ...],
-        source_account_roots: TimelineCheckedTransitionSourceAccountRoots,
+        source_account_roots: TimelineCheckedTransitionSourceAccountRoots | None = None,
+        source_compilation_provenance: (
+            TimelineSourceCompilationProvenanceRoots | None
+        ) = None,
+        schema: str = TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA,
         _order_key: Callable[
             [TimelineHistoryInputTerminal], TimelineHistoryInputTerminalOrderKey
         ] = _terminal_order_key,
@@ -6088,6 +6703,8 @@ class TimelineCheckedTransitionHistoryInputAccount:
                 _order_key=_order_key,
             ),
             source_account_roots=source_account_roots,
+            source_compilation_provenance=source_compilation_provenance,
+            schema=schema,
         )
 
     def __post_init__(
@@ -6117,13 +6734,46 @@ class TimelineCheckedTransitionHistoryInputAccount:
     ) -> None:
         name = "TimelineCheckedTransitionHistoryInputAccount"
         _require_text(self.schema, f"{name}.schema")
-        if self.schema != TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA:
-            raise ValueError(f"{name}.schema is not supported")
         _require_text(self.profile_id, f"{name}.profile_id")
         _require_text(self.affecting_work_id, f"{name}.affecting_work_id")
         _require_text(self.affected_work_id, f"{name}.affected_work_id")
-        if type(self.source_account_roots) is not TimelineCheckedTransitionSourceAccountRoots:
+        has_checked_roots = self.source_account_roots is not None
+        has_compilation_provenance = self.source_compilation_provenance is not None
+        if not has_checked_roots and not has_compilation_provenance:
+            raise ValueError(
+                f"{name} requires checked-stage roots and/or source-compilation provenance"
+            )
+        if has_checked_roots and type(self.source_account_roots) is not (
+            TimelineCheckedTransitionSourceAccountRoots
+        ):
             raise TypeError(f"{name}.source_account_roots must be exactly typed")
+        if has_compilation_provenance and type(
+            self.source_compilation_provenance
+        ) is not TimelineSourceCompilationProvenanceRoots:
+            raise TypeError(
+                f"{name}.source_compilation_provenance must be exactly typed"
+            )
+        if has_compilation_provenance:
+            if (
+                self.schema
+                != _TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+            ):
+                raise ValueError(
+                    f"{name}.schema must be v2 when source-compilation provenance is present"
+                )
+            if (
+                self.source_compilation_provenance.affecting_work_id
+                != self.affecting_work_id
+                or self.source_compilation_provenance.affected_work_id
+                != self.affected_work_id
+            ):
+                raise ValueError(
+                    f"{name} source-compilation provenance work pair must anchor the account"
+                )
+        elif self.schema != TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA:
+            raise ValueError(
+                f"{name}.schema must remain v1 for checked-stage-only accounts"
+            )
         for stage_name, terminals, stage_kinds in (
             ("member_terminals", self.member_terminals, _MEMBER_STAGE_KINDS),
             (
@@ -6237,31 +6887,65 @@ class TimelineCheckedTransitionHistoryInputAccount:
             "account_residual_terminal_population_root",
             residual_root,
         )
+        compilation_unresolved = tuple(
+            terminal
+            for terminal in unresolved
+            if terminal.source_terminal_kind
+            is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        )
+        checked_stage_terminals = tuple(
+            terminal
+            for terminal in every
+            if terminal.source_terminal_kind
+            is not TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        )
+        if compilation_unresolved and not has_compilation_provenance:
+            raise ValueError(
+                f"{name} source-compilation unresolved terminals require "
+                "source_compilation_provenance"
+            )
+        if checked_stage_terminals and not has_checked_roots:
+            raise ValueError(
+                f"{name} checked-stage terminals require source_account_roots"
+            )
+        if (
+            has_compilation_provenance
+            and not compilation_unresolved
+            and not has_checked_roots
+        ):
+            raise ValueError(
+                f"{name} source-compilation provenance without matching unresolved "
+                "terminals is refused"
+            )
+        root_payload: dict[str, WireValue] = {
+            "schema": self.schema,
+            "profile_id": self.profile_id,
+            "affecting_work_id": self.affecting_work_id,
+            "affected_work_id": self.affected_work_id,
+            "member_terminal_count": len(self.member_terminals),
+            "account_residual_terminal_count": len(self.account_residual_terminals),
+            "committed_version_terminal_count": len(committed),
+            "benign_no_write_terminal_count": len(benign),
+            "proved_exclusion_terminal_count": len(exclusions),
+            "unresolved_required_effect_terminal_count": len(unresolved),
+            "invalid_or_unreadable_terminal_count": len(invalid),
+            "member_terminal_population_root": member_root,
+            "account_residual_terminal_population_root": residual_root,
+            "contribution_occurrence_roots": list(contribution_roots),
+            "influence_account_root": influence_account.influence_account_root,
+        }
+        if has_checked_roots:
+            root_payload["source_account_roots_root"] = (
+                self.source_account_roots.roots_root
+            )
+        if has_compilation_provenance:
+            root_payload["source_compilation_provenance_root"] = (
+                self.source_compilation_provenance.roots_root
+            )
         object.__setattr__(
             self,
             "history_input_account_root",
-            _identity_hash(
-                {
-                    "schema": self.schema,
-                    "profile_id": self.profile_id,
-                    "affecting_work_id": self.affecting_work_id,
-                    "affected_work_id": self.affected_work_id,
-                    "member_terminal_count": len(self.member_terminals),
-                    "account_residual_terminal_count": len(
-                        self.account_residual_terminals
-                    ),
-                    "committed_version_terminal_count": len(committed),
-                    "benign_no_write_terminal_count": len(benign),
-                    "proved_exclusion_terminal_count": len(exclusions),
-                    "unresolved_required_effect_terminal_count": len(unresolved),
-                    "invalid_or_unreadable_terminal_count": len(invalid),
-                    "member_terminal_population_root": member_root,
-                    "account_residual_terminal_population_root": residual_root,
-                    "contribution_occurrence_roots": list(contribution_roots),
-                    "influence_account_root": influence_account.influence_account_root,
-                    "source_account_roots_root": self.source_account_roots.roots_root,
-                }
-            ),
+            _identity_hash(root_payload),
         )
 
 
@@ -6906,7 +7590,7 @@ class TimelineCheckedHistoryComposition:
             checked_terminals = tuple(
                 terminal
                 for terminal in self.parent_receiving_input.source_terminals
-                if terminal.source_formula_request_present
+                if terminal.checked_wave_evidence is not None
             )
             if tuple(
                 terminal.expected_source_wave for terminal in checked_terminals
@@ -9053,7 +9737,6 @@ def _parent_checked_empty_ordinary_interval_is_proven(
         or type(terminal) is not TimelineParentCompositionProcessTerminal
         or type(execution) is not TimelineParentProcessExecutionEvidence
         or terminal.terminal_kind is not TimelineParentProcessTerminalKind.CHECKED
-        or not terminal.source_formula_request_present
         or terminal.expected_source_wave is None
         or terminal.checked_wave_evidence is None
         or not terminal.process_evidence_present
@@ -9715,15 +10398,28 @@ def check_timeline_parent_composition_receiving(
                     f"{path}.checked_wave_evidence",
                     "neutral checked-wave subject does not join the frozen source slot",
                 )
-        elif (
-            terminal.expected_source_wave is not None
-            or terminal.checked_wave_evidence is not None
-        ):
-            refuse(
-                TimelineParentCompositionRefusalCode.SOURCE_POPULATION_ORDER,
-                f"{path}.checked_wave_evidence",
-                "checked wave evidence has no exact predeclared source request",
-            )
+        elif terminal.checked_wave_evidence is not None:
+            expected_wave = terminal.expected_source_wave
+            wave_evidence = terminal.checked_wave_evidence
+            if expected_wave is None:
+                refuse(
+                    TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
+                    f"{path}.checked_wave_evidence",
+                    "producer-owned checked wave lacks its expected source wave",
+                )
+            elif (
+                expected_wave.affecting_work_id != slot.source_work_id
+                or expected_wave.affected_work_id != population.parent_id
+                or wave_evidence.source_subject_root
+                != expected_wave.source_subject_root
+                or wave_evidence.account.affecting_work_id != slot.source_work_id
+                or wave_evidence.account.affected_work_id != population.parent_id
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.checked_wave_evidence",
+                    "producer-owned checked-wave subject does not join the frozen source slot",
+                )
         if terminal.input_state.to_ir_node() != previous_state.to_ir_node() or (
             terminal.input_revision != previous_revision
         ):
@@ -9743,13 +10439,22 @@ def check_timeline_parent_composition_receiving(
                 f"selected source has no complete returned process terminal ({terminal.terminal_kind.value})",
             )
             continue
-        if terminal.source_formula_request_present != (
-            terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+        if terminal.source_formula_request_present and (
+            terminal.terminal_kind is not TimelineParentProcessTerminalKind.CHECKED
         ):
             refuse(
                 TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
                 f"{path}.terminal_kind",
-                "checked source route and actual terminal kind do not join",
+                "caller source-formula request presence and checked terminal kind do not join",
+            )
+        if (
+            terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+            and terminal.checked_wave_evidence is None
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
+                f"{path}.checked_wave_evidence",
+                "checked terminal kind lacks retained checked wave evidence",
             )
         if terminal.process_evidence_present:
             if (
@@ -10911,7 +11616,7 @@ def check_timeline_parent_composition_receiving(
         checked_terminals = tuple(
             terminal
             for terminal in terminals
-            if terminal.source_formula_request_present
+            if terminal.checked_wave_evidence is not None
         )
         expected_waves = tuple(
             terminal.expected_source_wave for terminal in checked_terminals
@@ -10940,7 +11645,7 @@ def check_timeline_parent_composition_receiving(
             checked_slot_indexes = tuple(
                 index
                 for index, terminal in enumerate(terminals)
-                if terminal.source_formula_request_present
+                if terminal.checked_wave_evidence is not None
             )
             selected_ids = frozenset(
                 terminal.source_work_id for terminal in checked_terminals
@@ -11315,6 +12020,12 @@ def check_timeline_checked_history_composition(
                 "wave account does not independently satisfy CORE-1 closure",
             )
         source_roots = account.source_account_roots
+        if source_roots is None:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.WAVE,
+                f"{path}.account.source_account_roots",
+                "checked composition waves require checked-stage source account roots",
+            )
         if (
             wave.source_subject_root != source_expectation.source_subject_root
             or account.affecting_work_id != source_expectation.affecting_work_id
@@ -11385,6 +12096,12 @@ def check_timeline_checked_history_composition(
                 "wave account does not independently satisfy CORE-1 closure",
             )
         source_roots = account.source_account_roots
+        if source_roots is None:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.WAVE,
+                f"{path}.account.source_account_roots",
+                "checked composition waves require checked-stage source account roots",
+            )
         if (
             wave.source_subject_root != source_expectation.source_subject_root
             or account.affecting_work_id != source_expectation.affecting_work_id
@@ -11401,7 +12118,7 @@ def check_timeline_checked_history_composition(
                 path,
                 "wave source/plan subject differs from its pre-outcome expectation",
             )
-        checked_disposition_root = account.source_account_roots.checked_disposition_root
+        checked_disposition_root = source_roots.checked_disposition_root
         if wave.consumer_result_root != checked_disposition_root:
             return disagreement(
                 TimelineCheckedHistoryCompositionDisagreementCode.CONSUMER,
@@ -11982,6 +12699,40 @@ class TimelineCompleteHistoryInputDisagreement:
 TimelineCompleteHistoryInputCheckResult = (
     TimelineCompleteHistoryInputAgreement | TimelineCompleteHistoryInputDisagreement
 )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineSourceCompilationOrdinaryHandoffJoinAgreement:
+    """Neutral row/join-input agreement; it proves no ordinary execution."""
+
+    provenance_roots_root: str
+    matched_handoff_refs: tuple[str, ...]
+    check_root: str = field(init=False)
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        _require_root(self.provenance_roots_root, "ordinary join provenance root")
+        if type(self.matched_handoff_refs) is not tuple:
+            raise TypeError("ordinary join matched_handoff_refs must be an exact tuple")
+        for ref in self.matched_handoff_refs:
+            _require_root(ref, "ordinary join matched handoff ref")
+        if len(self.matched_handoff_refs) != len(set(self.matched_handoff_refs)):
+            raise ValueError("ordinary join handoff refs must be unique")
+        object.__setattr__(
+            self,
+            "check_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.source_compilation_ordinary_handoff_join_check.internal.v1",
+                    "provenance_roots_root": self.provenance_roots_root,
+                    "matched_handoff_refs": list(self.matched_handoff_refs),
+                }
+            ),
+        )
 
 
 class _TimelineHistoryInputCheckFailure(ValueError):
@@ -12759,6 +13510,231 @@ def _check_unresolved_shape(
         )
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _TimelineSourceCompilationProvenanceCheck:
+    roots_root: str
+    represented_unit_weight: int
+    retained_source_negative_count: int
+    checked_member_ref_count: int
+    ordinary_handoff_row_count: int
+
+
+def _check_source_compilation_provenance_or_raise(
+    provenance: TimelineSourceCompilationProvenanceRoots,
+    *,
+    path: str,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> _TimelineSourceCompilationProvenanceCheck:
+    """Independently preflight, recount and rehash the closed neutral grammar."""
+    code = TimelineCompleteHistoryInputDisagreementCode
+
+    def checked_root(value: JsonValue, field_path: str) -> str:
+        try:
+            return _require_sha256_root(value, field_path)
+        except (TypeError, ValueError) as error:
+            raise _check_failure(code.ROOT, field_path, str(error)) from error
+
+    def checked_count(value: JsonValue, field_path: str) -> int:
+        try:
+            return _require_non_negative_int(value, field_path)
+        except (TypeError, ValueError) as error:
+            raise _check_failure(code.COUNT, field_path, str(error)) from error
+
+    if type(provenance) is not TimelineSourceCompilationProvenanceRoots:
+        raise _check_failure(code.SPECIES, path, "provenance is not exactly typed")
+    for name, value in (
+        ("affecting_work_id", provenance.affecting_work_id),
+        ("affected_work_id", provenance.affected_work_id),
+    ):
+        try:
+            _require_text(value, f"{path}.{name}")
+        except (TypeError, ValueError) as error:
+            raise _check_failure(code.ANCHOR, f"{path}.{name}", str(error)) from error
+    if provenance.affecting_work_id == provenance.affected_work_id:
+        raise _check_failure(code.ANCHOR, path, "work ids must differ")
+    for name, value in (
+        ("acquired_revision_root", provenance.acquired_revision_root),
+        ("denominator_account_root", provenance.denominator_account_root),
+        ("receiving_relation_root", provenance.receiving_relation_root),
+        ("eligibility_account_root", provenance.eligibility_account_root),
+        ("roots_root", provenance.roots_root),
+    ):
+        checked_root(value, f"{path}.{name}")
+    for name, value in (
+        ("represented_unit_weight", provenance.represented_unit_weight),
+        ("retained_source_negative_count", provenance.retained_source_negative_count),
+        ("checked_member_ref_count", provenance.checked_member_ref_count),
+        ("ordinary_handoff_row_count", provenance.ordinary_handoff_row_count),
+    ):
+        checked_count(value, f"{path}.{name}")
+    if type(provenance.unit_rows) is not tuple:
+        raise _check_failure(code.SPECIES, f"{path}.unit_rows", "not an exact tuple")
+    for name, overflow in (
+        ("expression_overflow", provenance.expression_overflow),
+        ("residual_overflow", provenance.residual_overflow),
+    ):
+        overflow_path = f"{path}.{name}"
+        if type(overflow) is not TimelineSourceCompilationCountedOverflow:
+            raise _check_failure(code.SPECIES, overflow_path, "not exactly typed")
+        omitted = checked_count(overflow.omitted_count, f"{overflow_path}.omitted_count")
+        checked_root(overflow.overflow_aggregate_root, f"{overflow_path}.overflow_aggregate_root")
+        if omitted == 0:
+            if overflow.original_overflow_root is not None or overflow.omitted_digest is not None:
+                raise _check_failure(code.COUNT, overflow_path, "zero omitted count requires absent original root and digest")
+        else:
+            if overflow.original_overflow_root is None or overflow.omitted_digest is None:
+                raise _check_failure(code.COUNT, overflow_path, "nonzero omitted count requires original root and digest")
+            checked_root(overflow.original_overflow_root, f"{overflow_path}.original_overflow_root")
+            checked_root(overflow.omitted_digest, f"{overflow_path}.omitted_digest")
+    action_overflow = provenance.action_overflow
+    if type(action_overflow) is not TimelineSourceCompilationActionOverflowMetadata:
+        raise _check_failure(code.SPECIES, f"{path}.action_overflow", "not exactly typed")
+    if action_overflow.action_overflow_root is not None:
+        checked_root(action_overflow.action_overflow_root, f"{path}.action_overflow.action_overflow_root")
+    checked_root(action_overflow.action_overflow_metadata_root, f"{path}.action_overflow.action_overflow_metadata_root")
+
+    eligibility_roots: set[str] = set()
+    negative_roots: set[str] = set()
+    member_refs: set[str] = set()
+    member_terminal_roots: set[str] = set()
+    handoff_refs: set[str] = set()
+    # Complete the shape pass before hashing any nested row or disposition.
+    for row_index, row in enumerate(provenance.unit_rows):
+        row_path = f"{path}.unit_rows[{row_index}]"
+        if type(row) is not TimelineSourceCompilationUnitRow:
+            raise _check_failure(code.SPECIES, row_path, "row is not exactly typed")
+        checked_root(row.source_unit_root, f"{row_path}.source_unit_root")
+        checked_root(row.eligibility_terminal_root, f"{row_path}.eligibility_terminal_root")
+        checked_root(row.row_root, f"{row_path}.row_root")
+        if checked_count(row.represented_unit_count, f"{row_path}.represented_unit_count") < 1:
+            raise _check_failure(code.COUNT, f"{row_path}.represented_unit_count", "represented unit weight must be positive")
+        if row.eligibility_terminal_root in eligibility_roots:
+            raise _check_failure(code.IDENTITY, row_path, "eligibility roots must be unique")
+        eligibility_roots.add(row.eligibility_terminal_root)
+        disposition = row.disposition
+        if type(disposition) is TimelineSourceCompilationSourceNegativeArm:
+            checked_root(disposition.history_terminal_root, f"{row_path}.disposition.history_terminal_root")
+            checked_root(disposition.upstream_negative_root, f"{row_path}.disposition.upstream_negative_root")
+            if disposition.history_terminal_root in negative_roots:
+                raise _check_failure(code.IDENTITY, row_path, "source-negative history terminal roots must be unique")
+            negative_roots.add(disposition.history_terminal_root)
+        elif type(disposition) is TimelineSourceCompilationCheckedMemberArm:
+            if type(disposition.member_crosswalk) is not tuple or not disposition.member_crosswalk:
+                raise _check_failure(code.SPECIES, f"{row_path}.disposition.member_crosswalk", "must be a non-empty exact tuple")
+            for entry_index, entry in enumerate(disposition.member_crosswalk):
+                entry_path = f"{row_path}.disposition.member_crosswalk[{entry_index}]"
+                if type(entry) is not TimelineSourceCompilationCheckedMemberRef:
+                    raise _check_failure(code.SPECIES, entry_path, "entry is not exactly typed")
+                checked_root(entry.member_ref, f"{entry_path}.member_ref")
+                checked_root(entry.history_terminal_root, f"{entry_path}.history_terminal_root")
+                if type(entry.member_outcome) is not TimelineSourceCompilationCheckedMemberOutcome or entry.member_outcome not in (
+                    TimelineSourceCompilationCheckedMemberOutcome.COMMITTED,
+                    TimelineSourceCompilationCheckedMemberOutcome.BENIGN_NO_WRITE,
+                    TimelineSourceCompilationCheckedMemberOutcome.REQUIRED_EFFECT_UNRESOLVED,
+                ):
+                    raise _check_failure(code.SPECIES, f"{entry_path}.member_outcome", "outcome is outside the closed enum")
+                if entry.member_ref in member_refs or entry.history_terminal_root in member_terminal_roots:
+                    raise _check_failure(code.IDENTITY, entry_path, "checked-member refs and terminal roots must be globally unique")
+                member_refs.add(entry.member_ref)
+                member_terminal_roots.add(entry.history_terminal_root)
+        elif type(disposition) is TimelineSourceCompilationOrdinaryHandoffArm:
+            checked_root(disposition.checked_partition_handoff_ref, f"{row_path}.disposition.checked_partition_handoff_ref")
+            population_root = disposition.ordinary_operation_population_root
+            zero_receipt_root = disposition.ordinary_zero_output_receipt_root
+            if (population_root is None) == (zero_receipt_root is None):
+                raise _check_failure(code.SPECIES, f"{row_path}.disposition", "requires exactly one population root or zero-output receipt root")
+            if population_root is not None:
+                checked_root(population_root, f"{row_path}.disposition.ordinary_operation_population_root")
+            if zero_receipt_root is not None:
+                checked_root(zero_receipt_root, f"{row_path}.disposition.ordinary_zero_output_receipt_root")
+            if disposition.checked_partition_handoff_ref in handoff_refs:
+                raise _check_failure(code.IDENTITY, f"{path}.unit_rows", "ordinary row handoff refs must be unique")
+            handoff_refs.add(disposition.checked_partition_handoff_ref)
+        else:
+            raise _check_failure(code.SPECIES, f"{row_path}.disposition", "disposition is outside the closed union")
+
+    expression_root = _identity_hash({
+        "schema": _TIMELINE_SOURCE_COMPILATION_COUNTED_OVERFLOW_SCHEMA,
+        "original_overflow_root": provenance.expression_overflow.original_overflow_root,
+        "omitted_count": provenance.expression_overflow.omitted_count,
+        "omitted_digest": provenance.expression_overflow.omitted_digest,
+    })
+    residual_root = _identity_hash({
+        "schema": _TIMELINE_SOURCE_COMPILATION_COUNTED_OVERFLOW_SCHEMA,
+        "original_overflow_root": provenance.residual_overflow.original_overflow_root,
+        "omitted_count": provenance.residual_overflow.omitted_count,
+        "omitted_digest": provenance.residual_overflow.omitted_digest,
+    })
+    action_root = _identity_hash({
+        "schema": _TIMELINE_SOURCE_COMPILATION_ACTION_OVERFLOW_SCHEMA,
+        "action_overflow_root": action_overflow.action_overflow_root,
+        "denominator_weight": 0,
+    })
+    if expression_root != provenance.expression_overflow.overflow_aggregate_root:
+        raise _check_failure(code.ROOT, f"{path}.expression_overflow.overflow_aggregate_root", "does not recompute")
+    if residual_root != provenance.residual_overflow.overflow_aggregate_root:
+        raise _check_failure(code.ROOT, f"{path}.residual_overflow.overflow_aggregate_root", "does not recompute")
+    if action_root != action_overflow.action_overflow_metadata_root:
+        raise _check_failure(code.ROOT, f"{path}.action_overflow.action_overflow_metadata_root", "does not recompute")
+    rows_wire: list[dict[str, WireValue]] = []
+    represented_weight = 0
+    for row_index, row in enumerate(provenance.unit_rows):
+        row_path = f"{path}.unit_rows[{row_index}]"
+        represented_weight += row.represented_unit_count
+        disposition_wire = _source_compilation_disposition_wire(row.disposition)
+        expected_row_root = _identity_hash({
+            "schema": _TIMELINE_SOURCE_COMPILATION_UNIT_ROW_SCHEMA,
+            "source_unit_root": row.source_unit_root,
+            "eligibility_terminal_root": row.eligibility_terminal_root,
+            "represented_unit_count": row.represented_unit_count,
+            "disposition": disposition_wire,
+        })
+        if expected_row_root != row.row_root:
+            raise _check_failure(code.ROOT, f"{row_path}.row_root", "does not recompute")
+        rows_wire.append({
+            "source_unit_root": row.source_unit_root,
+            "eligibility_terminal_root": row.eligibility_terminal_root,
+            "represented_unit_count": row.represented_unit_count,
+            "disposition": disposition_wire,
+            "row_root": expected_row_root,
+        })
+    if represented_weight != provenance.represented_unit_weight:
+        raise _check_failure(code.COUNT, f"{path}.represented_unit_weight", "does not recount")
+    if len(negative_roots) != provenance.retained_source_negative_count:
+        raise _check_failure(code.COUNT, f"{path}.retained_source_negative_count", "does not recount")
+    if len(member_refs) != provenance.checked_member_ref_count:
+        raise _check_failure(code.COUNT, f"{path}.checked_member_ref_count", "does not recount")
+    if len(handoff_refs) != provenance.ordinary_handoff_row_count:
+        raise _check_failure(code.COUNT, f"{path}.ordinary_handoff_row_count", "does not recount")
+    expected_root = _identity_hash({
+        "schema": _TIMELINE_SOURCE_COMPILATION_PROVENANCE_ROOTS_SCHEMA,
+        "affecting_work_id": provenance.affecting_work_id,
+        "affected_work_id": provenance.affected_work_id,
+        "acquired_revision_root": provenance.acquired_revision_root,
+        "denominator_account_root": provenance.denominator_account_root,
+        "receiving_relation_root": provenance.receiving_relation_root,
+        "eligibility_account_root": provenance.eligibility_account_root,
+        "unit_rows": rows_wire,
+        "expression_overflow_root": expression_root,
+        "residual_overflow_root": residual_root,
+        "action_overflow_metadata_root": action_root,
+        "represented_unit_weight": represented_weight,
+        "retained_source_negative_count": len(negative_roots),
+        "checked_member_ref_count": len(member_refs),
+        "ordinary_handoff_row_count": len(handoff_refs),
+    })
+    if expected_root != provenance.roots_root:
+        raise _check_failure(code.ROOT, f"{path}.roots_root", "does not recompute")
+    return _TimelineSourceCompilationProvenanceCheck(
+        roots_root=expected_root,
+        represented_unit_weight=represented_weight,
+        retained_source_negative_count=len(negative_roots),
+        checked_member_ref_count=len(member_refs),
+        ordinary_handoff_row_count=len(handoff_refs),
+    )
+
+
 def _check_complete_history_input_account_or_raise(
     account: TimelineCheckedTransitionHistoryInputAccount,
     *,
@@ -12801,9 +13777,53 @@ def _check_complete_history_input_account_or_raise(
         _require_text_value(account.affected_work_id, "account.affected_work_id")
     except (TypeError, ValueError) as error:
         raise _check_failure(code.RELATION, "account", str(error)) from error
-    if account.schema != TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA:
+    supported_schemas = {
+        TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA,
+        _TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2,
+    }
+    source_compilation_check: _TimelineSourceCompilationProvenanceCheck | None = None
+    if account.schema not in supported_schemas:
         raise _check_failure(code.SPECIES, "account.schema", "schema is not supported")
-    _check_source_roots(account.source_account_roots)
+    if account.source_account_roots is not None:
+        _check_source_roots(account.source_account_roots)
+    elif account.schema == TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA:
+        raise _check_failure(
+            code.SPECIES,
+            "account.source_account_roots",
+            "v1 accounts require checked-stage source roots",
+        )
+    if account.source_compilation_provenance is not None:
+        if type(account.source_compilation_provenance) is not (
+            TimelineSourceCompilationProvenanceRoots
+        ):
+            raise _check_failure(
+                code.SPECIES,
+                "account.source_compilation_provenance",
+                "provenance is not exactly typed",
+            )
+        if (
+            account.schema
+            != _TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ):
+            raise _check_failure(
+                code.SPECIES,
+                "account.schema",
+                "source-compilation provenance requires schema v2",
+            )
+        source_compilation_check = _check_source_compilation_provenance_or_raise(
+            account.source_compilation_provenance,
+            path="account.source_compilation_provenance",
+            _identity_hash=_identity_hash,
+        )
+    elif (
+        account.schema
+        == _TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+    ):
+        raise _check_failure(
+            code.SPECIES,
+            "account.source_compilation_provenance",
+            "v2 accounts require source-compilation provenance",
+        )
     influence_account = account.influence_account
     if type(influence_account) is not TimelineRequiredEffectInfluenceAccount:
         raise _check_failure(
@@ -12879,6 +13899,8 @@ def _check_complete_history_input_account_or_raise(
     }
     seen_roots: set[str] = set()
     seen_units: set[TimelineHistoryInputUnitKey] = set()
+    has_source_compilation_unresolved = False
+    has_checked_stage_terminal = False
     contribution_roots: list[str] = []
     expected_influences: list[TimelineRequiredEffectInfluence] = []
     for stage_name, terminals, stage_kinds in (
@@ -12922,6 +13944,10 @@ def _check_complete_history_input_account_or_raise(
                 admitted = _INVALID_OR_UNREADABLE_KINDS
             if kind not in admitted:
                 raise _check_failure(code.SPECIES, path, "terminal kind does not match species")
+            if kind is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED:
+                has_source_compilation_unresolved = True
+            else:
+                has_checked_stage_terminal = True
             if terminal.profile_id != account.profile_id:
                 raise _check_failure(code.ANCHOR, f"{path}.profile_id", "profile anchor differs")
             if terminal.affected_work_id != account.affected_work_id:
@@ -13025,6 +14051,31 @@ def _check_complete_history_input_account_or_raise(
                 )
             else:
                 counts["invalid"] += 1
+    if has_source_compilation_unresolved and (
+        account.schema != _TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        or source_compilation_check is None
+    ):
+        raise _check_failure(
+            code.SPECIES,
+            "account.source_compilation_provenance",
+            "SOURCE_COMPILATION_UNIT_UNRESOLVED requires v2 compilation provenance",
+        )
+    if has_checked_stage_terminal and account.source_account_roots is None:
+        raise _check_failure(
+            code.SPECIES,
+            "account.source_account_roots",
+            "checked-stage terminals require checked-stage source roots",
+        )
+    if (
+        source_compilation_check is not None
+        and not has_source_compilation_unresolved
+        and account.source_account_roots is None
+    ):
+        raise _check_failure(
+            code.SPECIES,
+            "account.source_account_roots",
+            "compilation provenance without unresolved terminals requires checked-stage roots",
+        )
     total = len(account.member_terminals) + len(account.account_residual_terminals)
     expected_counts = (
         ("member_terminal_count", account.member_terminal_count, len(account.member_terminals)),
@@ -13163,49 +14214,314 @@ def _check_complete_history_input_account_or_raise(
         member_root != account.member_terminal_population_root
         or residual_root != account.account_residual_terminal_population_root
     ):
-        raise _check_failure(code.ROOT, "account.population_roots", "do not recompute")
+       raise _check_failure(code.ROOT, "account.population_roots", "do not recompute")
     roots = account.source_account_roots
-    expected_roots_root = _identity_hash(
-        {
-            "schema": "timeline.checked_transition_source_account_roots.internal.v1",
-            "checked_input_account_root": roots.checked_input_account_root,
-            "checked_closure_root": roots.checked_closure_root,
-            "checked_plan_account_root": roots.checked_plan_account_root,
-            "plan_value_root": roots.plan_value_root,
-            "checked_transition_root": roots.checked_transition_root,
-            "checked_disposition_root": roots.checked_disposition_root,
-        }
-    )
-    if expected_roots_root != roots.roots_root:
-        raise _check_failure(
-            code.ROOT, "account.source_account_roots.roots_root", "does not recompute"
+    expected_roots_root = None
+    if roots is not None:
+        expected_roots_root = _identity_hash(
+            {
+                "schema": "timeline.checked_transition_source_account_roots.internal.v1",
+                "checked_input_account_root": roots.checked_input_account_root,
+                "checked_closure_root": roots.checked_closure_root,
+                "checked_plan_account_root": roots.checked_plan_account_root,
+                "plan_value_root": roots.plan_value_root,
+                "checked_transition_root": roots.checked_transition_root,
+                "checked_disposition_root": roots.checked_disposition_root,
+            }
         )
-    if counts["committed"] and roots.checked_transition_root is None:
-        raise _check_failure(
-            code.RELATION,
-            "account.source_account_roots.checked_transition_root",
-            "a committed terminal requires a checked transition root",
+        if expected_roots_root != roots.roots_root:
+            raise _check_failure(
+                code.ROOT,
+                "account.source_account_roots.roots_root",
+                "does not recompute",
+            )
+        if counts["committed"] and roots.checked_transition_root is None:
+            raise _check_failure(
+                code.RELATION,
+                "account.source_account_roots.checked_transition_root",
+                "a committed terminal requires a checked transition root",
+            )
+    compilation_roots = account.source_compilation_provenance
+    expected_compilation_roots_root = None
+    if compilation_roots is not None:
+        if (
+            compilation_roots.affecting_work_id != account.affecting_work_id
+            or compilation_roots.affected_work_id != account.affected_work_id
+        ):
+            raise _check_failure(
+                code.ANCHOR,
+                "account.source_compilation_provenance",
+                "provenance work pair does not anchor the account",
+            )
+        if source_compilation_check is None:
+            raise _check_failure(
+                code.SPECIES,
+                "account.source_compilation_provenance",
+                "provenance grammar was not checked",
+            )
+        every_terminals = (
+            *account.member_terminals,
+            *account.account_residual_terminals,
         )
-    expected_account_root = _identity_hash(
-        {
-            "schema": account.schema,
-            "profile_id": account.profile_id,
-            "affecting_work_id": account.affecting_work_id,
-            "affected_work_id": account.affected_work_id,
-            "member_terminal_count": len(account.member_terminals),
-            "account_residual_terminal_count": len(account.account_residual_terminals),
-            "committed_version_terminal_count": counts["committed"],
-            "benign_no_write_terminal_count": counts["benign"],
-            "proved_exclusion_terminal_count": counts["exclusion"],
-            "unresolved_required_effect_terminal_count": counts["unresolved"],
-            "invalid_or_unreadable_terminal_count": counts["invalid"],
-            "member_terminal_population_root": member_root,
-            "account_residual_terminal_population_root": residual_root,
-            "contribution_occurrence_roots": list(contribution_roots),
-            "influence_account_root": expected_influence_account_root,
-            "source_account_roots_root": expected_roots_root,
+        terminals_by_root = {
+            terminal.terminal_root: terminal for terminal in every_terminals
         }
-    )
+        if any(
+            type(terminal) is TimelineProvedExclusionInput
+            for terminal in account.member_terminals
+        ):
+            raise _check_failure(
+                code.SPECIES,
+                "account.member_terminals",
+                "source-compilation checked-member crosswalk has no proved-exclusion outcome",
+            )
+        checked_member_types = {
+            TimelineCommittedVersionInput,
+            TimelineBenignNoWriteInput,
+            TimelineRequiredEffectUnresolvedInput,
+        }
+        checked_member_terminals_by_root = {
+            terminal.terminal_root: terminal
+            for terminal in account.member_terminals
+            if type(terminal) in checked_member_types
+            and not (
+                type(terminal) is TimelineRequiredEffectUnresolvedInput
+                and terminal.source_terminal_kind
+                is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+            )
+        }
+        expected_checked_member_bindings = {
+            (terminal.input_unit_ref, terminal.terminal_root)
+            for terminal in checked_member_terminals_by_root.values()
+        }
+        checked_member_bindings: list[tuple[str, str]] = []
+        seen_checked_member_refs: set[str] = set()
+        seen_checked_member_terminal_roots: set[str] = set()
+        compilation_unresolved = tuple(
+            terminal
+            for terminal in every_terminals
+            if type(terminal) is TimelineRequiredEffectUnresolvedInput
+            and terminal.source_terminal_kind
+            is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        )
+        source_negative_history_roots: list[str] = []
+        for row_index, row in enumerate(compilation_roots.unit_rows):
+            row_path = f"account.source_compilation_provenance.unit_rows[{row_index}]"
+            disposition = row.disposition
+            if type(disposition) is TimelineSourceCompilationSourceNegativeArm:
+                source_negative_history_roots.append(disposition.history_terminal_root)
+                terminal = terminals_by_root.get(disposition.history_terminal_root)
+                if terminal is None:
+                    raise _check_failure(
+                        code.RELATION,
+                        f"{row_path}.disposition.history_terminal_root",
+                        "source-negative row does not join a history terminal",
+                    )
+                if type(terminal) is not TimelineRequiredEffectUnresolvedInput:
+                    raise _check_failure(
+                        code.SPECIES,
+                        f"{row_path}.disposition.history_terminal_root",
+                        "source-negative join is not an unresolved required-effect terminal",
+                    )
+                if (
+                    terminal.source_terminal_kind
+                    is not TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+                ):
+                    raise _check_failure(
+                        code.RELATION,
+                        f"{row_path}.disposition.history_terminal_root",
+                        "source-negative join is not SOURCE_COMPILATION_UNIT_UNRESOLVED",
+                    )
+                if terminal.input_unit_ref != row.source_unit_root:
+                    raise _check_failure(
+                        code.RELATION,
+                        f"{row_path}.source_unit_root",
+                        "does not equal the joined terminal input_unit_ref",
+                    )
+                if terminal.input_owner_ref != compilation_roots.eligibility_account_root:
+                    raise _check_failure(
+                        code.RELATION,
+                        f"{row_path}",
+                        "joined terminal input_owner_ref is not the eligibility account",
+                    )
+                if (
+                    terminal.upstream_unresolved_root
+                    != disposition.upstream_negative_root
+                ):
+                    raise _check_failure(
+                        code.RELATION,
+                        f"{row_path}.disposition.upstream_negative_root",
+                        "does not equal the joined terminal upstream_unresolved_root",
+                    )
+                if (
+                    terminal.compiled_occurrence_root is not None
+                    or terminal.plan_member_ref is not None
+                    or terminal.checked_transition_outcome_root is not None
+                ):
+                    raise _check_failure(
+                        code.RELATION,
+                        f"{row_path}",
+                        "source-compilation unresolved keeps absent stage identities",
+                    )
+                if type(terminal.scope) is not UnknownInfluenceScope:
+                    raise _check_failure(
+                        code.ACTIVATION,
+                        f"{row_path}",
+                        "source-compilation unresolved scope must remain unknown",
+                    )
+                if type(terminal.activation) is not UnknownEffectiveInstant:
+                    raise _check_failure(
+                        code.ACTIVATION,
+                        f"{row_path}",
+                        "source-compilation unresolved activation must remain unknown",
+                    )
+            elif type(disposition) is TimelineSourceCompilationCheckedMemberArm:
+                for entry_index, entry in enumerate(disposition.member_crosswalk):
+                    entry_path = (
+                        f"{row_path}.disposition.member_crosswalk[{entry_index}]"
+                    )
+                    terminal = checked_member_terminals_by_root.get(
+                        entry.history_terminal_root
+                    )
+                    if terminal is None:
+                        raise _check_failure(
+                            code.RELATION,
+                            f"{entry_path}.history_terminal_root",
+                            "checked-member entry does not join a history terminal",
+                        )
+                    if entry.member_ref != terminal.input_unit_ref:
+                        raise _check_failure(
+                            code.RELATION,
+                            f"{entry_path}.member_ref",
+                            "does not equal the joined terminal input_unit_ref",
+                        )
+                    if (
+                        entry.member_ref in seen_checked_member_refs
+                        or entry.history_terminal_root in seen_checked_member_terminal_roots
+                    ):
+                        raise _check_failure(
+                            code.IDENTITY,
+                            entry_path,
+                            "checked-member crosswalk ref and terminal roots must be globally unique",
+                        )
+                    seen_checked_member_refs.add(entry.member_ref)
+                    seen_checked_member_terminal_roots.add(entry.history_terminal_root)
+                    checked_member_bindings.append(
+                        (entry.member_ref, entry.history_terminal_root)
+                    )
+                    if (
+                        entry.member_outcome
+                        is TimelineSourceCompilationCheckedMemberOutcome.COMMITTED
+                    ):
+                        if type(terminal) is not TimelineCommittedVersionInput:
+                            raise _check_failure(
+                                code.SPECIES,
+                                entry_path,
+                                "committed member outcome requires a committed terminal",
+                            )
+                        # The member coordinate and original terminal root both
+                        # join; contribution occurrence derives from that terminal.
+                        if not terminal.contribution_occurrence_root:
+                            raise _check_failure(
+                                code.RELATION,
+                                entry_path,
+                                "committed member lacks a derivable contribution occurrence",
+                            )
+                    elif (
+                        entry.member_outcome
+                        is TimelineSourceCompilationCheckedMemberOutcome.BENIGN_NO_WRITE
+                    ):
+                        if type(terminal) is not TimelineBenignNoWriteInput:
+                            raise _check_failure(
+                                code.SPECIES,
+                                entry_path,
+                                "benign member outcome requires a benign terminal",
+                            )
+                    elif (
+                        entry.member_outcome
+                        is TimelineSourceCompilationCheckedMemberOutcome.REQUIRED_EFFECT_UNRESOLVED
+                    ):
+                        if type(terminal) is not TimelineRequiredEffectUnresolvedInput:
+                            raise _check_failure(
+                                code.SPECIES,
+                                entry_path,
+                                "unresolved member outcome requires an unresolved terminal",
+                            )
+                        if (
+                            terminal.source_terminal_kind
+                            is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+                        ):
+                            raise _check_failure(
+                                code.RELATION,
+                                entry_path,
+                                "checked-member unresolved cannot be source-compilation unresolved",
+                            )
+                    else:
+                        raise _check_failure(
+                            code.SPECIES,
+                            f"{entry_path}.member_outcome",
+                            "member outcome is outside the closed set",
+                        )
+            elif type(disposition) is TimelineSourceCompilationOrdinaryHandoffArm:
+                # Arm presence is not applied-state success. Full ordinary
+                # population membership join requires
+                # TimelineSourceCompilationOrdinaryHandoffJoinInput.
+                continue
+            else:
+                raise _check_failure(
+                    code.SPECIES,
+                    f"{row_path}.disposition",
+                    "disposition is outside the closed source-compilation arms",
+                )
+        if (
+            len(checked_member_bindings) != len(expected_checked_member_bindings)
+            or set(checked_member_bindings) != expected_checked_member_bindings
+        ):
+            raise _check_failure(
+                code.RELATION,
+                "account.source_compilation_provenance.unit_rows",
+                "checked-member crosswalk is not a bijection over checked member terminals",
+            )
+        compilation_unresolved_roots = [
+            terminal.terminal_root for terminal in compilation_unresolved
+        ]
+        if sorted(source_negative_history_roots) != sorted(compilation_unresolved_roots):
+            raise _check_failure(
+                code.RELATION,
+                "account.source_compilation_provenance.unit_rows",
+                "source-negative rows are not bijective with SOURCE_COMPILATION_UNIT_UNRESOLVED terminals",
+            )
+        if source_compilation_check.retained_source_negative_count != len(compilation_unresolved):
+            raise _check_failure(
+                code.COUNT,
+                "account.source_compilation_provenance.retained_source_negative_count",
+                "does not equal retained source-compilation unresolved terminals",
+            )
+        expected_compilation_roots_root = source_compilation_check.roots_root
+    expected_account_payload: dict[str, WireValue] = {
+        "schema": account.schema,
+        "profile_id": account.profile_id,
+        "affecting_work_id": account.affecting_work_id,
+        "affected_work_id": account.affected_work_id,
+        "member_terminal_count": len(account.member_terminals),
+        "account_residual_terminal_count": len(account.account_residual_terminals),
+        "committed_version_terminal_count": counts["committed"],
+        "benign_no_write_terminal_count": counts["benign"],
+        "proved_exclusion_terminal_count": counts["exclusion"],
+        "unresolved_required_effect_terminal_count": counts["unresolved"],
+        "invalid_or_unreadable_terminal_count": counts["invalid"],
+        "member_terminal_population_root": member_root,
+        "account_residual_terminal_population_root": residual_root,
+        "contribution_occurrence_roots": list(contribution_roots),
+        "influence_account_root": expected_influence_account_root,
+    }
+    if expected_roots_root is not None:
+        expected_account_payload["source_account_roots_root"] = expected_roots_root
+    if expected_compilation_roots_root is not None:
+        expected_account_payload[
+            "source_compilation_provenance_root"
+        ] = expected_compilation_roots_root
+    expected_account_root = _identity_hash(expected_account_payload)
     if expected_account_root != account.history_input_account_root:
         raise _check_failure(
             code.ROOT, "account.history_input_account_root", "does not recompute"
@@ -13246,6 +14562,153 @@ def check_timeline_complete_history_input_account(
     )
 
 
+
+
+def check_timeline_source_compilation_ordinary_handoff_join(
+    provenance: TimelineSourceCompilationProvenanceRoots,
+    join_inputs: tuple[TimelineSourceCompilationOrdinaryHandoffJoinInput, ...],
+) -> TimelineSourceCompilationOrdinaryHandoffJoinAgreement | TimelineCompleteHistoryInputDisagreement:
+    """Phase-local ordinary-handoff population join (not applied-state success).
+
+    Complete-account checking admits ordinary arms without this input. This
+    checker reconstructs ordinary-handoff rows against exact join witnesses and
+    refuses to invent parent ordinary operation membership.
+    """
+
+    code = TimelineCompleteHistoryInputDisagreementCode
+    try:
+        checked_provenance = _check_source_compilation_provenance_or_raise(
+            provenance, path="provenance"
+        )
+        if type(join_inputs) is not tuple:
+            raise _check_failure(
+                code.SPECIES,
+                "join_inputs",
+                "join_inputs is not an exact tuple",
+            )
+        ordinary_arms: dict[str, TimelineSourceCompilationOrdinaryHandoffArm] = {}
+        for row in provenance.unit_rows:
+            disposition = row.disposition
+            if type(disposition) is TimelineSourceCompilationOrdinaryHandoffArm:
+                ordinary_arms[disposition.checked_partition_handoff_ref] = disposition
+        if len(join_inputs) != checked_provenance.ordinary_handoff_row_count:
+            raise _check_failure(
+                code.COUNT,
+                "join_inputs",
+                "join input count does not equal ordinary-handoff row count",
+            )
+        seen_handoffs: set[str] = set()
+        for join_index, join in enumerate(join_inputs):
+            path = f"join_inputs[{join_index}]"
+            if type(join) is not TimelineSourceCompilationOrdinaryHandoffJoinInput:
+                raise _check_failure(
+                    code.SPECIES,
+                    path,
+                    "join input is not exactly typed",
+                )
+            try:
+                _require_sha256_root(
+                    join.checked_partition_handoff_ref,
+                    f"{path}.checked_partition_handoff_ref",
+                )
+                if type(join.ordinary_operation_refs) is not tuple:
+                    raise TypeError("ordinary_operation_refs must be an exact tuple")
+                for ref_index, operation_ref in enumerate(join.ordinary_operation_refs):
+                    _require_sha256_root(
+                        operation_ref, f"{path}.ordinary_operation_refs[{ref_index}]"
+                    )
+                if join.ordinary_operation_population_root is not None:
+                    _require_sha256_root(
+                        join.ordinary_operation_population_root,
+                        f"{path}.ordinary_operation_population_root",
+                    )
+                if join.ordinary_zero_output_receipt_root is not None:
+                    _require_sha256_root(
+                        join.ordinary_zero_output_receipt_root,
+                        f"{path}.ordinary_zero_output_receipt_root",
+                    )
+            except (TypeError, ValueError) as error:
+                raise _check_failure(code.SPECIES, path, str(error)) from error
+            if len(set(join.ordinary_operation_refs)) != len(join.ordinary_operation_refs):
+                raise _check_failure(
+                    code.IDENTITY, f"{path}.ordinary_operation_refs", "duplicate operation refs"
+                )
+            if (join.ordinary_operation_population_root is None) == (
+                join.ordinary_zero_output_receipt_root is None
+            ):
+                raise _check_failure(
+                    code.SPECIES, path, "requires exactly one population or zero-output root"
+                )
+            if (
+                join.ordinary_zero_output_receipt_root is not None
+                and join.ordinary_operation_refs
+            ):
+                raise _check_failure(
+                    code.COUNT,
+                    f"{path}.ordinary_operation_refs",
+                    "zero-output receipt requires an empty operation population",
+                )
+            if join.checked_partition_handoff_ref in seen_handoffs:
+                raise _check_failure(
+                    code.IDENTITY,
+                    f"{path}.checked_partition_handoff_ref",
+                    "duplicate handoff ref among join inputs",
+                )
+            seen_handoffs.add(join.checked_partition_handoff_ref)
+            matched = ordinary_arms.get(join.checked_partition_handoff_ref)
+            if matched is None:
+                raise _check_failure(
+                    code.RELATION,
+                    path,
+                    "join input does not match an ordinary-handoff row",
+                )
+            disposition = matched
+            if (
+                disposition.ordinary_operation_population_root
+                != join.ordinary_operation_population_root
+                or disposition.ordinary_zero_output_receipt_root
+                != join.ordinary_zero_output_receipt_root
+            ):
+                raise _check_failure(
+                    code.RELATION,
+                    path,
+                    "join input population/receipt roots do not match the ordinary arm",
+                )
+            if join.ordinary_operation_population_root is not None:
+                expected_population_root = timeline_identity_hash(
+                    {
+                        "schema": (
+                            "timeline.source_compilation_ordinary_operation_population"
+                            ".internal.v2"
+                        ),
+                        "checked_partition_handoff_ref": (
+                            join.checked_partition_handoff_ref
+                        ),
+                        "ordinary_operation_refs": list(join.ordinary_operation_refs),
+                    }
+                )
+                if expected_population_root != join.ordinary_operation_population_root:
+                    raise _check_failure(
+                        code.ROOT,
+                        f"{path}.ordinary_operation_population_root",
+                        "does not recompute from ordinary_operation_refs",
+                    )
+    except _TimelineHistoryInputCheckFailure as failure:
+        return TimelineCompleteHistoryInputDisagreement(
+            code=failure.code,
+            path=failure.path,
+            detail=str(failure)[:400] or type(failure).__name__,
+        )
+    except (TypeError, ValueError) as error:
+        return TimelineCompleteHistoryInputDisagreement(
+            code=TimelineCompleteHistoryInputDisagreementCode.RELATION,
+            path="join_inputs",
+            detail=str(error)[:400] or type(error).__name__,
+        )
+    return TimelineSourceCompilationOrdinaryHandoffJoinAgreement(
+        provenance_roots_root=checked_provenance.roots_root,
+        matched_handoff_refs=tuple(sorted(seen_handoffs)),
+    )
 # --- CORE-2: committed terminal to producer ---------------------------------
 
 
@@ -14319,20 +15782,13 @@ def contribution_checked_transition_history_input_projection(
                 }
             )
     roots = account.source_account_roots
-    return {
+    compilation = account.source_compilation_provenance
+    projection: dict[str, WireValue] = {
         "schema": _schema,
         "history_input_account_root": account.history_input_account_root,
         "profile_id": account.profile_id,
         "affecting_work_id": account.affecting_work_id,
         "affected_work_id": account.affected_work_id,
-        "source_account_roots": {
-            "checked_input_account_root": roots.checked_input_account_root,
-            "checked_closure_root": roots.checked_closure_root,
-            "checked_plan_account_root": roots.checked_plan_account_root,
-            "plan_value_root": roots.plan_value_root,
-            "checked_transition_root": roots.checked_transition_root,
-            "checked_disposition_root": roots.checked_disposition_root,
-        },
         "influence_account_root": account.influence_account.influence_account_root,
         "member_terminal_roots": [
             terminal.terminal_root for terminal in account.member_terminals
@@ -14353,6 +15809,73 @@ def contribution_checked_transition_history_input_projection(
             for receipt in receipts
         ],
     }
+    if roots is not None:
+        projection["source_account_roots"] = {
+            "checked_input_account_root": roots.checked_input_account_root,
+            "checked_closure_root": roots.checked_closure_root,
+            "checked_plan_account_root": roots.checked_plan_account_root,
+            "plan_value_root": roots.plan_value_root,
+            "checked_transition_root": roots.checked_transition_root,
+            "checked_disposition_root": roots.checked_disposition_root,
+        }
+    if compilation is not None:
+        projection["source_compilation_provenance"] = {
+            "affecting_work_id": compilation.affecting_work_id,
+            "affected_work_id": compilation.affected_work_id,
+            "acquired_revision_root": compilation.acquired_revision_root,
+            "denominator_account_root": compilation.denominator_account_root,
+            "receiving_relation_root": compilation.receiving_relation_root,
+            "eligibility_account_root": compilation.eligibility_account_root,
+            "unit_rows": [
+                {
+                    "source_unit_root": row.source_unit_root,
+                    "eligibility_terminal_root": row.eligibility_terminal_root,
+                    "represented_unit_count": row.represented_unit_count,
+                    "disposition": _source_compilation_disposition_wire(
+                        row.disposition
+                    ),
+                    "row_root": row.row_root,
+                }
+                for row in compilation.unit_rows
+            ],
+            "expression_overflow": {
+                "original_overflow_root": (
+                    compilation.expression_overflow.original_overflow_root
+                ),
+                "omitted_count": compilation.expression_overflow.omitted_count,
+                "omitted_digest": compilation.expression_overflow.omitted_digest,
+                "overflow_aggregate_root": (
+                    compilation.expression_overflow.overflow_aggregate_root
+                ),
+            },
+            "residual_overflow": {
+                "original_overflow_root": (
+                    compilation.residual_overflow.original_overflow_root
+                ),
+                "omitted_count": compilation.residual_overflow.omitted_count,
+                "omitted_digest": compilation.residual_overflow.omitted_digest,
+                "overflow_aggregate_root": (
+                    compilation.residual_overflow.overflow_aggregate_root
+                ),
+            },
+            "action_overflow": {
+                "action_overflow_root": (
+                    compilation.action_overflow.action_overflow_root
+                ),
+                "action_overflow_metadata_root": (
+                    compilation.action_overflow.action_overflow_metadata_root
+                ),
+                "denominator_weight": 0,
+            },
+            "represented_unit_weight": compilation.represented_unit_weight,
+            "retained_source_negative_count": (
+                compilation.retained_source_negative_count
+            ),
+            "checked_member_ref_count": compilation.checked_member_ref_count,
+            "ordinary_handoff_row_count": compilation.ordinary_handoff_row_count,
+            "roots_root": compilation.roots_root,
+        }
+    return projection
 
 
 # --- PIT-1 pure relation: known/unknown activation ---------------------------

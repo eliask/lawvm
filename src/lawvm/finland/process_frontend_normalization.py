@@ -26,13 +26,16 @@ from lawvm.finland.johtolause import (
     ClauseParseResult,
 )
 from lawvm.finland.ops import AmendmentOp
+from lawvm.finland.frontend_compile import _LegalOperationProduct, _amendment_op_value_root
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
 
 @dataclass(frozen=True, slots=True)
 class FrontendNormalizationResult:
     parse_result: ClauseParseResult
+    original_legal_operation_product: _LegalOperationProduct
     ops: tuple[AmendmentOp, ...]
+    normalized_operation_value_roots: tuple[str, ...]
     temporal_events: tuple[TemporalEvent, ...]
     source_effects: tuple[EffectRef, ...]
     effect_relations: tuple[EffectRelation, ...]
@@ -59,6 +62,7 @@ class ProcessFrontendNormalizationContext:
     amendment_metadata: Any = None
 
     def run(self) -> FrontendNormalizationResult:
+        original_legal_operation_products: list[_LegalOperationProduct] = []
         phase_result = self.source_model.normalize_and_compile_ops(
             compile_ops=self.normalize_and_compile_ops,
             johto=self.johto,
@@ -72,7 +76,10 @@ class ProcessFrontendNormalizationContext:
             parse_result=self.parse_result,
             regex_recognition_coverage_out=self.regex_recognition_coverage_out,
             amendment_metadata=self.amendment_metadata,
+            legal_operation_product_out=original_legal_operation_products,
         )
+        if len(original_legal_operation_products) != 1 or type(original_legal_operation_products[0]) is not _LegalOperationProduct:
+            raise TypeError("frontend normalization requires exactly one original legal operation product")
         non_commence_events = tuple(
             event
             for event in phase_result.temporal_events
@@ -106,9 +113,14 @@ class ProcessFrontendNormalizationContext:
             subject="frontend normalization phase lifecycle events",
         )
         findings = phase_result.findings()
+        normalized_ops = tuple(phase_result.output)
         return FrontendNormalizationResult(
             parse_result=self.parse_result,
-            ops=tuple(phase_result.output),
+            original_legal_operation_product=original_legal_operation_products[0],
+            ops=normalized_ops,
+            normalized_operation_value_roots=tuple(
+                _amendment_op_value_root(operation) for operation in normalized_ops
+            ),
             temporal_events=tuple(temporal_events),
             source_effects=tuple(source_effects),
             effect_relations=tuple(effect_relations),

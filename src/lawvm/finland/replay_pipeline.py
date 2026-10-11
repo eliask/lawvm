@@ -9,6 +9,10 @@ from collections.abc import Callable
 from lxml import etree
 
 if TYPE_CHECKING:
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandSourceFormulaOccurrenceAccount,
+    )
+    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
     from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.replay_products import FiSourceCompilationStage
@@ -600,6 +604,7 @@ class ReplaySignalBuffers:
         source_formula_occurrence_results_out: list[
             "FinlandSourceFormulaOccurrenceResult"
         ] | None = None,
+        parser_operation_partition_results_out: list["ParserOperationPartitionResult"] | None = None,
         fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None,
         fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None = None,
     ) -> ProcessAmendmentSinks:
@@ -620,6 +625,13 @@ class ReplaySignalBuffers:
             raise ValueError(
                 "source formula result list is owned only by a parent source process"
             )
+        if self.parent_source_population is not None:
+            if type(parser_operation_partition_results_out) is not list:
+                raise TypeError("parent process requires its own parser partition result list")
+            if parser_operation_partition_results_out:
+                raise ValueError("parent parser partition result list must start empty")
+        elif parser_operation_partition_results_out is not None:
+            raise ValueError("parser partition result list is owned only by a parent source process")
         fi_creation_observation_sink = (
             (
                 fi_creation_observations_out
@@ -697,6 +709,7 @@ class ReplaySignalBuffers:
                 if self.parent_source_population is not None
                 else None
             ),
+            parser_operation_partition_results_out=parser_operation_partition_results_out,
         )
 
 
@@ -1489,15 +1502,15 @@ def execute_replay_plan(
         )
     if type(_parent_source_formula_routes) is not tuple:
         raise TypeError("private parent source-formula routes must be an exact tuple")
+    from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
+    from lawvm.finland.ops import ReplayProfile
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentSourcePlanSlot,
+        FinlandParentSourcePopulation,
+    )
+
     parent_route_by_source: dict[str, _ReplayParentSourceFormulaRoute] = {}
     if _parent_source_formula_routes:
-        from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
-        from lawvm.finland.ops import ReplayProfile
-        from lawvm.finland.checked_transition_history_ingress import (
-            FinlandParentSourcePlanSlot,
-            FinlandParentSourcePopulation,
-        )
-
         if any(
             type(route) is not _ReplayParentSourceFormulaRoute
             for route in _parent_source_formula_routes
@@ -1518,62 +1531,59 @@ def execute_replay_plan(
             raise ValueError("private parent source-formula routes contain duplicate sources")
         if any(source_id not in plan.amendment_ids for source_id in parent_route_by_source):
             raise ValueError("private parent source-formula route is absent from the prepared plan")
-        if type(plan.replay_profile) is not ReplayProfile:
-            raise TypeError("parent population requires the exact maintained ReplayProfile")
-        source_slots: list[FinlandParentSourcePlanSlot] = []
-        for order_index, record in enumerate(plan.amendment_records):
-            source_id = record["statute_id"]
-            source_parent_id = record["source_parent_id"]
-            effective_date = record["effective_date"]
-            edge_kind = record["edge_kind"]
-            if type(source_id) is not str or not source_id:
-                raise TypeError("prepared source record statute_id must be exact non-empty text")
-            if type(source_parent_id) is not str or not source_parent_id:
-                raise TypeError("prepared source record source_parent_id must be exact non-empty text")
-            if type(effective_date) is not str:
-                raise TypeError("prepared source record effective_date must be exact text")
-            if type(edge_kind) is not str or not edge_kind:
-                raise TypeError("prepared source record edge_kind must be exact non-empty text")
-            route = parent_route_by_source.get(source_id)
-            source_slots.append(
-                FinlandParentSourcePlanSlot(
-                    source_work_id=source_id,
-                    order_index=order_index,
-                    source_parent_id=source_parent_id,
-                    effective_date=effective_date,
-                    edge_kind=edge_kind,
-                    source_formula_request=(route.request if route is not None else None),
-                )
+    if type(plan.replay_profile) is not ReplayProfile:
+        raise TypeError("parent population requires the exact maintained ReplayProfile")
+    source_slots: list[FinlandParentSourcePlanSlot] = []
+    for order_index, record in enumerate(plan.amendment_records):
+        source_id = record["statute_id"]
+        source_parent_id = record["source_parent_id"]
+        effective_date = record["effective_date"]
+        edge_kind = record["edge_kind"]
+        if type(source_id) is not str or not source_id:
+            raise TypeError("prepared source record statute_id must be exact non-empty text")
+        if type(source_parent_id) is not str or not source_parent_id:
+            raise TypeError("prepared source record source_parent_id must be exact non-empty text")
+        if type(effective_date) is not str:
+            raise TypeError("prepared source record effective_date must be exact text")
+        if type(edge_kind) is not str or not edge_kind:
+            raise TypeError("prepared source record edge_kind must be exact non-empty text")
+        route = parent_route_by_source.get(source_id)
+        source_slots.append(
+            FinlandParentSourcePlanSlot(
+                source_work_id=source_id,
+                order_index=order_index,
+                source_parent_id=source_parent_id,
+                effective_date=effective_date,
+                edge_kind=edge_kind,
+                # Private route request is non-authorizing custody only.
+                source_formula_request=(route.request if route is not None else None),
             )
-        if tuple(slot.source_work_id for slot in source_slots) != tuple(
-            plan.amendment_ids
-        ):
-            raise ValueError(
-                "parent source population does not exactly join prepared amendment order"
-            )
-        cutoff_date = (
-            plan.cutoff_date.isoformat() if plan.cutoff_date is not None else ""
         )
-        initial_population = FinlandParentSourcePopulation(
-            parent_id=plan.parent_id,
-            replay_mode=plan.replay_mode,
-            cutoff_date=cutoff_date,
-            synthesize_repeal_placeholders=plan.replay_profile.synthesize_repeal_placeholders,
-            replace_same_numbered_section_insert=plan.replay_profile.replace_same_numbered_section_insert,
-            replace_same_numbered_container_insert=plan.replay_profile.replace_same_numbered_container_insert,
-            normalize_replay_text=plan.replay_profile.normalize_replay_text,
-            allows_context_dependent_anchor_resolution=(
-                plan.replay_profile.allows_context_dependent_anchor_resolution
-            ),
-            source_slots=tuple(source_slots),
-            selection_residuals=tuple(plan.amendment_selection_residuals),
-            initial_state=ImmutableIRStateSnapshot(
-                exclusively_owned_root=plan.initial_state.ir
-            ),
-            initial_revision=plan.initial_state.revision,
+    if tuple(slot.source_work_id for slot in source_slots) != tuple(plan.amendment_ids):
+        raise ValueError(
+            "parent source population does not exactly join prepared amendment order"
         )
-    else:
-        initial_population = None
+    cutoff_date = (
+        plan.cutoff_date.isoformat() if plan.cutoff_date is not None else ""
+    )
+    initial_population = FinlandParentSourcePopulation(
+        parent_id=plan.parent_id,
+        replay_mode=plan.replay_mode,
+        cutoff_date=cutoff_date,
+        synthesize_repeal_placeholders=plan.replay_profile.synthesize_repeal_placeholders,
+        replace_same_numbered_section_insert=plan.replay_profile.replace_same_numbered_section_insert,
+        replace_same_numbered_container_insert=plan.replay_profile.replace_same_numbered_container_insert,
+        normalize_replay_text=plan.replay_profile.normalize_replay_text,
+        allows_context_dependent_anchor_resolution=(
+            plan.replay_profile.allows_context_dependent_anchor_resolution
+        ),
+        source_slots=tuple(source_slots),
+        selection_residuals=tuple(plan.amendment_selection_residuals),
+        initial_state=ImmutableIRStateSnapshot(
+            exclusively_owned_root=plan.initial_state.ir
+        ),
+        initial_revision=plan.initial_state.revision,
+    )
     state = plan.initial_state
     capture_sinks = resolve_replay_capture_sinks(
         ReplayCaptureRequest(
@@ -1814,6 +1824,8 @@ def execute_replay_plan(
         input_revision: int,
         returned_state: ReplayState | None,
         offsets: _ParentSourceProcessOffsets,
+        parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = (),
+        source_formula_construction_accounts: tuple["FinlandSourceFormulaOccurrenceAccount", ...] = (),
         unresolved_detail: str = "",
     ) -> None:
         if initial_population is None:
@@ -1826,6 +1838,9 @@ def execute_replay_plan(
 
         if type(slot) is not FinlandParentSourcePlanSlot:
             raise TypeError("parent process custody requires its frozen source slot")
+        from lawvm.finland.parser_operation_partition_check import (
+            ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement,
+        )
         if type(terminal_kind) is not FinlandParentSourceTerminalKind:
             raise TypeError("parent process custody requires a closed terminal kind")
         expected_waves = tuple(
@@ -1850,6 +1865,7 @@ def execute_replay_plan(
             or len(checked_waves) > 1
             or len(process_evidence_rows) > 1
             or len(source_formula_results) > 1
+            or len(parser_operation_partition_results) > 1
         ):
             terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
             detail = (
@@ -1857,6 +1873,24 @@ def execute_replay_plan(
                 "the bounded parent receiver retains one"
             )
         request_present = slot.source_formula_request is not None
+        if terminal_kind in {
+            FinlandParentSourceTerminalKind.CHECKED,
+            FinlandParentSourceTerminalKind.ORDINARY,
+            FinlandParentSourceTerminalKind.ZERO_OUTPUT,
+        } and (
+            len(parser_operation_partition_results) != 1
+            or type(parser_operation_partition_results[0]) not in (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement)
+        ):
+            terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+            suffix = "source process parser operation partition result is missing or disagreed"
+            detail = f"{detail[:400 - len(suffix) - 3]} | {suffix}" if detail else suffix
+        if (
+            terminal_kind is FinlandParentSourceTerminalKind.CHECKED
+            and len(parser_operation_partition_results) == 1
+            and type(parser_operation_partition_results[0]) is ParserOperationOutsideFamilyAgreement
+        ):
+            terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+            detail = "outside-family handoff contradicts checked-wave participation"
         expected_wave = expected_waves[0] if len(expected_waves) == 1 else None
         checked_wave = checked_waves[0] if len(checked_waves) == 1 else None
         process_evidence = (
@@ -1865,7 +1899,18 @@ def execute_replay_plan(
         source_formula_result = (
             source_formula_results[0] if len(source_formula_results) == 1 else None
         )
-        if request_present and (expected_wave is None or checked_wave is None):
+        incomplete_checked_custody = (expected_wave is None) != (checked_wave is None)
+        proved_outside = len(parser_operation_partition_results) == 1 and (
+            type(parser_operation_partition_results[0]) is ParserOperationOutsideFamilyAgreement
+            or (
+                type(parser_operation_partition_results[0]) is ParserOperationPartitionAgreement
+                and not parser_operation_partition_results[0].selected_operations
+            )
+        )
+        missing_requested_custody = request_present and not proved_outside and (
+            expected_wave is None or checked_wave is None
+        )
+        if incomplete_checked_custody or missing_requested_custody:
             if terminal_kind not in {
                 FinlandParentSourceTerminalKind.UNAVAILABLE,
                 FinlandParentSourceTerminalKind.REJECTED,
@@ -1873,7 +1918,7 @@ def execute_replay_plan(
             }:
                 terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
             missing_custody_detail = (
-                "the exact checked-family request returned without one joined "
+                "checked-family custody returned without exactly one joined "
                 "expected wave and checked process body"
             )
             if detail:
@@ -1921,6 +1966,8 @@ def execute_replay_plan(
                     signals.migration_events[offsets.migration_event_start:]
                 ),
                 source_formula_occurrence_results=source_formula_results,
+                parser_operation_partition_results=parser_operation_partition_results,
+                source_formula_construction_accounts=source_formula_construction_accounts,
                 unresolved_detail=detail,
             )
         )
@@ -1961,6 +2008,9 @@ def execute_replay_plan(
             list["FinlandSourceFormulaOccurrenceResult"] | None
         ) = [] if parent_slot is not None else None
         parent_source_formula_results_transferred = False
+        parent_source_parser_partition_sink: list["ParserOperationPartitionResult"] | None = (
+            [] if parent_slot is not None else None
+        )
 
         def transfer_parent_source_formula_results(
             source_result_sink: (
@@ -2191,6 +2241,7 @@ def execute_replay_plan(
                 source_formula_occurrence_results_out=(
                     parent_source_formula_result_sink
                 ),
+                parser_operation_partition_results_out=parent_source_parser_partition_sink,
             )
 
         def invoke_amendment_process(
@@ -2200,6 +2251,7 @@ def execute_replay_plan(
             input_state: ImmutableIRStateSnapshot | None = parent_input_state,
             input_revision: int = parent_input_revision,
             source_offsets: _ParentSourceProcessOffsets = parent_process_offsets,
+            source_partition_results: list["ParserOperationPartitionResult"] | None = parent_source_parser_partition_sink,
         ) -> PhaseResult[ReplayState]:
             try:
                 result = process_muutoslaki(
@@ -2220,6 +2272,7 @@ def execute_replay_plan(
                         input_revision=input_revision,
                         returned_state=None,
                         offsets=source_offsets,
+                        parser_operation_partition_results=tuple(source_partition_results or ()),
                         unresolved_detail=(
                             "process_muutoslaki raised at the retained source boundary: "
                             f"{type(exc).__name__}: {str(exc)[:300]}"
@@ -2326,13 +2379,34 @@ def execute_replay_plan(
                 len(signals.checked_transition_history_expectations)
                 - parent_process_offsets.expected_wave_start
             )
-            if parent_slot.source_formula_request is not None:
+            from lawvm.finland.parser_operation_partition_check import (
+                ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement,
+            )
+            source_partition_rows = tuple(parent_source_parser_partition_sink or ())
+            proved_outside = len(source_partition_rows) == 1 and (
+                type(source_partition_rows[0]) is ParserOperationOutsideFamilyAgreement
+                or (
+                    type(source_partition_rows[0]) is ParserOperationPartitionAgreement
+                    and not source_partition_rows[0].selected_operations
+                )
+            )
+            if (
+                new_checked_wave_count == 1
+                and new_expected_wave_count == 1
+            ):
                 terminal_kind = (
                     FinlandParentSourceTerminalKind.CHECKED
-                    if new_checked_wave_count == 1
-                    and new_expected_wave_count == 1
-                    else FinlandParentSourceTerminalKind.UNRESOLVED
                 )
+            elif (
+                (parent_slot.source_formula_request is not None and not proved_outside)
+                or new_checked_wave_count != 0
+                or new_expected_wave_count != 0
+            ):
+                # Caller request or any partial checked-wave custody that is
+                # not exactly one expected/evidence pair remains unresolved.
+                # Request presence is non-authorizing; producer-owned complete
+                # waves classify as CHECKED above without a caller request.
+                terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
             elif (
                 failed_ops_out is not None
                 and len(failed_ops_out) > parent_process_offsets.failed_op_start
@@ -2366,9 +2440,15 @@ def execute_replay_plan(
                 input_revision=parent_input_revision,
                 returned_state=state,
                 offsets=parent_process_offsets,
+                parser_operation_partition_results=tuple(parent_source_parser_partition_sink or ()),
+                source_formula_construction_accounts=(
+                    _pm_result.source_formula_construction_accounts
+                    if type(_pm_result) is FinlandProcessPhaseResult
+                    else ()
+                ),
                 unresolved_detail=(
-                    "the exact checked-family request did not return one "
-                    "checked evidence wave"
+                    "checked-family custody did not return exactly one "
+                    "expected wave and checked process body"
                     if terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
                     else ""
                 ),

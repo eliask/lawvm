@@ -80,7 +80,6 @@ from lawvm.finland.parser_denominator_receiving_check import (
     FinlandParserDenominatorReceivingAgreement,
     FinlandParserDenominatorReceivingDisagreement,
     FinlandParserDenominatorReceivingDisagreementCode,
-    FinlandParserDenominatorReceivingFinding,
     check_finland_parser_denominator_receiving,
 )
 from lawvm.finland.process_call import resolve_process_amendment_call
@@ -780,27 +779,39 @@ def test_observer_hands_back_every_result_it_recorded() -> None:
 def test_unaccepted_receiving_result_neither_classifies_nor_changes_ordinary_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    baseline = _run_process("2026/87", "2023/127")
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping receiving path")
     original_receiving_check = (
         process_pipeline.check_finland_parser_denominator_receiving
     )
 
+    checked_results: list[FinlandParserDenominatorReceivingDisagreement] = []
+
     def substitute_receiving(*args: Any, **kwargs: Any) -> object:
-        accepted = original_receiving_check(*args, **kwargs)
-        assert type(accepted) is FinlandParserDenominatorReceivingAgreement
-        return FinlandParserDenominatorReceivingDisagreement(
-            relation=accepted.relation,
-            findings=(
-                FinlandParserDenominatorReceivingFinding(
-                    code=(
-                        FinlandParserDenominatorReceivingDisagreementCode
-                        .ACCOUNT_CHECK
-                    ),
-                    path="emitted_account_check",
-                    detail="synthetic accepted-account prerequisite disagreement",
-                ),
-            ),
+        relation = args[0]
+        relation_snapshot = copy.deepcopy(relation)
+        denominator = kwargs["received_denominator"]
+        denominator_snapshot = copy.deepcopy(denominator)
+        emitted_check = kwargs["emitted_account_check"]
+        altered_arguments = dict(kwargs)
+        altered_arguments["emitted_account_check"] = None
+        checked = original_receiving_check(*args, **altered_arguments)
+        assert type(checked) is FinlandParserDenominatorReceivingDisagreement
+        assert len(checked.findings) == 1
+        finding = checked.findings[0]
+        assert finding.code is FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK
+        assert finding.path == "emitted_account_check"
+        assert finding.detail == (
+            "emitted account-check result was non-positive or did not reconstruct"
         )
+        assert args[0] is relation
+        assert relation == relation_snapshot
+        assert kwargs["received_denominator"] is denominator
+        assert denominator == denominator_snapshot
+        assert kwargs["emitted_account_check"] is emitted_check
+        assert emitted_check is not None
+        checked_results.append(checked)
+        return checked
 
     def forbidden_classification(*_args: Any, **_kwargs: Any) -> object:
         raise AssertionError("unaccepted denominator reached eligibility")
@@ -815,9 +826,107 @@ def test_unaccepted_receiving_result_neither_classifies_nor_changes_ordinary_res
         "classify_finland_parser_denominator_eligibility",
         forbidden_classification,
     )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_classification,
+    )
+    baseline = _run_process("2026/87", "2023/127")
     run = _run_process("2026/87", "2023/127")
+    requested = _run_process("2026/87", "2023/127", request_present=True)
+    assert len(checked_results) == 3
     assert run.eligibility == ()
+    assert requested.eligibility == ()
     assert run.result == baseline.result
+    assert requested.result == baseline.result
+    assert baseline.member_effect_populations == ()
+    assert requested.member_effect_populations == ()
+    assert baseline.formula_results == ()
+    assert len(requested.formula_results) == 1
+    row = requested.formula_results[0]
+    assert row.request == _formula_request("2026/87", "2023/127")
+    assert row.account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    assert row.account.occurrence is None
+    assert "account_check" in row.account.detail
+    assert "emitted account-check result was non-positive or did not reconstruct" in row.account.detail
+    for result in (baseline, requested):
+        blocking = [
+            finding for finding in result.result.findings()
+            if finding.detail.get("rule_id") == "fi.parser_operation_partition.v1"
+        ]
+        assert blocking
+        assert all(finding.blocking for finding in blocking)
+        assert all(finding.detail.get("strict_disposition") == "block" for finding in blocking)
+
+
+@pytest.mark.parametrize("boundary", ("receiving", "eligibility"))
+@pytest.mark.parametrize("malformed", (None, object()), ids=("none", "object"))
+@pytest.mark.parametrize("request_present", (False, True))
+def test_malformed_checker_return_fails_loud_before_dispatch(
+    boundary: str,
+    malformed: object,
+    request_present: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping checker boundary")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    initial_ir = copy.deepcopy(context.base_ir)
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    partitions: list[Any] = []
+
+    def malformed_check(*_args: Any, **_kwargs: Any) -> object:
+        return malformed
+
+    def forbidden_dispatch(**_kwargs: Any) -> Never:
+        raise AssertionError("malformed checker return reached canonical dispatch")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        f"check_finland_parser_denominator_{boundary}",
+        malformed_check,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_dispatch,
+    )
+    with pytest.raises(
+        TypeError,
+        match=f"FI_PARSER_DENOMINATOR_{boundary.upper()}_RESULT_SPECIES",
+    ):
+        process_pipeline.process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=corpus,
+                source_formula_occurrence_request=(
+                    _formula_request("2026/87", "2023/127")
+                    if request_present else None
+                ),
+            ),
+            ProcessAmendmentSinks(
+                source_formula_occurrence_results_out=rows if request_present else None,
+                parser_operation_partition_results_out=partitions,
+            ),
+        )
+    assert context.base_ir == initial_ir
+    assert partitions == []
+    if request_present:
+        assert len(rows) == 1
+        assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+        assert rows[0].account.occurrence is None
+        assert rows[0].account.detail == (
+            "source formula occurrence was not produced by the completed process path"
+        )
+    else:
+        assert rows == []
 
 
 def test_eligibility_root_is_deterministic_across_python_hash_seeds() -> None:
@@ -1217,7 +1326,7 @@ def test_checked_subject_construction_preserves_captured_process_products(
 
     process_result_before = copy.deepcopy(capture.process_result)
     assert process_result_before == capture.process_result
-    assert type(capture.process_result) is PhaseResult
+    assert isinstance(capture.process_result, PhaseResult)
     process_output = capture.process_result.output
     assert type(process_output) is ReplayState
     output_ir_before = copy.deepcopy(process_output.ir)
@@ -1983,7 +2092,7 @@ def test_requested_process_uses_checked_subject_once_without_profile_forwarding(
     )
 
 
-def test_requested_process_substituted_no_eligible_checker_return_is_profile_mismatch(
+def test_requested_process_substituted_unavailable_eligibility_withholds_occurrence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     if not _farchive_available():
@@ -2042,9 +2151,9 @@ def test_requested_process_substituted_no_eligible_checker_return_is_profile_mis
     assert run.formula_results[0].request == _formula_request("2026/87", "2023/127")
     assert (
         run.formula_results[0].account.disposition
-        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
     )
-    assert "exactly one EligibleExactWholeSectionReplace" in (
+    assert "no eligible exact whole-section Replace source subject" in (
         run.formula_results[0].account.detail
     )
     assert run.member_effect_populations == ()
@@ -2172,7 +2281,15 @@ def test_requested_process_caller_label_mismatch_is_profile_mismatch(
     assert "does not match the original validated caller request" in (
         formula_results[0].account.detail
     )
-    assert member_populations == []
+    assert len(member_populations) == 1
+    population = member_populations[0]
+    assert population.request.source_expression_request.expected_labels == ("3", "4")
+    assert population.formula_account is not None
+    assert population.formula_account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    assert population.source_expression_observation_root is not None
+    assert population.coordinate_observation_root is not None
+    assert population.coverage_total == 2
+    assert population.coverage_owned + population.coverage_residual == 2
 
 
 def test_requested_process_receiving_disagreement_withholds_without_checked_helper(
@@ -2181,32 +2298,23 @@ def test_requested_process_receiving_disagreement_withholds_without_checked_help
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
 
-    positive = _run_process("2026/87", "2023/127", request_present=True)
-    assert (
-        positive.formula_results[0].account.disposition
-        is FinlandPhysicalOccurrenceDisposition.VERIFIED
-    )
-
     original_receiving_check = (
         process_pipeline.check_finland_parser_denominator_receiving
     )
 
     def substitute_receiving(*args: Any, **kwargs: Any) -> object:
-        accepted = original_receiving_check(*args, **kwargs)
-        assert type(accepted) is FinlandParserDenominatorReceivingAgreement
-        return FinlandParserDenominatorReceivingDisagreement(
-            relation=accepted.relation,
-            findings=(
-                FinlandParserDenominatorReceivingFinding(
-                    code=(
-                        FinlandParserDenominatorReceivingDisagreementCode
-                        .ACCOUNT_CHECK
-                    ),
-                    path="emitted_account_check",
-                    detail="synthetic accepted-account prerequisite disagreement",
-                ),
-            ),
+        altered_arguments = dict(kwargs)
+        altered_arguments["emitted_account_check"] = None
+        checked = original_receiving_check(*args, **altered_arguments)
+        assert type(checked) is FinlandParserDenominatorReceivingDisagreement
+        assert len(checked.findings) == 1
+        finding = checked.findings[0]
+        assert finding.code is FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK
+        assert finding.path == "emitted_account_check"
+        assert finding.detail == (
+            "emitted account-check result was non-positive or did not reconstruct"
         )
+        return checked
 
     def forbidden_checked_helper(**_kwargs: Any) -> Never:
         raise AssertionError("checked member helper must not run on receiving disagreement")
@@ -2233,7 +2341,16 @@ def test_requested_process_receiving_disagreement_withholds_without_checked_help
         run.formula_results[0].account.detail
     )
     assert "account_check" in run.formula_results[0].account.detail
+    assert run.formula_results[0].account.occurrence is None
+    assert "emitted account-check result was non-positive or did not reconstruct" in run.formula_results[0].account.detail
     assert run.member_effect_populations == ()
+    blocking = [
+        finding for finding in run.result.findings()
+        if finding.detail.get("rule_id") == "fi.parser_operation_partition.v1"
+    ]
+    assert blocking
+    assert all(finding.blocking for finding in blocking)
+    assert all(finding.detail.get("strict_disposition") == "block" for finding in blocking)
 
 
 def test_requested_process_mixed_footing_keeps_helper_nonpositive_full_account(
@@ -2501,7 +2618,7 @@ def test_requested_process_genuine_no_eligible_footing_is_profile_mismatch(
         run.formula_results[0].account.disposition
         is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
     )
-    assert "exactly one EligibleExactWholeSectionReplace" in (
+    assert "no eligible exact whole-section Replace source subject" in (
         run.formula_results[0].account.detail
     )
     assert run.member_effect_populations == ()

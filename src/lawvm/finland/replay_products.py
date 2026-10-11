@@ -3131,10 +3131,16 @@ def _build_parent_checked_history_composition(
     checked_terminals = tuple(
         terminal
         for terminal in parent_input.source_terminals
-        if terminal.source_formula_request_present
+        if terminal.checked_wave_evidence is not None
     )
     if not checked_terminals:
-        raise ValueError("parent checked composition requires at least one original checked wave")
+        # Zero checked waves: do not fabricate an empty successful checked wave.
+        # Influence-only zero-wave composition remains a separate unfinished
+        # profile; missing checked waves must fail before ordinary compilation.
+        raise ValueError(
+            "parent checked composition has zero original checked waves; "
+            "zero-wave influence-only composition profile not yet activated"
+        )
     expected_waves = tuple(
         terminal.expected_source_wave for terminal in checked_terminals
     )
@@ -3935,14 +3941,6 @@ def build_replay_products(
         raise TypeError(
             "parent_composition_receiving_input must be exact neutral custody"
         )
-    if (
-        parent_custody_requested
-        and build_full_products is not True
-    ):
-        raise ValueError(
-            "FI_PARENT_RECEIVING_CUSTODY_REQUIRES_FULL_PRODUCTS: "
-            "parent receiving custody cannot produce reduced replay products"
-        )
     if parent_custody_requested and (
         fold_backfill_preview_raw_timelines is not None
         or fold_backfill_preview_cache is not None
@@ -3968,32 +3966,6 @@ def build_replay_products(
     replay_fold_state = _strip_expression_projection_from_replay_state(
         replay_fold_state
     )
-    if not build_full_products:
-        return ReplayProducts(
-            replay_fold_state=replay_fold_state,
-            materialized_state=replay_fold_state,
-            timelines=None,
-            materialized_timeline_population=(
-                _build_fi_materialized_timeline_population_projection(
-                    statute_id=statute_id,
-                    timelines=None,
-                    migration_events=migration_events,
-                    materialization_spec=None,
-                    query_type=query_type,
-                    as_of=as_of,
-                    pit_input_source="unavailable",
-                    pit_input_adjustment="none",
-                )
-            ),
-            temporal_events=resolved_temporal_events,
-            migration_events=migration_events,
-            source_effects=source_effects,
-            effect_relations=effect_relations,
-            effect_lifecycle_events=effect_lifecycle_events,
-            materialization_spec=None,
-            source_adjudication=source_adjudication,
-        )
-
     from lawvm.core.timeline import (
         compile_timelines_ex,
         materialize_compiled_pit_ex,
@@ -4171,6 +4143,7 @@ def build_replay_products(
             prepared_input_relation=prepared_input_relation,
             proposed_input=parent_composition_receiving_input,
             emission_bindings=parent_neutral_projection.emission_bindings,
+            source_bindings=parent_neutral_projection.source_bindings,
         )
         if neutral_copy_findings:
             if type(parent_receiving_check_result) is FinlandParentCompositionReceivingAgreement:
@@ -4315,6 +4288,54 @@ def build_replay_products(
         if preview_cache is not None and preview_cache_key is not None:
             preview_cache[preview_cache_key] = preview_raw_timelines
             preview_cache[(*preview_cache_key, "issues")] = preview_timeline_issues
+
+    if not build_full_products:
+        # A cached fold preview cannot supply canonical compile evidence.
+        if compiled_absence is None:
+            compiled_absence = compile_timelines_ex(
+                base_ir,
+                lo_ops,
+                base_enacted_date=_base_enacted_date,
+                label_norm=fi_label_norm,
+                temporal_events=resolved_temporal_events,
+                migration_events=storage_migration_events,
+                checked_transition_history_input=checked_transition_history_input,
+                parent_composition_receiving_input=parent_composition_receiving_input,
+                checked_history_composition=parent_checked_history_composition,
+                checked_history_composition_expected_population=(
+                    parent_checked_history_expected_population
+                ),
+            )
+        if compiled_absence.absence_admission_context is None:
+            raise RuntimeError("FI timeline compile did not emit absence admission context")
+        return ReplayProducts(
+            replay_fold_state=replay_fold_state,
+            materialized_state=replay_fold_state,
+            timelines=None,
+            absence_admission_context=compiled_absence.absence_admission_context,
+            required_effect_influence_account=compiled_absence.required_effect_influence_account,
+            materialized_timeline_population=(
+                _build_fi_materialized_timeline_population_projection(
+                    statute_id=statute_id,
+                    timelines=None,
+                    migration_events=migration_events,
+                    materialization_spec=None,
+                    query_type=query_type,
+                    as_of=as_of,
+                    pit_input_source="unavailable",
+                    pit_input_adjustment="none",
+                )
+            ),
+            temporal_events=resolved_temporal_events,
+            migration_events=migration_events,
+            source_effects=source_effects,
+            effect_relations=effect_relations,
+            effect_lifecycle_events=effect_lifecycle_events,
+            dropped_cited_version_snapshots=cited_version_snapshot_drops,
+            materialization_issues=compiled_absence.issues,
+            materialization_spec=None,
+            source_adjudication=source_adjudication,
+        )
 
     fold_timeline_authority = audit_fold_timeline_authority(
         lo_ops=lo_ops,

@@ -41,6 +41,9 @@ from enum import Enum
 from typing import TYPE_CHECKING, ClassVar, final
 
 from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandSourceFormulaOccurrenceAccount,
+)
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
@@ -125,6 +128,7 @@ from lawvm.finland.structural_replace_transition_consumer import (
 from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
+    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
     from lawvm.core.observed_write_audit import ObservedWriteAudit
     from lawvm.finland.process_result_builder import (
         FinlandCheckedTransitionHistoryProcessEvidence,
@@ -1254,6 +1258,9 @@ class FinlandParentSourceProcessTerminal:
     ] = ()
     unresolved_detail: str = ""
 
+    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
+    source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
+
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
@@ -1267,6 +1274,11 @@ class FinlandParentSourceProcessTerminal:
         )
         from lawvm.finland.source_formula_carriage import (
             FinlandSourceFormulaOccurrenceResult,
+        )
+        from lawvm.finland.parser_operation_partition_check import (
+            ParserOperationPartitionAgreement,
+            ParserOperationOutsideFamilyAgreement,
+            ParserOperationPartitionDisagreement,
         )
 
         if type(self.source_work_id) is not str or not self.source_work_id:
@@ -1308,6 +1320,16 @@ class FinlandParentSourceProcessTerminal:
             for result in self.source_formula_occurrence_results
         ):
             raise TypeError("parent process terminal has inexact source formula result rows")
+        if type(self.parser_operation_partition_results) is not tuple or any(
+            type(result) not in (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement, ParserOperationPartitionDisagreement)
+            for result in self.parser_operation_partition_results
+        ):
+            raise TypeError("parent process terminal has inexact parser partition result rows")
+        if type(self.source_formula_construction_accounts) is not tuple or any(
+            type(account) is not FinlandSourceFormulaOccurrenceAccount
+            for account in self.source_formula_construction_accounts
+        ):
+            raise TypeError("parent process terminal has inexact source construction accounts")
         if len(self.source_formula_occurrence_results) == 1:
             if self.source_formula_occurrence_result is not self.source_formula_occurrence_results[0]:
                 raise ValueError(

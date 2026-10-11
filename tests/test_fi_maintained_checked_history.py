@@ -1,0 +1,817 @@
+"""Ordinary-entrypoint qualification for authorized Finland checked-history cutover.
+
+Owns bounded regressions that drive archived witnesses through ordinary
+``replay_xml`` / genuine selector / acquisition / checked history / freeze
+verifier / PIT owners. Ordinary entrypoint uses actual defaults (no private
+account kwargs). Repeated ordinary requests check stability of statute
+observables, not independent before/after legal correctness or request neutrality.
+
+Nonclaims: no corpus-wide coverage; no release/public-seam claim; no
+permission-from-evidence.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+import hashlib
+import inspect
+import os
+import sqlite3
+from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from farchive import Farchive
+
+import lawvm.core.timeline as timeline_module
+import lawvm.finland.replay_entrypoint as replay_entrypoint_module
+from lawvm.core.ir import CommittedContributionWriteOrigin, IRStatute, ProvisionWriteOrigin
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+from lawvm.core.timeline import materialize_compiled_pit_ex
+from lawvm.core.timeline_occurrence import TimelineFrozenOutputProduct
+from lawvm.core.timeline_output_verification import (
+    TimelineCheckedHistoryOutputBindingAgreement,
+    TimelineOutputVerificationAgreement,
+    verify_timeline_frozen_output,
+)
+from lawvm.core.timeline_results import (
+    MaterializationResult,
+    TimelineCheckedHistoryComposition,
+    TimelineCheckedHistoryCompositionAgreement,
+    TimelineCheckedTransitionHistoryInputAccount,
+    TimelineCommittedVersionInput,
+    TimelineCompleteHistoryInputAccount,
+    TimelineCompleteHistoryInputAgreement,
+    TimelineCompilationResult,
+    TimelineParentCompositionOutputBindingAgreement,
+    check_timeline_complete_history_input_account,
+    check_timeline_checked_history_composition,
+)
+from lawvm.finland import amendment_index
+from lawvm.finland.consolidated_store import ConsolidatedArtifactSelector
+from lawvm.finland.corpus import get_consolidated_oracle_context
+from lawvm.finland.helpers import fi_label_norm
+from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.replay_pipeline import ReplayPlan
+from lawvm.finland.replay_request import ReplayXmlRequest
+from lawvm.finland.statute import FiReplayRunAccount, ReplayResult
+from lawvm.finland.transparent_store import TransparentCorpusStore
+
+_FINLEX_ARCHIVE_PATH = (Path(__file__).resolve().parents[1] / "data/finlex.farchive")
+_AMENDMENT_INDEX_CSV = (Path(__file__).resolve().parents[1] / ".cache/finland/amendment_parents.csv")
+_AMENDMENT_INDEX_META = _AMENDMENT_INDEX_CSV.with_suffix(".meta.json")
+_INDEX_MUTATION_OWNERS = (
+    "_amendment_index_cache_lock",
+    "build_amendment_index",
+    "_write_amendment_index_cache",
+    "_write_cache_meta_atomic",
+)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _OrdinaryWitnessCase:
+    parent_id: str
+    oracle_version_tag: str
+    source_work_id: str
+    expected_section_labels: tuple[str, ...]
+    expected_oracle_cutoff: str
+    expected_effective_date: str
+    expected_oracle_digest: str
+
+
+_ORDINARY_WITNESS_CASES = (
+    _OrdinaryWitnessCase(
+        parent_id="2023/127",
+        oracle_version_tag="20260087",
+        source_work_id="2026/87",
+        expected_section_labels=("3", "4"),
+        expected_oracle_cutoff="2026-01-22",
+        expected_effective_date="2026-01-26",
+        expected_oracle_digest=(
+            "268edbf09e4588742d76ce742f164cf8ff92b5a36e34e2a218083268b639ad10"
+        ),
+    ),
+    _OrdinaryWitnessCase(
+        parent_id="2024/716",
+        oracle_version_tag="20260100",
+        source_work_id="2026/100",
+        expected_section_labels=("1",),
+        expected_oracle_cutoff="2026-01-29",
+        expected_effective_date="2026-02-01",
+        expected_oracle_digest=(
+            "cbadaa49625462664d348e9e49df3fabedee2a95b9386dfe2ef00030dc9b9cb2"
+        ),
+    ),
+)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _OrdinaryReplayCapture:
+    result: ReplayResult
+    plan: ReplayPlan
+    compiled: TimelineCompilationResult
+    compile_base: IRStatute
+
+
+def _farchive_available() -> bool:
+    configured = os.environ.get("LAWVM_FARCHIVE_DB")
+    candidate = (
+        Path(configured)
+        if configured
+        else Path("data/finlex.farchive")
+    )
+    if not candidate.is_file() or candidate.stat().st_size < 128:
+        return False
+    try:
+        with sqlite3.connect(f"file:{candidate}?mode=ro", uri=True) as connection:
+            connection.execute("select name from sqlite_master limit 1").fetchone()
+    except sqlite3.Error:
+        return False
+    return True
+
+
+def _refuse_amendment_index_mutation(*_args: object, **_kwargs: object) -> None:
+    raise RuntimeError(
+        "refusing amendment-index rebuild/write during ordinary cutover qualification"
+    )
+
+
+def _instants_from_qualified_effective(effective_date: str) -> tuple[str, str, str]:
+    day = dt.date.fromisoformat(effective_date)
+    return (
+        (day + dt.timedelta(days=-1)).isoformat(),
+        day.isoformat(),
+        (day + dt.timedelta(days=1)).isoformat(),
+    )
+
+
+@contextmanager
+def _cache_only_corpus(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[TransparentCorpusStore]:
+    if not _farchive_available():
+        pytest.skip(
+            "data/finlex.farchive not present; skipping ordinary cutover qualification"
+        )
+    archive_path = _FINLEX_ARCHIVE_PATH.resolve(strict=True)
+    index_csv = _AMENDMENT_INDEX_CSV.resolve()
+    index_meta = _AMENDMENT_INDEX_META.resolve()
+    if not index_csv.is_file() or not index_meta.is_file():
+        raise AssertionError(
+            "maintained amendment index CSV/meta required for ordinary qualification"
+        )
+    archive: Farchive | None = None
+    corpus: TransparentCorpusStore | None = None
+    try:
+        with monkeypatch.context() as scoped:
+            for owner_name in _INDEX_MUTATION_OWNERS:
+                scoped.setattr(amendment_index, owner_name, _refuse_amendment_index_mutation)
+            archive = Farchive(str(archive_path), readonly=True)
+            corpus = TransparentCorpusStore(archive, cache_only=True)
+            if corpus._cache_only is not True:
+                raise AssertionError("corpus store is not cache-only")
+            if amendment_index._default_cache_csv().resolve() != index_csv:
+                raise AssertionError("unexpected amendment index path")
+            fingerprint = amendment_index._corpus_source_fingerprint(corpus)
+            if fingerprint is None:
+                raise AssertionError("cannot fingerprint the maintained source archive")
+            if Path(str(fingerprint["path"])).resolve() != archive_path:
+                raise AssertionError("amendment index fingerprint names a different archive")
+            if not amendment_index._amendment_index_cache_is_current(index_csv, fingerprint):
+                raise AssertionError("amendment index is stale; refusing rebuild or selection")
+            yield corpus
+    finally:
+        if corpus is not None:
+            corpus.close()
+        elif archive is not None:
+            archive.close()
+
+
+def _require_archived_oracle_selector(case: _OrdinaryWitnessCase) -> ConsolidatedArtifactSelector:
+    selector = ConsolidatedArtifactSelector.exact_embedded_version(case.oracle_version_tag)
+    archive = Farchive(str(_FINLEX_ARCHIVE_PATH.resolve(strict=True)), readonly=True)
+    try:
+        corpus = TransparentCorpusStore(archive, cache_only=True)
+        try:
+            ctx = get_consolidated_oracle_context(case.parent_id, corpus, selector)
+            if not ctx.locator:
+                raise AssertionError(
+                    f"archived oracle locator empty for {case.parent_id}"
+                )
+            if ctx.version_tag != case.oracle_version_tag:
+                raise AssertionError("archived oracle version_tag drift")
+            if ctx.oracle_version_amendment_id != case.source_work_id:
+                raise AssertionError("archived oracle amendment identity drift")
+            if ctx.cutoff_date is None or ctx.cutoff_date.isoformat() != (
+                case.expected_oracle_cutoff
+            ):
+                raise AssertionError("archived oracle cutoff drift from retained witness")
+            oracle_bytes = corpus.read_locator(ctx.locator)
+            if type(oracle_bytes) is not bytes:
+                raise AssertionError("archived oracle bytes unavailable")
+            digest = hashlib.sha256(oracle_bytes).hexdigest()
+            if digest != ctx.manifestation_digest:
+                raise AssertionError("oracle manifestation digest disagree")
+            if digest != case.expected_oracle_digest:
+                raise AssertionError("oracle digest drift from retained witness evidence")
+        finally:
+            corpus.close()
+    finally:
+        archive.close()
+    return selector
+
+
+def _section_replace_labels(ops: list[ResolvedOp]) -> tuple[str, ...]:
+    labels: list[str] = []
+    for op in ops:
+        if type(op) is not ResolvedOp:
+            raise AssertionError("source compilation stage carried a non-ResolvedOp")
+        intent = op.intent
+        if intent is None or type(intent).__name__ != "Replace":
+            continue
+        if op.target_unit_kind != "section":
+            continue
+        labels.append(str(op.target_norm))
+    return tuple(labels)
+
+
+def _run_ordinary_replay(
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    corpus: TransparentCorpusStore,
+    case: _OrdinaryWitnessCase,
+    oracle_selector: ConsolidatedArtifactSelector,
+) -> _OrdinaryReplayCapture:
+    """Ordinary entrypoint only: no private routes or checked-account injection."""
+
+    plans: list[ReplayPlan] = []
+    compile_rows: list[tuple[IRStatute, TimelineCompilationResult]] = []
+    real_execute = replay_entrypoint_module.execute_replay_plan
+    real_compile = timeline_module.compile_timelines_ex
+    execute_fn = cast(Callable[..., object], real_execute)
+    compile_fn = cast(Callable[..., object], real_compile)
+
+    def observed_execute(plan: ReplayPlan, **kwargs: object) -> object:
+        routes = kwargs.get("_parent_source_formula_routes", ())
+        if routes:
+            raise AssertionError(
+                "ordinary qualification must not receive private source-formula routes"
+            )
+        if kwargs.get("checked_transition_history_input") is not None:
+            raise AssertionError(
+                "ordinary qualification must not inject checked_transition_history_input"
+            )
+        plans.append(plan)
+        return execute_fn(plan, **kwargs)
+
+    def observed_compile(*args: object, **kwargs: object) -> object:
+        compiled = compile_fn(*args, **kwargs)
+        if type(compiled) is TimelineCompilationResult:
+            bound = inspect.signature(compile_fn).bind(*args, **kwargs)
+            bound.apply_defaults()
+            base = bound.arguments["base"]
+            if type(base) is not IRStatute:
+                raise AssertionError("ordinary compile base is not IRStatute")
+            compile_rows.append((base, compiled))
+        return compiled
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(replay_entrypoint_module, "execute_replay_plan", observed_execute)
+        scoped.setattr(timeline_module, "compile_timelines_ex", observed_compile)
+        result = replay_entrypoint_module.replay_xml(
+            request=ReplayXmlRequest(
+                parent_id=case.parent_id,
+                mode="official_consolidation",
+                corpus=corpus,
+                quiet=True,
+                oracle_selector=oracle_selector,
+            )
+        )
+    if type(result) is not ReplayResult:
+        raise AssertionError("ordinary replay_xml did not return ReplayResult")
+    if len(plans) != 1:
+        raise AssertionError("ordinary replay did not execute exactly one plan")
+    matching = tuple(
+        (base, compiled)
+        for base, compiled in compile_rows
+        if compiled.absence_admission_context is result.products.absence_admission_context
+    )
+    if len(matching) != 1:
+        raise AssertionError(
+            "ordinary replay did not join exactly one compile by absence context"
+        )
+    base, compiled = matching[0]
+    return _OrdinaryReplayCapture(
+        result=result,
+        plan=plans[0],
+        compiled=compiled,
+        compile_base=base,
+    )
+
+
+def _assert_selector_and_source_conservation(
+    *,
+    case: _OrdinaryWitnessCase,
+    capture: _OrdinaryReplayCapture,
+) -> tuple[str, ...]:
+    plan = capture.plan
+    if plan.cutoff_date is None or plan.cutoff_date.isoformat() != (
+        case.expected_oracle_cutoff
+    ):
+        raise AssertionError("ordinary selector cutoff drifted from retained witness")
+    if plan.oracle_version_amendment_id != case.source_work_id:
+        raise AssertionError("ordinary selector oracle amendment identity drifted")
+    selected = tuple(str(item) for item in plan.amendment_ids)
+    if case.source_work_id not in selected:
+        raise AssertionError(
+            "ordinary selector omitted the retained witness source; "
+            f"selected={selected!r}"
+        )
+    # Conserve the actual selected population; do not truncate to the witness alone.
+    if selected != tuple(str(record["statute_id"]) for record in plan.amendment_records):
+        raise AssertionError("plan amendment_ids disagree with amendment_records")
+    stage_ids = tuple(
+        stage.amendment_id for stage in capture.result.source_compilation.stages
+    )
+    ordered_stage_source_ids = tuple(
+        amendment_id for index, amendment_id in enumerate(stage_ids)
+        if index == 0 or stage_ids[index - 1] != amendment_id
+    )
+    if ordered_stage_source_ids != selected:
+        raise AssertionError(
+            "source-compilation stage source order differs from selected population: "
+            f"selected={selected!r} stages={stage_ids!r}"
+        )
+    record = next(
+        record
+        for record in plan.amendment_records
+        if record["statute_id"] == case.source_work_id
+    )
+    qualification = record.get("effective_date_qualification")
+    if type(qualification) is not dict or qualification.get("qualification_status") != (
+        "qualified"
+    ):
+        raise AssertionError("witness source lacks typed qualified effective authority")
+    authority = qualification.get("authority")
+    if type(authority) is not dict:
+        raise AssertionError("witness qualification omitted authority")
+    selected_effective = authority.get("effective_date")
+    if (
+        type(selected_effective) is not str
+        or selected_effective != case.expected_effective_date
+        or record.get("effective_date") != selected_effective
+    ):
+        raise AssertionError("witness qualified effective date drifted")
+    if plan.cutoff_date.isoformat() == selected_effective:
+        raise AssertionError("oracle cutoff must stay distinct from qualified effective date")
+    run_account = capture.result.run_account
+    if type(run_account) is not FiReplayRunAccount:
+        raise AssertionError("ordinary replay omitted FiReplayRunAccount")
+    if run_account.subject.parent_id != case.parent_id:
+        raise AssertionError("run account parent subject drift")
+    if run_account.source_read_results is not capture.result.source_read_results:
+        raise AssertionError("run account lost exact source_read_results custody")
+    if run_account.source_compilation is not capture.result.source_compilation:
+        raise AssertionError("run account lost exact source_compilation custody")
+    source_read_ids = tuple(
+        source_read.claim.request_id for source_read in capture.result.source_read_results
+    )
+    if source_read_ids != selected:
+        raise AssertionError("source-read population differs from selected-source order")
+    for component in run_account.component_accounts:
+        if not component.coverage.is_partition():
+            raise AssertionError(f"run component {component.component.value} coverage does not partition")
+    for source_read in capture.result.source_read_results:
+        if not source_read.account.coverage.is_partition():
+            raise AssertionError(f"source read {source_read.claim.request_id} coverage does not partition")
+    for stage in capture.result.source_compilation.stages:
+        if not stage.stage.coverage.is_partition():
+            raise AssertionError(f"source compilation {stage.amendment_id} coverage does not partition")
+    canonical = run_account.to_canonical_dict()
+    if canonical["account_root"] != run_account.recompute_account_root():
+        raise AssertionError("run account canonical projection root does not recompute")
+    if len(canonical["source_read_results"]) != len(capture.result.source_read_results):
+        raise AssertionError("run account canonical projection omitted source-read rows")
+    if len(canonical["source_compilation"]) != len(capture.result.source_compilation.stages):
+        raise AssertionError("run account canonical projection omitted source-compilation rows")
+    return selected
+
+
+def _assert_ordinary_checked_activation(
+    *,
+    case: _OrdinaryWitnessCase,
+    capture: _OrdinaryReplayCapture,
+) -> TimelineCheckedHistoryComposition:
+    compiled = capture.compiled
+    composition = compiled.checked_history_composition
+    if type(composition) is not TimelineCheckedHistoryComposition:
+        raise AssertionError(
+            "ordinary replay_xml lacked TimelineCheckedHistoryComposition for "
+            f"{case.source_work_id}->{case.parent_id}; checked dispatch is "
+            "not live on the ordinary entrypoint"
+        )
+    complete = compiled.complete_history_input_account
+    if type(complete) is not TimelineCompleteHistoryInputAccount:
+        raise AssertionError("ordinary activation omitted complete history input account")
+    composition_check = check_timeline_checked_history_composition(
+        composition, expected_population=composition.expected_population,
+    )
+    if type(composition_check) is not TimelineCheckedHistoryCompositionAgreement:
+        raise AssertionError("independent checked-history composition check disagreed")
+    if composition_check.composition_root != composition.composition_root:
+        raise AssertionError("composition agreement is bound to a different root")
+    if complete.contribution_count != len(case.expected_section_labels):
+        raise AssertionError(
+            "ordinary activation contribution_count drifted from expected labels: "
+            f"{complete.contribution_count} != {len(case.expected_section_labels)}"
+        )
+    contribution_roots: list[str] = []
+    committed_paths: list[tuple[tuple[str, str], ...]] = []
+    for wave in composition.waves:
+        account = wave.account
+        if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+            raise AssertionError("composition wave account species drift")
+        check = check_timeline_complete_history_input_account(account)
+        if type(check) is not TimelineCompleteHistoryInputAgreement:
+            raise AssertionError("checked wave failed complete-history agreement")
+        contribution_roots.extend(account.contribution_occurrence_roots)
+        for terminal in (
+            *account.member_terminals,
+            *account.account_residual_terminals,
+        ):
+            if type(terminal) is TimelineCommittedVersionInput:
+                committed_paths.append(terminal.resolved_target_path)
+                if terminal.affecting_work_id != case.source_work_id:
+                    raise AssertionError("committed terminal affecting_work_id drift")
+                if terminal.affected_work_id != case.parent_id:
+                    raise AssertionError("committed terminal affected_work_id drift")
+    if Counter(complete.contribution_occurrence_roots) != Counter(contribution_roots):
+        raise AssertionError(
+            "complete contribution population Counter disagrees with wave aggregate"
+        )
+    # resolved_target_path is an exact path of (kind, label) steps.
+    expected_paths = tuple((("section", label),) for label in case.expected_section_labels)
+    if tuple(committed_paths) != expected_paths:
+        raise AssertionError(
+            "committed terminal path population drifted from expected labels: "
+            f"{committed_paths!r} != {expected_paths!r}"
+        )
+    return composition
+
+
+def _assert_committed_origins_and_no_selected_family_resolved_ops(
+    *,
+    case: _OrdinaryWitnessCase,
+    capture: _OrdinaryReplayCapture,
+) -> None:
+    compiled = capture.compiled
+    committed: list[CommittedContributionWriteOrigin] = []
+    for timeline in compiled.timelines.values():
+        for version in timeline.versions:
+            origin = version.replay_origin
+            if type(origin) is CommittedContributionWriteOrigin:
+                committed.append(origin)
+            elif type(origin) is ProvisionWriteOrigin:
+                # Outside/ordinary ops may still use ProvisionWriteOrigin.
+                continue
+    witness_committed = tuple(
+        origin
+        for origin in committed
+        if origin.affecting_work_id == case.source_work_id
+        and origin.affected_work_id == case.parent_id
+    )
+    if len(witness_committed) != len(case.expected_section_labels):
+        raise AssertionError(
+            "expected CommittedContributionWriteOrigin "
+            f"population for {case.source_work_id}; "
+            f"found={len(witness_committed)} expected={len(case.expected_section_labels)}"
+        )
+    origin_paths = tuple(origin.resolved_target_path for origin in witness_committed)
+    expected_paths = tuple((("section", label),) for label in case.expected_section_labels)
+    if Counter(origin_paths) != Counter(expected_paths):
+        raise AssertionError(
+            "CommittedContributionWriteOrigin path population drifted: "
+            f"{origin_paths!r} != {expected_paths!r}"
+        )
+    for origin in witness_committed:
+        if origin.authorizes_mutation or origin.replay_authorized:
+            raise AssertionError("CommittedContributionWriteOrigin must not authorize")
+        if origin.grants_execution_permit or origin.executes_operations:
+            raise AssertionError("CommittedContributionWriteOrigin must not execute")
+
+    witness_stages = tuple(
+        stage
+        for stage in capture.result.source_compilation.stages
+        if stage.amendment_id == case.source_work_id
+    )
+    if not witness_stages:
+        raise AssertionError("witness source compilation stage absent")
+    selected_family_labels: list[str] = []
+    for stage in witness_stages:
+        selected_family_labels.extend(_section_replace_labels(list(stage.stage.value)))
+    leaked = tuple(
+        label
+        for label in selected_family_labels
+        if label in case.expected_section_labels
+    )
+    if leaked:
+        raise AssertionError(
+            "selected-family section Replace "
+            f"ResolvedOps still present downstream for labels {leaked!r}; "
+            "typed exclusion/omit is not live on ordinary entrypoint"
+        )
+
+
+def _assert_freeze_and_pit(
+    *,
+    case: _OrdinaryWitnessCase,
+    capture: _OrdinaryReplayCapture,
+) -> tuple[MaterializationResult, MaterializationResult, MaterializationResult]:
+    compiled = capture.compiled
+    product = compiled.frozen_output_product
+    if type(product) is not TimelineFrozenOutputProduct:
+        raise AssertionError("ordinary activation omitted frozen_output_product")
+    binding = compiled.checked_history_output_binding_agreement
+    if type(binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+        raise AssertionError("ordinary activation omitted checked-history output binding")
+    composition = compiled.checked_history_composition
+    if type(composition) is not TimelineCheckedHistoryComposition:
+        raise AssertionError("frozen output lost its checked-history composition")
+    verification = verify_timeline_frozen_output(product)
+    if type(verification) is not TimelineOutputVerificationAgreement:
+        raise AssertionError("independent freeze verifier disagreed")
+    if not (
+        binding.output_account_root
+        == verification.output_account_root
+        == product.root_inventory.output_account.baseline_root
+    ):
+        raise AssertionError("verifier/binding/frozen roots disagree")
+    if (
+        binding.expected_history_input_account_root is not None
+        or binding.expected_history_composition_root != composition.composition_root
+    ):
+        raise AssertionError("frozen binding does not join the actual composition root")
+    parent_binding = compiled.parent_composition_output_binding_agreement
+    if type(parent_binding) is not TimelineParentCompositionOutputBindingAgreement:
+        raise AssertionError("frozen output lost its parent composition binding")
+    parent_agreement = parent_binding.parent_agreement
+    if (
+        parent_binding.checked_history_output_binding is not binding
+        or parent_agreement.checked_history_composition is not composition
+        or parent_agreement.checked_history_expected_population is not composition.expected_population
+    ):
+        raise AssertionError("parent output binding changed the exact composition subject")
+    if (
+        parent_binding.finished_product is not product
+        or parent_binding.bound_product is not product
+        or parent_binding.output_verification is not compiled.output_verification_agreement
+        or parent_binding.finish_bundle is not compiled.finish_bundle
+    ):
+        raise AssertionError("parent output binding lost the exact frozen result")
+    if parent_binding.output_verification != verification:
+        raise AssertionError("retained parent verification differs from independent frozen verification")
+    if compiled.finish_bundle is None or compiled.finish_bundle.frozen_product is not product:
+        raise AssertionError("finish_bundle does not bind frozen product")
+    compiled.finish_bundle.require_frozen_consistency()
+
+    pit_base = capture.compile_base
+    if (
+        pit_base.statute_id != case.parent_id
+        or pit_base.title != capture.plan.ctx.title
+        or pit_base.body is not capture.plan.ctx.base_ir
+    ):
+        raise AssertionError("PIT base differs from ordinary compile/plan base")
+    instants = _instants_from_qualified_effective(case.expected_effective_date)
+    pits = tuple(
+        materialize_compiled_pit_ex(
+            compiled,
+            instant,
+            base=pit_base,
+            query_type="governing",
+            label_norm=fi_label_norm,
+        )
+        for instant in instants
+    )
+    for instant, pit in zip(instants, pits, strict=True):
+        if pit.materialization_status != "materialized":
+            raise AssertionError(f"PIT failed to materialize at {instant}")
+        if pit.account.as_of != instant or pit.account.query_type != "governing":
+            raise AssertionError("PIT query context drift")
+    return cast(
+        tuple[MaterializationResult, MaterializationResult, MaterializationResult],
+        pits,
+    )
+
+
+def _assert_pit_observable_parity(
+    left: MaterializationResult,
+    right: MaterializationResult,
+) -> None:
+    if ImmutableIRStateSnapshot(exclusively_owned_root=left.statute.body) != (
+        ImmutableIRStateSnapshot(exclusively_owned_root=right.statute.body)
+    ):
+        raise AssertionError("ordinary vs legacy/private PIT body snapshot drifted")
+    if (
+        left.statute.statute_id,
+        left.statute.title,
+        dict(left.statute.metadata),
+    ) != (
+        right.statute.statute_id,
+        right.statute.title,
+        dict(right.statute.metadata),
+    ):
+        raise AssertionError("ordinary vs legacy/private PIT identity/metadata drifted")
+
+
+@pytest.mark.parametrize(
+    "case",
+    _ORDINARY_WITNESS_CASES,
+    ids=lambda case: f"{case.source_work_id.replace('/', '_')}_to_{case.parent_id.replace('/', '_')}",
+)
+def test_ordinary_entrypoint_checked_history_activation_witness(
+    case: _OrdinaryWitnessCase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ordinary replay_xml activates checked history for one archived witness."""
+
+    oracle_selector = _require_archived_oracle_selector(case)
+    with _cache_only_corpus(monkeypatch) as corpus:
+        ordinary = _run_ordinary_replay(
+            monkeypatch=monkeypatch,
+            corpus=corpus,
+            case=case,
+            oracle_selector=oracle_selector,
+        )
+        selected = _assert_selector_and_source_conservation(case=case, capture=ordinary)
+        # Pin the conserved selected population into the assertion surface.
+        assert case.source_work_id in selected
+
+        _assert_ordinary_checked_activation(case=case, capture=ordinary)
+        _assert_committed_origins_and_no_selected_family_resolved_ops(
+            case=case,
+            capture=ordinary,
+        )
+        ordinary_pits = _assert_freeze_and_pit(case=case, capture=ordinary)
+
+        # Repeat-run stability: repeating the same ordinary replay must conserve
+        # PIT observables. Do not compare against the private route as a
+        # second independent checked path after automatic activation.
+        ordinary_again = _run_ordinary_replay(
+            monkeypatch=monkeypatch,
+            corpus=corpus,
+            case=case,
+            oracle_selector=oracle_selector,
+        )
+        again_pits = _assert_freeze_and_pit(case=case, capture=ordinary_again)
+        for first_pit, second_pit in zip(ordinary_pits, again_pits, strict=True):
+            _assert_pit_observable_parity(first_pit, second_pit)
+
+
+def test_ordinary_entrypoint_omits_private_control_kwargs() -> None:
+    """Keep private overrides out of the ordinary production-path helper."""
+
+    ordinary_runner = inspect.getsource(_run_ordinary_replay)
+    assert "_parent_source_formula_routes=()" not in ordinary_runner
+    assert "checked_transition_history_input=None" not in ordinary_runner
+
+
+@pytest.mark.parametrize("message", (
+    "parent checked composition has zero original checked waves",
+    "parent checked composition lost an original source relation",
+))
+def test_parent_composition_fault_never_selects_ordinary_compilation(
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A construction fault on an actual checked source cannot mint ordinary routing."""
+    from lawvm.finland import replay_products as product_owner
+
+    error = ValueError(message)
+    construction_calls: list[bool] = []
+    real_compile = timeline_module.compile_timelines_ex
+
+    def broken_composition(*_args: object, **_kwargs: object) -> object:
+        construction_calls.append(True)
+        raise error
+
+    def guarded_compile(*args: Any, **kwargs: Any) -> TimelineCompilationResult:
+        if construction_calls:
+            raise AssertionError("composition fault reached ordinary compiler")
+        return real_compile(*args, **kwargs)
+
+    monkeypatch.setattr(product_owner, "_build_parent_checked_history_composition", broken_composition)
+    monkeypatch.setattr(timeline_module, "compile_timelines_ex", guarded_compile)
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(ValueError) as caught:
+            _run_ordinary_replay(monkeypatch=monkeypatch, corpus=corpus, case=case, oracle_selector=selector)
+    assert caught.value is error
+    assert construction_calls == [True]
+
+
+@pytest.mark.parametrize("mutation", [
+    "none", "foreign_equal_result", "omitted_result", "omitted_binding",
+    "foreign_original_terminal", "stale_normalized_operation",
+    "omitted_construction", "foreign_equal_construction",
+])
+def test_ordinary_archived_source_partition_custody_and_refusals(
+    mutation: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Actual ordinary replay must recheck its retained source result, not a copy."""
+    from lawvm.finland import checked_transition_history_ingress_check as checker
+    from lawvm.finland import replay_products as product_owner
+    from lawvm.finland.ops import AmendmentOp
+    from lawvm.finland.checked_transition_history_ingress import FinlandParentReceivingFinding
+    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionAgreement
+
+    original_adapter = checker.adapt_finland_parent_receiving_to_core_input
+    real_copy = checker.check_finland_parent_neutral_original_copy
+    observations: list[tuple[FinlandParentReceivingFinding, ...]] = []
+    pending_stale_operation: list[AmendmentOp] = []
+
+    def adapter(result: checker.FinlandParentCompositionReceivingCheckResult) -> checker.FiParentNeutralProjection:
+        projection = original_adapter(result)
+        rows = projection.source_bindings
+        assert len(rows) == len(result.candidate.source_terminals)
+        for original, neutral, binding in zip(
+            result.candidate.source_terminals,
+            projection.receiving_input.source_terminals,
+            rows,
+            strict=True,
+        ):
+            assert binding.original_terminal is original
+            assert binding.neutral_terminal is neutral
+            assert binding.original_parser_operation_partition_results is original.parser_operation_partition_results
+            assert binding.original_source_formula_construction_accounts is original.source_formula_construction_accounts
+            assert len(original.source_formula_construction_accounts) == 1
+        assert rows
+        first = rows[0]
+        retained = first.original_parser_operation_partition_results
+        assert len(retained) == 1 and type(retained[0]) is ParserOperationPartitionAgreement
+        changed = first
+        if mutation == "omitted_construction":
+            changed = dataclasses.replace(first, original_source_formula_construction_accounts=())
+        elif mutation == "foreign_equal_construction":
+            construction = first.original_source_formula_construction_accounts[0]
+            foreign = dataclasses.replace(construction)
+            assert foreign == construction and foreign is not construction
+            changed = dataclasses.replace(
+                first, original_source_formula_construction_accounts=(foreign,),
+            )
+        elif mutation == "foreign_equal_result":
+            foreign = dataclasses.replace(retained[0])
+            assert foreign == retained[0] and foreign is not retained[0]
+            changed = dataclasses.replace(first, original_parser_operation_partition_results=(foreign,))
+        elif mutation == "omitted_result":
+            changed = dataclasses.replace(first, original_parser_operation_partition_results=())
+        elif mutation == "foreign_original_terminal":
+            changed = dataclasses.replace(first, original_terminal=dataclasses.replace(first.original_terminal))
+        elif mutation == "stale_normalized_operation":
+            assert retained[0].evidence.inputs.normalization.ops
+            pending_stale_operation.append(retained[0].evidence.inputs.normalization.ops[0])
+        if mutation == "omitted_binding":
+            proposed_rows = rows[:-1]
+        elif changed is not first:
+            proposed_rows = (changed, *rows[1:])
+        else:
+            proposed_rows = rows
+        return dataclasses.replace(projection, source_bindings=proposed_rows)
+
+    def copy_check(**kwargs: Any) -> tuple[FinlandParentReceivingFinding, ...]:
+        operation = pending_stale_operation[0] if pending_stale_operation else None
+        original_id = operation.op_id if operation is not None else None
+        if operation is not None:
+            operation.op_id = f"{original_id}:stale-custody"
+        try:
+            findings = real_copy(**kwargs)
+        finally:
+            if operation is not None and original_id is not None:
+                operation.op_id = original_id
+        observations.append(findings)
+        return findings
+
+    monkeypatch.setattr(checker, "adapt_finland_parent_receiving_to_core_input", adapter)
+    monkeypatch.setattr(checker, "check_finland_parent_neutral_original_copy", copy_check)
+    if mutation != "none":
+        def forbid_downstream(*_args: object, **_kwargs: object) -> object:
+            raise AssertionError("source copy refusal reached parent composition")
+        monkeypatch.setattr(product_owner, "_build_parent_checked_history_composition", forbid_downstream)
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    with _cache_only_corpus(monkeypatch) as corpus:
+        if mutation == "none":
+            _run_ordinary_replay(monkeypatch=monkeypatch, corpus=corpus, case=case, oracle_selector=selector)
+        else:
+            with pytest.raises(replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal):
+                _run_ordinary_replay(monkeypatch=monkeypatch, corpus=corpus, case=case, oracle_selector=selector)
+    assert len(observations) == 1
+    if mutation == "none":
+        assert observations[0] == ()
+    else:
+        assert any(finding.path.startswith("neutral_original_copy.source_bindings") for finding in observations[0])

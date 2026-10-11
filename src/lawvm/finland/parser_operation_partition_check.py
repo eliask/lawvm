@@ -1,0 +1,901 @@
+"""Independent checks for parser-owned Finnish operation partition inputs.
+
+Retained operations come from the existing first lowering owner. These checks
+neither parse nor lower ClauseAST again and grant no replay authority.
+"""
+
+import hashlib
+from dataclasses import dataclass, replace
+from enum import Enum
+from typing import ClassVar, cast, final
+
+from lawvm.core.clause_ast import ClauseAstLoweringDiagnostic
+from lawvm.core.ir import LegalAddress, LegalOperation, OperationOccurrenceDerivation, OperationSource
+from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.statute_validity import expires_on_from_valid_until
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_address_projection,
+    closed_legal_operation_projection,
+)
+from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.finland.execution_subject_adapter import fi_composite_operation_projection
+from lawvm.finland.frontend_compile import (
+    _AmendmentTreeMetadata,
+    _LegalOperationProduct,
+    _amendment_op_value_root,
+    _source_anchor_from_parse_witness,
+)
+from lawvm.finland.helpers import _norm_num_token, canonical_fi_clause_label
+from lawvm.finland.johtolause import ClauseParseResult
+from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionDenominatorAccount,
+    SourceExpressionUnit,
+)
+from lawvm.finland.johtolause.source_expression_denominator_check import (
+    SourceExpressionDenominatorAgreement,
+    SourceExpressionDenominatorDisagreement,
+    check_source_expression_denominator,
+)
+from lawvm.substrate.canonical_json import JsonValue
+from lawvm.finland.johtolause.source_expression_population import (
+    SourceExpressionForm,
+    SourceExpressionScopeKind,
+)
+from lawvm.finland.ops import AmendmentOp, OpType, ScopeConfidence
+from lawvm.finland.parser_denominator_eligibility import (
+    EligibleExactWholeSectionReplace,
+    FinlandEligibilityUnitKind,
+    FinlandExactWholeSectionReplaceEligibilityAccount,
+    FinlandExactWholeSectionReplaceOutsideReason,
+    OutsideExactWholeSectionReplaceFamily,
+)
+from lawvm.finland.parser_denominator_eligibility_check import (
+    FinlandParserDenominatorEligibilityAgreement,
+    FinlandParserDenominatorEligibilityResult,
+    check_finland_parser_denominator_eligibility,
+)
+from lawvm.finland.parser_denominator_receiving import (
+    FinlandParserDenominatorEmittedAccountCheck,
+    FinlandParserDenominatorReceived,
+    FinlandParserDenominatorReceivingRelation,
+    FinlandParserDenominatorSelectionFact,
+)
+from lawvm.finland.parser_denominator_receiving_check import (
+    FinlandParserDenominatorReceivingAgreement,
+    FinlandParserDenominatorReceivingResult,
+    check_finland_parser_denominator_receiving,
+)
+from lawvm.finland.parser_operation_partition import (
+    ParserOperationExpressionCandidates,
+    ParserOperationPartitionProposal,
+)
+from lawvm.finland.process_frontend_normalization import FrontendNormalizationResult
+from lawvm.finland.source_verb import SourceVerb
+
+
+class OriginalLegalOperationCheckCode(Enum):
+    PARSE_RESULT_TYPE = "parse_result_type"
+    PRODUCT_TYPE = "product_type"
+    PARSER_INPUT_TYPE = "parser_input_type"
+    PARSER_INPUT_HASH_MISMATCH = "parser_input_hash_mismatch"
+    DENOMINATOR_TYPE = "denominator_type"
+    DENOMINATOR_HASH_MISMATCH = "denominator_hash_mismatch"
+    DENOMINATOR_CHECK_FAILED = "denominator_check_failed"
+    OPERATION_POPULATION_INVALID = "operation_population_invalid"
+    OPERATION_VALUE_ROOTS_MISSING = "operation_value_roots_missing"
+    OPERATION_VALUE_ROOT_MISMATCH = "operation_value_root_mismatch"
+    OPERATION_VALUE_UNCOMMITTABLE = "operation_value_uncommittable"
+    LOWERING_DIAGNOSTICS_INVALID = "lowering_diagnostics_invalid"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class OriginalLegalOperationCheckFinding:
+    code: OriginalLegalOperationCheckCode
+    subject: str
+    detail: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class OriginalLegalOperationCheckAgreement:
+    parse_result: ClauseParseResult
+    product: _LegalOperationProduct
+    denominator: SourceExpressionDenominatorAccount
+    parser_input_hash: str
+    denominator_account_root: str
+    operation_value_roots: tuple[str, ...]
+    operations: tuple[LegalOperation, ...]
+    lowering_diagnostics: tuple[ClauseAstLoweringDiagnostic, ...]
+    denominator_check: SourceExpressionDenominatorAgreement
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class OriginalLegalOperationCheckDisagreement:
+    findings: tuple[OriginalLegalOperationCheckFinding, ...]
+
+
+type OriginalLegalOperationCheckResult = OriginalLegalOperationCheckAgreement | OriginalLegalOperationCheckDisagreement
+
+
+def _operation_value_root(operation: LegalOperation) -> str:
+    """Rebuild the captured value commitment without invoking its producer."""
+    if type(operation) is not LegalOperation:
+        raise TypeError("operation root requires exact LegalOperation")
+    if operation.scope_confidence is None:
+        projection = closed_legal_operation_projection(operation)
+    else:
+        projection = fi_composite_operation_projection(operation).projection
+    derivation = operation.producer_occurrence_derivation
+    if derivation is not None:
+        if type(derivation) is not OperationOccurrenceDerivation:
+            raise TypeError("original operation derivation must have its exact typed species")
+        OperationOccurrenceDerivation(
+            rule_id=derivation.rule_id,
+            parent_effect_id=derivation.parent_effect_id,
+            parent_action=derivation.parent_action,
+            parent_target=derivation.parent_target,
+        )
+    return canonical_json_hash(
+        {
+            "domain": "lawvm.fi.original_legal_operation_value.v1",
+            "operation": projection,
+            "original_payload": (
+                cast(JsonValue, operation.payload.to_jsonable_dict()) if operation.payload is not None else None
+            ),
+            "original_occurrence_derivation": (
+                {
+                    "rule_id": derivation.rule_id,
+                    "parent_effect_id": derivation.parent_effect_id,
+                    "parent_action": derivation.parent_action.value,
+                    "parent_target": closed_address_projection(derivation.parent_target),
+                }
+                if derivation is not None else None
+            ),
+        }
+    )
+
+
+def check_original_legal_operation_product(
+    *,
+    parse_result: ClauseParseResult,
+    product: _LegalOperationProduct,
+) -> OriginalLegalOperationCheckResult:
+    """Bind retained first-lowering operations to their exact parser input."""
+    findings: list[OriginalLegalOperationCheckFinding] = []
+
+    def reject(code: OriginalLegalOperationCheckCode, subject: str, detail: str) -> None:
+        findings.append(OriginalLegalOperationCheckFinding(code=code, subject=subject, detail=detail))
+
+    if type(parse_result) is not ClauseParseResult:
+        reject(
+            OriginalLegalOperationCheckCode.PARSE_RESULT_TYPE,
+            "parse_result",
+            "expected exact ClauseParseResult",
+        )
+        return OriginalLegalOperationCheckDisagreement(findings=tuple(findings))
+    if type(product) is not _LegalOperationProduct:
+        reject(
+            OriginalLegalOperationCheckCode.PRODUCT_TYPE,
+            "product",
+            "expected exact retained _LegalOperationProduct",
+        )
+        return OriginalLegalOperationCheckDisagreement(findings=tuple(findings))
+    if type(parse_result.parser_input_text) is not str:
+        reject(
+            OriginalLegalOperationCheckCode.PARSER_INPUT_TYPE,
+            "parse_result.parser_input_text",
+            "expected exact str",
+        )
+        return OriginalLegalOperationCheckDisagreement(findings=tuple(findings))
+    parser_input_hash = hashlib.sha256(parse_result.parser_input_text.encode("utf-8")).hexdigest()
+    if product.parser_input_hash != parser_input_hash:
+        reject(
+            OriginalLegalOperationCheckCode.PARSER_INPUT_HASH_MISMATCH,
+            "product.parser_input_hash",
+            "does not bind exact parser input text",
+        )
+    denominator = parse_result.source_expression_denominator
+    denominator_check: SourceExpressionDenominatorAgreement | SourceExpressionDenominatorDisagreement | None = None
+    if type(denominator) is not SourceExpressionDenominatorAccount:
+        reject(
+            OriginalLegalOperationCheckCode.DENOMINATOR_TYPE,
+            "parse_result.source_expression_denominator",
+            "maintained account is required",
+        )
+    else:
+        if (
+            denominator.source_hash != parser_input_hash
+            or product.denominator_source_hash != denominator.source_hash
+            or product.denominator_account_root != denominator.account_root
+        ):
+            reject(
+                OriginalLegalOperationCheckCode.DENOMINATOR_HASH_MISMATCH,
+                "product.denominator",
+                "source hash/root do not bind exact parser input/account",
+            )
+        denominator_check = check_source_expression_denominator(
+            denominator, parser_input_text=parse_result.parser_input_text
+        )
+        if type(denominator_check) is not SourceExpressionDenominatorAgreement:
+            reject(
+                OriginalLegalOperationCheckCode.DENOMINATOR_CHECK_FAILED,
+                "parse_result.source_expression_denominator",
+                "independent checker disagreed",
+            )
+    operations_valid = type(product.operations) is tuple and all(
+        type(operation) is LegalOperation for operation in product.operations
+    )
+    if not operations_valid:
+        reject(
+            OriginalLegalOperationCheckCode.OPERATION_POPULATION_INVALID,
+            "product.operations",
+            "expected exact LegalOperation tuple",
+        )
+    diagnostics_valid = type(product.lowering_diagnostics) is tuple and all(
+        type(diagnostic) is ClauseAstLoweringDiagnostic for diagnostic in product.lowering_diagnostics
+    )
+    if not diagnostics_valid:
+        reject(
+            OriginalLegalOperationCheckCode.LOWERING_DIAGNOSTICS_INVALID,
+            "product.lowering_diagnostics",
+            "expected exact typed diagnostics tuple",
+        )
+    roots_valid = (
+        type(product.operation_value_roots) is tuple
+        and operations_valid
+        and len(product.operation_value_roots) == len(product.operations)
+    )
+    if not roots_valid:
+        reject(
+            OriginalLegalOperationCheckCode.OPERATION_VALUE_ROOTS_MISSING,
+            "product.operation_value_roots",
+            "one root is required per retained LO, multiplicity included",
+        )
+    else:
+        try:
+            rebuilt_roots = tuple(_operation_value_root(op) for op in product.operations)
+        except (TypeError, ValueError) as error:
+            reject(
+                OriginalLegalOperationCheckCode.OPERATION_VALUE_UNCOMMITTABLE,
+                "product.operations",
+                f"canonical recomputation failed: {type(error).__name__}",
+            )
+        else:
+            if rebuilt_roots != product.operation_value_roots:
+                reject(
+                    OriginalLegalOperationCheckCode.OPERATION_VALUE_ROOT_MISMATCH,
+                    "product.operation_value_roots",
+                    "retained LO/body changed after first lowering",
+                )
+    if findings:
+        return OriginalLegalOperationCheckDisagreement(findings=tuple(findings))
+    if (
+        type(denominator) is not SourceExpressionDenominatorAccount
+        or type(denominator_check) is not SourceExpressionDenominatorAgreement
+        or type(product.operation_value_roots) is not tuple
+    ):
+        return OriginalLegalOperationCheckDisagreement(
+            findings=(
+                OriginalLegalOperationCheckFinding(
+                    code=OriginalLegalOperationCheckCode.PRODUCT_TYPE,
+                    subject="product",
+                    detail="retained product lacks a checked denominator or value roots",
+                ),
+            )
+        )
+    return OriginalLegalOperationCheckAgreement(
+        parse_result=parse_result,
+        product=product,
+        denominator=denominator,
+        parser_input_hash=parser_input_hash,
+        denominator_account_root=denominator.account_root,
+        operation_value_roots=product.operation_value_roots,
+        operations=product.operations,
+        lowering_diagnostics=product.lowering_diagnostics,
+        denominator_check=denominator_check,
+    )
+
+
+PARSER_OPERATION_PARTITION_RULE_ID = "fi.parser_operation_partition.v1"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ParserOperationPartitionInputs:
+    parse_result: ClauseParseResult
+    normalization: FrontendNormalizationResult
+    received_denominator: FinlandParserDenominatorReceived
+    emitted_account_check: FinlandParserDenominatorEmittedAccountCheck
+    receiving_relation: FinlandParserDenominatorReceivingRelation
+    receiving_result: FinlandParserDenominatorReceivingResult
+    eligibility_account: FinlandExactWholeSectionReplaceEligibilityAccount | None
+    eligibility_result: FinlandParserDenominatorEligibilityResult | None
+    raw_source_bytes: bytes
+    acquired_clause_text: str
+    acquisition_raw_clause_text: str
+    acquisition_preamble_text: str
+    acquisition_selected_lane: str
+    selection: FinlandParserDenominatorSelectionFact
+    affecting_work_id: str
+    affected_work_id: str
+    metadata: _AmendmentTreeMetadata
+
+
+class ParserOperationPartitionCheckCode(Enum):
+    INPUT_BINDING = "input_binding"
+    ORIGINAL_PRODUCT = "original_product"
+    RECEIVING = "receiving"
+    ELIGIBILITY = "eligibility"
+    PROPOSAL_BINDING = "proposal_binding"
+    CANDIDATE_JOIN = "candidate_join"
+    POPULATION = "population"
+    UNSUPPORTED_TERMINAL = "unsupported_terminal"
+    UNSUPPORTED_EXPRESSION = "unsupported_expression"
+    SOURCE_TARGET = "source_target"
+    NORMALIZED_OPERATION = "normalized_operation"
+    VALUE_UNCOMMITTABLE = "value_uncommittable"
+    NORMALIZED_CAPTURE = "normalized_capture"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ParserOperationPartitionCheckFinding:
+    code: ParserOperationPartitionCheckCode
+    subject: str
+    detail: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ParserOperationPartitionCheckEvidence:
+    inputs: ParserOperationPartitionInputs
+    proposal: ParserOperationPartitionProposal
+    original_check: OriginalLegalOperationCheckResult
+    receiving_check: FinlandParserDenominatorReceivingResult
+    eligibility_check: FinlandParserDenominatorEligibilityResult | None
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ParserOperationPartitionAgreement:
+    evidence: ParserOperationPartitionCheckEvidence
+    selected_operations: tuple[AmendmentOp, ...]
+    ordinary_operations: tuple[AmendmentOp, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ParserOperationPartitionDisagreement:
+    evidence: ParserOperationPartitionCheckEvidence
+    findings: tuple[ParserOperationPartitionCheckFinding, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ParserOperationOutsideFamilyAgreement:
+    """Complete outside-family evidence forwards the incumbent ordinary stream.
+
+    This performs no per-unit operation exclusion and grants no mutation
+    authority. Existing ordinary validators own the forwarded operations.
+    """
+
+    evidence: ParserOperationPartitionCheckEvidence
+    original_operations: tuple[LegalOperation, ...]
+    normalized_operations: tuple[AmendmentOp, ...]
+    normalized_operation_value_roots: tuple[str, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.evidence) is not ParserOperationPartitionCheckEvidence:
+            raise TypeError("outside-family result requires exact checked evidence")
+        original = self.evidence.original_check
+        if type(original) is not OriginalLegalOperationCheckAgreement:
+            raise TypeError("outside-family result requires actual first-lowering custody")
+        stage = self.evidence.inputs.normalization
+        if (
+            not _same_references(self.original_operations, original.operations)
+            or not _same_references(self.normalized_operations, stage.ops)
+            or self.normalized_operation_value_roots != stage.normalized_operation_value_roots
+        ):
+            raise ValueError("outside-family result lost actual captured populations")
+        if (
+            type(self.normalized_operation_value_roots) is not tuple
+            or len(self.normalized_operation_value_roots) != len(self.normalized_operations)
+            or any(
+                type(root) is not str or len(root) != 71 or not root.startswith("sha256:")
+                or any(character not in "0123456789abcdef" for character in root[7:])
+                for root in self.normalized_operation_value_roots
+            )
+        ):
+            raise ValueError("outside-family result requires one exact normalized root per occurrence")
+
+
+type ParserOperationPartitionResult = (
+    ParserOperationPartitionAgreement | ParserOperationOutsideFamilyAgreement | ParserOperationPartitionDisagreement
+)
+
+
+def _same_references[T](left: tuple[T, ...], right: tuple[T, ...]) -> bool:
+    return (
+        type(left) is tuple
+        and type(right) is tuple
+        and len(left) == len(right)
+        and all(a is b for a, b in zip(left, right, strict=True))
+    )
+
+
+def _partition_witness_matches(
+    operation: LegalOperation,
+    expression: SourceExpressionUnit,
+) -> bool:
+    witness = operation.parse_witness
+    return (
+        type(witness) is ParseWitness
+        and witness.rule_id == expression.draft.witness_rule_id
+        and witness.source_span == expression.draft.span
+    )
+
+
+def _complete_all_outside_population(
+    *,
+    denominator: SourceExpressionDenominatorAccount,
+    receiving: FinlandParserDenominatorReceivingAgreement,
+    eligibility: FinlandParserDenominatorEligibilityAgreement,
+    inputs: ParserOperationPartitionInputs,
+) -> bool:
+    """Classify the whole source only from freshly checked complete accounts."""
+    account = eligibility.account
+    return (
+        denominator.unit_count > 0
+        and denominator.expression_count + denominator.residual_count == denominator.unit_count
+        and not denominator.overflows
+        and account.denominator_account_root == denominator.account_root
+        and account.receiving_relation_root == receiving.relation_root
+        and account.selection_disposition is receiving.selection_disposition
+        and account.affecting_work_id == inputs.affecting_work_id
+        and account.affected_work_id == inputs.affected_work_id
+        and eligibility.account_root == account.account_root
+        and eligibility.denominator_unit_count == denominator.unit_count
+        and account.denominator_unit_count == denominator.unit_count
+        and account.outside_count == denominator.unit_count
+        and account.eligible_count == account.unavailable_count == account.contradicted_count == account.invalid_count == 0
+        and account.subject_count == 0
+        and not account.source_action_overflows
+        and type(account.terminals) is tuple
+        and all(type(terminal) is OutsideExactWholeSectionReplaceFamily for terminal in account.terminals)
+        and sum(terminal.unit_count for terminal in account.terminals) == denominator.unit_count
+    )
+
+
+def _partition_source(
+    inputs: ParserOperationPartitionInputs,
+    operation: LegalOperation,
+    parser_evidence: ClauseParserEvidenceTape,
+) -> OperationSource:
+    """Reconstruct the existing source stamp from retained source evidence."""
+    metadata = inputs.metadata
+    amendment_id = inputs.affecting_work_id
+    scoped_expiry = any(row.target_mid == amendment_id for row in metadata.provision_expiry_overrides) or any(
+        row.target_mid == amendment_id for row in metadata.section_expiry_overrides
+    )
+    expires = (
+        expires_on_from_valid_until(metadata.expiry_date).isoformat()
+        if metadata.expiry_date is not None and not scoped_expiry
+        else ""
+    )
+    section = operation.target.path[-1][1]
+    chapter = next((label for kind, label in operation.target.path if kind == "chapter"), None)
+    for row in metadata.provision_expiry_overrides:
+        if (
+            row.target_mid == amendment_id
+            and row.chapter is None
+            and _norm_num_token(section) == row.section
+            and row.subsection is None
+            and row.special is None
+        ):
+            expires = expires_on_from_valid_until(row.expiry).isoformat()
+    for row in metadata.section_expiry_overrides:
+        if (
+            row.target_mid == amendment_id
+            and _norm_num_token(section) in {_norm_num_token(label) for label in row.labels}
+            and (row.chapter is None or _norm_num_token(chapter or "") == _norm_num_token(row.chapter))
+        ):
+            expires = expires_on_from_valid_until(row.expiry).isoformat()
+    anchor = _source_anchor_from_parse_witness(
+        source_artifact_id=amendment_id,
+        source_bytes=inputs.raw_source_bytes,
+        parse_witness=operation.parse_witness,
+        parser_evidence=parser_evidence,
+    )
+    return OperationSource(
+        statute_id=amendment_id,
+        title=metadata.source_title,
+        enacted=metadata.source_issue_date.isoformat() if metadata.source_issue_date is not None else "",
+        effective=metadata.effective_date.isoformat() if metadata.effective_date is not None else "",
+        expires=expires,
+        raw_text=inputs.acquired_clause_text.strip(),
+        source_anchor=anchor if anchor is not None else metadata.source_anchor,
+    )
+
+
+def check_parser_operation_partition(
+    *,
+    inputs: ParserOperationPartitionInputs,
+    proposal: ParserOperationPartitionProposal,
+) -> ParserOperationPartitionResult:
+    """Admit only source-accounted correspondence, not mutation authority."""
+    if type(inputs) is not ParserOperationPartitionInputs:
+        raise TypeError("partition inputs must be exactly typed")
+    if type(inputs.normalization) is not FrontendNormalizationResult:
+        raise TypeError("partition requires the actual frontend normalization result")
+    if type(inputs.parse_result) is not ClauseParseResult:
+        raise TypeError("partition requires the actual canonical parse result")
+    if type(proposal) is not ParserOperationPartitionProposal:
+        raise TypeError("partition proposal must be exactly typed")
+    findings: list[ParserOperationPartitionCheckFinding] = []
+
+    def reject(code: ParserOperationPartitionCheckCode, subject: str, detail: str) -> None:
+        findings.append(ParserOperationPartitionCheckFinding(code=code, subject=subject, detail=detail))
+
+    parsed = inputs.parse_result
+    stage = inputs.normalization
+    product = stage.original_legal_operation_product
+    normalized = stage.ops
+    denominator = parsed.source_expression_denominator
+    parser_evidence = parsed.parser_evidence
+    original_check = check_original_legal_operation_product(parse_result=parsed, product=product)
+    receiving_check = check_finland_parser_denominator_receiving(
+        inputs.receiving_relation,
+        raw_source_bytes=inputs.raw_source_bytes,
+        acquired_clause_text=inputs.acquired_clause_text,
+        acquisition_raw_clause_text=inputs.acquisition_raw_clause_text,
+        acquisition_preamble_text=inputs.acquisition_preamble_text,
+        acquisition_selected_lane=inputs.acquisition_selected_lane,
+        selection=inputs.selection,
+        received_denominator=inputs.received_denominator,
+        parser_input_text=parsed.parser_input_text,
+        normalized_parser_text=parser_evidence.parser_text
+        if type(parser_evidence) is ClauseParserEvidenceTape
+        else None,
+        parser_tokens=parser_evidence.parser_tokens if type(parser_evidence) is ClauseParserEvidenceTape else None,
+        normalization_rule_ids=parser_evidence.normalization_rule_ids
+        if type(parser_evidence) is ClauseParserEvidenceTape
+        else None,
+        emitted_account_check=inputs.emitted_account_check,
+        affecting_work_id=inputs.affecting_work_id,
+        affected_work_id=inputs.affected_work_id,
+    )
+    eligibility_check: FinlandParserDenominatorEligibilityResult | None = None
+    if (
+        type(denominator) is SourceExpressionDenominatorAccount
+        and type(receiving_check) is FinlandParserDenominatorReceivingAgreement
+        and type(inputs.eligibility_account) is FinlandExactWholeSectionReplaceEligibilityAccount
+    ):
+        eligibility_check = check_finland_parser_denominator_eligibility(
+            inputs.eligibility_account,
+            denominator=denominator,
+            receiving_relation_root=receiving_check.relation_root,
+            selection_disposition=receiving_check.selection_disposition,
+            affecting_work_id=inputs.affecting_work_id,
+            affected_work_id=inputs.affected_work_id,
+        )
+    evidence = ParserOperationPartitionCheckEvidence(
+        inputs=inputs,
+        proposal=proposal,
+        original_check=original_check,
+        receiving_check=receiving_check,
+        eligibility_check=eligibility_check,
+    )
+
+    def disagreement() -> ParserOperationPartitionDisagreement:
+        return ParserOperationPartitionDisagreement(evidence=evidence, findings=tuple(findings))
+
+    if (
+        stage.parse_result is not parsed
+        or inputs.received_denominator is not denominator
+        or inputs.receiving_relation.received_denominator is not denominator
+        or type(parser_evidence) is not ClauseParserEvidenceTape
+    ):
+        reject(
+            ParserOperationPartitionCheckCode.INPUT_BINDING, "parser_inputs", "canonical parser input references differ"
+        )
+    if type(original_check) is not OriginalLegalOperationCheckAgreement:
+        reject(
+            ParserOperationPartitionCheckCode.ORIGINAL_PRODUCT,
+            "original_product",
+            "fresh first-lowering custody check disagreed",
+        )
+    if (
+        type(receiving_check) is not FinlandParserDenominatorReceivingAgreement
+        or type(inputs.receiving_result) is not FinlandParserDenominatorReceivingAgreement
+        or inputs.receiving_result != receiving_check
+        or inputs.receiving_result.relation is not inputs.receiving_relation
+    ):
+        reject(
+            ParserOperationPartitionCheckCode.RECEIVING,
+            "receiving",
+            "fresh receiving check must agree with exact retained relation",
+        )
+    if (
+        type(eligibility_check) is not FinlandParserDenominatorEligibilityAgreement
+        or type(inputs.eligibility_result) is not FinlandParserDenominatorEligibilityAgreement
+        or inputs.eligibility_result != eligibility_check
+        or inputs.eligibility_result.account is not inputs.eligibility_account
+    ):
+        reject(
+            ParserOperationPartitionCheckCode.ELIGIBILITY,
+            "eligibility",
+            "fresh eligibility check must agree with complete retained account",
+        )
+    if (
+        proposal.parse_result is not parsed
+        or proposal.original_product is not product
+        or proposal.normalized_operations is not normalized
+    ):
+        reject(
+            ParserOperationPartitionCheckCode.PROPOSAL_BINDING,
+            "proposal",
+            "proposal substituted canonical input references",
+        )
+    if type(normalized) is not tuple or any(type(op) is not AmendmentOp for op in normalized):
+        reject(
+            ParserOperationPartitionCheckCode.POPULATION, "normalized_operations", "exact AmendmentOp tuple required"
+        )
+    captured_roots = stage.normalized_operation_value_roots
+    if (
+        type(captured_roots) is not tuple
+        or type(normalized) is not tuple
+        or len(captured_roots) != len(normalized)
+        or any(
+            type(root) is not str or len(root) != 71 or not root.startswith("sha256:")
+            or any(character not in "0123456789abcdef" for character in root[7:])
+            for root in captured_roots
+        )
+    ):
+        reject(ParserOperationPartitionCheckCode.NORMALIZED_CAPTURE, "normalized_operation_value_roots", "one captured value root is required per normalized occurrence")
+    else:
+        try:
+            rebuilt_capture = tuple(_amendment_op_value_root(operation) for operation in normalized)
+        except (TypeError, ValueError) as error:
+            reject(ParserOperationPartitionCheckCode.VALUE_UNCOMMITTABLE, "normalized_operation_value_roots", f"closed normalized projection failed: {type(error).__name__}")
+        else:
+            if rebuilt_capture != captured_roots:
+                reject(ParserOperationPartitionCheckCode.NORMALIZED_CAPTURE, "normalized_operation_value_roots", "values differ from the original normalization capture")
+    if findings:
+        return disagreement()
+    if (
+        type(original_check) is not OriginalLegalOperationCheckAgreement
+        or type(denominator) is not SourceExpressionDenominatorAccount
+        or type(parser_evidence) is not ClauseParserEvidenceTape
+        or type(receiving_check) is not FinlandParserDenominatorReceivingAgreement
+        or type(eligibility_check) is not FinlandParserDenominatorEligibilityAgreement
+    ):
+        raise TypeError("partition guards did not establish exact input species")
+    original = original_check.operations
+    if denominator.unit_count == 0:
+        reject(ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL, "denominator", "a present source with no units requires an owned benign disposition")
+        return disagreement()
+    if _complete_all_outside_population(
+        denominator=denominator, receiving=receiving_check, eligibility=eligibility_check, inputs=inputs,
+    ) and any(
+        terminal.reason is not FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION
+        or terminal.unit_kind is not FinlandEligibilityUnitKind.EXPRESSION
+        for terminal in eligibility_check.account.terminals
+    ):
+        return ParserOperationOutsideFamilyAgreement(
+            evidence=evidence, original_operations=original, normalized_operations=normalized,
+            normalized_operation_value_roots=captured_roots,
+        )
+    if original_check.lowering_diagnostics:
+        reject(ParserOperationPartitionCheckCode.ORIGINAL_PRODUCT, "original_product.lowering_diagnostics", "diagnostics require owned correspondence before selected-unit exclusion")
+        return disagreement()
+    if (
+        len(original) != len(normalized)
+        or any(sum(member is op for member in original) != 1 for op in original)
+        or any(sum(member is op for member in normalized) != 1 for op in normalized)
+    ):
+        reject(
+            ParserOperationPartitionCheckCode.POPULATION,
+            "operations",
+            "one distinct normalized occurrence required per original",
+        )
+    rebuilt: list[ParserOperationExpressionCandidates] = []
+    selected: list[AmendmentOp] = []
+    ordinary: list[AmendmentOp] = []
+    for expression in denominator.expressions:
+        originals = tuple(op for op in original if _partition_witness_matches(op, expression))
+        normals = tuple(
+            op for op in normalized if type(op.lo) is LegalOperation and _partition_witness_matches(op.lo, expression)
+        )
+        rebuilt.append(
+            ParserOperationExpressionCandidates(
+                expression=expression,
+                original_operations=originals,
+                normalized_operations=normals,
+            )
+        )
+        terminals = tuple(
+            terminal for terminal in eligibility_check.account.terminals if terminal.source_unit_root == expression.root
+        )
+        if len(terminals) != 1:
+            reject(
+                ParserOperationPartitionCheckCode.ELIGIBILITY,
+                expression.root,
+                "expression must join exactly one eligibility terminal",
+            )
+            continue
+        terminal = terminals[0]
+        is_selected = type(terminal) is EligibleExactWholeSectionReplace
+        is_ordinary = (
+            type(terminal) is OutsideExactWholeSectionReplaceFamily
+            and terminal.reason is FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION
+        )
+        if not is_selected and not is_ordinary:
+            reject(
+                ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL,
+                expression.root,
+                "no admitted original-to-normalized correspondence",
+            )
+            continue
+        draft = expression.draft
+        if (
+            expression.action is not SourceVerb.MUUTTAA
+            or draft.form is not SourceExpressionForm.SUFFIX
+            or not draft.numbers
+            or draft.numeric_intervals
+            or draft.subreferences
+            or draft.renumber_targets
+            or draft.renumber_backref_subreferences
+            or draft.renumber_base_span_end is not None
+            or expression.sentinel_continuation_span is not None
+        ):
+            reject(
+                ParserOperationPartitionCheckCode.UNSUPPORTED_EXPRESSION,
+                expression.root,
+                "only source-written whole-section Replace members supported",
+            )
+            continue
+        prefix: list[tuple[str, str]] = []
+        for kind, scope in (("part", draft.part_scope), ("chapter", draft.chapter_scope)):
+            if scope.kind is not SourceExpressionScopeKind.UNSPECIFIED:
+                if scope.value is None:
+                    raise TypeError("checked specified scope lacks value")
+                prefix.append((kind, canonical_fi_clause_label(kind, scope.value)))
+        targets = tuple(
+            LegalAddress(
+                path=(*prefix, ("section", canonical_fi_clause_label("section", number.number + number.suffix)))
+            )
+            for number in draft.numbers
+        )
+        if (
+            len(originals) != len(targets)
+            or len(normals) != len(targets)
+            or tuple(op.target for op in originals) != targets
+            or any(op.action is not StructuralAction.REPLACE for op in originals)
+        ):
+            reject(
+                ParserOperationPartitionCheckCode.SOURCE_TARGET,
+                expression.root,
+                "typed source action, scope, member order or fanout differs",
+            )
+        if is_selected:
+            selected.extend(normals)
+        else:
+            ordinary.extend(normals)
+    covered_original = tuple(op for row in rebuilt for op in row.original_operations)
+    covered_normalized = tuple(op for row in rebuilt for op in row.normalized_operations)
+    if (
+        len(covered_original) != len(original)
+        or len(covered_normalized) != len(normalized)
+        or any(sum(member is op for member in covered_original) != 1 for op in original)
+        or any(sum(member is op for member in covered_normalized) != 1 for op in normalized)
+    ):
+        reject(
+            ParserOperationPartitionCheckCode.POPULATION,
+            "expression_membership",
+            "every occurrence must belong to exactly one source expression",
+        )
+    expression_roots = {expression.root for expression in denominator.expressions}
+    if (
+        any(terminal.source_unit_root not in expression_roots for terminal in eligibility_check.account.terminals)
+        or denominator.overflows
+    ):
+        reject(
+            ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL,
+            "denominator",
+            "residual/overflow populations block ordinary admission",
+        )
+    rows = proposal.expression_candidates
+    if (
+        type(rows) is not tuple
+        or len(rows) != len(rebuilt)
+        or any(
+            type(row) is not ParserOperationExpressionCandidates
+            or row.expression is not expected.expression
+            or not _same_references(row.original_operations, expected.original_operations)
+            or not _same_references(row.normalized_operations, expected.normalized_operations)
+            for row, expected in zip(rows, rebuilt, strict=True)
+        )
+        or not _same_references(
+            proposal.unbound_original_operations,
+            tuple(op for op in original if not any(op is item for item in covered_original)),
+        )
+        or not _same_references(
+            proposal.unbound_normalized_operations,
+            tuple(op for op in normalized if not any(op is item for item in covered_normalized)),
+        )
+    ):
+        reject(
+            ParserOperationPartitionCheckCode.CANDIDATE_JOIN,
+            "proposal.expression_candidates",
+            "candidate joins differ from reconstructed exact references",
+        )
+    if findings:
+        return disagreement()
+    for index, (before, after) in enumerate(zip(original, normalized, strict=True)):
+        # Existing transient conversion codec, never stored source identity.
+        converted_id = before.op_id or f"op_{index}"
+        expected_lo = replace(before, op_id=converted_id, source=_partition_source(inputs, before, parser_evidence))
+        expected = AmendmentOp(
+            op_id=converted_id,
+            op_type=OpType.REPLACE,
+            lo=expected_lo,
+            witness_rule_id=before.witness_rule_id,
+            scope_confidence=cast(ScopeConfidence | None, before.scope_confidence),
+            source_statute=inputs.affecting_work_id,
+            source_issue_date=inputs.metadata.source_issue_date,
+            source_title=inputs.metadata.source_title,
+        )
+        if (
+            type(after.lo) is not LegalOperation
+            or after != expected
+            or after.lo.payload is not before.payload
+            or after.lo.parse_witness is not before.parse_witness
+            or after.lo.producer_occurrence_derivation is not before.producer_occurrence_derivation
+            or type(after._provenance) is not type(expected._provenance)
+            or after._provenance != expected._provenance
+            or type(after._stamped_recognizers) is not frozenset
+            or after._stamped_recognizers != expected._stamped_recognizers
+            or after._from_fallback is not expected._from_fallback
+        ):
+            reject(
+                ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                f"normalized_operations[{index}]",
+                "changes beyond local codec id and source stamp",
+            )
+            continue
+        try:
+            actual_root = _operation_value_root(after.lo)
+            expected_root = _operation_value_root(expected_lo)
+        except (TypeError, ValueError) as error:
+            reject(
+                ParserOperationPartitionCheckCode.VALUE_UNCOMMITTABLE,
+                f"normalized_operations[{index}]",
+                f"closed projection failed: {type(error).__name__}",
+            )
+        else:
+            if actual_root != expected_root:
+                reject(
+                    ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                    f"normalized_operations[{index}]",
+                    "closed LO/body/source commitment differs",
+                )
+    if findings:
+        return disagreement()
+    return ParserOperationPartitionAgreement(
+        evidence=evidence,
+        selected_operations=tuple(op for op in normalized if any(op is member for member in selected)),
+        ordinary_operations=tuple(op for op in normalized if any(op is member for member in ordinary)),
+    )

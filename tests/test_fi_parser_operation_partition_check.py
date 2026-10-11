@@ -1,0 +1,739 @@
+"""Original first-lowering custody checks for the Finnish operation partition."""
+
+from dataclasses import replace
+import copy
+
+import pytest
+
+from lawvm.core.clause_ast import ClauseAstLoweringDiagnostic
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationOccurrenceDerivation
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.finland import frontend_compile, johtolause
+from lawvm.finland import process_pipeline
+from lawvm.finland.johtolause.api import ClauseParseResult, parse_clause
+from lawvm.finland.parser_operation_partition_check import (
+    OriginalLegalOperationCheckAgreement,
+    OriginalLegalOperationCheckCode,
+    OriginalLegalOperationCheckDisagreement,
+    OriginalLegalOperationCheckResult,
+    check_original_legal_operation_product,
+)
+
+_TEXT = "muutetaan asetuksen (127/2023) 3 ja 4 § seuraavasti:"
+
+
+@pytest.mark.parametrize("other_sink", [
+    "lo_ops_out", "compiled_ops_out", "source_formula_occurrence_results_out", "canonical_op_stages",
+])
+def test_parser_partition_sink_alias_refuses_without_formula_request(other_sink: str) -> None:
+    """Even empty destination aliases must refuse before source processing."""
+    from lawvm.finland.process_call import resolve_process_amendment_call
+    from lawvm.finland.process_request import ProcessAmendmentRequest
+    from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+    from lawvm.finland.statute import ReplayState, StatuteContext
+
+    body = IRNode(kind=IRNodeKind.BODY)
+    rows = []
+    request = ProcessAmendmentRequest(
+        amendment_id="2099/27",
+        parent_id="2099/1",
+        state=ReplayState(ir=body),
+        ctx=StatuteContext(id="2099/1", title="Synthetic alias test", base_ir=body, base_xml_bytes=b"<body/>"),
+    )
+    sinks = ProcessAmendmentSinks(**{
+        "parser_operation_partition_results_out": rows,
+        other_sink: rows,
+    })
+    with pytest.raises(ValueError, match="FI_PARSER_OPERATION_PARTITION_SINK_ALIAS"):
+        resolve_process_amendment_call(request, sinks)
+    assert rows == []
+
+
+def _capture_real_product(
+    parse_result: ClauseParseResult,
+) -> frontend_compile._LegalOperationProduct:
+    diagnostics: list[ClauseAstLoweringDiagnostic] = []
+    operations = tuple(
+        frontend_compile.extract_johtolause_legal_ops_from_parse_result(parse_result, diagnostics_out=diagnostics)
+    )
+    assert operations
+    return frontend_compile._capture_legal_operation_product(
+        parse_result=parse_result,
+        operations=operations,
+        lowering_diagnostics=tuple(diagnostics),
+    )
+
+
+def test_real_non_section_outside_residual_preserves_ordinary_insert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Actual residual-owned source exclusion leaves Insert with ordinary owners."""
+    import os
+    from pathlib import Path
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.johtolause.source_expression_denominator import SourceExpressionDenominatorAccount
+    from lawvm.finland.parser_denominator_eligibility import (
+        FinlandEligibilityUnitKind, FinlandExactWholeSectionReplaceOutsideReason,
+        OutsideExactWholeSectionReplaceFamily,
+    )
+    from lawvm.finland.parser_denominator_eligibility_check import FinlandParserDenominatorEligibilityAgreement
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement, ParserOperationPartitionInputs, ParserOperationPartitionResult,
+    )
+    from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
+    from tests.test_fi_parser_denominator_eligibility import _run_process
+
+    archive = os.environ.get("LAWVM_FARCHIVE_DB")
+    if archive is None or not Path(archive).exists():
+        pytest.skip("configured archive required for the actual non-section Insert")
+    results: list[ParserOperationPartitionResult] = []
+    real_check = process_pipeline.check_parser_operation_partition
+
+    def capture(*, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal) -> ParserOperationPartitionResult:
+        result = real_check(inputs=inputs, proposal=proposal)
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", capture)
+    operations: list[LegalOperation] = []
+    run = _run_process("2020/326", "2020/87", sinks_out={"lo_ops_out": operations})
+    assert len(results) == 1
+    result = results[0]
+    assert type(result) is ParserOperationOutsideFamilyAgreement, result
+    assert result.normalized_operations is result.evidence.inputs.normalization.ops
+    assert len(run.eligibility) == 1
+    eligibility = run.eligibility[0]
+    assert type(eligibility) is FinlandParserDenominatorEligibilityAgreement
+    denominator = result.evidence.inputs.received_denominator
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    assert (denominator.unit_count, denominator.expression_count, denominator.residual_count) == (1, 0, 1)
+    assert not denominator.overflows
+    assert eligibility.account.denominator_account_root == denominator.account_root
+    assert (eligibility.account.outside_count, eligibility.account.eligible_count,
+            eligibility.account.unavailable_count, eligibility.account.contradicted_count,
+            eligibility.account.invalid_count) == (1, 0, 0, 0, 0)
+    (terminal,) = eligibility.account.terminals
+    assert type(terminal) is OutsideExactWholeSectionReplaceFamily
+    assert terminal.unit_kind is FinlandEligibilityUnitKind.RESIDUAL
+    assert terminal.reason is FinlandExactWholeSectionReplaceOutsideReason.NON_SECTION_TARGET
+    assert any(
+        operation.source is not None and operation.source.statute_id == "2020/326"
+        and operation.action is StructuralAction.INSERT
+        and operation.target.path == (("section", "4"), ("subsection", "2"))
+        for operation in operations
+    )
+    section = run.result.output.find_section("4")
+    assert section is not None
+    assert any(child.kind is IRNodeKind.SUBSECTION and child.label == "1" for child in section.children)
+    assert any(child.kind is IRNodeKind.SUBSECTION and child.label == "2" for child in section.children)
+
+
+def _first_operation_replacement(
+    product: frontend_compile._LegalOperationProduct,
+    operation: LegalOperation,
+) -> frontend_compile._LegalOperationProduct:
+    return replace(product, operations=(operation, *product.operations[1:]))
+
+
+def test_outside_normalized_capture_guard_is_live_before_ordinary_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stale private field on the actual Insert must never reach ordinary apply."""
+    import os
+    from pathlib import Path
+    from lawvm.finland.ops import AmendmentOp
+    from lawvm.finland.parser_operation_partition_check import (
+        PARSER_OPERATION_PARTITION_RULE_ID, ParserOperationPartitionCheckCode,
+    )
+    from lawvm.finland.process_frontend_normalization import (
+        FrontendNormalizationResult, ProcessFrontendNormalizationContext,
+    )
+    from lawvm.finland.process_structural_prepare import ProcessStructuralPrepareContext
+    from tests.test_fi_parser_denominator_eligibility import _run_process
+
+    archive = os.environ.get("LAWVM_FARCHIVE_DB")
+    if archive is None or not Path(archive).exists():
+        pytest.skip("configured archive required for the actual non-section Insert")
+    real_normalize = ProcessFrontendNormalizationContext.run
+    real_prepare = ProcessStructuralPrepareContext.prepare
+    prepared: list[tuple[AmendmentOp, ...]] = []
+
+    def corrupt(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        result = real_normalize(self)
+        assert result.ops
+        result.ops[0]._from_fallback = not result.ops[0]._from_fallback
+        return result
+
+    def capture_prepare(self: ProcessStructuralPrepareContext) -> list[AmendmentOp]:
+        prepared.append(tuple(self.ops))
+        return real_prepare(self)
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", corrupt)
+    monkeypatch.setattr(ProcessStructuralPrepareContext, "prepare", capture_prepare)
+    operations: list[LegalOperation] = []
+    run = _run_process("2020/326", "2020/87", sinks_out={"lo_ops_out": operations})
+    assert prepared == [()]
+    assert operations == []
+    blockers = tuple(
+        finding for finding in run.result.findings()
+        if finding.detail.get("rule_id") == PARSER_OPERATION_PARTITION_RULE_ID
+    )
+    assert len(blockers) == 1
+    assert blockers[0].blocking is True
+    assert blockers[0].detail["clause_text"]
+    assert ParserOperationPartitionCheckCode.NORMALIZED_CAPTURE.value in blockers[0].detail["codes"]
+    section = run.result.output.find_section("4")
+    assert section is not None
+    assert any(child.kind is IRNodeKind.SUBSECTION and child.label == "1" for child in section.children)
+    assert not any(child.kind is IRNodeKind.SUBSECTION and child.label == "2" for child in section.children)
+
+
+def _codes(result: OriginalLegalOperationCheckResult) -> tuple[OriginalLegalOperationCheckCode, ...]:
+    assert type(result) is OriginalLegalOperationCheckDisagreement
+    return tuple(finding.code for finding in result.findings)
+
+
+def test_checker_accepts_one_real_first_lowering_without_relowering(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parse_result = parse_clause(_TEXT)
+    real_lower = frontend_compile.extract_johtolause_legal_ops_from_parse_result
+    lower_count = 0
+
+    def counted_lower(
+        parse_result: ClauseParseResult,
+        diagnostics_out: list[ClauseAstLoweringDiagnostic] | None = None,
+    ) -> list[LegalOperation]:
+        nonlocal lower_count
+        lower_count += 1
+        return real_lower(parse_result, diagnostics_out=diagnostics_out)
+
+    monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", counted_lower)
+    product = _capture_real_product(parse_result)
+    assert product.lowering_diagnostics == ()
+
+    def reject_second_lower(*_args: object, **_kwargs: object) -> list[LegalOperation]:
+        pytest.fail("the independent checker must not lower ClauseAST again")
+
+    monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", reject_second_lower)
+    monkeypatch.setattr(johtolause, "clause_ast_to_legal_ops_with_diagnostics", reject_second_lower)
+    result = check_original_legal_operation_product(parse_result=parse_result, product=product)
+    assert type(result) is OriginalLegalOperationCheckAgreement
+    assert lower_count == 1
+    assert result.parse_result is parse_result
+    assert result.product is product
+    assert result.operations is product.operations
+    assert result.lowering_diagnostics is product.lowering_diagnostics
+    assert len(result.operation_value_roots) == len(result.operations)
+
+
+def test_checker_rejects_replaced_payload_body() -> None:
+    parsed = parse_clause(_TEXT)
+    product = _capture_real_product(parsed)
+    changed = replace(
+        product.operations[0],
+        payload=IRNode(kind=IRNodeKind.SECTION, label="3", text="changed body"),
+    )
+    result = check_original_legal_operation_product(
+        parse_result=parsed, product=_first_operation_replacement(product, changed)
+    )
+    assert OriginalLegalOperationCheckCode.OPERATION_VALUE_ROOT_MISMATCH in _codes(result)
+
+
+def test_checker_rejects_retargeted_original_operation() -> None:
+    parsed = parse_clause(_TEXT)
+    product = _capture_real_product(parsed)
+    original = product.operations[0]
+    path = (*original.target.path[:-1], (original.target.path[-1][0], "foreign-target"))
+    changed = replace(
+        original,
+        target=LegalAddress(
+            path=path,
+            special=original.target.special,
+            ordinals=original.target.ordinals,
+            root=original.target.root,
+        ),
+    )
+    result = check_original_legal_operation_product(
+        parse_result=parsed, product=_first_operation_replacement(product, changed)
+    )
+    assert OriginalLegalOperationCheckCode.OPERATION_VALUE_ROOT_MISMATCH in _codes(result)
+
+
+def test_checker_rejects_foreign_original_legal_operation() -> None:
+    parsed = parse_clause(_TEXT)
+    product = _capture_real_product(parsed)
+    foreign = _capture_real_product(parse_clause("kumotaan asetuksen (127/2023) 9 §"))
+    result = check_original_legal_operation_product(
+        parse_result=parsed, product=_first_operation_replacement(product, foreign.operations[0])
+    )
+    assert OriginalLegalOperationCheckCode.OPERATION_VALUE_ROOT_MISMATCH in _codes(result)
+
+
+def test_checker_rejects_same_object_payload_mutation_after_capture() -> None:
+    parsed = parse_clause(_TEXT)
+    product = _capture_real_product(parsed)
+    payload = IRNode(kind=IRNodeKind.SECTION, label="3", text="before")
+    operations = (replace(product.operations[0], payload=payload), *product.operations[1:])
+    captured = frontend_compile._capture_legal_operation_product(
+        parse_result=parsed,
+        operations=operations,
+        lowering_diagnostics=product.lowering_diagnostics,
+    )
+    assert type(check_original_legal_operation_product(parse_result=parsed, product=captured)) is (
+        OriginalLegalOperationCheckAgreement
+    )
+    object.__setattr__(payload, "text", "after")
+    result = check_original_legal_operation_product(parse_result=parsed, product=captured)
+    assert OriginalLegalOperationCheckCode.OPERATION_VALUE_ROOT_MISMATCH in _codes(result)
+
+
+def test_partition_candidate_joins_actual_first_lowering_witnesses() -> None:
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+
+    parsed = parse_clause(_TEXT)
+    product = _capture_real_product(parsed)
+    proposal = propose_parser_operation_partition(
+        parse_result=parsed,
+        original_product=product,
+        normalized_operations=(),
+    )
+    assert proposal.parse_result is parsed
+    assert proposal.original_product is product
+    assert len(proposal.expression_candidates) == 1
+    members = proposal.expression_candidates[0].original_operations
+    assert len(members) == len(product.operations)
+    assert all(
+        member is operation
+        for member, operation in zip(
+            members,
+            product.operations,
+            strict=True,
+        )
+    )
+    assert proposal.unbound_original_operations == ()
+
+
+def test_first_capture_conserves_occurrence_derivation_without_authorizing_it() -> None:
+    parsed = parse_clause(_TEXT)
+    product = _capture_real_product(parsed)
+    original = product.operations[0]
+    rider = OperationOccurrenceDerivation(
+        rule_id="test.source_effect_derivation",
+        parent_effect_id="sha256:" + "a" * 64,
+        parent_action=original.action,
+        parent_target=original.target,
+    )
+    object.__setattr__(original, "producer_occurrence_derivation", rider)
+    result = check_original_legal_operation_product(parse_result=parsed, product=product)
+    assert OriginalLegalOperationCheckCode.OPERATION_VALUE_ROOT_MISMATCH in _codes(result)
+
+    captured = frontend_compile._capture_legal_operation_product(
+        parse_result=parsed, operations=product.operations,
+        lowering_diagnostics=product.lowering_diagnostics,
+    )
+    positive = check_original_legal_operation_product(parse_result=parsed, product=captured)
+    assert type(positive) is OriginalLegalOperationCheckAgreement
+    object.__setattr__(rider, "parent_effect_id", "sha256:" + "b" * 64)
+    result = check_original_legal_operation_product(parse_result=parsed, product=captured)
+    assert OriginalLegalOperationCheckCode.OPERATION_VALUE_ROOT_MISMATCH in _codes(result)
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "parent_id", "labels"),
+    (("2026/87", "2023/127", ("3", "4")), ("2026/100", "2024/716", ("1",))),
+)
+def test_partition_runs_on_actual_ordinary_process(
+    monkeypatch: pytest.MonkeyPatch,
+    amendment_id: str,
+    parent_id: str,
+    labels: tuple[str, ...],
+) -> None:
+    from tests.test_fi_parser_denominator_eligibility import capture_checked_subject_products
+    from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+        ParserOperationPartitionInputs,
+        ParserOperationPartitionResult,
+    )
+
+    results: list[ParserOperationPartitionResult] = []
+    real_check = process_pipeline.check_parser_operation_partition
+
+    def capture(
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal
+    ) -> ParserOperationPartitionResult:
+        result = real_check(inputs=inputs, proposal=proposal)
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", capture)
+    capture_checked_subject_products(monkeypatch, amendment_id, parent_id, labels)
+    assert len(results) == 1
+    result = results[0]
+    assert type(result) is ParserOperationPartitionAgreement, result
+    assert result.ordinary_operations == ()
+    assert len(result.selected_operations) == len(labels)
+    product = result.evidence.inputs.normalization.original_legal_operation_product
+    for index, original in enumerate(product.operations):
+        assert original.op_id == ""
+        assert original.payload is None
+        normalized = result.evidence.inputs.normalization.ops[index]
+        assert normalized.lo is not None
+        assert normalized.lo.op_id == f"op_{index}"
+
+
+def test_partition_rechecks_coherently_regrouped_normalized_mutations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_fi_parser_denominator_eligibility import capture_checked_subject_products
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+        ParserOperationPartitionDisagreement,
+        ParserOperationPartitionInputs,
+        ParserOperationPartitionResult,
+        check_parser_operation_partition,
+    )
+
+    inputs_seen: list[ParserOperationPartitionInputs] = []
+
+    def capture(*, inputs: ParserOperationPartitionInputs, proposal: object) -> ParserOperationPartitionResult:
+        from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
+
+        assert type(proposal) is ParserOperationPartitionProposal
+        result = check_parser_operation_partition(inputs=inputs, proposal=proposal)
+        assert type(result) is ParserOperationPartitionAgreement, result
+        inputs_seen.append(inputs)
+        return result
+
+    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", capture)
+    capture_checked_subject_products(monkeypatch, "2026/87", "2023/127", ("3", "4"))
+    (inputs,) = inputs_seen
+    operations = inputs.normalization.ops
+    for mutation in ("source", "target", "body", "private_provenance", "drop", "duplicate", "reorder"):
+        first = copy.copy(operations[0])
+        assert first.lo is not None
+        if mutation == "source":
+            assert first.lo.source is not None
+            first.lo = replace(first.lo, source=replace(first.lo.source, effective="2099-01-01"))
+            changed = (first, *operations[1:])
+        elif mutation == "target":
+            first = replace(first, lo=replace(first.lo, target=LegalAddress(path=(("section", "99"),))))
+            changed = (first, *operations[1:])
+        elif mutation == "body":
+            first.lo = replace(first.lo, payload=IRNode(kind=IRNodeKind.SECTION, label="3", text="foreign body"))
+            changed = (first, *operations[1:])
+        elif mutation == "private_provenance":
+            first._from_fallback = True
+            changed = (first, *operations[1:])
+        elif mutation == "drop":
+            changed = operations[1:]
+        elif mutation == "duplicate":
+            changed = (*operations, operations[0])
+        else:
+            changed = tuple(reversed(operations))
+        altered = replace(inputs, normalization=replace(inputs.normalization, ops=changed))
+        proposal = propose_parser_operation_partition(
+            parse_result=altered.parse_result,
+            original_product=altered.normalization.original_legal_operation_product,
+            normalized_operations=changed,
+        )
+        result = check_parser_operation_partition(inputs=altered, proposal=proposal)
+        assert type(result) is ParserOperationPartitionDisagreement, mutation
+        assert result.evidence.inputs is altered
+        assert result.findings
+
+
+def test_partition_guard_is_live_before_structural_prepare(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_fi_parser_denominator_eligibility import capture_checked_subject_products
+    from lawvm.finland.ops import AmendmentOp
+    from lawvm.finland.parser_operation_partition_check import PARSER_OPERATION_PARTITION_RULE_ID
+    from lawvm.finland.process_frontend_normalization import (
+        FrontendNormalizationResult,
+        ProcessFrontendNormalizationContext,
+    )
+    from lawvm.finland.process_structural_prepare import ProcessStructuralPrepareContext
+
+    real_normalize = ProcessFrontendNormalizationContext.run
+    real_prepare = ProcessStructuralPrepareContext.prepare
+    prepared: list[tuple[AmendmentOp, ...]] = []
+
+    def corrupt(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        result = real_normalize(self)
+        first = result.ops[0]
+        assert first.lo is not None and first.lo.source is not None
+        changed = replace(
+            first,
+            lo=replace(
+                first.lo,
+                source=replace(first.lo.source, effective="2099-01-01"),
+            ),
+        )
+        return replace(result, ops=(changed, *result.ops[1:]))
+
+    def capture_prepare(self: ProcessStructuralPrepareContext) -> list[AmendmentOp]:
+        prepared.append(tuple(self.ops))
+        return real_prepare(self)
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", corrupt)
+    monkeypatch.setattr(ProcessStructuralPrepareContext, "prepare", capture_prepare)
+    capture = capture_checked_subject_products(
+        monkeypatch,
+        "2026/87",
+        "2023/127",
+        ("3", "4"),
+    )
+    assert prepared == [()]
+    blockers = tuple(
+        finding
+        for finding in capture.process_result.findings()
+        if finding.detail.get("rule_id") == PARSER_OPERATION_PARTITION_RULE_ID
+    )
+    assert len(blockers) == 1
+    assert blockers[0].blocking is True
+    assert blockers[0].detail["clause_text"]
+
+
+def _synthetic_partition_inputs(text: str):
+    from datetime import date
+    from xml.sax.saxutils import escape
+    from lawvm.core.xml_parse import parse_corpus_xml
+    from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+    from lawvm.finland.johtolause.source_expression_denominator import SourceExpressionDenominatorAccount
+    from lawvm.finland.metadata import get_johtolause_source_selection_from_tree
+    from lawvm.finland.ops import AmendmentOp
+    from lawvm.finland.parser_denominator_eligibility import classify_finland_parser_denominator_eligibility
+    from lawvm.finland.parser_denominator_eligibility_check import check_finland_parser_denominator_eligibility
+    from lawvm.finland.parser_denominator_receiving import (
+        build_finland_parser_denominator_receiving_relation,
+        retain_finland_parser_denominator_emitted_account_check,
+    )
+    from lawvm.finland.parser_denominator_receiving_check import (
+        FinlandParserDenominatorReceivingAgreement,
+        check_finland_parser_denominator_receiving,
+    )
+    from lawvm.finland.johtolause.source_expression_denominator_check import check_source_expression_denominator
+    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionInputs
+    from lawvm.finland.process_frontend_normalization import FrontendNormalizationResult
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    raw = (
+        '<root><act><preamble><formula name="enactingClause"><blockContainer>'
+        f'<block name="substitutions">{escape(text)}</block>'
+        '</blockContainer></formula></preamble></act></root>'
+    ).encode()
+    tree = parse_corpus_xml(raw)
+    parsed = parse_clause(text, statute_id="2099/27")
+    product = _capture_real_product(parsed)
+    tape = parsed.parser_evidence
+    assert type(tape) is ClauseParserEvidenceTape
+    denominator = parsed.source_expression_denominator
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    emitted = retain_finland_parser_denominator_emitted_account_check(
+        check_source_expression_denominator(denominator, parser_input_text=text),
+    )
+    selection = get_johtolause_source_selection_from_tree(tree)
+    relation = build_finland_parser_denominator_receiving_relation(
+        raw_source_bytes=raw, acquired_clause_text=text,
+        acquisition_raw_clause_text=text, acquisition_preamble_text=text,
+        acquisition_selected_lane="preamble", selection=selection,
+        received_denominator=denominator, parse_result=parsed,
+        emitted_account_check=emitted,
+        affecting_work_id="2099/27", affected_work_id="2023/127",
+    )
+    receiving = check_finland_parser_denominator_receiving(
+        relation, raw_source_bytes=raw, acquired_clause_text=text,
+        acquisition_raw_clause_text=text, acquisition_preamble_text=text,
+        acquisition_selected_lane="preamble", selection=selection,
+        received_denominator=denominator, parser_input_text=parsed.parser_input_text,
+        normalized_parser_text=tape.parser_text, parser_tokens=tape.parser_tokens,
+        normalization_rule_ids=tape.normalization_rule_ids,
+        emitted_account_check=emitted,
+        affecting_work_id="2099/27", affected_work_id="2023/127",
+    )
+    assert type(receiving) is FinlandParserDenominatorReceivingAgreement
+    account = classify_finland_parser_denominator_eligibility(
+        denominator, receiving_relation_root=receiving.relation_root,
+        selection_disposition=receiving.selection_disposition,
+        affecting_work_id="2099/27", affected_work_id="2023/127",
+    )
+    eligibility = check_finland_parser_denominator_eligibility(
+        account, denominator=denominator,
+        receiving_relation_root=receiving.relation_root,
+        selection_disposition=receiving.selection_disposition,
+        affecting_work_id="2099/27", affected_work_id="2023/127",
+    )
+    metadata = frontend_compile._AmendmentTreeMetadata(
+        source_issue_date=date(2026, 1, 2), source_title="Synthetic amendment",
+        effective_date=date(2026, 2, 3), expiry_date=None,
+        provision_expiry_overrides=(), section_expiry_overrides=(),
+        source_language_witness=None,
+    )
+    converted = [
+        op for index, original in enumerate(product.operations)
+        for op in AmendmentOp.from_lo(original, index)
+    ]
+    normalized = tuple(frontend_compile._enrich_ops_from_amendment_tree(
+        converted, "2099/27", tree, parent_id="2023/127", metadata=metadata,
+        source_model=AmendmentSourceModel.from_tree(tree, source_bytes=raw),
+        johto=text, parser_evidence=tape,
+    ))
+    normalization = FrontendNormalizationResult(
+        parse_result=parsed, original_legal_operation_product=product,
+        ops=normalized, temporal_events=(), source_effects=(), effect_relations=(),
+        normalized_operation_value_roots=tuple(
+            frontend_compile._amendment_op_value_root(operation) for operation in normalized
+        ),
+        effect_lifecycle_events=(), elaboration_observations=(),
+        process_findings=(), canonical_stage_findings=(),
+    )
+    return ParserOperationPartitionInputs(
+        parse_result=parsed, normalization=normalization,
+        received_denominator=denominator, emitted_account_check=emitted,
+        receiving_relation=relation, receiving_result=receiving,
+        eligibility_account=account, eligibility_result=eligibility,
+        raw_source_bytes=raw, acquired_clause_text=text,
+        acquisition_raw_clause_text=text, acquisition_preamble_text=text,
+        acquisition_selected_lane="preamble", selection=selection,
+        affecting_work_id="2099/27", affected_work_id="2023/127", metadata=metadata,
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "selected"),
+    ((_TEXT, True), ("muutetaan asetuksen (127/2023) 2 luvun 3 § seuraavasti:", False)),
+)
+def test_partition_accepts_synthetic_source_stamp_without_relowering(
+    text: str, selected: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement, check_parser_operation_partition,
+    )
+    inputs = _synthetic_partition_inputs(text)
+
+    def forbidden(*_args: object, **_kwargs: object) -> object:
+        pytest.fail("partition checker reparsed, relowered or reran normalization")
+
+    monkeypatch.setattr(frontend_compile, "extract_johtolause_legal_ops_from_parse_result", forbidden)
+    monkeypatch.setattr(frontend_compile, "_enrich_ops_from_amendment_tree", forbidden)
+    monkeypatch.setattr(frontend_compile, "prepare_clause_parser_evidence", forbidden)
+    monkeypatch.setattr(johtolause, "clause_ast_to_legal_ops_with_diagnostics", forbidden)
+    proposal = propose_parser_operation_partition(
+        parse_result=inputs.parse_result,
+        original_product=inputs.normalization.original_legal_operation_product,
+        normalized_operations=inputs.normalization.ops,
+    )
+    result = check_parser_operation_partition(inputs=inputs, proposal=proposal)
+    assert type(result) is ParserOperationPartitionAgreement, result
+    admitted = result.selected_operations if selected else result.ordinary_operations
+    excluded = result.ordinary_operations if selected else result.selected_operations
+    assert excluded == ()
+    assert all(left is right for left, right in zip(admitted, inputs.normalization.ops, strict=True))
+    assert result.authorizes_mutation is False
+
+
+@pytest.mark.parametrize("absence", (False, True))
+def test_partition_distinguishes_outside_and_absent_populations(absence: bool) -> None:
+    from lawvm.finland.johtolause.source_expression_denominator import SourceExpressionDenominatorAbsence
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionDisagreement, ParserOperationOutsideFamilyAgreement, check_parser_operation_partition,
+    )
+    inputs = _synthetic_partition_inputs(
+        "muutetaan asetuksen (127/2023) 2 luvun 3 § seuraavasti:"
+        if absence else "kumotaan asetuksen (127/2023) 8 §",
+    )
+    if absence:
+        parsed = replace(inputs.parse_result, source_expression_denominator=(
+            SourceExpressionDenominatorAbsence.RESULT_NOT_FROM_MAINTAINED_PARSE
+        ))
+        inputs = replace(inputs, parse_result=parsed, received_denominator=parsed.source_expression_denominator)
+    proposal = propose_parser_operation_partition(
+        parse_result=inputs.parse_result,
+        original_product=inputs.normalization.original_legal_operation_product,
+        normalized_operations=inputs.normalization.ops,
+    )
+    result = check_parser_operation_partition(inputs=inputs, proposal=proposal)
+    assert type(result) is (ParserOperationPartitionDisagreement if absence else ParserOperationOutsideFamilyAgreement)
+    assert result.evidence.inputs.normalization.ops is inputs.normalization.ops
+    if type(result) is ParserOperationPartitionDisagreement:
+        assert result.findings
+    else:
+        assert type(result) is ParserOperationOutsideFamilyAgreement
+        assert result.normalized_operations is inputs.normalization.ops
+        assert result.authorizes_mutation is False
+
+
+@pytest.mark.parametrize("text", (
+    "kumotaan asetuksen (127/2023) 8 § ja muutetaan otsikko",
+    "kumotaan asetuksen (127/2023) 8 §, muutetaan 3 ja 3 §",
+))
+def test_outside_handoff_refuses_complete_mixed_negative_population(text: str) -> None:
+    """An Outside unit cannot launder a neighbouring unresolved selected unit."""
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionDisagreement, check_parser_operation_partition
+    inputs = _synthetic_partition_inputs(text)
+    proposal = propose_parser_operation_partition(
+        parse_result=inputs.parse_result,
+        original_product=inputs.normalization.original_legal_operation_product,
+        normalized_operations=inputs.normalization.ops,
+    )
+    result = check_parser_operation_partition(inputs=inputs, proposal=proposal)
+    assert type(result) is ParserOperationPartitionDisagreement
+    assert result.findings
+
+
+@pytest.mark.parametrize("mutation", ("private_provenance", "lo_target", "drop", "duplicate", "reorder"))
+def test_outside_handoff_rechecks_original_normalized_value_capture(mutation: str) -> None:
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement, ParserOperationPartitionDisagreement,
+        ParserOperationPartitionCheckCode, check_parser_operation_partition,
+    )
+    inputs = _synthetic_partition_inputs("kumotaan asetuksen (127/2023) 8 ja 9 §")
+    actual = inputs.normalization.ops
+
+    def check(current):
+        return check_parser_operation_partition(
+            inputs=current,
+            proposal=propose_parser_operation_partition(
+                parse_result=current.parse_result,
+                original_product=current.normalization.original_legal_operation_product,
+                normalized_operations=current.normalization.ops,
+            ),
+        )
+
+    assert type(check(inputs)) is ParserOperationOutsideFamilyAgreement
+    if mutation == "private_provenance":
+        first = copy.copy(actual[0])
+        first._from_fallback = not first._from_fallback
+        changed = (first, *actual[1:])
+    elif mutation == "lo_target":
+        first = copy.copy(actual[0])
+        assert first.lo is not None
+        first.lo = replace(first.lo, target=LegalAddress(path=(("section", "99"),)))
+        changed = (first, *actual[1:])
+    elif mutation == "drop":
+        changed = actual[1:]
+    elif mutation == "duplicate":
+        changed = (*actual, actual[0])
+    else:
+        changed = tuple(reversed(actual))
+    altered = replace(inputs, normalization=replace(inputs.normalization, ops=changed))
+    result = check(altered)
+    assert type(result) is ParserOperationPartitionDisagreement
+    assert any(finding.code is ParserOperationPartitionCheckCode.NORMALIZED_CAPTURE for finding in result.findings)
+
+
+def test_normalized_value_capture_ignores_only_selector_memo_caches() -> None:
+    inputs = _synthetic_partition_inputs("kumotaan asetuksen (127/2023) 8 §")
+    (operation,) = inputs.normalization.ops
+    before = frontend_compile._amendment_op_value_root(operation)
+    assert operation._target_cols_cache is None
+    operation.target_cols
+    assert operation._target_cols_cache is not None
+    assert frontend_compile._amendment_op_value_root(operation) == before

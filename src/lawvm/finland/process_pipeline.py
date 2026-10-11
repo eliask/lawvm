@@ -176,7 +176,17 @@ from lawvm.finland.metadata import FinlandOperativeClauseSelection
 from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
 from lawvm.finland.parser_denominator_eligibility import (
     EligibleExactWholeSectionReplace,
+    FinlandExactWholeSectionReplaceEligibilityAccount,
     classify_finland_parser_denominator_eligibility,
+)
+from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+from lawvm.finland.parser_operation_partition_check import (
+    PARSER_OPERATION_PARTITION_RULE_ID,
+    ParserOperationPartitionAgreement,
+    ParserOperationOutsideFamilyAgreement,
+    ParserOperationPartitionDisagreement,
+    ParserOperationPartitionInputs,
+    check_parser_operation_partition,
 )
 from lawvm.finland.parser_denominator_eligibility_check import (
     FinlandParserDenominatorEligibilityAgreement,
@@ -286,6 +296,7 @@ from lawvm.finland.amendment_member_effect import (
 )
 from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaObserverFailure,
+    FinlandSourceFormulaOccurrenceRequest,
     attach_source_formula_cleanup_note,
     build_finland_source_formula_occurrence_withheld_result,
     complete_finland_source_formula_occurrence_slot,
@@ -294,6 +305,7 @@ from lawvm.finland.source_formula_carriage import (
 )
 from lawvm.finland.source_revision_physical_occurrence import (
     FinlandPhysicalOccurrenceDisposition,
+    FinlandSourceFormulaOccurrenceAccount,
     build_finland_source_formula_occurrence,
     build_finland_source_formula_occurrence_terminal_account,
 )
@@ -477,6 +489,7 @@ def _record_source_formula_cleanup_failure(
             composition_process_evidence=(
                 result.composition_process_evidence
             ),
+            source_formula_construction_accounts=result.source_formula_construction_accounts,
         )
     return PhaseResult(
         output=result.output,
@@ -2013,6 +2026,12 @@ def process_muutoslaki_resolved(
     parent_id = process_call.parent_id
     source_formula_request = process_call.source_formula_occurrence_request
     source_formula_sink = process_call.source_formula_occurrence_sink
+    parser_operation_partition_results_out = process_call.parser_operation_partition_results_out
+    if parser_operation_partition_results_out is not None:
+        if type(parser_operation_partition_results_out) is not list:
+            raise TypeError("parser operation partition result sink must be exactly list")
+        if parser_operation_partition_results_out:
+            raise ValueError("parser operation partition result sink must start empty")
     if (
         parser_denominator_receiving_results_out is not None
         and source_formula_sink is not None
@@ -3458,16 +3477,27 @@ def process_muutoslaki_resolved(
             affected_work_id=parent_id,
         )
     )
+    if type(parser_denominator_receiving_result) not in (
+        FinlandParserDenominatorReceivingAgreement,
+        FinlandParserDenominatorReceivingDisagreement,
+    ):
+        raise TypeError(
+            "FI_PARSER_DENOMINATOR_RECEIVING_RESULT_SPECIES: "
+            "receiving checker must return exactly Agreement or Disagreement"
+        )
     if parser_denominator_receiving_results_out is not None:
         parser_denominator_receiving_results_out.append(
             parser_denominator_receiving_result
         )
-    # Retain receiving and optional complete eligibility locally. Absence is
-    # not a successful empty account. Eligibility is used only in the existing
-    # requested source-formula gate below; disagreement neither falls back to
-    # a request nor changes ordinary processing. The dedicated eligibility
-    # observer retains an immutable sequence and rebinds it, so that append
-    # shares no storage with any sink of this call.
+    # Retain receiving and complete eligibility locally. Absence is not a
+    # successful empty account. Eligibility Agreement owns family selection for
+    # the checked exact whole-section Replace route; disagreement fails loud
+    # and does not authorize ordinary selected-family fallback. The dedicated
+    # eligibility observer retains an immutable sequence and rebinds it, so
+    # that append shares no storage with any sink of this call.
+    parser_denominator_eligibility_account: (
+        FinlandExactWholeSectionReplaceEligibilityAccount | None
+    ) = None
     parser_denominator_eligibility_result: (
         FinlandParserDenominatorEligibilityResult | None
     ) = None
@@ -3517,132 +3547,240 @@ def process_muutoslaki_resolved(
                 ),
             )
         )
+        if type(parser_denominator_eligibility_result) not in (
+            FinlandParserDenominatorEligibilityAgreement,
+            FinlandParserDenominatorEligibilityDisagreement,
+        ):
+            raise TypeError(
+                "FI_PARSER_DENOMINATOR_ELIGIBILITY_RESULT_SPECIES: "
+                "eligibility checker must return exactly Agreement or Disagreement"
+            )
         if parser_denominator_eligibility_observer is not None:
             parser_denominator_eligibility_observer.record(
                 parser_denominator_eligibility_result
             )
     if (
-        source_formula_request_for_route is not None
-        and source_formula_sink is not None
-        and source_formula_observer_failure is None
+        type(parser_denominator_eligibility_result)
+        is FinlandParserDenominatorEligibilityAgreement
+        and parser_denominator_eligibility_result.account.eligible_count > 0
     ):
-        # Explicit requested route: require receiving/eligibility Agreements and
-        # exactly one eligible terminal, invoke the checked-subject member helper
-        # once, revalidate the returned positive against original acquired inputs,
-        # then publish one sink row. Negative formula outcomes leave member
-        # inputs absent and preserve ordinary processing.
+        # Producer-owned eligibility is the family-selection owner. Caller
+        # source-formula request/sink presence is non-authorizing custody only.
+        # Exactly one eligible terminal enters the checked subject helper;
+        # in-family negatives must not fall through to ordinary lowering.
         member_effect_inputs = None
         route_publication = None
-        try:
-            receiving_for_route = parser_denominator_receiving_result
-            eligibility_for_route = parser_denominator_eligibility_result
+        derived_source_formula_request = None
+        owned_source_formula_request = None
+        receiving_for_route = parser_denominator_receiving_result
+        eligibility_for_route = parser_denominator_eligibility_result
+        if (
+            type(receiving_for_route)
+            is not FinlandParserDenominatorReceivingAgreement
+        ):
             if (
                 type(receiving_for_route)
-                is not FinlandParserDenominatorReceivingAgreement
+                is FinlandParserDenominatorReceivingDisagreement
             ):
-                if (
-                    type(receiving_for_route)
-                    is FinlandParserDenominatorReceivingDisagreement
-                ):
-                    finding = receiving_for_route.findings[0]
-                    footing_detail = (
-                        "parser-denominator receiving disagreed: "
-                        f"{finding.code.value}: {finding.detail}"
-                    )
-                else:
-                    footing_detail = (
-                        "parser-denominator receiving agreement is "
-                        "unavailable for the requested source-formula route"
-                    )
-                route_publication = (
-                    build_finland_source_formula_occurrence_terminal_account(
-                        disposition=(
-                            FinlandPhysicalOccurrenceDisposition
-                            .SOURCE_OCCURRENCE_WITHHELD
-                        ),
-                        detail=footing_detail,
-                    )
+                finding = receiving_for_route.findings[0]
+                footing_detail = (
+                    "parser-denominator receiving disagreed: "
+                    f"{finding.code.value}: {finding.detail}"
                 )
-            elif (
+            else:
+                footing_detail = (
+                    "parser-denominator receiving agreement is "
+                    "unavailable for the requested source-formula route"
+                )
+            route_publication = (
+                build_finland_source_formula_occurrence_terminal_account(
+                    disposition=(
+                        FinlandPhysicalOccurrenceDisposition
+                        .SOURCE_OCCURRENCE_WITHHELD
+                    ),
+                    detail=footing_detail,
+                )
+            )
+        elif (
+            type(eligibility_for_route)
+            is not FinlandParserDenominatorEligibilityAgreement
+        ):
+            if (
                 type(eligibility_for_route)
-                is not FinlandParserDenominatorEligibilityAgreement
+                is FinlandParserDenominatorEligibilityDisagreement
             ):
-                if (
-                    type(eligibility_for_route)
-                    is FinlandParserDenominatorEligibilityDisagreement
-                ):
-                    finding = eligibility_for_route.findings[0]
-                    footing_detail = (
-                        "parser-denominator eligibility disagreed: "
-                        f"{finding.code.value}: {finding.detail}"
-                    )
-                else:
-                    footing_detail = (
-                        "parser-denominator eligibility agreement is "
-                        "unavailable for the requested source-formula route"
-                    )
+                finding = eligibility_for_route.findings[0]
+                footing_detail = (
+                    "parser-denominator eligibility disagreed: "
+                    f"{finding.code.value}: {finding.detail}"
+                )
+            else:
+                footing_detail = (
+                    "parser-denominator eligibility agreement is "
+                    "unavailable for the requested source-formula route"
+                )
+            route_publication = (
+                build_finland_source_formula_occurrence_terminal_account(
+                    disposition=(
+                        FinlandPhysicalOccurrenceDisposition
+                        .SOURCE_OCCURRENCE_WITHHELD
+                    ),
+                    detail=footing_detail,
+                )
+            )
+        else:
+            eligible_terminals = tuple(
+                terminal
+                for terminal in eligibility_for_route.account.terminals
+                if type(terminal) is EligibleExactWholeSectionReplace
+            )
+            if len(eligible_terminals) != 1:
                 route_publication = (
                     build_finland_source_formula_occurrence_terminal_account(
                         disposition=(
                             FinlandPhysicalOccurrenceDisposition
-                            .SOURCE_OCCURRENCE_WITHHELD
+                            .SOURCE_FORMULA_PROFILE_MISMATCH
                         ),
-                        detail=footing_detail,
+                        detail=(
+                            "checked eligibility account does not contain "
+                            "exactly one EligibleExactWholeSectionReplace "
+                            "terminal"
+                        ),
                     )
                 )
             else:
-                eligible_terminals = tuple(
-                    terminal
-                    for terminal in eligibility_for_route.account.terminals
-                    if type(terminal) is EligibleExactWholeSectionReplace
+                (selected_terminal,) = eligible_terminals
+                owned_request = (
+                    FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+                        affecting_work_id=selected_terminal.subject.affecting_work_id,
+                        affected_work_id=selected_terminal.subject.affected_work_id,
+                        labels=selected_terminal.subject.profile.target_labels,
+                    )
                 )
-                if len(eligible_terminals) != 1:
-                    route_publication = (
-                        build_finland_source_formula_occurrence_terminal_account(
-                            disposition=(
-                                FinlandPhysicalOccurrenceDisposition
-                                .SOURCE_FORMULA_PROFILE_MISMATCH
-                            ),
-                            detail=(
-                                "checked eligibility account does not contain "
-                                "exactly one EligibleExactWholeSectionReplace "
-                                "terminal"
-                            ),
-                        )
+                owned_source_formula_request = owned_request
+                compile_inputs = (
+                    _route_checked_subject_member_effect_compile_inputs(
+                        amendment_id=amendment_id,
+                        parent_id=parent_id,
+                        acquisition=acquired,
+                        parse_result=canonical_parse_result,
+                        receiving_agreement=receiving_for_route,
+                        eligibility_agreement=eligibility_for_route,
+                        selected_terminal=selected_terminal,
                     )
-                else:
-                    (selected_terminal,) = eligible_terminals
-                    compile_inputs = (
-                        _route_checked_subject_member_effect_compile_inputs(
-                            amendment_id=amendment_id,
-                            parent_id=parent_id,
-                            acquisition=acquired,
-                            parse_result=canonical_parse_result,
-                            receiving_agreement=receiving_for_route,
-                            eligibility_agreement=eligibility_for_route,
-                            selected_terminal=selected_terminal,
-                        )
+                )
+                if type(compile_inputs) is not FinlandMemberEffectCompileInputs:
+                    raise TypeError(
+                        "checked-subject member inputs must return "
+                        "FinlandMemberEffectCompileInputs"
                     )
-                    if type(compile_inputs) is not FinlandMemberEffectCompileInputs:
-                        raise TypeError(
-                            "checked-subject member inputs must return "
-                            "FinlandMemberEffectCompileInputs"
-                        )
+                if (
+                    compile_inputs.source_expression_population
+                    is not (
+                        canonical_parse_result
+                        .source_expression_population
+                    )
+                ):
+                    raise TypeError(
+                        "checked-subject member inputs must retain the "
+                        "original source_expression_population identity"
+                    )
+                derived_source_formula_request = compile_inputs.request
+                validate_finland_source_formula_occurrence_account(
+                    compile_inputs.formula_account,
+                    request=derived_source_formula_request,
+                )
+                if (
+                    compile_inputs.formula_account.disposition
+                    is FinlandPhysicalOccurrenceDisposition.VERIFIED
+                ):
+                    from lawvm.core.promotion_chain_carriers.source_set import (
+                        SourceWitnessRecord,
+                    )
+
+                    selection = acquired.operative_clause_selection
+                    parser_evidence = canonical_parse_result.parser_evidence
+                    source_witness = (
+                        acquired.source_witness_projection.record
+                    )
+                    raw_bytes = acquired.source_model.source_bytes
+                    population = (
+                        canonical_parse_result
+                        .source_expression_population
+                    )
+                    coordinate_observation = (
+                        compile_inputs.coordinate_observation
+                    )
                     if (
-                        compile_inputs.source_expression_population
+                        type(selection)
+                        is not FinlandOperativeClauseSelection
+                        or type(parser_evidence)
+                        is not ClauseParserEvidenceTape
+                        or type(source_witness) is not SourceWitnessRecord
+                        or type(raw_bytes) is not bytes
+                        or type(population)
+                        is not SourceExpressionPopulation
+                        or coordinate_observation is None
+                    ):
+                        raise TypeError(
+                            "verified checked-subject formula return "
+                            "lacks original acquired products needed "
+                            "for physical occurrence reconstruction"
+                        )
+                    rebuilt_account = (
+                        build_finland_source_formula_occurrence(
+                            profile=owned_request.profile,
+                            source_witness=source_witness,
+                            coordinate_observation=(
+                                coordinate_observation
+                            ),
+                            raw_bytes=raw_bytes,
+                            selection=selection,
+                            parser_evidence=parser_evidence,
+                            source_expression_population=population,
+                        )
+                    )
+                    rebuild_mismatch = (
+                        rebuilt_account.disposition
                         is not (
-                            canonical_parse_result
-                            .source_expression_population
+                            FinlandPhysicalOccurrenceDisposition.VERIFIED
                         )
-                    ):
-                        raise TypeError(
-                            "checked-subject member inputs must retain the "
-                            "original source_expression_population identity"
+                        or rebuilt_account
+                        != compile_inputs.formula_account
+                    )
+                    mismatch_details: list[str] = []
+                    if derived_source_formula_request != owned_request:
+                        mismatch_details.append(
+                            "checked-subject request does not match the "
+                            "producer-owned eligible subject"
                         )
-                    if (
-                        compile_inputs.request
-                        != source_formula_request_for_route
-                    ):
+                    if rebuild_mismatch:
+                        mismatch_details.append(
+                            "returned formula account does not match physical "
+                            "reconstruction from original acquired inputs"
+                        )
+                    if mismatch_details:
+                        route_publication = (
+                            build_finland_source_formula_occurrence_terminal_account(
+                                disposition=(
+                                    FinlandPhysicalOccurrenceDisposition
+                                    .SOURCE_FORMULA_PROFILE_MISMATCH
+                                ),
+                                detail="; ".join(mismatch_details),
+                            )
+                        )
+                    else:
+                        # Sealed Replace spine activates only on a
+                        # verified formula account that matches the
+                        # original acquired physical reconstruction.
+                        member_effect_inputs = compile_inputs
+                        route_publication = (
+                            compile_inputs.formula_account
+                        )
+                else:
+                    if derived_source_formula_request == owned_request:
+                        route_publication = compile_inputs.formula_account
+                    else:
                         route_publication = (
                             build_finland_source_formula_occurrence_terminal_account(
                                 disposition=(
@@ -3650,121 +3788,97 @@ def process_muutoslaki_resolved(
                                     .SOURCE_FORMULA_PROFILE_MISMATCH
                                 ),
                                 detail=(
-                                    "checked-subject derived source-formula "
-                                    "request does not match the original "
-                                    "validated caller request"
+                                    "checked-subject request does not match the "
+                                    "producer-owned eligible subject"
                                 ),
                             )
                         )
-                    else:
-                        validate_finland_source_formula_occurrence_account(
-                            compile_inputs.formula_account,
-                            request=source_formula_request_for_route,
-                        )
-                        if (
-                            compile_inputs.formula_account.disposition
-                            is FinlandPhysicalOccurrenceDisposition.VERIFIED
-                        ):
-                            from lawvm.core.promotion_chain_carriers.source_set import (
-                                SourceWitnessRecord,
-                            )
-
-                            selection = acquired.operative_clause_selection
-                            parser_evidence = canonical_parse_result.parser_evidence
-                            source_witness = (
-                                acquired.source_witness_projection.record
-                            )
-                            raw_bytes = acquired.source_model.source_bytes
-                            population = (
-                                canonical_parse_result
-                                .source_expression_population
-                            )
-                            coordinate_observation = (
-                                compile_inputs.coordinate_observation
-                            )
-                            if (
-                                type(selection)
-                                is not FinlandOperativeClauseSelection
-                                or type(parser_evidence)
-                                is not ClauseParserEvidenceTape
-                                or type(source_witness) is not SourceWitnessRecord
-                                or type(raw_bytes) is not bytes
-                                or type(population)
-                                is not SourceExpressionPopulation
-                                or coordinate_observation is None
-                            ):
-                                raise TypeError(
-                                    "verified checked-subject formula return "
-                                    "lacks original acquired products needed "
-                                    "for physical occurrence reconstruction"
-                                )
-                            rebuilt_account = (
-                                build_finland_source_formula_occurrence(
-                                    profile=(
-                                        source_formula_request_for_route.profile
-                                    ),
-                                    source_witness=source_witness,
-                                    coordinate_observation=(
-                                        coordinate_observation
-                                    ),
-                                    raw_bytes=raw_bytes,
-                                    selection=selection,
-                                    parser_evidence=parser_evidence,
-                                    source_expression_population=population,
-                                )
-                            )
-                            if (
-                                rebuilt_account.disposition
-                                is not (
-                                    FinlandPhysicalOccurrenceDisposition.VERIFIED
-                                )
-                                or rebuilt_account
-                                != compile_inputs.formula_account
-                            ):
-                                route_publication = (
-                                    build_finland_source_formula_occurrence_terminal_account(
-                                        disposition=(
-                                            FinlandPhysicalOccurrenceDisposition
-                                            .SOURCE_FORMULA_PROFILE_MISMATCH
-                                        ),
-                                        detail=(
-                                            "returned formula account does not "
-                                            "match physical reconstruction from "
-                                            "original acquired inputs"
-                                        ),
-                                    )
-                                )
-                            else:
-                                # Sealed Replace spine activates only on a
-                                # verified formula account that matches the
-                                # original acquired physical reconstruction.
-                                member_effect_inputs = compile_inputs
-                                route_publication = (
-                                    compile_inputs.formula_account
-                                )
-                        else:
-                            route_publication = compile_inputs.formula_account
-        except Exception as error:
-            failure = FinlandSourceFormulaObserverFailure.from_exception(
-                boundary="builder",
-                error=error,
-            )
-            withheld = build_finland_source_formula_occurrence_withheld_result(
-                request=source_formula_request_for_route,
-                failure=failure,
-            )
-            route_publication = withheld.account
-            member_effect_inputs = None
         if route_publication is None:
             raise AssertionError(
-                "requested source-formula route produced no publication account"
+                "eligibility-owned checked route produced no publication account"
             )
-        source_formula_sink.replace(
-            source_formula_request_for_route,
-            route_publication,
+        if type(route_publication) is not FinlandSourceFormulaOccurrenceAccount:
+            raise TypeError(
+                "FI_SOURCE_FORMULA_CONSTRUCTION_RESULT_SPECIES: "
+                "producer construction must return exactly FinlandSourceFormulaOccurrenceAccount"
+            )
+        if result_builder.source_formula_construction_accounts:
+            raise RuntimeError(
+                "FI_SOURCE_FORMULA_CONSTRUCTION_RESULT_DUPLICATE: "
+                "one process invocation already retained its construction result"
+            )
+        result_builder.source_formula_construction_accounts = (route_publication,)
+        sink_request = (
+            source_formula_request_for_route
+            if source_formula_request is not None
+            else owned_source_formula_request
         )
+        sink_account = route_publication
+        if (
+            source_formula_request_for_route is not None
+            and owned_source_formula_request is not None
+            and source_formula_request_for_route != owned_source_formula_request
+        ):
+            sink_account = build_finland_source_formula_occurrence_terminal_account(
+                disposition=(
+                    FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+                ),
+                detail=(
+                    "producer-derived checked subject does not match the "
+                    "original validated caller request"
+                ),
+            )
+        if (
+            source_formula_sink is not None
+            and sink_request is not None
+            and source_formula_observer_failure is None
+        ):
+            source_formula_sink.replace(sink_request, sink_account)
     else:
         member_effect_inputs = None
+        if (
+            source_formula_sink is not None
+            and source_formula_request_for_route is not None
+            and source_formula_observer_failure is None
+            and type(parser_denominator_eligibility_result) is FinlandParserDenominatorEligibilityAgreement
+            and parser_denominator_eligibility_result.account.eligible_count == 0
+        ):
+            account = parser_denominator_eligibility_result.account
+            source_formula_sink.replace(
+                source_formula_request_for_route,
+                build_finland_source_formula_occurrence_terminal_account(
+                    disposition=(
+                        FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+                        if account.denominator_unit_count > 0 and account.outside_count == account.denominator_unit_count
+                        else FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+                    ),
+                    detail="complete eligibility has no eligible exact whole-section Replace source subject",
+                ),
+            )
+        if (
+            source_formula_sink is not None
+            and source_formula_request_for_route is not None
+            and source_formula_observer_failure is None
+            and (
+                type(parser_denominator_receiving_result) is FinlandParserDenominatorReceivingDisagreement
+                or type(parser_denominator_eligibility_result) is FinlandParserDenominatorEligibilityDisagreement
+            )
+        ):
+            if type(parser_denominator_receiving_result) is FinlandParserDenominatorReceivingDisagreement:
+                finding = parser_denominator_receiving_result.findings[0]
+                footing_detail = f"parser-denominator receiving disagreed: {finding.code.value}: {finding.detail}"
+            else:
+                if type(parser_denominator_eligibility_result) is not FinlandParserDenominatorEligibilityDisagreement:
+                    raise TypeError("source negative projection requires a typed eligibility disagreement")
+                finding = parser_denominator_eligibility_result.findings[0]
+                footing_detail = f"parser-denominator eligibility disagreed: {finding.code.value}: {finding.detail}"
+            source_formula_sink.replace(
+                source_formula_request_for_route,
+                build_finland_source_formula_occurrence_terminal_account(
+                    disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD,
+                    detail=footing_detail,
+                ),
+            )
     draft_parse_result = canonical_parse_result
     target_version_recovery_bindings = build_target_version_recovery_binding_set(
         parse_result=canonical_parse_result,
@@ -3795,7 +3909,66 @@ def process_muutoslaki_resolved(
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
-        ops = list(phase2_result.ops)
+        parser_operation_partition_inputs = ParserOperationPartitionInputs(
+            parse_result=canonical_parse_result,
+            normalization=phase2_result,
+            received_denominator=received_denominator,
+            emitted_account_check=emitted_denominator_check,
+            receiving_relation=parser_denominator_receiving_relation,
+            receiving_result=parser_denominator_receiving_result,
+            eligibility_account=parser_denominator_eligibility_account,
+            eligibility_result=parser_denominator_eligibility_result,
+            raw_source_bytes=acquired_source_bytes,
+            acquired_clause_text=johto,
+            acquisition_raw_clause_text=acquisition.decision.chosen_operative_text,
+            acquisition_preamble_text=acquisition.preamble_text,
+            acquisition_selected_lane=acquisition.decision.selected_lane,
+            selection=acquired.operative_clause_selection,
+            affecting_work_id=amendment_id,
+            affected_work_id=parent_id,
+            metadata=amendment_tree_metadata,
+        )
+        parser_operation_partition_proposal = propose_parser_operation_partition(
+            parse_result=canonical_parse_result,
+            original_product=phase2_result.original_legal_operation_product,
+            normalized_operations=phase2_result.ops,
+        )
+        parser_operation_partition_result = check_parser_operation_partition(
+            inputs=parser_operation_partition_inputs,
+            proposal=parser_operation_partition_proposal,
+        )
+        if type(parser_operation_partition_result) is ParserOperationPartitionAgreement:
+            ops = list(parser_operation_partition_result.ordinary_operations)
+        elif type(parser_operation_partition_result) is ParserOperationOutsideFamilyAgreement:
+            if parser_operation_partition_result.normalized_operations is not phase2_result.ops:
+                raise ValueError("FI_OUTSIDE_FAMILY_NORMALIZED_CUSTODY: dispatch lost the actual normalized tuple")
+            ops = list(phase2_result.ops)
+            member_effect_inputs = None
+        elif type(parser_operation_partition_result) is ParserOperationPartitionDisagreement:
+            ops = []
+            member_effect_inputs = None
+            process_findings.append(Finding(
+                kind="ELAB.STRICT_REJECTED_OPERATION",
+                role="obligation",
+                stage="parser_operation_partition",
+                source_statute=amendment_id,
+                blocking=True,
+                detail={
+                    "rule_id": PARSER_OPERATION_PARTITION_RULE_ID,
+                    "clause_text": johto[:400],
+                    "reason": "source-to-normalized operation partition did not reconstruct",
+                    "codes": [finding.code.value for finding in parser_operation_partition_result.findings],
+                    "subjects": [finding.subject for finding in parser_operation_partition_result.findings],
+                    "details": [finding.detail for finding in parser_operation_partition_result.findings],
+                    "original_operation_count": len(phase2_result.original_legal_operation_product.operations),
+                    "normalized_operation_count": len(phase2_result.ops),
+                    "strict_disposition": "block",
+                },
+            ))
+        else:
+            raise TypeError("partition checker returned outside its closed result union")
+        if parser_operation_partition_results_out is not None:
+            parser_operation_partition_results_out.append(parser_operation_partition_result)
         frontend_normalization_findings = (
             phase2_result.canonical_stage_findings
         )

@@ -18,6 +18,9 @@ from lawvm.finland.compiled_exact_section_replace_verification import (
     FinlandCompiledExactSectionReplaceVerificationAgreement,
     FinlandCompiledExactSectionReplaceVerificationDisagreement,
 )
+from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandSourceFormulaOccurrenceAccount,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import (
@@ -83,6 +86,7 @@ if TYPE_CHECKING:
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceResult,
     )
+    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
     )
@@ -233,6 +237,7 @@ class FinlandCheckedTransitionHistoryProcessEvidence:
         from lawvm.core.timeline_results import (
             TimelineCompositionConsumerDisposition,
             TimelineCheckedTransitionHistoryInputAccount,
+            TimelineCheckedTransitionSourceAccountRoots,
             TimelineHistoryCompositionExpectedWave,
             TimelineHistoryCompositionWaveEvidence,
         )
@@ -281,6 +286,10 @@ class FinlandCheckedTransitionHistoryProcessEvidence:
         ):
             raise ValueError("neutral sequence projection does not join process-owned evidence")
         roots = self.account.source_account_roots
+        if type(roots) is not TimelineCheckedTransitionSourceAccountRoots:
+            raise TypeError(
+                "process checked wave requires exact checked-transition source roots"
+            )
         if (
             self.expected_source_wave.affecting_work_id
             != self.account.affecting_work_id
@@ -461,13 +470,14 @@ class FinlandCompositionProcessEvidence:
 @final
 @dataclass(frozen=True, slots=True, init=False, match_args=False)
 class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
-    """Finland process result retaining its independently received transition evidence."""
+    """Finland result retaining source construction and received history evidence."""
 
     expected_source_waves: tuple["TimelineHistoryCompositionExpectedWave", ...]
     checked_transition_history_evidence: tuple[
         FinlandCheckedTransitionHistoryProcessEvidence, ...
     ]
     composition_process_evidence: tuple[FinlandCompositionProcessEvidence, ...]
+    source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...]
 
     def __init__(
         self,
@@ -486,6 +496,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             FinlandCheckedTransitionHistoryProcessEvidence, ...
         ],
         composition_process_evidence: tuple[FinlandCompositionProcessEvidence, ...] = (),
+        source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = (),
     ) -> None:
         from lawvm.core.timeline_results import TimelineHistoryCompositionExpectedWave
 
@@ -504,9 +515,18 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             for evidence in composition_process_evidence
         ):
             raise TypeError("process composition evidence must be an exact typed tuple")
-        if not checked_transition_history_evidence and not composition_process_evidence:
+        if type(source_formula_construction_accounts) is not tuple or any(
+            type(account) is not FinlandSourceFormulaOccurrenceAccount
+            for account in source_formula_construction_accounts
+        ):
+            raise TypeError("source formula construction accounts must be an exact typed tuple")
+        if (
+            not checked_transition_history_evidence
+            and not composition_process_evidence
+            and not source_formula_construction_accounts
+        ):
             raise ValueError(
-                "FinlandProcessPhaseResult requires retained transition or composition evidence"
+                "FinlandProcessPhaseResult requires retained source construction, transition or composition evidence"
             )
         if len(expected_source_waves) != len(checked_transition_history_evidence):
             raise ValueError("source expectations and process evidence must be conserved")
@@ -544,6 +564,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             "composition_process_evidence",
             composition_process_evidence,
         )
+        object.__setattr__(
+            self, "source_formula_construction_accounts", source_formula_construction_accounts
+        )
 
     def merge(
         self,
@@ -554,10 +577,12 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         other_evidence: tuple[FinlandCheckedTransitionHistoryProcessEvidence, ...] = ()
         other_expectations: tuple["TimelineHistoryCompositionExpectedWave", ...] = ()
         other_composition_evidence: tuple[FinlandCompositionProcessEvidence, ...] = ()
+        other_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
         if type(other) is FinlandProcessPhaseResult:
             other_evidence = other.checked_transition_history_evidence
             other_expectations = other.expected_source_waves
             other_composition_evidence = other.composition_process_evidence
+            other_construction_accounts = other.source_formula_construction_accounts
         elif type(other) is not PhaseResult:
             raise TypeError("Finland process result can merge only a phase result")
         return FinlandProcessPhaseResult(
@@ -588,6 +613,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             ),
             composition_process_evidence=(
                 self.composition_process_evidence + other_composition_evidence
+            ),
+            source_formula_construction_accounts=(
+                self.source_formula_construction_accounts + other_construction_accounts
             ),
         )
 
@@ -937,6 +965,7 @@ class ProcessAmendmentSinks:
     # Evidence-only carriage of the existing source formula occurrence account.
     # The private process sink appends exactly one row when explicitly requested.
     source_formula_occurrence_results_out: list["FinlandSourceFormulaOccurrenceResult"] | None = None
+    parser_operation_partition_results_out: list["ParserOperationPartitionResult"] | None = None
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
     # Evidence-only exact-prestate + phase-local admission attempt accounts for
     # closed Replace members. Replay never consumes this sink; it grants no
@@ -972,6 +1001,7 @@ class ProcessResultBuilder:
     ) = None
     expected_source_wave: "TimelineHistoryCompositionExpectedWave | None" = None
     composition_process_evidence: FinlandCompositionProcessEvidence | None = None
+    source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
 
     def build(self, output_state: Any) -> PhaseResult[Any]:
         """Build PhaseResult from local phase-owned signals and project compat sinks."""
@@ -1063,7 +1093,11 @@ class ProcessResultBuilder:
         )
         if bool(evidence_rows) != bool(expectation_rows):
             raise ValueError("process result must retain both source expectation and returned evidence")
-        if self.checked_transition_history_evidence is not None or self.composition_process_evidence is not None:
+        if (
+            self.checked_transition_history_evidence is not None
+            or self.composition_process_evidence is not None
+            or self.source_formula_construction_accounts
+        ):
             return FinlandProcessPhaseResult(
                 output=output_state,
                 findings=tuple(self._dedupe_findings(merged_findings)),
@@ -1083,6 +1117,7 @@ class ProcessResultBuilder:
                     if self.composition_process_evidence is None
                     else (self.composition_process_evidence,)
                 ),
+                source_formula_construction_accounts=self.source_formula_construction_accounts,
             )
         return PhaseResult(
             output=output_state,

@@ -130,6 +130,14 @@ from lawvm.core.timeline_output_verification import (
     verify_timeline_frozen_output,
 )
 from lawvm.finland.actual_enacted_fixed_date_plan import PlanUnavailable
+from lawvm.finland.parser_denominator_eligibility import (
+    FinlandExactWholeSectionReplaceOutsideReason,
+    OutsideExactWholeSectionReplaceFamily,
+)
+from lawvm.finland.parser_denominator_eligibility_check import (
+    FinlandParserDenominatorEligibilityAgreement,
+    FinlandParserDenominatorEligibilityObserver,
+)
 from lawvm.finland import amendment_index
 from lawvm.finland.amendment_selection import (
     AmendmentSelectionResolution,
@@ -182,6 +190,7 @@ from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
 from lawvm.finland.process_result_builder import (
     FinlandCheckedTransitionHistoryProcessEvidence,
+    FinlandCompositionProcessEvidence,
     FinlandFixedDatePlanRouteBlocked,
     FinlandProcessPhaseResult,
     ProcessAmendmentSinks,
@@ -236,6 +245,7 @@ _C = FinlandCheckedTransitionHistoryIngressDisagreementCode
 _K = TimelineHistoryInputSourceTerminalKind
 _ParentCoreRefusalPath: TypeAlias = Literal[
     "source_terminals[0].process_evidence",
+    "checked_history_composition",
 ]
 _CompositionMatrixCarrier: TypeAlias = (
     TimelineHistoryCompositionExpectedWave
@@ -465,7 +475,7 @@ class _ParentReceivingPositiveWitness:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _IncumbentReplayCompilationCapture:
+class _AutomaticReplayCompilationCapture:
     result: ReplayResult
     compilation_result: TimelineCompilationResult
 
@@ -1063,6 +1073,9 @@ def _run_parent_receiving_replay(
     expected_core_refusal_path: _ParentCoreRefusalPath = (
         "source_terminals[0].process_evidence"
     ),
+    expected_core_refusal_code: TimelineParentCompositionRefusalCode = (
+        TimelineParentCompositionRefusalCode.PROCESS_JOIN
+    ),
     withhold_operation_occurrence_rows: bool = False,
 ) -> _ParentReceivingCoreOnlyWitness: ...
 
@@ -1133,6 +1146,9 @@ def _run_parent_receiving_replay(
     expect_core_only_refusal: bool = False,
     expected_core_refusal_path: _ParentCoreRefusalPath = (
         "source_terminals[0].process_evidence"
+    ),
+    expected_core_refusal_code: TimelineParentCompositionRefusalCode = (
+        TimelineParentCompositionRefusalCode.PROCESS_JOIN
     ),
     expect_original_copy_refusal: bool = False,
     expect_parent_composition_occurrence_refusal: bool = False,
@@ -1289,16 +1305,36 @@ def _run_parent_receiving_replay(
                 raise TypeError("parent adapter must return the FI neutral projection")
             original_input = original_projection.receiving_input
             original_bindings = original_projection.emission_bindings
+            original_source_bindings = original_projection.source_bindings
+
+            def _source_bindings_for_candidate(
+                candidate_input: TimelineParentCompositionReceivingInput,
+            ) -> tuple[ingress_check.FiNeutralSourceCompilationBinding, ...]:
+                if len(candidate_input.source_terminals) != len(original_source_bindings):
+                    return original_source_bindings
+                return tuple(
+                    dataclasses.replace(binding, neutral_terminal=neutral_terminal)
+                    for binding, neutral_terminal in zip(
+                        original_source_bindings,
+                        candidate_input.source_terminals,
+                        strict=True,
+                    )
+                )
 
             def _projection(
                 receiving_input: TimelineParentCompositionReceivingInput,
                 *,
                 bindings: tuple[ingress_check.FiNeutralMemberEmissionBinding, ...] | None = None,
+                source_bindings: tuple[ingress_check.FiNeutralSourceCompilationBinding, ...] | None = None,
             ) -> ingress_check.FiParentNeutralProjection:
                 return ingress_check.FiParentNeutralProjection(
                     receiving_input=receiving_input,
                     emission_bindings=(
                         original_bindings if bindings is None else bindings
+                    ),
+                    source_bindings=(
+                        _source_bindings_for_candidate(receiving_input)
+                        if source_bindings is None else source_bindings
                     ),
                 )
 
@@ -1360,7 +1396,24 @@ def _run_parent_receiving_replay(
                 parent_adapter_returned_inputs.append(refused_input)
                 parent_adapter_original_results.append(fi_result)
                 return _projection(refused_input)
-            suffix_index = len(original_input.source_terminals) - 1
+            if neutral_copy_substitution in (
+                "missing_complete_section_refinement",
+                "foreign_complete_section_refinement",
+            ):
+                ordinary_indexes = tuple(
+                    index
+                    for index, terminal in enumerate(original_input.source_terminals)
+                    if terminal.source_work_id == "2098/125"
+                    and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+                    and terminal.process_evidence_present
+                    and terminal.execution_evidence is not None
+                    and terminal.execution_evidence.applied_members
+                )
+                if len(ordinary_indexes) != 1:
+                    raise AssertionError("ordinary refinement substitution lacks the chapter-profile member")
+                suffix_index = ordinary_indexes[0]
+            else:
+                suffix_index = len(original_input.source_terminals) - 1
             suffix = original_input.source_terminals[suffix_index]
             if (
                 suffix.terminal_kind is not TimelineParentProcessTerminalKind.ORDINARY
@@ -1762,6 +1815,7 @@ def _run_parent_receiving_replay(
             prepared_input_relation: TimelineParentCompilerInputRelation | None,
             proposed_input: TimelineParentCompositionReceivingInput,
             emission_bindings: tuple[ingress_check.FiNeutralMemberEmissionBinding, ...] = (),
+            source_bindings: tuple[ingress_check.FiNeutralSourceCompilationBinding, ...] = (),
         ) -> tuple[FinlandParentReceivingFinding, ...]:
             findings = real_parent_copy_check(
                 expected_population=expected_population,
@@ -1770,6 +1824,7 @@ def _run_parent_receiving_replay(
                 prepared_input_relation=prepared_input_relation,
                 proposed_input=proposed_input,
                 emission_bindings=emission_bindings,
+                source_bindings=source_bindings,
             )
             copy_check_findings.append(findings)
             return findings
@@ -3041,9 +3096,9 @@ def _run_parent_receiving_replay(
             disagreement = core_only_refusal.evidence.disagreement
             if type(disagreement) is not TimelineParentCompositionDisagreement:
                 raise AssertionError("Core refused the mixed source with an unknown disagreement")
-            if disagreement.code is not TimelineParentCompositionRefusalCode.PROCESS_JOIN:
+            if disagreement.code is not expected_core_refusal_code:
                 raise AssertionError(
-                    "mixed source Core refusal changed from the pre-existing process join"
+                    "parent Core refusal code differs from its expected typed refusal"
                 )
             if disagreement.path != expected_core_refusal_path:
                 source_capture_rows = tuple(
@@ -3198,12 +3253,12 @@ def _run_parent_receiving_replay(
                     f"neutral_populations={neutral_population_rows!r}"
                 )
             if not any(
-                finding.code is TimelineParentCompositionRefusalCode.PROCESS_JOIN
+                finding.code is expected_core_refusal_code
                 and finding.path == expected_core_refusal_path
                 for finding in disagreement.findings
             ):
                 raise AssertionError(
-                    "Core refusal lost its exact named process finding"
+                    "Core refusal lost its exact named finding"
                 )
             if any(
                 finding.path.endswith(".occupancy")
@@ -3455,11 +3510,11 @@ def _build_parent_replication_singleton_witness() -> _ParentReceivingPositiveWit
     return witness
 
 
-def _run_incumbent_replay_with_fixed_selection(
+def _run_route_free_automatic_replay_with_fixed_selection(
     witness: _ParentReceivingPositiveWitness,
     *,
     monkeypatch: pytest.MonkeyPatch,
-) -> _IncumbentReplayCompilationCapture:
+) -> _AutomaticReplayCompilationCapture:
     """Capture standard replay and its compile under the witness's fixed plan."""
 
     parent_id = witness.actual_base.statute_id
@@ -3469,10 +3524,10 @@ def _run_incumbent_replay_with_fixed_selection(
     }
     amendment_id = witness.source_selection.oracle_version_amendment_id
     if amendment_id is None:
-        raise AssertionError("incumbent parity requires an exact retained amendment")
+        raise AssertionError("automatic replay requires an exact retained amendment")
     selector_value = selector_by_amendment.get(amendment_id)
     if selector_value is None:
-        raise AssertionError("incumbent parity is limited to the fixed archive witnesses")
+        raise AssertionError("automatic replay is limited to the fixed archive witnesses")
     oracle_selector = _require_archived_exact_embedded_oracle_context(
         parent_id=parent_id,
         version_tag=selector_value,
@@ -3532,7 +3587,6 @@ def _run_incumbent_replay_with_fixed_selection(
                     corpus=corpus,
                     quiet=True,
                     oracle_selector=oracle_selector,
-                    _parent_source_formula_routes=(),
                 )
             )
     finally:
@@ -3553,22 +3607,26 @@ def _run_incumbent_replay_with_fixed_selection(
         raise AssertionError(
             "ordinary replay did not expose exactly one production compile result"
         )
-    return _IncumbentReplayCompilationCapture(
+    return _AutomaticReplayCompilationCapture(
         result=result,
         compilation_result=matching_compilations[0],
     )
 
 
-def _assert_incumbent_replay_matches_parent_pit(
+def _assert_route_free_automatic_replay_repeats_checked_pits(
     witness: _ParentReceivingPositiveWitness,
-    incumbent: _IncumbentReplayCompilationCapture,
+    automatic: _AutomaticReplayCompilationCapture,
     parent_pits: tuple[MaterializationResult, ...],
 ) -> None:
-    """Compare archived ordinary replay PIT and its separate run account."""
+    """Repeat checked PITs through route-free replay under the same fixed plan.
+
+    Both runs use the maintained checked owner; this is not independent
+    incumbent parity or fresh selector qualification.
+    """
 
     if len(parent_pits) != 3:
-        raise AssertionError("incumbent comparison requires pre/at/post parent PITs")
-    result = incumbent.result
+        raise AssertionError("repeatability requires pre/at/post parent PITs")
+    result = automatic.result
     run_account = result.run_account
     if run_account is None:
         raise AssertionError("ordinary replay omitted its completed-run account")
@@ -3581,7 +3639,7 @@ def _assert_incumbent_replay_matches_parent_pit(
         for record in witness.source_selection.records
     )
     if len(expected_sources) != 1:
-        raise AssertionError("incumbent comparison requires one fixed source wave")
+        raise AssertionError("repeatability requires one fixed source wave")
     if not all(
         type(source_id) is str and type(effective_date) is str
         for source_id, effective_date in expected_sources
@@ -3620,15 +3678,19 @@ def _assert_incumbent_replay_matches_parent_pit(
         retained_wave.effective_date,
     ) != expected_sources[0]:
         raise AssertionError("parent wave differs from the fixed source account")
-    ordinary_compilation = incumbent.compilation_result
+    ordinary_compilation = automatic.compilation_result
     if ordinary_compilation.input_account is None:
         raise AssertionError("ordinary compiler omitted its input account")
     if ordinary_compilation.input_account.base_statute_id != (
         witness.actual_base.statute_id
     ):
         raise AssertionError("ordinary compiler changed the archived base identity")
-    if ordinary_compilation.checked_history_composition is not None:
-        raise AssertionError("ordinary replay inherited private parent composition")
+    ordinary_composition = ordinary_compilation.checked_history_composition
+    retained_composition = core_original.actual_checked_history_composition
+    if ordinary_composition is None or retained_composition is None:
+        raise AssertionError("automatic replay omitted its checked composition")
+    if ordinary_composition.composition_root != retained_composition.composition_root:
+        raise AssertionError("automatic replay changed the repeated composition root")
 
     effective_date = dt.date.fromisoformat(expected_sources[0][1])
     instants = tuple(
@@ -3705,6 +3767,46 @@ def _build_parent_mixed_five_positive_witness() -> _ParentReceivingPositiveWitne
     if witness.selected_source_ids != tuple(fact.source_work_id for fact in facts):
         raise AssertionError("fixed mixed-source witness changed the retained population")
     return witness
+
+
+def _observe_parser_denominator_eligibility(
+    monkeypatcher: pytest.MonkeyPatch,
+) -> FinlandParserDenominatorEligibilityObserver:
+    observer = FinlandParserDenominatorEligibilityObserver()
+    real_resolved = cast(
+        Callable[..., object], process_pipeline_module.process_muutoslaki_resolved
+    )
+
+    def observed_resolved(process_call: object) -> object:
+        return real_resolved(
+            process_call, parser_denominator_eligibility_observer=observer
+        )
+
+    monkeypatcher.setattr(
+        process_pipeline_module, "process_muutoslaki_resolved", observed_resolved
+    )
+    return observer
+
+
+def _assert_chapter_scoped_ordinary_prefix(
+    observer: FinlandParserDenominatorEligibilityObserver,
+) -> None:
+    agreements = tuple(
+        row
+        for row in observer.observed
+        if type(row) is FinlandParserDenominatorEligibilityAgreement
+        and row.account.affecting_work_id == "2098/125"
+        and row.account.affected_work_id == "2023/127"
+    )
+    assert len(agreements) == 1
+    account = agreements[0].account
+    assert account.denominator_unit_count == 1
+    (outside,) = tuple(
+        terminal
+        for terminal in account.terminals
+        if type(terminal) is OutsideExactWholeSectionReplaceFamily
+    )
+    assert outside.reason is FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION
 
 
 def _mixed_five_source_inputs() -> tuple[
@@ -3871,6 +3973,108 @@ def parent_positive_two_wave_witness() -> _ParentReceivingPositiveWitness:
     return _build_parent_positive_two_wave_witness()
 
 
+def _force_parent_assembly_product_mode(
+    monkeypatcher: pytest.MonkeyPatch, *, build_full_products: bool,
+) -> list[ReplayProductAssemblyRequest]:
+    """Exercise the builder mode without bypassing the public preview guard."""
+    real_assembly = replay_entrypoint_module.assemble_replay_products
+    requests: list[ReplayProductAssemblyRequest] = []
+
+    def selected_assembly(request: ReplayProductAssemblyRequest) -> ReplayProducts:
+        assert request.build_full_products is True
+        selected = dataclasses.replace(request, build_full_products=build_full_products)
+        requests.append(selected)
+        return real_assembly(selected)
+
+    monkeypatcher.setattr(replay_entrypoint_module, "assemble_replay_products", selected_assembly)
+    return requests
+
+
+@pytest.mark.parametrize("build_full_products", (False, True))
+def test_parent_receiving_product_modes_keep_compile_and_frozen_bindings(
+    monkeypatch: pytest.MonkeyPatch, build_full_products: bool,
+) -> None:
+    facts, resolution, routes = _mixed_five_source_inputs()
+    _install_synthetic_storage_profile(monkeypatch, profile="chapter")
+    requests = _force_parent_assembly_product_mode(monkeypatch, build_full_products=build_full_products)
+    pit_calls: list[str] = []
+    real_materialize = timeline_module.materialize_compiled_pit_ex
+
+    def observed_materialize(*args: object, **kwargs: object) -> object:
+        pit_calls.append("materialize")
+        assert build_full_products, "reduced parent products reached PIT"
+        return real_materialize(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(timeline_module, "materialize_compiled_pit_ex", observed_materialize)
+    witness = _run_parent_receiving_replay(
+        monkeypatcher=monkeypatch, resolution=resolution,
+        source_formula_routes=routes, synthetic_archive=True,
+        selection_basis="test_synthetic_storage_route", expect_core_refusal=False,
+    )
+    assert type(witness) is _ParentReceivingPositiveWitness
+    assert witness.selected_source_ids == tuple(fact.source_work_id for fact in facts)
+    assert len(requests) == 1
+    assert requests[0].build_full_products is build_full_products
+    assert len(witness.core_agreements) == 2
+    assert witness.core_inputs[0] is witness.core_inputs[1]
+    assert witness.assembly_signals.parent_receiving_check_result is witness.finland_agreement
+    assert witness.assembly_signals.parent_receiving_input is witness.proposed_neutral_input
+    compiled = witness.compilation_result
+    products = witness.returned_products
+    assert compiled.parent_composition_output_binding_agreement is witness.output_binding
+    assert compiled.checked_history_output_binding_agreement is not None
+    assert compiled.frozen_output_product is not None
+    assert type(verify_timeline_frozen_output(compiled.frozen_output_product)) is TimelineOutputVerificationAgreement
+    assert compiled.finish_bundle is not None
+    compiled.finish_bundle.require_frozen_consistency()
+    assert products.absence_admission_context is compiled.absence_admission_context
+    assert products.required_effect_influence_account is compiled.required_effect_influence_account
+    assert products.required_effect_influence_account is not None
+    if build_full_products:
+        assert products.timelines is not None
+        assert products.materialization_spec is not None
+        assert pit_calls
+    else:
+        assert products.timelines is None
+        assert products.materialization_spec is None
+        assert products.materialization_stage is None
+        assert products.materialized_state.ir == products.replay_fold_state.ir
+        assert products.materialization_issues == compiled.issues
+        assert products.materialized_timeline_population is not None
+        assert products.materialized_timeline_population.pit_input_source == "unavailable"
+        assert pit_calls == []
+
+
+@pytest.mark.parametrize("neutral_copy_substitution", (
+    "missing_complete_section_refinement", "foreign_complete_section_refinement",
+    "omitted_source_slot", "duplicated_source_slot",
+))
+def test_reduced_parent_products_keep_original_copy_refusals(
+    monkeypatch: pytest.MonkeyPatch, neutral_copy_substitution: _ParentNeutralCopyMutation,
+) -> None:
+    _facts, resolution, routes = _mixed_five_source_inputs()
+    _install_synthetic_storage_profile(monkeypatch, profile="chapter")
+    requests = _force_parent_assembly_product_mode(monkeypatch, build_full_products=False)
+
+    def pit_must_not_run(*_args: object, **_kwargs: object) -> object:
+        pytest.fail("original-copy refusal reached PIT")
+
+    monkeypatch.setattr(timeline_module, "materialize_compiled_pit_ex", pit_must_not_run)
+    witness = _run_parent_receiving_replay(
+        monkeypatcher=monkeypatch, resolution=resolution,
+        source_formula_routes=routes, synthetic_archive=True,
+        selection_basis="test_synthetic_storage_route", expect_core_refusal=False,
+        neutral_copy_substitution=neutral_copy_substitution,
+    )
+    assert type(witness) is _ParentNeutralCopyRefusalWitness
+    assert len(requests) == 1
+    assert requests[0].build_full_products is False
+    assert witness.core_receiver_call_count == 0
+    assert witness.parent_composition_call_count == 0
+    assert witness.outcome_refusal.parent_receiving_input is witness.proposed_neutral_input
+    assert witness.copy_check_findings
+
+
 def _run_synthetic_storage_profile(
     *,
     profile: Literal["direct", "wrapped", "chapter"],
@@ -3986,6 +4190,74 @@ def test_replay_xml_without_parent_routes_keeps_ordinary_reduced_products() -> N
     assert result.products.materialization_spec is None
 
 
+def test_parent_receiving_preserves_ordered_independent_refusals(
+    parent_singleton_witness: _ParentReceivingPositiveWitness,
+) -> None:
+    """Shared checks retain findings around the checked-only source checks."""
+    original = parent_singleton_witness.finland_agreement
+    terminal = original.candidate.source_terminals[0]
+    hostile = dataclasses.replace(
+        original.candidate,
+        pre_process_revision=original.candidate.pre_process_revision + 1,
+        source_terminals=(dataclasses.replace(
+            terminal,
+            source_formula_occurrence_result=None,
+            source_formula_occurrence_results=(),
+            returned_state=None,
+            returned_revision=None,
+        ),),
+        finalization=dataclasses.replace(
+            original.candidate.finalization, replay_mode="raw",
+        ),
+    )
+    result = ingress_check.check_finland_parent_composition_receiving(
+        expected_population=original.expected_population,
+        candidate=hostile,
+        prepared_input_relation=None,
+    )
+    assert type(result) is FinlandParentCompositionReceivingDisagreement
+    assert result.expected_population is original.expected_population
+    assert result.candidate is hostile
+    assert result.prepared_input_relation is None
+    assert result.findings == (
+        FinlandParentReceivingFinding(
+            code=FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            path="pre_process_state",
+            detail="pre-loop installation differs from the frozen initial parent state",
+        ),
+        FinlandParentReceivingFinding(
+            code=FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            path="source_terminals[0].input_state",
+            detail="process input does not join the previous actual returned state",
+        ),
+        FinlandParentReceivingFinding(
+            code=FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+            path="source_terminals[0].source_formula_occurrence_results",
+            detail="exact source formula request has no retained parser-owned occurrence result",
+        ),
+        FinlandParentReceivingFinding(
+            code=FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+            path="source_terminals[0].returned_state",
+            detail="selected source has no actual returned parent state",
+        ),
+        FinlandParentReceivingFinding(
+            code=FinlandParentReceivingFindingCode.ORDINARY_PROOF_ABSENT,
+            path="ordinary_refinement",
+            detail="no independently checked compiler-input relation was supplied",
+        ),
+        FinlandParentReceivingFinding(
+            code=FinlandParentReceivingFindingCode.REPLAY_PROFILE_MISMATCH,
+            path="finalization.replay_profile",
+            detail="actual finalizer mode or normalization input differs from the frozen replay profile",
+        ),
+        FinlandParentReceivingFinding(
+            code=FinlandParentReceivingFindingCode.FINALIZATION_INSTALLATION,
+            path="finalization.before_state",
+            detail="actual finalizer input does not join the last parent process return",
+        ),
+    )
+
+
 def test_parent_receiving_live_singleton_uses_retained_fixed_selection(
     parent_singleton_witness: _ParentReceivingPositiveWitness,
     monkeypatch: pytest.MonkeyPatch,
@@ -4082,13 +4354,13 @@ def test_parent_receiving_live_singleton_uses_retained_fixed_selection(
     assert tuple(
         result.materialization_status for result in (pit_before, pit, pit_after)
     ) == ("materialized", "materialized", "materialized")
-    incumbent = _run_incumbent_replay_with_fixed_selection(
+    automatic = _run_route_free_automatic_replay_with_fixed_selection(
         witness,
         monkeypatch=monkeypatch,
     )
-    _assert_incumbent_replay_matches_parent_pit(
+    _assert_route_free_automatic_replay_repeats_checked_pits(
         witness,
-        incumbent,
+        automatic,
         (pit_before, pit, pit_after),
     )
     committed_terminals = tuple(
@@ -4251,13 +4523,13 @@ def test_archived_replication_singleton_reaches_parent_pit(
     assert tuple(
         result.materialization_status for result in (pit_before, pit, pit_after)
     ) == ("materialized", "materialized", "materialized")
-    incumbent = _run_incumbent_replay_with_fixed_selection(
+    automatic = _run_route_free_automatic_replay_with_fixed_selection(
         witness,
         monkeypatch=monkeypatch,
     )
-    _assert_incumbent_replay_matches_parent_pit(
+    _assert_route_free_automatic_replay_repeats_checked_pits(
         witness,
-        incumbent,
+        automatic,
         (pit_before, pit, pit_after),
     )
     committed_terminals = tuple(
@@ -4360,9 +4632,11 @@ def test_composition_output_account_profiles_enforce_distinct_wave_cardinality(
 def test_parent_receiving_mixed_five_source_completes_member_emission_and_output_binding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Archived mixed-five reaches Core agreement with carried-heading member emission."""
+    """Synthetic five-source population reaches Core with a scoped ordinary prefix."""
 
     facts, resolution, routes = _mixed_five_source_inputs()
+    _install_synthetic_storage_profile(monkeypatch, profile="chapter")
+    eligibility_observer = _observe_parser_denominator_eligibility(monkeypatch)
     witness = _run_parent_receiving_replay(
         monkeypatcher=monkeypatch,
         resolution=resolution,
@@ -4411,25 +4685,9 @@ def test_parent_receiving_mixed_five_source_completes_member_emission_and_output
         == finalization.raw_parent_return_revision + 3
     )
 
-    def conclusions_subtrees(node: IRNode) -> tuple[IRNode, ...]:
-        return (
-            (
-                (node,)
-                if node.kind is IRNodeKind.HCONTAINER
-                and node.attrs.get("name") == "conclusions"
-                else ()
-            )
-            + tuple(
-                subtree
-                for child in node.children
-                for subtree in conclusions_subtrees(child)
-            )
-        )
-
-    archived_conclusions_before = conclusions_subtrees(finalization_before)
-    archived_conclusions_returned = conclusions_subtrees(finalization_returned)
-    assert archived_conclusions_before
-    assert archived_conclusions_returned == archived_conclusions_before
+    # This synthetic base has no archived conclusions. Complete-tree
+    # finalizer conservation is asserted above; archive-backed output parity
+    # separately covers retained source structures.
     candidate = finland_agreement.candidate
     assert tuple(terminal.source_work_id for terminal in candidate.source_terminals) == (
         witness.selected_source_ids
@@ -4437,10 +4695,11 @@ def test_parent_receiving_mixed_five_source_completes_member_emission_and_output
     assert tuple(terminal.terminal_kind for terminal in candidate.source_terminals) == (
         FinlandParentSourceTerminalKind.ORDINARY,
         FinlandParentSourceTerminalKind.CHECKED,
-        FinlandParentSourceTerminalKind.ORDINARY,
         FinlandParentSourceTerminalKind.CHECKED,
-        FinlandParentSourceTerminalKind.ORDINARY,
+        FinlandParentSourceTerminalKind.CHECKED,
+        FinlandParentSourceTerminalKind.CHECKED,
     )
+    _assert_chapter_scoped_ordinary_prefix(eligibility_observer)
     assert receiving_input.prepared_input_relation is relation
     assert relation.prepared_operations
     assert tuple(
@@ -4452,8 +4711,19 @@ def test_parent_receiving_mixed_five_source_completes_member_emission_and_output
         for terminal in receiving_input.source_terminals
         if terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
     )
-    assert len(ordinary_terminals) == 3
-    from lawvm.finland.replay_history_emission import FiCarriedHeadingProjection
+    assert tuple(terminal.source_work_id for terminal in ordinary_terminals) == (
+        "2098/125",
+    )
+    checked_terminals = tuple(
+        terminal
+        for terminal in receiving_input.source_terminals
+        if terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+    )
+    assert tuple(terminal.source_work_id for terminal in checked_terminals) == (
+        "2026/87", "2098/126", "2099/17", "2100/19"
+    )
+    assert all(terminal.checked_wave_evidence is not None for terminal in checked_terminals)
+    from lawvm.finland.replay_history_emission import FiLandedMemberPayloadProjection
 
     fi_terminal_by_id = {
         terminal.source_work_id: terminal for terminal in candidate.source_terminals
@@ -4478,10 +4748,10 @@ def test_parent_receiving_mixed_five_source_completes_member_emission_and_output
         assert len(captures) == len(relations)
         for capture, emission in zip(captures, relations, strict=True):
             assert type(capture) is FiAppliedMemberEmissionCapture
-            assert type(capture.projection) is FiCarriedHeadingProjection
+            assert type(capture.projection) is FiLandedMemberPayloadProjection
             projection = capture.projection
             assert type(emission.payload_correspondence) is (
-                CarriedSectionHeadingCorrespondence
+                ExactSectionPayloadCorrespondence
             )
             correspondence = emission.payload_correspondence
             assert correspondence.payload_completeness is (
@@ -4492,7 +4762,6 @@ def test_parent_receiving_mixed_five_source_completes_member_emission_and_output
                 correspondence.payload_completeness.tail_policy
                 == "replace_if_target_scope_requires"
             )
-            assert correspondence.heading_position == projection.heading_position == 1
             assert capture.applied_member.source_rop is not None
             assert (
                 capture.source_operation
@@ -4516,43 +4785,9 @@ def test_parent_receiving_mixed_five_source_completes_member_emission_and_output
             assert (
                 capture.normalized_operation.payload == projection.canonical_payload
             )
-            assert capture.normalized_operation.payload != target.after_node
-            position = projection.heading_position
-            assert projection.heading_before == projection.heading_after
-            assert (
-                projection.before_target.children[position]
-                == projection.heading_before
-            )
-            assert (
-                projection.after_target.children[position]
-                == projection.heading_after
-            )
-            assert (
-                sum(
-                    1
-                    for child in projection.before_target.children
-                    if child.kind is IRNodeKind.HEADING
-                )
-                == 1
-            )
-            assert (
-                sum(
-                    1
-                    for child in projection.after_target.children
-                    if child.kind is IRNodeKind.HEADING
-                )
-                == 1
-            )
-            without_heading = dataclasses.replace(
-                projection.after_target,
-                children=tuple(
-                    child
-                    for index, child in enumerate(projection.after_target.children)
-                    if index != position
-                ),
-            )
-            assert without_heading == projection.canonical_payload
-            assert emission.storage_root_prefix == (("hcontainer", ""),)
+            assert target.before_node == projection.before_target
+            assert projection.target_path == (("chapter", "1"), ("section", "1"))
+            assert emission.storage_root_prefix == ()
 
     for agreement, call in zip(
         witness.core_agreements,
@@ -7406,6 +7641,7 @@ SYNTHETIC_PARENT_STORAGE_BASE_CHAPTER_SOURCE_BYTES = (
     b"</FRBRExpression></identification></meta><body>"
     b'<chapter eId="chp_1"><num>1</num>'
     b'<section eId="sec_1"><num>1 \xc2\xa7</num><content>'
+    b"<heading><p>Synthetic retained chapter section heading.</p></heading>"
     b"<p>Synthetic chapter storage section one.</p></content></section>"
     b"</chapter>"
     b'<section eId="sec_3"><num>3 \xc2\xa7</num><content>'
@@ -7759,8 +7995,8 @@ def two_wave_composition() -> _TwoWaveCompositionFixture:
     )
 
 
-def test_parent_replay_receives_opt_in_process_composition_evidence() -> None:
-    """The actual replay controller transports exact process returns privately."""
+def test_parent_replay_retention_request_preserves_checked_process_custody() -> None:
+    """Retention controls do not select a different semantic process lane."""
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI process path")
@@ -7776,7 +8012,12 @@ def test_parent_replay_receives_opt_in_process_composition_evidence() -> None:
         replay_profile=get_replay_profile("legal_pit"),
         ctx=context,
         initial_state=initial_state,
-        amendment_records=[{"statute_id": "2026/87"}],
+        amendment_records=[{
+            "source_parent_id": "2023/127",
+            "statute_id": "2026/87",
+            "effective_date": "2026-01-26",
+            "edge_kind": "oracle_amendedBy",
+        }],
         amendment_ids=["2026/87"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -7812,10 +8053,23 @@ def test_parent_replay_receives_opt_in_process_composition_evidence() -> None:
     unretained_state, unretained_signals, unretained_ops, unretained_compiled = unretained
     retained_state, retained_signals, retained_ops, retained_compiled = retained
     assert retained_signals.composition_process_evidence
-    assert unretained_signals.composition_process_evidence == []
+    assert unretained_signals.composition_process_evidence
     retained_composition = retained_signals.composition_process_evidence[0]
     assert type(retained_composition.member_emission_captures) is tuple
-    assert retained_composition.member_emission_captures
+    assert retained_composition.member_emission_captures == ()
+    assert retained_composition.applied_members == ()
+    assert retained_composition.emitted_operations == ()
+    assert len(retained_signals.checked_transition_history_evidence) == 1
+    assert len(unretained_signals.checked_transition_history_evidence) == 1
+    retained_checked = retained_signals.checked_transition_history_evidence[0]
+    unretained_checked = unretained_signals.checked_transition_history_evidence[0]
+    assert type(retained_checked) is FinlandCheckedTransitionHistoryProcessEvidence
+    assert type(unretained_checked) is FinlandCheckedTransitionHistoryProcessEvidence
+    assert retained_checked.account == unretained_checked.account
+    assert retained_checked.wave_evidence == unretained_checked.wave_evidence
+    assert retained_checked.expected_source_wave == unretained_checked.expected_source_wave
+    assert retained_checked.expected_source_wave.affecting_work_id == "2026/87"
+    assert retained_checked.expected_source_wave.effective_date == "2026-01-26"
     assert all(
         type(capture) is FiAppliedMemberEmissionCapture
         for capture in retained_composition.member_emission_captures
@@ -10565,7 +10819,7 @@ def test_complete_section_replace_audit_refinement_fi_missing_and_foreign_refuse
     """Missing/foreign records refuse at adapter→FI copy before Core/workspace."""
 
     facts, resolution, routes = _mixed_five_source_inputs()
-    _install_synthetic_storage_profile(monkeypatch, profile="direct")
+    _install_synthetic_storage_profile(monkeypatch, profile="chapter")
     witness = _run_parent_receiving_replay(
         monkeypatcher=monkeypatch,
         resolution=resolution,
@@ -10577,6 +10831,29 @@ def test_complete_section_replace_audit_refinement_fi_missing_and_foreign_refuse
     )
     assert type(witness) is _ParentNeutralCopyRefusalWitness
     assert witness.selected_source_ids == tuple(fact.source_work_id for fact in facts)
+    assert type(witness.original_finland_result) is FinlandParentCompositionReceivingAgreement
+    fi_ordinary = tuple(
+        terminal for terminal in witness.original_finland_result.candidate.source_terminals
+        if terminal.source_work_id == "2098/125"
+        and terminal.terminal_kind is FinlandParentSourceTerminalKind.ORDINARY
+    )
+    assert len(fi_ordinary) == 1
+    fi_process = fi_ordinary[0].process_evidence
+    assert type(fi_process) is FinlandCompositionProcessEvidence
+    assert fi_process.applied_members
+    assert fi_process.member_emission_captures
+    assert fi_process.attempted_write_receipts
+    neutral_ordinary = tuple(
+        terminal for terminal in witness.original_neutral_input.source_terminals
+        if terminal.source_work_id == "2098/125"
+        and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+    )
+    assert len(neutral_ordinary) == 1
+    execution = neutral_ordinary[0].execution_evidence
+    assert execution is not None
+    assert execution.applied_members
+    assert len(execution.member_emission_relations) == len(execution.applied_members)
+    assert all(member.write_receipt is not None and member.write_audit is not None for member in execution.applied_members)
     assert witness.finland_receiver_call_count == 1
     assert witness.core_receiver_call_count == 0
     assert witness.parent_composition_call_count == 0
@@ -10606,7 +10883,8 @@ def test_complete_section_replace_audit_refinement_fi_copy_uses_readonly_validat
             receiver_result=agreement,
             prepared_input_relation=agreement.prepared_input_relation,
             proposed_input=projection.receiving_input,
-            emission_bindings=projection.emission_bindings,
+           emission_bindings=projection.emission_bindings,
+            source_bindings=projection.source_bindings,
         )
 
     findings, calls, violations = _trace_nonexecution_stage(run_positive_copy)
@@ -10693,7 +10971,8 @@ def test_duplicate_prefix_find_all_runtime_trace_uses_accepted_route(
             receiver_result=agreement,
             prepared_input_relation=agreement.prepared_input_relation,
             proposed_input=projection.receiving_input,
-            emission_bindings=projection.emission_bindings,
+           emission_bindings=projection.emission_bindings,
+            source_bindings=projection.source_bindings,
         )
 
     findings, calls, violations = _trace_nonexecution_stage(run_positive_copy)
@@ -11027,7 +11306,9 @@ def test_consumer_envelope_joins_each_actual_wave_to_its_received_disposition(
     first_process_evidence = (
         fixture.real_phase.checked_transition_history_evidence[0]
     )
-    assert first_wave.account.source_account_roots.checked_disposition_root == (
+    first_source_roots = first_wave.account.source_account_roots
+    assert first_source_roots is not None
+    assert first_source_roots.checked_disposition_root == (
         first_wave.consumer_result_root
     )
     assert first_wave.consumer_result_root != second_wave.consumer_result_root
@@ -15562,6 +15843,7 @@ def _output_expectation_for_wave_account(
     account: TimelineCheckedTransitionHistoryInputAccount,
 ) -> TimelineCheckedHistoryInputOutputExpectation:
     roots = account.source_account_roots
+    assert roots is not None
     return TimelineCheckedHistoryInputOutputExpectation(
         history_input_account_root=account.history_input_account_root,
         profile_id=account.profile_id,
@@ -17635,9 +17917,9 @@ def test_actual_output_binder_joins_prewrite_bytes_verified_product_and_result(
 
 
 def test_parent_member_emission_relation_passes_mixed_parent_receive() -> None:
-    """The archived-base mixed witness returns through the actual receiver."""
+    """The chapter-scoped ordinary member reaches both Core entries."""
 
-    witness = _build_parent_mixed_five_positive_witness()
+    witness = _run_synthetic_storage_profile(profile="chapter")
     assert witness.copy_check_findings == ()
     assert witness.replay_returned
     assert len(witness.core_agreements) == 2
@@ -17654,7 +17936,7 @@ def test_parent_member_emission_relation_passes_mixed_parent_receive() -> None:
         for terminal in receiving_input.source_terminals
         if terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
     )
-    assert len(ordinary) == 3
+    assert tuple(terminal.source_work_id for terminal in ordinary) == ("2098/125",)
     for terminal in ordinary:
         execution = terminal.execution_evidence
         assert execution is not None
@@ -17663,10 +17945,7 @@ def test_parent_member_emission_relation_passes_mixed_parent_receive() -> None:
         for relation in execution.member_emission_relations:
             assert type(relation) is TimelineParentMemberEmissionRelation
             assert relation.storage_root_prefix is not None
-            assert type(relation.payload_correspondence) in (
-                ExactSectionPayloadCorrespondence,
-                CarriedSectionHeadingCorrespondence,
-            )
+            assert type(relation.payload_correspondence) is ExactSectionPayloadCorrespondence
         assert _member_emission_relation_findings(execution) == []
 
 
@@ -17675,16 +17954,18 @@ def test_parent_member_emission_omitted_relation_refuses_at_both_core_entries(
 ) -> None:
     """Both Core entries refuse uncovered members before timeline writes."""
 
-    witness = _build_parent_mixed_five_positive_witness()
+    witness = _run_synthetic_storage_profile(profile="chapter")
     assert witness.copy_check_findings == ()
     original_call = witness.core_receiver_originals[0]
     original_input = witness.core_inputs[0]
     terminals = []
+    omitted_relation_count = 0
     for terminal in original_input.source_terminals:
         execution = terminal.execution_evidence
         if execution is None or not execution.member_emission_relations:
             terminals.append(terminal)
             continue
+        omitted_relation_count += len(execution.member_emission_relations)
         terminals.append(
             dataclasses.replace(
                 terminal,
@@ -17695,6 +17976,7 @@ def test_parent_member_emission_omitted_relation_refuses_at_both_core_entries(
                 ),
             )
         )
+    assert omitted_relation_count > 0
     corrupted = dataclasses.replace(original_input, source_terminals=tuple(terminals))
     disagreements = _core_parent_compile_refusals_before_workspace(
         monkeypatch,
@@ -17774,7 +18056,7 @@ def test_parent_member_emission_equal_valued_distinct_emission_refuses_at_both_c
 ) -> None:
     """Both Core entries reject an equal-valued distinct emission reference."""
 
-    witness = _build_parent_mixed_five_positive_witness()
+    witness = _run_synthetic_storage_profile(profile="chapter")
     original_call = witness.core_receiver_originals[0]
     original_input = original_call.receiving_input
     terminals = list(original_input.source_terminals)
@@ -18422,9 +18704,10 @@ def test_parent_member_emission_checked_empty_ordinary_intervals_are_conserved(
         for index, terminal in enumerate(receiving_input.source_terminals)
         if terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
     )
-    assert tuple(terminal.source_work_id for _index, terminal in checked) == (
-        "2026/87",
-        "2099/17",
+    # Producer-owned eligibility may classify every whole-section Replace
+    # source as CHECKED; private request presence is custody only.
+    assert tuple(terminal.source_work_id for _index, terminal in checked) == tuple(
+        fact.source_work_id for fact in facts
     )
     for _index, terminal in checked:
         wave = terminal.checked_wave_evidence
@@ -18518,12 +18801,17 @@ def test_parent_member_emission_checked_empty_ordinary_intervals_are_conserved(
     neutral_checked = proposed_input.source_terminals[checked_index]
     assert neutral_checked.attempted_mutation_events == ()
     assert checked_process.attempted_mutation_events == ()
-    ordinary_event = next(
-        event
-        for terminal in candidate.source_terminals
-        if terminal.terminal_kind is FinlandParentSourceTerminalKind.ORDINARY
-        and terminal.process_evidence is not None
-        for event in terminal.process_evidence.attempted_mutation_events
+    from lawvm.finland.apply_events import ApplyMutationEvent
+
+    # Inject a foreign attempted event; all mixed sources may now be CHECKED
+    # with empty ordinary intervals, so no live ordinary event remains to borrow.
+    ordinary_event = ApplyMutationEvent(
+        op_id="test_foreign_attempted_mutation",
+        source_statute="2098/125",
+        action="replace",
+        helper="test_empty_interval_injection",
+        outcome="applied",
+        resolved_target_path=(("section", "1"),),
     )
     changed_process = dataclasses.replace(
         checked_process,
@@ -18601,14 +18889,14 @@ def test_parent_checked_empty_interval_attempted_event_refuses_before_core(
         assert neutral_checked.execution_evidence.unresolved_member_emission_population is None
         assert neutral_checked.attempted_mutation_events == ()
         assert checked_process.attempted_mutation_events == ()
-        ordinary_event = next(
-            event
-            for terminal in candidate.source_terminals
-            if terminal.terminal_kind is FinlandParentSourceTerminalKind.ORDINARY
-            and terminal.process_evidence is not None
-            for event in terminal.process_evidence.attempted_mutation_events
+        ordinary_event = ApplyMutationEvent(
+            op_id="test_foreign_attempted_mutation",
+            source_statute="2098/125",
+            action="replace",
+            helper="test_empty_interval_injection",
+            outcome="applied",
+            resolved_target_path=(("section", "1"),),
         )
-        assert type(ordinary_event) is ApplyMutationEvent
         injected_events.append(ordinary_event)
         changed_process = dataclasses.replace(
             checked_process,
@@ -19987,10 +20275,12 @@ def test_parent_member_emission_population_hostiles_both_compile_entries(
 ) -> None:
     """Both compile entries emit case-specific population diagnostics; zero writes."""
 
-    witness = _build_parent_mixed_five_positive_witness()
+    witness = _run_synthetic_storage_profile(profile="chapter")
     call = witness.core_receiver_originals[0]
     original = call.receiving_input
     terminal = original.source_terminals[0]
+    assert terminal.source_work_id == "2098/125"
+    assert terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
     execution = terminal.execution_evidence
     assert execution is not None and execution.member_emission_relations
     relation = execution.member_emission_relations[0]
@@ -20567,12 +20857,12 @@ def test_parent_chapter_original_profile_hostiles_refuse_at_fi_original_copy(
 def test_parent_source_produced_unchanged_checked_consumer_empty_ordinary_accounting_passes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Synthetic ordinary-flanked unchanged checked consumer through parent adapter.
+    """Synthetic chapter-scoped-prefix unchanged checked consumer through parent adapter.
 
     Label: synthetic. Exercises SYNTHETIC_UNCHANGED_SOURCE_BYTES for wave custody
-    and empty ordinary accounting only. Ordinary flanks conceal the empty-suffix
-    endpoint defect and cannot qualify that repair; see the all-checked empty-
-    suffix discriminant. Does not mutate output/state/changed flags.
+    and empty ordinary accounting only. Its chapter-scoped prefix supplies one
+    real ordinary interval; it does not qualify the all-checked empty-suffix
+    endpoint repair. Does not mutate output/state/changed flags.
     """
 
     facts = (
@@ -20603,13 +20893,6 @@ def test_parent_source_produced_unchanged_checked_consumer_empty_ordinary_accoun
             edge_kind="test_synthetic_checked_source",
             selection_basis="test_overlay_fixed_population",
             title="Synthetic checked source",
-        ),
-        _FixedSourceSelectionFact(
-            source_work_id="2100/19",
-            effective_date="2100-06-01",
-            edge_kind="test_synthetic_parent_source",
-            selection_basis="test_overlay_fixed_population",
-            title="Synthetic suffix source",
         ),
         _FixedSourceSelectionFact(
             source_work_id="2100/18",
@@ -20647,7 +20930,8 @@ def test_parent_source_produced_unchanged_checked_consumer_empty_ordinary_accoun
             ),
         ),
     )
-    _install_synthetic_storage_profile(monkeypatch, profile="direct")
+    _install_synthetic_storage_profile(monkeypatch, profile="chapter")
+    eligibility_observer = _observe_parser_denominator_eligibility(monkeypatch)
     monkeypatch.setattr(
         _MixedParentSourceArchive,
         "_ROUTE_SOURCE_BYTES",
@@ -20669,6 +20953,7 @@ def test_parent_source_produced_unchanged_checked_consumer_empty_ordinary_accoun
     assert len(witness.core_agreements) == 2
     assert witness.selected_source_ids == tuple(fact.source_work_id for fact in facts)
     assert witness.copy_check_findings == ()
+    _assert_chapter_scoped_ordinary_prefix(eligibility_observer)
     unchanged = next(
         terminal
         for terminal in witness.proposed_neutral_input.source_terminals
@@ -20733,6 +21018,9 @@ def test_parent_source_produced_unchanged_checked_consumer_empty_ordinary_accoun
     composition = call.actual_checked_history_composition
     expected_population = call.actual_checked_history_expected_population
     assert composition is not None and expected_population is not None
+    assert tuple(wave.effective_date for wave in expected_population.waves) == (
+        "2026-01-26", "2027-01-01", "2100-01-01", "2101-01-01"
+    )
     finalization = witness.proposed_neutral_input.finalization
     assert expected_population.final_snapshot_root == finalization.before_state.snapshot_root
     assert expected_population.final_revision == finalization.before_revision
@@ -20740,16 +21028,120 @@ def test_parent_source_produced_unchanged_checked_consumer_empty_ordinary_accoun
         finalization.before_state.snapshot_root
     )
     assert composition.ordinary_intervals[-1].after_revision == finalization.before_revision
-    assert any(
-        terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+    assert tuple(
+        terminal.source_work_id
         for terminal in witness.proposed_neutral_input.source_terminals
-    )
+        if terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+    ) == ("2098/125",)
     assert witness.core_inputs[0] is witness.proposed_neutral_input
     assert witness.core_inputs[1] is witness.proposed_neutral_input
     assert witness.compilation_result.parent_composition_output_binding_agreement is (
         witness.output_binding
     )
     assert witness.returned_products is witness.products[-1]
+
+def test_parent_path_state_preserves_unlabelled_canonical_storage_steps() -> None:
+    path = (("chapter", "1"), ("section", "1"), ("content", ""))
+    before = IRNode(kind=IRNodeKind.CONTENT, text="before")
+    after = IRNode(kind=IRNodeKind.CONTENT, text="after")
+    state = TimelineParentAppliedPathState(path=path, before_node=before, after_node=after)
+    assert state.path is path
+    assert state.before_node is before
+    assert state.after_node is after
+    for malformed in ((("", "1"),), ((" section", "1"),), (("section", "1 "),)):
+        with pytest.raises((TypeError, ValueError)):
+            TimelineParentAppliedPathState(path=malformed, before_node=before, after_node=after)
+
+
+def test_parent_same_date_checked_waves_refuse_at_core_date_order_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    facts, _initial_resolution, routes = _mixed_five_source_inputs()
+    facts = (
+        *(fact for fact in facts if fact.source_work_id != "2098/125"),
+        _FixedSourceSelectionFact(
+            source_work_id="2100/18",
+            effective_date="2101-01-01",
+            edge_kind="test_synthetic_checked_source",
+            selection_basis="test_synthetic_unchanged_checked_source",
+            title="Synthetic unchanged checked source",
+        ),
+    )
+    resolution = _frozen_selection_resolution(
+        parent_id="2023/127",
+        facts=facts,
+        cutoff_date=dt.date(2101, 1, 1),
+        oracle_version_amendment_id="2026/87",
+    )
+    routes = (
+        *routes,
+        _ReplayParentSourceFormulaRoute(
+            source_work_id="2100/18",
+            request=FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+                affecting_work_id="2100/18",
+                affected_work_id="2023/127",
+                labels=("3",),
+            ),
+        ),
+    )
+    _install_synthetic_storage_profile(monkeypatch, profile="direct")
+    monkeypatch.setattr(
+        _MixedParentSourceArchive,
+        "_ROUTE_SOURCE_BYTES",
+        {
+            **dict(_MixedParentSourceArchive._ROUTE_SOURCE_BYTES),
+            statute_url("2100/18"): SYNTHETIC_UNCHANGED_SOURCE_BYTES,
+        },
+    )
+    witness = _run_parent_receiving_replay(
+        monkeypatcher=monkeypatch,
+        resolution=resolution,
+        source_formula_routes=routes,
+        synthetic_archive=True,
+        selection_basis="test_synthetic_same_date_checked_waves",
+        expect_core_refusal=False,
+        expect_core_only_refusal=True,
+        expected_core_refusal_code=(
+            TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION
+        ),
+        expected_core_refusal_path="checked_history_composition",
+    )
+    assert type(witness) is _ParentReceivingCoreOnlyWitness
+    assert witness.selected_source_ids == tuple(fact.source_work_id for fact in facts)
+    assert tuple(row.source_work_id for row in witness.source_byte_witnesses) == (
+        witness.selected_source_ids
+    )
+    evidence = witness.core_refusal.evidence
+    disagreement = evidence.disagreement
+    assert type(disagreement) is TimelineParentCompositionDisagreement
+    assert disagreement.code is TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION
+    assert disagreement.path == "checked_history_composition"
+    assert "ordinary_interval:waves.effective_date" in disagreement.detail
+    assert evidence.parent_receiving_input is witness.refused_neutral_input
+    core_call = witness.core_receiver_originals[0]
+    composition = core_call.actual_checked_history_composition
+    expected_population = core_call.actual_checked_history_expected_population
+    assert composition is not None and expected_population is not None
+    fresh_disagreement = check_timeline_checked_history_composition(
+        composition, expected_population=expected_population,
+    )
+    assert type(fresh_disagreement) is TimelineCheckedHistoryCompositionDisagreement
+    assert fresh_disagreement.code is (
+        TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL
+    )
+    assert fresh_disagreement.path == "waves.effective_date"
+    assert fresh_disagreement.composition is composition
+    assert fresh_disagreement.supplied_expected_population is expected_population
+    assert tuple(wave.effective_date for wave in expected_population.waves[-2:]) == (
+        "2101-01-01", "2101-01-01"
+    )
+    parent_input = disagreement.parent_receiving_input
+    assert tuple(
+        terminal.source_work_id
+        for terminal in parent_input.source_terminals
+        if terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+    ) == ()
+
 
 _FINLEX_ARCHIVE_PATH = (Path(__file__).resolve().parents[1] / "data/finlex.farchive")
 _AMENDMENT_INDEX_CSV = (Path(__file__).resolve().parents[1] / ".cache/finland/amendment_parents.csv")
