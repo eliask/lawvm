@@ -142,6 +142,7 @@ if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState, StatuteContext
     from lawvm.finland.checked_transition_history_ingress import (
         FinlandParentCompositionReceivingCandidate,
+        FinlandParentCompositionReceivingDisagreement,
         FinlandParentSourcePopulation,
     )
     from lawvm.finland.checked_transition_history_ingress_check import (
@@ -4048,7 +4049,7 @@ def _select_pit_lineage_inputs(
 
 
 def _parent_receiving_disagreement_blocks_ordinary_pit(
-    disagreement: "FinlandParentCompositionReceivingDisagreement",
+    disagreement: FinlandParentCompositionReceivingDisagreement,
 ) -> bool:
     """Whether an FI parent disagreement must refuse ordinary legal_pit replay.
 
