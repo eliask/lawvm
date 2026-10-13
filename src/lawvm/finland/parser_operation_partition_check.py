@@ -73,6 +73,21 @@ from lawvm.finland.parser_operation_partition import (
 from lawvm.finland.process_frontend_normalization import FrontendNormalizationResult
 from lawvm.finland.source_verb import SourceVerb
 
+_ORDINARY_OUTSIDE_PARTITION_REASONS = frozenset({
+    FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION,
+    FinlandExactWholeSectionReplaceOutsideReason.NUMERIC_INTERVAL,
+})
+
+
+def _outside_terminal_admits_ordinary_partition(
+    terminal: object,
+) -> FinlandExactWholeSectionReplaceOutsideReason | None:
+    if type(terminal) is not OutsideExactWholeSectionReplaceFamily:
+        return None
+    if terminal.reason not in _ORDINARY_OUTSIDE_PARTITION_REASONS:
+        return None
+    return terminal.reason
+
 
 class OriginalLegalOperationCheckCode(Enum):
     PARSE_RESULT_TYPE = "parse_result_type"
@@ -478,6 +493,53 @@ def _complete_all_outside_population(
     )
 
 
+def _outside_only_forward_without_selected_family(
+    *,
+    denominator: SourceExpressionDenominatorAccount,
+    eligibility: FinlandParserDenominatorEligibilityAgreement,
+    normalized: tuple[AmendmentOp, ...],
+) -> bool:
+    """Forward the incumbent ordinary stream when no selected-family custody exists.
+
+    Mixed Outside populations with neighbouring unavailable/contradicted units
+    still refuse when a compiled occurrence is owned only by an
+    ACTION_OUTSIDE_REPLACE exclusion.
+    """
+    account = eligibility.account
+    if (
+        denominator.unit_count == 0
+        or denominator.overflows
+        or account.eligible_count > 0
+        or account.subject_count > 0
+        or account.contradicted_count > 0
+        or account.invalid_count > 0
+    ):
+        return False
+    terminals_by_root = {
+        terminal.source_unit_root: terminal for terminal in account.terminals
+    }
+    for expression in denominator.expressions:
+        terminal = terminals_by_root.get(expression.root)
+        if type(terminal) is not OutsideExactWholeSectionReplaceFamily:
+            return False
+        if terminal.reason is FinlandExactWholeSectionReplaceOutsideReason.ACTION_OUTSIDE_REPLACE:
+            bound = tuple(
+                op
+                for op in normalized
+                if type(op.lo) is LegalOperation
+                and _partition_witness_matches(op.lo, expression)
+            )
+            if bound:
+                return False
+    expression_roots = {expression.root for expression in denominator.expressions}
+    residual_roots = {unit.root for unit in denominator.residuals}
+    return not any(
+        terminal.source_unit_root not in expression_roots
+        and terminal.source_unit_root not in residual_roots
+        for terminal in account.terminals
+    )
+
+
 def _partition_source(
     inputs: ParserOperationPartitionInputs,
     operation: LegalOperation,
@@ -697,6 +759,17 @@ def check_parser_operation_partition(
             evidence=evidence, original_operations=original, normalized_operations=normalized,
             normalized_operation_value_roots=captured_roots,
         )
+    if _outside_only_forward_without_selected_family(
+        denominator=denominator,
+        eligibility=eligibility_check,
+        normalized=normalized,
+    ):
+        return ParserOperationOutsideFamilyAgreement(
+            evidence=evidence,
+            original_operations=original,
+            normalized_operations=normalized,
+            normalized_operation_value_roots=captured_roots,
+        )
     if original_check.lowering_diagnostics:
         reject(ParserOperationPartitionCheckCode.ORIGINAL_PRODUCT, "original_product.lowering_diagnostics", "diagnostics require owned correspondence before selected-unit exclusion")
         return disagreement()
@@ -737,64 +810,69 @@ def check_parser_operation_partition(
             continue
         terminal = terminals[0]
         is_selected = type(terminal) is EligibleExactWholeSectionReplace
-        is_ordinary = (
-            type(terminal) is OutsideExactWholeSectionReplaceFamily
-            and terminal.reason is FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION
-        )
-        if not is_selected and not is_ordinary:
+        outside_reason = _outside_terminal_admits_ordinary_partition(terminal)
+        if not is_selected and outside_reason is None:
             reject(
                 ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL,
                 expression.root,
                 "no admitted original-to-normalized correspondence",
             )
             continue
-        draft = expression.draft
-        if (
-            expression.action is not SourceVerb.MUUTTAA
-            or draft.form is not SourceExpressionForm.SUFFIX
-            or not draft.numbers
-            or draft.numeric_intervals
-            or draft.subreferences
-            or draft.renumber_targets
-            or draft.renumber_backref_subreferences
-            or draft.renumber_base_span_end is not None
-            or expression.sentinel_continuation_span is not None
-        ):
-            reject(
-                ParserOperationPartitionCheckCode.UNSUPPORTED_EXPRESSION,
-                expression.root,
-                "only source-written whole-section Replace members supported",
-            )
-            continue
-        prefix: list[tuple[str, str]] = []
-        for kind, scope in (("part", draft.part_scope), ("chapter", draft.chapter_scope)):
-            if scope.kind is not SourceExpressionScopeKind.UNSPECIFIED:
-                if scope.value is None:
-                    raise TypeError("checked specified scope lacks value")
-                prefix.append((kind, canonical_fi_clause_label(kind, scope.value)))
-        targets = tuple(
-            LegalAddress(
-                path=(*prefix, ("section", canonical_fi_clause_label("section", number.number + number.suffix)))
-            )
-            for number in draft.numbers
-        )
-        if (
-            len(originals) != len(targets)
-            or len(normals) != len(targets)
-            or tuple(op.target for op in originals) != targets
-            or any(op.action is not StructuralAction.REPLACE for op in originals)
-        ):
-            reject(
-                ParserOperationPartitionCheckCode.SOURCE_TARGET,
-                expression.root,
-                "typed source action, scope, member order or fanout differs",
-            )
         if is_selected:
+            draft = expression.draft
+            if (
+                expression.action is not SourceVerb.MUUTTAA
+                or draft.form is not SourceExpressionForm.SUFFIX
+                or not draft.numbers
+                or draft.numeric_intervals
+                or draft.subreferences
+                or draft.renumber_targets
+                or draft.renumber_backref_subreferences
+                or draft.renumber_base_span_end is not None
+                or expression.sentinel_continuation_span is not None
+            ):
+                reject(
+                    ParserOperationPartitionCheckCode.UNSUPPORTED_EXPRESSION,
+                    expression.root,
+                    "only source-written whole-section Replace members supported",
+                )
+                continue
+            prefix: list[tuple[str, str]] = []
+            for kind, scope in (("part", draft.part_scope), ("chapter", draft.chapter_scope)):
+                if scope.kind is not SourceExpressionScopeKind.UNSPECIFIED:
+                    if scope.value is None:
+                        raise TypeError("checked specified scope lacks value")
+                    prefix.append((kind, canonical_fi_clause_label(kind, scope.value)))
+            targets = tuple(
+                LegalAddress(
+                    path=(*prefix, ("section", canonical_fi_clause_label("section", number.number + number.suffix)))
+                )
+                for number in draft.numbers
+            )
+            if (
+                len(originals) != len(targets)
+                or len(normals) != len(targets)
+                or tuple(op.target for op in originals) != targets
+                or any(op.action is not StructuralAction.REPLACE for op in originals)
+            ):
+                reject(
+                    ParserOperationPartitionCheckCode.SOURCE_TARGET,
+                    expression.root,
+                    "typed source action, scope, member order or fanout differs",
+                )
+                continue
             selected.extend(normals)
-        else:
+        elif outside_reason is not None:
             ordinary.extend(normals)
-    covered_original = tuple(op for row in rebuilt for op in row.original_operations)
-    covered_normalized = tuple(op for row in rebuilt for op in row.normalized_operations)
+    ordinary.extend(proposal.unbound_normalized_operations)
+    expression_covered_original = tuple(
+        op for row in rebuilt for op in row.original_operations
+    )
+    expression_covered_normalized = tuple(
+        op for row in rebuilt for op in row.normalized_operations
+    )
+    covered_original = expression_covered_original + proposal.unbound_original_operations
+    covered_normalized = expression_covered_normalized + proposal.unbound_normalized_operations
     if (
         len(covered_original) != len(original)
         or len(covered_normalized) != len(normalized)
@@ -807,8 +885,13 @@ def check_parser_operation_partition(
             "every occurrence must belong to exactly one source expression",
         )
     expression_roots = {expression.root for expression in denominator.expressions}
+    residual_roots = {unit.root for unit in denominator.residuals}
     if (
-        any(terminal.source_unit_root not in expression_roots for terminal in eligibility_check.account.terminals)
+        any(
+            terminal.source_unit_root not in expression_roots
+            and terminal.source_unit_root not in residual_roots
+            for terminal in eligibility_check.account.terminals
+        )
         or denominator.overflows
     ):
         reject(
@@ -829,11 +912,19 @@ def check_parser_operation_partition(
         )
         or not _same_references(
             proposal.unbound_original_operations,
-            tuple(op for op in original if not any(op is item for item in covered_original)),
+            tuple(
+                op
+                for op in original
+                if not any(op is item for item in expression_covered_original)
+            ),
         )
         or not _same_references(
             proposal.unbound_normalized_operations,
-            tuple(op for op in normalized if not any(op is item for item in covered_normalized)),
+            tuple(
+                op
+                for op in normalized
+                if not any(op is item for item in expression_covered_normalized)
+            ),
         )
     ):
         reject(
