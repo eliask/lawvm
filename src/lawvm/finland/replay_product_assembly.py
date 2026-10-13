@@ -244,7 +244,9 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             lo_ops_out=request.capture_sinks.legal_operations,
             source_adjudication=source_adjudication,
             as_of=horizon.materialize_as_of,
-            materialization_mode=request.mode,
+            materialization_mode=cast(
+                Literal["legal_pit", "official_consolidation"], request.mode
+            ),
             synthesize_repeal_placeholders=request.profile.synthesize_repeal_placeholders,
             repeal_placeholder_normalizer=cast(Callable[[object], object], _consolidate_kumottu_range),
             build_full_products=request.build_full_products,

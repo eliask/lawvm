@@ -1,6 +1,7 @@
 """Candidate joins from the maintained denominator to the retained first LO lowering."""
 
 from dataclasses import dataclass
+from typing import TypeGuard
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.parse_witness import ParseWitness
@@ -13,7 +14,9 @@ from lawvm.finland.johtolause.source_expression_denominator import (
 from lawvm.finland.ops import AmendmentOp
 
 
-def is_source_expression_denominator_account(value: object) -> bool:
+def is_source_expression_denominator_account(
+    value: object,
+) -> TypeGuard[SourceExpressionDenominatorAccount]:
     return type(value) is SourceExpressionDenominatorAccount
 
 
