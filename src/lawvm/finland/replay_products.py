@@ -3096,6 +3096,20 @@ class _ParentOrdinaryOccurrenceRefusal(ValueError):
         )
 
 
+class _ParentSiblingSourceNegativeBesideWavesRefusal(ValueError):
+    """Typed refusal when checked waves would silently drop sibling influence."""
+
+    __slots__ = ("path",)
+
+    def __init__(self) -> None:
+        self.path = "source_terminals.source_compilation_history_account"
+        super().__init__(
+            "parent checked composition refuses sibling source-compilation "
+            "influence beside checked waves; conserve through a supported "
+            "freeze profile or keep the negative on the zero-wave arm"
+        )
+
+
 def _build_parent_zero_wave_influence_composition(
     *,
     parent_input: TimelineParentCompositionReceivingInput,
@@ -3442,6 +3456,21 @@ def _build_parent_checked_history_composition(
         final_state_root=finalization.before_state.snapshot_root,
         final_revision=finalization.before_revision,
     )
+    sibling_influence_accounts = tuple(
+        terminal.source_compilation_history_account
+        for terminal in parent_input.source_terminals
+        if (
+            terminal.checked_wave_evidence is None
+            and terminal.source_compilation_history_account is not None
+            and terminal.source_compilation_history_account.influence_count >= 1
+        )
+    )
+    if sibling_influence_accounts:
+        # Nonzero checked-wave freeze schemas do not yet carry sibling
+        # source-compilation influence beside waves. Refuse rather than emit
+        # zero influences while freeze/PIT succeed.
+        raise _ParentSiblingSourceNegativeBesideWavesRefusal()
+
     expected_population = TimelineCheckedHistoryCompositionExpectedPopulation(
         affected_work_id=parent_input.expected_population.parent_id,
         source_run_root=run_input.source_run_root,
@@ -4360,10 +4389,13 @@ def build_replay_products(
                     migrations=storage_migration_events,
                     base_enacted_date=_base_enacted_date,
                 )
-            except _ParentOrdinaryOccurrenceRefusal as refused:
+            except (
+                _ParentOrdinaryOccurrenceRefusal,
+                _ParentSiblingSourceNegativeBesideWavesRefusal,
+            ) as refused:
                 if type(parent_receiving_check_result) is not FinlandParentCompositionReceivingAgreement:
                     raise TypeError(
-                        "ordinary occurrence refusal requires the exact original FI agreement"
+                        "composition construction refusal requires the exact original FI agreement"
                     ) from refused
                 if (
                     not parent_receiving_check_result_out
@@ -4371,7 +4403,7 @@ def build_replay_products(
                     is not parent_receiving_check_result
                 ):
                     raise RuntimeError(
-                        "ordinary occurrence refusal lost the original FI result sink"
+                        "composition construction refusal lost the original FI result sink"
                     ) from refused
                 finland_disagreement = FinlandParentCompositionReceivingDisagreement(
                     expected_population=finland_parent_expected_population,

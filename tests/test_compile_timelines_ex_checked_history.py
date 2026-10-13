@@ -60,6 +60,7 @@ from lawvm.core.timeline_output_verification import (
 )
 from lawvm.core.timeline_results import (
     CarriedSectionHeadingCorrespondence,
+    ExactSectionPayloadCorrespondence,
     ExactInfluenceScope,
     KnownEffectiveInstant,
     TimelineCheckedTransitionHistoryInputAccount,
@@ -322,7 +323,10 @@ def test_mixed_parent_member_emission_hostile_claim_refuses_at_both_core_entries
         if execution is None:
             continue
         for relation_index, relation in enumerate(execution.member_emission_relations):
-            if type(relation.payload_correspondence) is CarriedSectionHeadingCorrespondence:
+            if type(relation.payload_correspondence) in {
+                CarriedSectionHeadingCorrespondence,
+                ExactSectionPayloadCorrespondence,
+            }:
                 selected_relation = (terminal_index, relation_index)
                 break
         if selected_relation is not None:
@@ -334,9 +338,10 @@ def test_mixed_parent_member_emission_hostile_claim_refuses_at_both_core_entries
     assert execution is not None
     relations = list(execution.member_emission_relations)
     original_relation = relations[relation_index]
-    assert type(
-        original_relation.payload_correspondence
-    ) is CarriedSectionHeadingCorrespondence
+    assert type(original_relation.payload_correspondence) in {
+        CarriedSectionHeadingCorrespondence,
+        ExactSectionPayloadCorrespondence,
+    }
     relations[relation_index] = _relation_with_invalid_carried_heading_claim(
         original_relation
     )

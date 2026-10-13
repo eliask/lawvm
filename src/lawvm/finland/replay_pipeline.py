@@ -1997,7 +1997,21 @@ def execute_replay_plan(
                     original_process_result.source_compilation_history_accounts[0]
                 )
         # Influence-only source-negative: omit process rails so receiving does
-        # not invent EMPTY_CAPTURE unresolved member-emission custody.
+        # not invent EMPTY_CAPTURE unresolved member-emission custody. Prove
+        # attempted-process and rollback rails are absent before clearing;
+        # otherwise retain them so custody cannot be erased by influence-only
+        # routing.
+        process_attempted_or_rollback = (
+            process_evidence is not None
+            and (
+                process_evidence.rollback is not None
+                or bool(process_evidence.attempted_mutation_events)
+                or bool(process_evidence.attempted_write_audits)
+                or bool(process_evidence.attempted_write_receipts)
+                or bool(process_evidence.attempted_temporal_events)
+                or bool(process_evidence.attempted_migration_events)
+            )
+        )
         if (
             terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
             and source_compilation_account is not None
@@ -2016,6 +2030,7 @@ def execute_replay_plan(
             and not terminal_receipts
             and not terminal_temporal
             and not terminal_migrations
+            and not process_attempted_or_rollback
         ):
             process_evidence = None
         signals.parent_source_terminals.append(

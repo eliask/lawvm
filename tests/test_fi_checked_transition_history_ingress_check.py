@@ -1001,6 +1001,7 @@ def _run_parent_receiving_replay(
     expected_parent_occurrence_field: Literal[
         "operation_occurrence_roots",
         "temporal_event_occurrence_roots",
+        "source_compilation_history_account",
     ] = "operation_occurrence_roots",
     repeat_parent_temporal_event_before_composition: bool = False,
 ) -> _ParentReceivingOutcomeWitness: ...
@@ -1154,6 +1155,7 @@ def _run_parent_receiving_replay(
     expected_parent_occurrence_field: Literal[
         "operation_occurrence_roots",
         "temporal_event_occurrence_roots",
+        "source_compilation_history_account",
     ] = "operation_occurrence_roots",
     repeat_parent_temporal_event_before_composition: bool = False,
     withhold_operation_occurrence_rows: bool = False,
@@ -3791,17 +3793,27 @@ def _assert_route_free_automatic_replay_repeats_checked_pits(
 
 
 def _build_parent_mixed_five_positive_witness() -> _ParentReceivingPositiveWitness:
-    """Retain actual archived-base mixed-five custody through Core agreement."""
+    """Retain mixed-five custody with ordinary sibling emission through Core agreement.
+
+    Uses the chapter-scoped ordinary bridge so adversarial guards keep nonempty
+    ordinary operations, temporal events, and member-emission relations beside
+    checked waves. Default EligibleExact sources alone collapse those rails.
+    """
 
     facts, resolution, routes = _mixed_five_source_inputs()
     test_monkeypatch = pytest.MonkeyPatch()
     try:
+        _install_synthetic_storage_profile(
+            test_monkeypatch,
+            profile="chapter",
+            ordinary_chapter_bridge=True,
+        )
         witness = _run_parent_receiving_replay(
             monkeypatcher=test_monkeypatch,
             resolution=resolution,
             source_formula_routes=routes,
             synthetic_archive=True,
-            selection_basis="test_overlay_fixed_population_with_retained_2026_87",
+            selection_basis="test_chapter_ordinary_bridge_mixed_five",
             expect_core_refusal=False,
         )
     finally:
@@ -3810,6 +3822,11 @@ def _build_parent_mixed_five_positive_witness() -> _ParentReceivingPositiveWitne
         raise AssertionError("fixed mixed-source witness did not retain Core agreement")
     if witness.selected_source_ids != tuple(fact.source_work_id for fact in facts):
         raise AssertionError("fixed mixed-source witness changed the retained population")
+    call = witness.core_receiver_originals[0]
+    if not call.actual_operations or not call.actual_temporal_events:
+        raise AssertionError(
+            "mixed-five chapter bridge lost ordinary compiler operation/temporal populations"
+        )
     return witness
 
 
@@ -4984,6 +5001,70 @@ def test_parent_fi_composition_refuses_duplicate_ordinary_occurrence_before_inte
     assert finding.code is FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE
     assert finding.path.startswith("prepared_input_relation.ordinary_intervals[")
     assert finding.path.endswith(".operation_occurrence_roots")
+
+
+def test_mixed_parent_sibling_source_negative_beside_checked_waves_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sibling source-negative influence beside checked waves must not compile silently."""
+
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+
+    facts, resolution, routes = _mixed_five_source_inputs()
+    real_helper = process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+
+    def refuse_prefix_source(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        if kwargs.get("amendment_id") != "2098/125":
+            return compile_inputs
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled mixed-five sibling source-anchor refusal",
+            ),
+        )
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_prefix_source,
+    )
+    witness = _run_parent_receiving_replay(
+        monkeypatcher=monkeypatch,
+        resolution=resolution,
+        source_formula_routes=routes,
+        synthetic_archive=True,
+        selection_basis="test_sibling_source_negative_beside_checked_waves",
+        expect_core_refusal=False,
+        expect_parent_composition_occurrence_refusal=True,
+        expected_parent_occurrence_field="source_compilation_history_account",
+    )
+    assert type(witness) is _ParentReceivingOutcomeWitness
+    assert witness.selected_source_ids == tuple(fact.source_work_id for fact in facts)
+    refusal = witness.receiving_refusal
+    finding = refusal.finland_disagreement.findings[0]
+    assert finding.code is FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE
+    assert finding.path == "source_terminals.source_compilation_history_account"
+    assert "sibling source-compilation influence beside checked waves" in finding.detail
+    retained_negative = next(
+        terminal
+        for terminal in refusal.parent_receiving_input.source_terminals
+        if terminal.source_work_id == "2098/125"
+    )
+    assert retained_negative.source_compilation_history_account is not None
+    assert retained_negative.source_compilation_history_account.influence_count >= 1
+    checked_waves = tuple(
+        terminal
+        for terminal in refusal.parent_receiving_input.source_terminals
+        if terminal.checked_wave_evidence is not None
+    )
+    assert len(checked_waves) >= 1
+    assert witness.core_receiver_call_count == 0
+    assert witness.core_receiver_originals == ()
 
 
 def test_parent_fi_composition_refuses_duplicate_temporal_occurrence_before_interval_construction(
@@ -18332,7 +18413,10 @@ def test_parent_member_emission_heading_position_fault_refuses_at_both_core_entr
         if row.execution_evidence is not None
         and any(
             type(relation.payload_correspondence)
-            is CarriedSectionHeadingCorrespondence
+            in {
+                CarriedSectionHeadingCorrespondence,
+                ExactSectionPayloadCorrespondence,
+            }
             for relation in row.execution_evidence.member_emission_relations
         )
     )
@@ -18342,7 +18426,11 @@ def test_parent_member_emission_heading_position_fault_refuses_at_both_core_entr
     relation_index = next(
         index
         for index, row in enumerate(execution.member_emission_relations)
-        if type(row.payload_correspondence) is CarriedSectionHeadingCorrespondence
+        if type(row.payload_correspondence)
+        in {
+            CarriedSectionHeadingCorrespondence,
+            ExactSectionPayloadCorrespondence,
+        }
     )
     relation = execution.member_emission_relations[relation_index]
     wrong_relation = _relation_with_invalid_carried_heading_claim(relation)
@@ -19197,6 +19285,7 @@ def test_parent_checked_empty_interval_attempted_event_refuses_before_core(
         prepared_input_relation: TimelineParentCompilerInputRelation | None,
         proposed_input: TimelineParentCompositionReceivingInput,
         emission_bindings: tuple[FiNeutralMemberEmissionBinding, ...] = (),
+        source_bindings: tuple[ingress_check.FiNeutralSourceCompilationBinding, ...] = (),
     ) -> tuple[FinlandParentReceivingFinding, ...]:
         assert type(receiver_result) is FinlandParentCompositionReceivingAgreement
         retained_proposals.append(proposed_input)
@@ -19249,6 +19338,7 @@ def test_parent_checked_empty_interval_attempted_event_refuses_before_core(
             prepared_input_relation=prepared_input_relation,
             proposed_input=proposed_input,
             emission_bindings=emission_bindings,
+            source_bindings=source_bindings,
         )
         required_paths = {
             "neutral_original_copy.source_terminals.execution_evidence.unresolved_member_emission_population",
@@ -20081,7 +20171,10 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
         if row.execution_evidence is not None
         and any(
             type(relation.payload_correspondence)
-            is CarriedSectionHeadingCorrespondence
+            in {
+                CarriedSectionHeadingCorrespondence,
+                ExactSectionPayloadCorrespondence,
+            }
             for relation in row.execution_evidence.member_emission_relations
         )
     )
@@ -20091,7 +20184,11 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
     relation_index = next(
         index
         for index, row in enumerate(execution.member_emission_relations)
-        if type(row.payload_correspondence) is CarriedSectionHeadingCorrespondence
+        if type(row.payload_correspondence)
+        in {
+            CarriedSectionHeadingCorrespondence,
+            ExactSectionPayloadCorrespondence,
+        }
     )
     relation = execution.member_emission_relations[relation_index]
     wrong_relation = _relation_with_invalid_carried_heading_claim(relation)
