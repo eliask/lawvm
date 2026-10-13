@@ -7465,7 +7465,7 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
     waves: tuple[TimelineHistoryCompositionExpectedWave, ...]
     ordinary_intervals: tuple[TimelineHistoryCompositionOrdinaryInterval, ...]
     retained_unresolved_influence_account: (
-        "TimelineCheckedTransitionHistoryInputAccount | None"
+        TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
     selected_source_subject_root: str = field(init=False)
     expected_population_root: str = field(init=False)
@@ -7616,7 +7616,7 @@ class TimelineCheckedHistoryComposition:
     ordinary_intervals: tuple[TimelineHistoryCompositionOrdinaryInterval, ...]
     parent_receiving_input: "TimelineParentCompositionReceivingInput | None" = None  # pep649-forward-ref: same-module class defined later
     retained_unresolved_influence_account: (
-        "TimelineCheckedTransitionHistoryInputAccount | None"
+        TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
     composition_root: str = field(init=False)
 
