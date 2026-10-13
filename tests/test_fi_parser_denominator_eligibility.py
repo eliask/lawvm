@@ -2604,6 +2604,83 @@ def test_process_retains_eligible_pre_occurrence_construction_refusals_as_unreso
     )
 
 
+def test_process_refuses_selected_partition_agreement_without_checked_spine_or_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Agreement+failed VERIFIED must not strip selected without checked custody."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+
+    real_helper = process_pipeline._route_checked_subject_member_effect_compile_inputs
+    real_retain = process_pipeline._retain_source_compilation_history_account
+    real_partition = process_pipeline.check_parser_operation_partition
+    retained_calls = {"count": 0}
+    partition_selected_seen = {"count": 0}
+
+    def refuse_construction(**kwargs: Any) -> Any:
+        compile_inputs = real_helper(**kwargs)
+        refused = build_finland_source_formula_occurrence_terminal_account(
+            disposition=(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+            ),
+            detail="synthetic selected partition custody-loss adversary",
+        )
+        return dataclasses.replace(compile_inputs, formula_account=refused)
+
+    def drop_history_retention(**kwargs: Any) -> None:
+        retained_calls["count"] += 1
+        # Deliberately omit retention so Agreement selected rows have no spine.
+        _ = kwargs
+
+    def observe_partition(*args: Any, **kwargs: Any) -> Any:
+        result = real_partition(*args, **kwargs)
+        if type(result) is ParserOperationPartitionAgreement:
+            assert result.selected_operations
+            partition_selected_seen["count"] += 1
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_construction,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_source_compilation_history_account",
+        drop_history_retention,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_parser_operation_partition",
+        observe_partition,
+    )
+    with pytest.raises(
+        RuntimeError,
+        match="FI_SELECTED_PARTITION_CUSTODY_LOSS",
+    ):
+        _run_process("2026/87", "2023/127", request_present=True)
+    assert retained_calls["count"] >= 1
+    assert partition_selected_seen["count"] == 1
+    # Control: honest retention still succeeds on the same refusal.
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_source_compilation_history_account",
+        real_retain,
+    )
+    control = _run_process("2026/87", "2023/127", request_present=True)
+    assert type(control.result) is FinlandProcessPhaseResult
+    assert len(control.result.source_compilation_history_accounts) == 1
+    assert control.result.checked_transition_history_evidence == ()
+
+
 def test_process_retains_eligible_real_helper_revision_unavailable_as_unresolved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

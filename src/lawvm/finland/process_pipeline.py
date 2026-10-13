@@ -4204,7 +4204,35 @@ def process_muutoslaki_resolved(
                 parser_operation_partition_result
             )
         if type(parser_operation_partition_result) is ParserOperationPartitionAgreement:
-            ops = list(parser_operation_partition_result.ordinary_operations)
+            selected_partition_ops = (
+                parser_operation_partition_result.selected_operations
+            )
+            ordinary_partition_ops = (
+                parser_operation_partition_result.ordinary_operations
+            )
+            # Selected-family occurrences leave the ordinary apply stream.
+            # They must either enter the checked member-effect spine or retain
+            # source-compilation / unresolved history custody. Stripping them
+            # without either path is custody loss (Agreement + failed VERIFIED
+            # / non-singleton eligibility with no history).
+            if selected_partition_ops and member_effect_inputs is None:
+                if not result_builder.source_compilation_history_accounts:
+                    raise RuntimeError(
+                        "FI_SELECTED_PARTITION_CUSTODY_LOSS: "
+                        "partition Agreement selected occurrences without a "
+                        "checked member-effect spine or retained "
+                        "source-compilation history account"
+                    )
+            if selected_partition_ops and any(
+                any(selected is ordinary for ordinary in ordinary_partition_ops)
+                for selected in selected_partition_ops
+            ):
+                raise RuntimeError(
+                    "FI_SELECTED_PARTITION_ORDINARY_LEAK: "
+                    "selected-family partition occurrences also appear in "
+                    "ordinary_operations"
+                )
+            ops = list(ordinary_partition_ops)
         elif type(parser_operation_partition_result) is ParserOperationOutsideFamilyAgreement:
             if parser_operation_partition_result.normalized_operations is not phase2_result.ops:
                 raise ValueError("FI_OUTSIDE_FAMILY_NORMALIZED_CUSTODY: dispatch lost the actual normalized tuple")
