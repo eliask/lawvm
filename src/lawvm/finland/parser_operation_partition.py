@@ -13,6 +13,10 @@ from lawvm.finland.johtolause.source_expression_denominator import (
 from lawvm.finland.ops import AmendmentOp
 
 
+def is_source_expression_denominator_account(value: object) -> bool:
+    return type(value) is SourceExpressionDenominatorAccount
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ParserOperationExpressionCandidates:
     expression: SourceExpressionUnit

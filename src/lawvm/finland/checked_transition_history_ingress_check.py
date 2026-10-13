@@ -2459,8 +2459,8 @@ def _check_parent_outside_source_proofs(
     from lawvm.finland.source_revision_physical_occurrence import (
         FinlandPhysicalOccurrenceDisposition,
     )
-    from lawvm.finland.johtolause.source_expression_denominator import (
-        SourceExpressionDenominatorAccount,
+    from lawvm.finland.parser_operation_partition import (
+        is_source_expression_denominator_account,
     )
 
     path = f"source_terminals[{index}]"
@@ -2559,7 +2559,7 @@ def _check_parent_outside_source_proofs(
             "Outside proof work pair does not join the frozen source slot and parent",
         )
     denominator = proof_inputs.received_denominator
-    if type(denominator) is not SourceExpressionDenominatorAccount:
+    if not is_source_expression_denominator_account(denominator):
         _append_parent_receiving_finding(
             findings,
             FinlandParentReceivingFindingCode.OUTSIDE_MALFORMED_RESULT,

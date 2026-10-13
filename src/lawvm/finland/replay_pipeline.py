@@ -3028,13 +3028,16 @@ def execute_replay_plan(
                     FinlandParentSourceTerminalKind.CHECKED
                 )
             elif (
+                parent_slot.source_formula_request is not None
+                or plan.replay_mode != "legal_pit"
+            ) and (
                 new_checked_wave_count != 0
                 or new_expected_wave_count != 0
             ):
                 # Partial checked-wave custody that is not exactly one
-                # expected/evidence pair remains unresolved. Caller request
-                # presence is observer accounting only and must not select
-                # UNRESOLVED over ZERO_OUTPUT / ORDINARY / influence-only.
+                # expected/evidence pair remains unresolved. Ordinary legal_pit
+                # sources without a frozen request keep ZERO_OUTPUT / ORDINARY
+                # classification despite incidental checked-wave accounting rows.
                 terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
             elif (
                 failed_ops_out is not None

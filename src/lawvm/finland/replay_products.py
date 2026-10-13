@@ -4051,12 +4051,12 @@ def _select_pit_lineage_inputs(
 def _parent_receiving_disagreement_blocks_ordinary_pit(
     disagreement: FinlandParentCompositionReceivingDisagreement,
 ) -> bool:
-    """Whether an FI parent disagreement must refuse ordinary legal_pit replay.
+    """Whether parent disagreement must refuse non-legal_pit ordinary replay.
 
     Multi-source parents may retain unresolved influence-only zero-output sources
     beside completed ordinary terminals without blocking PIT materialization.
     Single-source checked-history witnesses and any non-unresolved-only finding
-    remain fail-closed.
+    remain fail-closed on oracle-anchored official consolidation replay.
     """
 
     from lawvm.finland.checked_transition_history_ingress import (
@@ -4081,6 +4081,25 @@ def _parent_receiving_disagreement_blocks_ordinary_pit(
     return True
 
 
+def _parent_receiving_disagreement_refuses_replay(
+    *,
+    materialization_mode: str,
+    checked_transition_history_input: TimelineCheckedTransitionHistoryInputAccount | None,
+    disagreement: FinlandParentCompositionReceivingDisagreement,
+) -> bool:
+    """Ordinary legal_pit records disagreement without outcome refusal.
+
+    Explicit checked-transition-history input and oracle-anchored official
+    consolidation replay remain fail-closed on parent receiving disagreement.
+    """
+
+    if checked_transition_history_input is not None:
+        return True
+    if materialization_mode == "legal_pit":
+        return False
+    return _parent_receiving_disagreement_blocks_ordinary_pit(disagreement)
+
+
 def build_replay_products(
     *,
     ctx: "StatuteContext",
@@ -4089,6 +4108,7 @@ def build_replay_products(
     lo_ops_out: list[LegalOperation] | None,
     source_adjudication: SourceAdjudication | None = None,
     as_of: str = "9999-12-31",
+    materialization_mode: Literal["legal_pit", "official_consolidation"] = "legal_pit",
     query_type: Literal["governing", "in_force"] = "governing",
     synthesize_repeal_placeholders: bool = False,
     repeal_placeholder_normalizer: Callable[[object], object] | None = None,
@@ -4397,8 +4417,10 @@ def build_replay_products(
                     )
             parent_receiving_check_result_out.append(parent_receiving_check_result)
             if type(parent_receiving_check_result) is FinlandParentCompositionReceivingDisagreement:
-                if _parent_receiving_disagreement_blocks_ordinary_pit(
-                    parent_receiving_check_result
+                if _parent_receiving_disagreement_refuses_replay(
+                    materialization_mode=materialization_mode,
+                    checked_transition_history_input=checked_transition_history_input,
+                    disagreement=parent_receiving_check_result,
                 ):
                     from lawvm.finland.replay_entrypoint import (
                         FinlandParentCompositionReceivingOutcomeRefusal,
@@ -4454,14 +4476,22 @@ def build_replay_products(
                         prepared_input_relation=prepared_input_relation,
                     )
                     parent_receiving_check_result_out[-1] = finland_disagreement
-                    from lawvm.finland.replay_entrypoint import (
-                        FinlandParentCompositionReceivingOutcomeRefusal,
-                    )
+                    if _parent_receiving_disagreement_refuses_replay(
+                        materialization_mode=materialization_mode,
+                        checked_transition_history_input=checked_transition_history_input,
+                        disagreement=finland_disagreement,
+                    ):
+                        from lawvm.finland.replay_entrypoint import (
+                            FinlandParentCompositionReceivingOutcomeRefusal,
+                        )
 
-                    raise FinlandParentCompositionReceivingOutcomeRefusal(
-                        finland_disagreement=finland_disagreement,
-                        parent_receiving_input=parent_composition_receiving_input,
-                    ) from refused
+                        raise FinlandParentCompositionReceivingOutcomeRefusal(
+                            finland_disagreement=finland_disagreement,
+                            parent_receiving_input=parent_composition_receiving_input,
+                        ) from refused
+                    parent_composition_receiving_input = None
+                    parent_checked_history_composition = None
+                    parent_checked_history_expected_population = None
             else:
                 raise TypeError(
                     "checked parent receiver returned an unsupported exact result type"
