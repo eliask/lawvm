@@ -9215,6 +9215,20 @@ def _freeze_timeline_output_product(
                 raise ValueError(
                     "zero-wave influence composition requires retained unresolved influence"
                 )
+            retained_fields = frozenset(retained_influence)
+            required_retained_fields = frozenset(
+                {
+                    "schema",
+                    "influence_account_root",
+                    "influence_count",
+                    "unresolved_terminals",
+                    "source_history_input_account_root",
+                }
+            )
+            if retained_fields != required_retained_fields:
+                raise ValueError(
+                    "zero-wave influence composition retained-influence fields are incomplete"
+                )
             if retained_influence.get("schema") != _zero_wave_retained_influence_schema:
                 raise ValueError(
                     "zero-wave influence composition retained-influence schema is incorrect"
@@ -9223,6 +9237,23 @@ def _freeze_timeline_output_product(
             if type(influence_count) is not int or influence_count < 1:
                 raise ValueError(
                     "zero-wave influence composition requires a positive retained influence count"
+                )
+            if type(retained_influence.get("influence_account_root")) is not str:
+                raise ValueError(
+                    "zero-wave influence composition requires an exact influence account root"
+                )
+            if type(retained_influence.get("source_history_input_account_root")) is not str:
+                raise ValueError(
+                    "zero-wave influence composition requires retained source-history custody"
+                )
+            unresolved_terminals = retained_influence.get("unresolved_terminals")
+            if type(unresolved_terminals) is not list or not unresolved_terminals:
+                raise ValueError(
+                    "zero-wave influence composition requires reconstructible unresolved terminals"
+                )
+            if len(unresolved_terminals) != influence_count:
+                raise ValueError(
+                    "zero-wave influence composition influence count does not match unresolved terminals"
                 )
             zero_wave_influence_composition_history_profile = True
         else:
