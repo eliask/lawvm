@@ -1628,13 +1628,23 @@ def _influence_only_original_custody_populations_join(
     source/work selection; retained partition outputs must match a fresh
     ordered reconstruction; provenance must join acquired bytes and the
     canonical denominator/receiving/eligibility bodies retained on the
-    partition evidence; and retained construction bodies must recompute
-    before committing to history provenance upstream-negative roots.
+    partition evidence; unit-row membership, multiplicity, weights, terminal
+    correspondence, and overflows must bind to an independent reconstruction
+    from those retained upstream bodies; and retained construction bodies must
+    recompute before that binding. Empty partition/construction populations
+    alone are not typed absence evidence and cannot admit influence-only clear.
     """
 
     from lawvm.core.timeline_results import (
         TimelineCheckedTransitionHistoryInputAccount,
-        TimelineSourceCompilationSourceNegativeArm,
+    )
+    from lawvm.finland.checked_transition_history_ingress import (
+        rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_input,
+        rebuild_finland_source_compilation_eligibility_negatives_history_input,
+    )
+    from lawvm.finland.checked_transition_history_ingress_check import (
+        FinlandSourceCompilationHistoryBindingAgreement,
+        check_finland_source_compilation_history_binding,
     )
     from lawvm.finland.johtolause.source_expression_denominator import (
         SourceExpressionDenominatorAccount,
@@ -1647,6 +1657,9 @@ def _influence_only_original_custody_populations_join(
         ParserOperationPartitionAgreement,
         check_parser_operation_partition,
     )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandSourceFormulaOccurrenceAccount,
+    )
 
     def _same_ordered_refs(left: tuple[object, ...], right: tuple[object, ...]) -> bool:
         return (
@@ -1656,7 +1669,12 @@ def _influence_only_original_custody_populations_join(
             and all(a is b for a, b in zip(left, right, strict=True))
         )
 
-    def _provenance_joins_retained_parser_evidence() -> bool:
+    def _provenance_binds_to_retained_upstream(
+        *,
+        construction: "FinlandSourceFormulaOccurrenceAccount | None",
+    ) -> bool:
+        """Bind proposed provenance to independent reconstruction of retained bodies."""
+
         if type(source_compilation_history_account) is not (
             TimelineCheckedTransitionHistoryInputAccount
         ):
@@ -1701,7 +1719,42 @@ def _influence_only_original_custody_populations_join(
             or eligibility.receiving_relation_root != receiving.relation_root
         ):
             return False
-        return True
+        if construction is not None:
+            if type(construction) is not FinlandSourceFormulaOccurrenceAccount:
+                return False
+            # Live construction body must recompute before reconstruction.
+            if construction.recompute_evidence_root() != construction.evidence_root:
+                return False
+            expected = (
+                rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_input(
+                    eligibility_account=eligibility,
+                    receiving_relation=receiving,
+                    acquired_source_bytes=proof_inputs.raw_source_bytes,
+                    denominator=denominator,
+                    blocked_upstream_root=construction.evidence_root,
+                    reason_code=(
+                        "eligible_pre_occurrence_block:"
+                        f"{construction.disposition.value}"
+                    ),
+                )
+            )
+        else:
+            expected = (
+                rebuild_finland_source_compilation_eligibility_negatives_history_input(
+                    eligibility_account=eligibility,
+                    receiving_relation=receiving,
+                    acquired_source_bytes=proof_inputs.raw_source_bytes,
+                    denominator=denominator,
+                )
+            )
+        try:
+            binding = check_finland_source_compilation_history_binding(
+                proposed=source_compilation_history_account,
+                expected=expected,
+            )
+        except (TypeError, ValueError):
+            return False
+        return type(binding) is FinlandSourceCompilationHistoryBindingAgreement
 
     if source_formula_occurrence_results:
         return False
@@ -1716,8 +1769,11 @@ def _influence_only_original_custody_populations_join(
         return False
     if len(source_formula_construction_accounts) > 1:
         return False
+    # Empty partition/construction populations are not independently validated
+    # typed upstream evidence of absence; refuse rather than treat emptiness as
+    # a provenance substitute.
     if not parser_operation_partition_results:
-        return len(source_formula_construction_accounts) == 0
+        return False
     retained = parser_operation_partition_results[0]
     proof_inputs = retained.evidence.inputs
     if (
@@ -1749,7 +1805,7 @@ def _influence_only_original_custody_populations_join(
             return False
         if source_compilation_history_account is None:
             return True
-        return _provenance_joins_retained_parser_evidence()
+        return _provenance_binds_to_retained_upstream(construction=None)
     if type(retained) is not ParserOperationPartitionAgreement:
         return False
     fresh = check_parser_operation_partition(
@@ -1771,30 +1827,17 @@ def _influence_only_original_custody_populations_join(
     expected_construction = 1 if fresh.selected_operations else 0
     if len(source_formula_construction_accounts) != expected_construction:
         return False
-    if source_compilation_history_account is not None or expected_construction == 1:
-        if not _provenance_joins_retained_parser_evidence():
-            return False
     if expected_construction == 0:
-        return True
+        if source_compilation_history_account is None:
+            return True
+        return _provenance_binds_to_retained_upstream(construction=None)
     if type(source_compilation_history_account) is not (
         TimelineCheckedTransitionHistoryInputAccount
     ):
         return False
-    construction = source_formula_construction_accounts[0]
-    # Live construction body must recompute before provenance root compare.
-    if construction.recompute_evidence_root() != construction.evidence_root:
-        return False
-    provenance = source_compilation_history_account.source_compilation_provenance
-    if provenance is None:
-        return False
-    negative_roots = tuple(
-        row.disposition.upstream_negative_root
-        for row in provenance.unit_rows
-        if type(row.disposition) is TimelineSourceCompilationSourceNegativeArm
+    return _provenance_binds_to_retained_upstream(
+        construction=source_formula_construction_accounts[0]
     )
-    if not negative_roots:
-        return False
-    return all(root == construction.evidence_root for root in negative_roots)
 
 
 def _original_process_custody_admits_influence_only_absence(

@@ -3328,3 +3328,505 @@ def test_ordinary_influence_only_refuses_construction_body_root_mismatch(
     )
     finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
     assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
+
+
+def test_ordinary_influence_only_refuses_empty_custody_partition_omission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty partition+sink+construction cannot admit influence-only clear."""
+
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    real_process = process_pipeline_module.process_muutoslaki_resolved
+    injected: dict[str, object] = {}
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled empty-custody partition omission probe",
+            ),
+        )
+
+    def inject_empty_custody_omission(call: object, **kwargs: object) -> object:
+        result = real_process(call, **kwargs)
+        if getattr(call, "amendment_id", None) != case.source_work_id:
+            return result
+        assert len(result.parser_operation_partition_results) == 1
+        assert len(result.source_formula_construction_accounts) == 1
+        assert len(result.source_compilation_history_accounts) == 1
+        sink = getattr(call, "parser_operation_partition_results_out", None)
+        assert type(sink) is list
+        assert len(sink) == 1
+        empty = _empty_zero_output_process_evidence(
+            state=ImmutableIRStateSnapshot(
+                exclusively_owned_root=result.output.ir
+            ),
+            revision=result.output.revision,
+            amendment_id=case.source_work_id,
+        )
+        object.__setattr__(result, "parser_operation_partition_results", ())
+        object.__setattr__(result, "source_formula_construction_accounts", ())
+        object.__setattr__(result, "composition_process_evidence", (empty,))
+        sink.clear()
+        injected["partitions"] = 0
+        injected["construction"] = 0
+        injected["sink"] = len(sink)
+        injected["history"] = len(result.source_compilation_history_accounts)
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "process_muutoslaki_resolved",
+        inject_empty_custody_omission,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(
+            replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
+        ) as caught:
+            _run_ordinary_replay(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+            )
+    assert injected["partitions"] == 0
+    assert injected["construction"] == 0
+    assert injected["sink"] == 0
+    assert injected["history"] == 1
+    refusal = caught.value
+    retained = next(
+        terminal
+        for terminal in refusal.finland_disagreement.candidate.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert retained.process_evidence is not None
+    assert retained.parser_operation_partition_results == ()
+    assert retained.source_formula_construction_accounts == ()
+    assert retained.source_compilation_history_account is not None
+    finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
+
+
+def test_ordinary_influence_only_refuses_empty_custody_omission_plus_reroot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Omitted custody plus forged acquired-revision must still refuse clear."""
+
+    from lawvm.core.timeline_results import TimelineSourceCompilationProvenanceRoots
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+
+    forged_root = "sha256:" + ("f" * 64)
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    real_process = process_pipeline_module.process_muutoslaki_resolved
+    injected: dict[str, object] = {}
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled empty-custody omission+reroot probe",
+            ),
+        )
+
+    def inject_omission_plus_reroot(call: object, **kwargs: object) -> object:
+        result = real_process(call, **kwargs)
+        if getattr(call, "amendment_id", None) != case.source_work_id:
+            return result
+        hist = result.source_compilation_history_accounts
+        parts = result.parser_operation_partition_results
+        assert len(hist) == 1
+        assert len(parts) == 1
+        sink = getattr(call, "parser_operation_partition_results_out", None)
+        assert type(sink) is list
+        assert len(sink) == 1
+        account = hist[0]
+        provenance = account.source_compilation_provenance
+        assert provenance is not None
+        live_hash = (
+            "sha256:"
+            + hashlib.sha256(parts[0].evidence.inputs.raw_source_bytes).hexdigest()
+        )
+        assert provenance.acquired_revision_root == live_hash
+        forged = TimelineSourceCompilationProvenanceRoots(
+            affecting_work_id=provenance.affecting_work_id,
+            affected_work_id=provenance.affected_work_id,
+            acquired_revision_root=forged_root,
+            denominator_account_root=provenance.denominator_account_root,
+            receiving_relation_root=provenance.receiving_relation_root,
+            eligibility_account_root=provenance.eligibility_account_root,
+            unit_rows=provenance.unit_rows,
+            expression_overflow=provenance.expression_overflow,
+            residual_overflow=provenance.residual_overflow,
+            action_overflow=provenance.action_overflow,
+        )
+        forged_account = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+            profile_id=account.profile_id,
+            affecting_work_id=account.affecting_work_id,
+            affected_work_id=account.affected_work_id,
+            member_terminals=account.member_terminals,
+            account_residual_terminals=account.account_residual_terminals,
+            source_account_roots=account.source_account_roots,
+            source_compilation_provenance=forged,
+            schema=account.schema,
+        )
+        assert type(check_timeline_complete_history_input_account(forged_account)) is (
+            TimelineCompleteHistoryInputAgreement
+        )
+        empty = _empty_zero_output_process_evidence(
+            state=ImmutableIRStateSnapshot(
+                exclusively_owned_root=result.output.ir
+            ),
+            revision=result.output.revision,
+            amendment_id=case.source_work_id,
+        )
+        object.__setattr__(result, "parser_operation_partition_results", ())
+        object.__setattr__(result, "source_formula_construction_accounts", ())
+        object.__setattr__(
+            result, "source_compilation_history_accounts", (forged_account,)
+        )
+        object.__setattr__(result, "composition_process_evidence", (empty,))
+        sink.clear()
+        injected["live"] = live_hash
+        injected["forged"] = forged_root
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "process_muutoslaki_resolved",
+        inject_omission_plus_reroot,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(
+            replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
+        ) as caught:
+            _run_ordinary_replay(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+            )
+    assert injected
+    refusal = caught.value
+    retained = next(
+        terminal
+        for terminal in refusal.finland_disagreement.candidate.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert retained.process_evidence is not None
+    assert retained.parser_operation_partition_results == ()
+    history = retained.source_compilation_history_account
+    assert history is not None
+    provenance = history.source_compilation_provenance
+    assert provenance is not None
+    assert provenance.acquired_revision_root == forged_root
+    assert provenance.acquired_revision_root != injected["live"]
+    finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
+
+
+def test_ordinary_influence_only_refuses_inflated_provenance_unit_weight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Provenance represented_unit_count must join retained eligibility units."""
+
+    from lawvm.core.timeline_results import (
+        TimelineSourceCompilationProvenanceRoots,
+        TimelineSourceCompilationUnitRow,
+    )
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    real_process = process_pipeline_module.process_muutoslaki_resolved
+    injected: dict[str, object] = {}
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled inflated provenance unit-weight probe",
+            ),
+        )
+
+    def inject_inflated_unit_weight(call: object, **kwargs: object) -> object:
+        result = real_process(call, **kwargs)
+        if getattr(call, "amendment_id", None) != case.source_work_id:
+            return result
+        hist = result.source_compilation_history_accounts
+        assert len(hist) == 1
+        assert len(result.parser_operation_partition_results) == 1
+        assert len(result.source_formula_construction_accounts) == 1
+        account = hist[0]
+        provenance = account.source_compilation_provenance
+        assert provenance is not None
+        assert len(provenance.unit_rows) >= 1
+        first = provenance.unit_rows[0]
+        assert first.represented_unit_count == 1
+        inflated = TimelineSourceCompilationUnitRow(
+            source_unit_root=first.source_unit_root,
+            eligibility_terminal_root=first.eligibility_terminal_root,
+            represented_unit_count=99,
+            disposition=first.disposition,
+        )
+        forged = TimelineSourceCompilationProvenanceRoots(
+            affecting_work_id=provenance.affecting_work_id,
+            affected_work_id=provenance.affected_work_id,
+            acquired_revision_root=provenance.acquired_revision_root,
+            denominator_account_root=provenance.denominator_account_root,
+            receiving_relation_root=provenance.receiving_relation_root,
+            eligibility_account_root=provenance.eligibility_account_root,
+            unit_rows=(inflated, *provenance.unit_rows[1:]),
+            expression_overflow=provenance.expression_overflow,
+            residual_overflow=provenance.residual_overflow,
+            action_overflow=provenance.action_overflow,
+        )
+        forged_account = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+            profile_id=account.profile_id,
+            affecting_work_id=account.affecting_work_id,
+            affected_work_id=account.affected_work_id,
+            member_terminals=account.member_terminals,
+            account_residual_terminals=account.account_residual_terminals,
+            source_account_roots=account.source_account_roots,
+            source_compilation_provenance=forged,
+            schema=account.schema,
+        )
+        assert type(check_timeline_complete_history_input_account(forged_account)) is (
+            TimelineCompleteHistoryInputAgreement
+        )
+        empty = _empty_zero_output_process_evidence(
+            state=ImmutableIRStateSnapshot(
+                exclusively_owned_root=result.output.ir
+            ),
+            revision=result.output.revision,
+            amendment_id=case.source_work_id,
+        )
+        object.__setattr__(
+            result, "source_compilation_history_accounts", (forged_account,)
+        )
+        object.__setattr__(result, "composition_process_evidence", (empty,))
+        injected["old"] = first.represented_unit_count
+        injected["new"] = 99
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "process_muutoslaki_resolved",
+        inject_inflated_unit_weight,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(
+            replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
+        ) as caught:
+            _run_ordinary_replay(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+            )
+    assert injected["old"] == 1 and injected["new"] == 99
+    refusal = caught.value
+    retained = next(
+        terminal
+        for terminal in refusal.finland_disagreement.candidate.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert retained.process_evidence is not None
+    history = retained.source_compilation_history_account
+    assert history is not None
+    provenance = history.source_compilation_provenance
+    assert provenance is not None
+    assert provenance.unit_rows[0].represented_unit_count == 99
+    finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
+
+
+def test_ordinary_influence_only_refuses_forged_eligibility_terminal_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Provenance eligibility_terminal_root must join retained eligibility terminals."""
+
+    from lawvm.core.timeline_results import (
+        TimelineSourceCompilationProvenanceRoots,
+        TimelineSourceCompilationUnitRow,
+    )
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+
+    forged_root = "sha256:" + ("f" * 64)
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    real_process = process_pipeline_module.process_muutoslaki_resolved
+    injected: dict[str, object] = {}
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled forged eligibility-terminal provenance probe",
+            ),
+        )
+
+    def inject_forged_eligibility_terminal(call: object, **kwargs: object) -> object:
+        result = real_process(call, **kwargs)
+        if getattr(call, "amendment_id", None) != case.source_work_id:
+            return result
+        hist = result.source_compilation_history_accounts
+        assert len(hist) == 1
+        assert len(result.parser_operation_partition_results) == 1
+        assert len(result.source_formula_construction_accounts) == 1
+        account = hist[0]
+        provenance = account.source_compilation_provenance
+        assert provenance is not None
+        first = provenance.unit_rows[0]
+        forged_row = TimelineSourceCompilationUnitRow(
+            source_unit_root=first.source_unit_root,
+            eligibility_terminal_root=forged_root,
+            represented_unit_count=first.represented_unit_count,
+            disposition=first.disposition,
+        )
+        forged = TimelineSourceCompilationProvenanceRoots(
+            affecting_work_id=provenance.affecting_work_id,
+            affected_work_id=provenance.affected_work_id,
+            acquired_revision_root=provenance.acquired_revision_root,
+            denominator_account_root=provenance.denominator_account_root,
+            receiving_relation_root=provenance.receiving_relation_root,
+            eligibility_account_root=provenance.eligibility_account_root,
+            unit_rows=(forged_row, *provenance.unit_rows[1:]),
+            expression_overflow=provenance.expression_overflow,
+            residual_overflow=provenance.residual_overflow,
+            action_overflow=provenance.action_overflow,
+        )
+        forged_account = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+            profile_id=account.profile_id,
+            affecting_work_id=account.affecting_work_id,
+            affected_work_id=account.affected_work_id,
+            member_terminals=account.member_terminals,
+            account_residual_terminals=account.account_residual_terminals,
+            source_account_roots=account.source_account_roots,
+            source_compilation_provenance=forged,
+            schema=account.schema,
+        )
+        assert type(check_timeline_complete_history_input_account(forged_account)) is (
+            TimelineCompleteHistoryInputAgreement
+        )
+        empty = _empty_zero_output_process_evidence(
+            state=ImmutableIRStateSnapshot(
+                exclusively_owned_root=result.output.ir
+            ),
+            revision=result.output.revision,
+            amendment_id=case.source_work_id,
+        )
+        object.__setattr__(
+            result, "source_compilation_history_accounts", (forged_account,)
+        )
+        object.__setattr__(result, "composition_process_evidence", (empty,))
+        injected["old"] = first.eligibility_terminal_root
+        injected["forged"] = forged_root
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "process_muutoslaki_resolved",
+        inject_forged_eligibility_terminal,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(
+            replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
+        ) as caught:
+            _run_ordinary_replay(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+            )
+    assert injected
+    refusal = caught.value
+    retained = next(
+        terminal
+        for terminal in refusal.finland_disagreement.candidate.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert retained.process_evidence is not None
+    history = retained.source_compilation_history_account
+    assert history is not None
+    provenance = history.source_compilation_provenance
+    assert provenance is not None
+    assert provenance.unit_rows[0].eligibility_terminal_root == forged_root
+    assert provenance.unit_rows[0].eligibility_terminal_root != injected["old"]
+    finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes

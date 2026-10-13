@@ -1862,9 +1862,11 @@ def _finland_parent_influence_only_source_negative_is_proven(
 
     Absence of a process-evidence row is not enough: original custody
     populations must still join the frozen source/work selection, retained
-    partition outputs must match a fresh reconstruction, provenance must join
-    acquired bytes and denominator/receiving/eligibility bodies, and any
-    retained construction body must recompute before provenance compare.
+    partition outputs must match a fresh reconstruction, provenance must bind
+    to an independent reconstruction of acquired bytes, denominator/receiving/
+    eligibility bodies, unit-row membership/weights/terminals/overflows, and
+    any retained construction body must recompute before that binding. Empty
+    partition/construction populations alone are not typed absence evidence.
     """
 
     if type(terminal) is not FinlandParentSourceProcessTerminal:
