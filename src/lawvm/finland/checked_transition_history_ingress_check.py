@@ -169,7 +169,6 @@ from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaOccurrenceResult,
 )
 from lawvm.finland.source_revision_physical_occurrence import (
-    FinlandPhysicalOccurrenceDisposition,
     FinlandSourceFormulaOccurrenceAccount,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -1893,9 +1892,6 @@ def _finland_parent_influence_only_source_negative_is_proven(
         terminal.expected_source_wave is not None
         or terminal.checked_wave_evidence is not None
         or terminal.process_evidence is not None
-        or terminal.source_formula_request_present
-        or terminal.source_formula_occurrence_result is not None
-        or terminal.source_formula_occurrence_results
     ):
         return False
     if terminal.returned_state is None or terminal.returned_revision is None:
@@ -1916,6 +1912,8 @@ def _finland_parent_influence_only_source_negative_is_proven(
         )
     ):
         return False
+    # Observer request/occurrence rows remain non-authorizing custody; the
+    # original-custody join admits them only when they match the frozen slot.
     # Failed original-custody admission must block regardless of whether a
     # process-evidence row was present to clear.
     from lawvm.finland.replay_pipeline import (
@@ -2347,16 +2345,10 @@ def check_finland_parent_composition_receiving(
             previous_state=previous_state, previous_revision=previous_revision,
             findings=findings,
         )
+        # Observer request/sink presence is accounting-only: conserve the
+        # parser-owned occurrence row and join it to the frozen request. Do not
+        # require CHECKED waves or VERIFIED disposition for semantic admission.
         if expected_formula_request_present:
-            if (
-                terminal.terminal_kind is not FinlandParentSourceTerminalKind.CHECKED
-                or terminal.checked_wave_evidence is None
-            ):
-                refuse(
-                    FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
-                    f"{path}.checked_wave_evidence",
-                    "requested checked-family source did not return its checked process terminal",
-                )
             source_formula_results = terminal.source_formula_occurrence_results
             if not source_formula_results:
                 refuse(
@@ -2384,15 +2376,6 @@ def check_finland_parent_composition_receiving(
                         FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
                         f"{path}.source_formula_occurrence_results[{result_index}].request",
                         "parser-owned source formula result differs from the frozen exact request",
-                    )
-                elif (
-                    source_formula_result.account.disposition
-                    is not FinlandPhysicalOccurrenceDisposition.VERIFIED
-                ):
-                    refuse(
-                        FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
-                        f"{path}.source_formula_occurrence_results[{result_index}].account",
-                        "parser-owned source formula occurrence did not verify its exact request",
                     )
         elif terminal.source_formula_occurrence_results or (
             terminal.source_formula_occurrence_result is not None

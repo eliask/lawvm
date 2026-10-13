@@ -9874,7 +9874,6 @@ def _parent_influence_only_source_negative_is_proven(
         or terminal.process_evidence_present
         or terminal.execution_evidence is not None
         or terminal.rollback_present
-        or terminal.source_formula_request_present
     ):
         return False
     if terminal.returned_state is None or terminal.returned_revision is None:
@@ -9884,6 +9883,8 @@ def _parent_influence_only_source_negative_is_proven(
         or terminal.returned_revision != terminal.input_revision
     ):
         return False
+    # Caller source-formula request presence is observer accounting only; it
+    # must not block influence-only source-negative admission.
     return not any(
         (
             terminal.operations,
@@ -10606,29 +10607,9 @@ def check_timeline_parent_composition_receiving(
                 f"{path}.subject",
                 "actual process slot differs from its independent source/request subject",
             )
-        if slot.checked_source_formula_requested:
-            expected_wave = terminal.expected_source_wave
-            wave_evidence = terminal.checked_wave_evidence
-            if expected_wave is None or wave_evidence is None:
-                refuse(
-                    TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
-                    f"{path}.checked_wave_evidence",
-                    "exact checked-family source request has no retained expected wave and neutral evidence",
-                )
-            elif (
-                expected_wave.affecting_work_id != slot.source_work_id
-                or expected_wave.affected_work_id != population.parent_id
-                or wave_evidence.source_subject_root
-                != expected_wave.source_subject_root
-                or wave_evidence.account.affecting_work_id != slot.source_work_id
-                or wave_evidence.account.affected_work_id != population.parent_id
-            ):
-                refuse(
-                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
-                    f"{path}.checked_wave_evidence",
-                    "neutral checked-wave subject does not join the frozen source slot",
-                )
-        elif terminal.checked_wave_evidence is not None:
+        # Checked-wave join is producer-owned. Caller request/sink presence is
+        # observer accounting only and must not impose expected/checked waves.
+        if terminal.checked_wave_evidence is not None:
             expected_wave = terminal.expected_source_wave
             wave_evidence = terminal.checked_wave_evidence
             if expected_wave is None:
@@ -10688,14 +10669,6 @@ def check_timeline_parent_composition_receiving(
             previous_state = terminal.returned_state
             previous_revision = terminal.returned_revision
             continue
-        if terminal.source_formula_request_present and (
-            terminal.terminal_kind is not TimelineParentProcessTerminalKind.CHECKED
-        ):
-            refuse(
-                TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
-                f"{path}.terminal_kind",
-                "caller source-formula request presence and checked terminal kind do not join",
-            )
         if (
             terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
             and terminal.checked_wave_evidence is None

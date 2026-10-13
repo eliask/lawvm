@@ -1756,8 +1756,23 @@ def _influence_only_original_custody_populations_join(
             return False
         return type(binding) is FinlandSourceCompilationHistoryBindingAgreement
 
-    if source_formula_occurrence_results:
-        return False
+    # Optional observer occurrence results are non-authorizing custody only.
+    # Admit them when they exactly join the frozen request; refuse stray rows.
+    if parent_slot.source_formula_request is None:
+        if source_formula_occurrence_results:
+            return False
+    else:
+        from lawvm.finland.source_formula_carriage import (
+            FinlandSourceFormulaOccurrenceResult,
+        )
+
+        if len(source_formula_occurrence_results) != 1:
+            return False
+        observer_row = source_formula_occurrence_results[0]
+        if type(observer_row) is not FinlandSourceFormulaOccurrenceResult:
+            return False
+        if observer_row.request != parent_slot.source_formula_request:
+            return False
     if original_process_result is None:
         return False
     if (
@@ -2418,16 +2433,14 @@ def execute_replay_plan(
         )
         incomplete_checked_custody = (expected_wave is None) != (checked_wave is None)
         # Outside is only the distinct OutsideFamilyAgreement, never an empty
-        # selected_operations PartitionAgreement.
+        # selected_operations PartitionAgreement. Caller request/sink presence
+        # is observer accounting only — it must not impose checked-wave custody.
         proved_outside = (
             len(parser_operation_partition_results) == 1
             and type(parser_operation_partition_results[0])
             is ParserOperationOutsideFamilyAgreement
         )
-        missing_requested_custody = request_present and not proved_outside and (
-            expected_wave is None or checked_wave is None
-        )
-        if incomplete_checked_custody or missing_requested_custody:
+        if incomplete_checked_custody:
             if terminal_kind not in {
                 FinlandParentSourceTerminalKind.UNAVAILABLE,
                 FinlandParentSourceTerminalKind.REJECTED,
@@ -2524,7 +2537,6 @@ def execute_replay_plan(
             and source_compilation_account.source_compilation_provenance is not None
             and expected_wave is None
             and checked_wave is None
-            and not request_present
             and returned_snapshot is not None
             and returned_state is not None
             and returned_snapshot.to_ir_node() == input_state.to_ir_node()
@@ -2995,9 +3007,6 @@ def execute_replay_plan(
                 len(signals.checked_transition_history_expectations)
                 - parent_process_offsets.expected_wave_start
             )
-            from lawvm.finland.parser_operation_partition_check import (
-                ParserOperationOutsideFamilyAgreement,
-            )
             original_fi_result = (
                 _pm_result if type(_pm_result) is FinlandProcessPhaseResult else None
             )
@@ -3011,11 +3020,6 @@ def execute_replay_plan(
                 )
             else:
                 source_partition_rows = tuple(parent_source_parser_partition_sink or ())
-            proved_outside = (
-                len(source_partition_rows) == 1
-                and type(source_partition_rows[0])
-                is ParserOperationOutsideFamilyAgreement
-            )
             if (
                 new_checked_wave_count == 1
                 and new_expected_wave_count == 1
@@ -3024,14 +3028,13 @@ def execute_replay_plan(
                     FinlandParentSourceTerminalKind.CHECKED
                 )
             elif (
-                (parent_slot.source_formula_request is not None and not proved_outside)
-                or new_checked_wave_count != 0
+                new_checked_wave_count != 0
                 or new_expected_wave_count != 0
             ):
-                # Caller request or any partial checked-wave custody that is
-                # not exactly one expected/evidence pair remains unresolved.
-                # Request presence is non-authorizing; producer-owned complete
-                # waves classify as CHECKED above without a caller request.
+                # Partial checked-wave custody that is not exactly one
+                # expected/evidence pair remains unresolved. Caller request
+                # presence is observer accounting only and must not select
+                # UNRESOLVED over ZERO_OUTPUT / ORDINARY / influence-only.
                 terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
             elif (
                 failed_ops_out is not None

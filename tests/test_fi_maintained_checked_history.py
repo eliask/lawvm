@@ -750,6 +750,231 @@ def test_ordinary_entrypoint_omits_private_control_kwargs() -> None:
     assert "checked_transition_history_input=None" not in ordinary_runner
 
 
+def _run_parent_replay_with_optional_observer_routes(
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    corpus: TransparentCorpusStore,
+    case: _OrdinaryWitnessCase,
+    oracle_selector: ConsolidatedArtifactSelector,
+    routes: tuple[object, ...] = (),
+) -> tuple[ReplayResult, TimelineCompilationResult]:
+    """Ordinary replay_xml with optional observer source-formula routes.
+
+    Routes are observer accounting only; they must not change parent receiving
+    acceptance. Distinct from ``_run_ordinary_replay``, which refuses routes.
+    """
+
+    from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
+
+    typed_routes = tuple(routes)
+    if any(type(route) is not _ReplayParentSourceFormulaRoute for route in typed_routes):
+        raise TypeError("observer routes must be exact _ReplayParentSourceFormulaRoute")
+    compile_rows: list[TimelineCompilationResult] = []
+    real_compile = timeline_module.compile_timelines_ex
+    compile_fn = cast(Callable[..., object], real_compile)
+
+    def observed_compile(*args: object, **kwargs: object) -> object:
+        compiled = compile_fn(*args, **kwargs)
+        if type(compiled) is TimelineCompilationResult:
+            compile_rows.append(compiled)
+        return compiled
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(timeline_module, "compile_timelines_ex", observed_compile)
+        result = replay_entrypoint_module.replay_xml(
+            request=ReplayXmlRequest(
+                parent_id=case.parent_id,
+                mode="official_consolidation",
+                corpus=corpus,
+                quiet=True,
+                oracle_selector=oracle_selector,
+                _parent_source_formula_routes=typed_routes,
+            )
+        )
+    if type(result) is not ReplayResult:
+        raise AssertionError("parent replay_xml did not return ReplayResult")
+    matching = tuple(
+        compiled
+        for compiled in compile_rows
+        if compiled.absence_admission_context is result.products.absence_admission_context
+    )
+    if len(matching) != 1:
+        raise AssertionError(
+            "parent replay did not join exactly one compile by absence context"
+        )
+    return result, matching[0]
+
+
+def test_optional_observer_request_is_neutral_for_checked_parent_receiving(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hostile observer label must not flip genuine checked parent Agreement.
+
+    Counterexample: 2026/87 → 2023/127 with observer request label ``99``.
+    Without request → Agreement; with request must still Agreement while
+    retaining the observer occurrence receipt.
+    """
+
+    from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceRequest,
+    )
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    assert case.source_work_id == "2026/87"
+    assert case.parent_id == "2023/127"
+    selector = _require_archived_oracle_selector(case)
+    hostile_route = _ReplayParentSourceFormulaRoute(
+        source_work_id=case.source_work_id,
+        request=FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+            affecting_work_id=case.source_work_id,
+            affected_work_id=case.parent_id,
+            labels=("99",),
+        ),
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        _without_result, without_compiled = (
+            _run_parent_replay_with_optional_observer_routes(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+                routes=(),
+            )
+        )
+        _with_result, with_compiled = _run_parent_replay_with_optional_observer_routes(
+            monkeypatch=monkeypatch,
+            corpus=corpus,
+            case=case,
+            oracle_selector=selector,
+            routes=(hostile_route,),
+        )
+    without_composition = without_compiled.checked_history_composition
+    with_composition = with_compiled.checked_history_composition
+    assert type(without_composition) is TimelineCheckedHistoryComposition
+    assert type(with_composition) is TimelineCheckedHistoryComposition
+    assert without_composition.retained_unresolved_influence_account is None
+    assert with_composition.retained_unresolved_influence_account is None
+    assert len(without_composition.waves) >= 1
+    assert len(with_composition.waves) == len(without_composition.waves)
+    without_check = check_timeline_checked_history_composition(
+        without_composition,
+        expected_population=without_composition.expected_population,
+    )
+    with_check = check_timeline_checked_history_composition(
+        with_composition,
+        expected_population=with_composition.expected_population,
+    )
+    assert type(without_check) is TimelineCheckedHistoryCompositionAgreement
+    assert type(with_check) is TimelineCheckedHistoryCompositionAgreement
+    parent_input = with_composition.parent_receiving_input
+    assert parent_input is not None
+    witness = next(
+        terminal
+        for terminal in parent_input.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert witness.source_formula_request_present is True
+    assert witness.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+    assert witness.checked_wave_evidence is not None
+
+
+def test_optional_observer_request_is_neutral_for_influence_only_parent_receiving(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Correct observer request must not flip influence-only parent acceptance.
+
+    Counterexample: controlled SOURCE_ANCHOR_UNAVAILABLE on 2026/87 → 2023/127
+    with observer request labels ``3,4``. Without request → ReplayResult with
+    unresolved influence; with request must conserve the same outcome and
+    retain the observer receipt.
+    """
+
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceRequest,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    assert case.source_work_id == "2026/87"
+    assert case.parent_id == "2023/127"
+    selector = _require_archived_oracle_selector(case)
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled influence-only observer-neutrality refusal",
+            ),
+        )
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    observer_route = _ReplayParentSourceFormulaRoute(
+        source_work_id=case.source_work_id,
+        request=FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+            affecting_work_id=case.source_work_id,
+            affected_work_id=case.parent_id,
+            labels=case.expected_section_labels,
+        ),
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        without_result, without_compiled = (
+            _run_parent_replay_with_optional_observer_routes(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+                routes=(),
+            )
+        )
+        with_result, with_compiled = _run_parent_replay_with_optional_observer_routes(
+            monkeypatch=monkeypatch,
+            corpus=corpus,
+            case=case,
+            oracle_selector=selector,
+            routes=(observer_route,),
+        )
+    assert type(without_result) is ReplayResult
+    assert type(with_result) is ReplayResult
+    without_composition = without_compiled.checked_history_composition
+    with_composition = with_compiled.checked_history_composition
+    assert type(without_composition) is TimelineCheckedHistoryComposition
+    assert type(with_composition) is TimelineCheckedHistoryComposition
+    without_retained = without_composition.retained_unresolved_influence_account
+    with_retained = with_composition.retained_unresolved_influence_account
+    assert without_retained is not None
+    assert with_retained is not None
+    assert without_composition.waves == ()
+    assert with_composition.waves == ()
+    assert without_retained.influence_count >= 1
+    assert with_retained.influence_count == without_retained.influence_count
+    parent_input = with_composition.parent_receiving_input
+    assert parent_input is not None
+    witness = next(
+        terminal
+        for terminal in parent_input.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert witness.source_formula_request_present is True
+    assert witness.terminal_kind is TimelineParentProcessTerminalKind.UNRESOLVED
+    assert witness.checked_wave_evidence is None
+    assert witness.process_evidence_present is False
+
+
 @pytest.mark.parametrize("message", (
     "parent checked composition has zero original checked waves",
     "parent checked composition lost an original source relation",
