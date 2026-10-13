@@ -1450,6 +1450,137 @@ def _selection_metadata_by_amendment_record(
     return metadata_by_amendment
 
 
+def _snapshot_commitment_matches_owned_tree(
+    snapshot: ImmutableIRStateSnapshot,
+) -> bool:
+    """Prove snapshot_root still commits the owned IR tree (not a peer string)."""
+
+    from lawvm.core.promotion_chain_carriers.state_snapshot import IRStateSnapshotError
+
+    try:
+        rebuilt = ImmutableIRStateSnapshot(
+            exclusively_owned_root=snapshot.to_ir_node()
+        )
+    except IRStateSnapshotError:
+        return False
+    return rebuilt.snapshot_root == snapshot.snapshot_root
+
+
+def _process_evidence_holds_non_benign_process_custody(
+    evidence: "FinlandCompositionProcessEvidence",
+) -> bool:
+    """True when process custody retains any non-benign population or waypoint drift."""
+
+    from lawvm.core.promotion_chain_carriers.state_snapshot import IRStateSnapshotError
+
+    coalescence = evidence.coalescence
+    admission = evidence.candidate_admission
+    if (
+        evidence.rollback is not None
+        or bool(evidence.attempted_mutation_events)
+        or bool(evidence.attempted_write_audits)
+        or bool(evidence.attempted_write_receipts)
+        or bool(evidence.attempted_temporal_events)
+        or bool(evidence.attempted_migration_events)
+        or bool(evidence.resolved_operations)
+        or bool(evidence.applied_members)
+        or bool(evidence.member_emission_captures)
+        or bool(evidence.emitted_operations)
+        or bool(coalescence.input_items)
+        or bool(coalescence.candidates)
+        or bool(admission.input_items)
+        or bool(admission.accepted_items)
+        or bool(admission.rejected_items)
+        or bool(evidence.unjoined_emission_population.applied_members)
+        or bool(evidence.unjoined_emission_population.emitted_operations)
+        or evidence.attempted_revision != evidence.before_apply_revision
+        or evidence.returned_revision != evidence.before_apply_revision
+    ):
+        return True
+    try:
+        before_node = evidence.before_apply_state.to_ir_node()
+        if evidence.attempted_state.to_ir_node() != before_node:
+            return True
+        if evidence.returned_state.to_ir_node() != before_node:
+            return True
+        if evidence.initial_state.to_ir_node() != before_node:
+            return True
+    except IRStateSnapshotError:
+        return True
+    return False
+
+
+def _original_process_custody_admits_influence_only_absence(
+    *,
+    expected_waves: tuple[object, ...],
+    checked_waves: tuple[object, ...],
+    process_evidence_rows: tuple["FinlandCompositionProcessEvidence", ...],
+    input_state: ImmutableIRStateSnapshot,
+    input_revision: int,
+    returned_snapshot: ImmutableIRStateSnapshot | None,
+    returned_revision: int | None,
+) -> bool:
+    """Admit influence-only clear only from original custody bodies.
+
+    Runs before singleton projection. Refuses unsupported expected/checked
+    cardinality, process-evidence multiplicity, non-benign process populations,
+    stale snapshot commitments, and checkpoints that do not join the actual
+    parent input/return witnesses.
+    """
+
+    from lawvm.core.promotion_chain_carriers.state_snapshot import IRStateSnapshotError
+
+    # HIGH A: admissible absence is original zero expected/checked rows, not a
+    # multi-row collapse to None.
+    if len(expected_waves) != 0 or len(checked_waves) != 0:
+        return False
+    if len(process_evidence_rows) > 1:
+        return False
+    if len(process_evidence_rows) == 0:
+        return True
+    if returned_snapshot is None or returned_revision is None:
+        return False
+    evidence = process_evidence_rows[0]
+    # HIGH C: complete benign emptiness of process populations, not event rails only.
+    if _process_evidence_holds_non_benign_process_custody(evidence):
+        return False
+    # HIGH B: live snapshot commitments and join to actual parent witnesses.
+    for snapshot in (
+        evidence.initial_state,
+        evidence.before_apply_state,
+        evidence.attempted_state,
+        evidence.returned_state,
+        input_state,
+        returned_snapshot,
+    ):
+        if not _snapshot_commitment_matches_owned_tree(snapshot):
+            return False
+    try:
+        parent_input_node = input_state.to_ir_node()
+        parent_returned_node = returned_snapshot.to_ir_node()
+        if parent_returned_node != parent_input_node:
+            return False
+        if returned_revision != input_revision:
+            return False
+        for snapshot, revision in (
+            (evidence.initial_state, evidence.before_apply_revision),
+            (evidence.before_apply_state, evidence.before_apply_revision),
+            (evidence.attempted_state, evidence.attempted_revision),
+            (evidence.returned_state, evidence.returned_revision),
+        ):
+            if snapshot.to_ir_node() != parent_input_node:
+                return False
+            if revision != input_revision:
+                return False
+            if snapshot.snapshot_root != input_state.snapshot_root:
+                return False
+        if returned_snapshot.snapshot_root != input_state.snapshot_root:
+            return False
+    except IRStateSnapshotError:
+        return False
+    return True
+
+
 def execute_replay_plan(
     plan: ReplayPlan,
     *,
@@ -1892,38 +2023,33 @@ def execute_replay_plan(
         ):
             terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
             detail = "outside-family handoff contradicts checked-wave participation"
-        expected_wave = expected_waves[0] if len(expected_waves) == 1 else None
-        checked_wave = checked_waves[0] if len(checked_waves) == 1 else None
-
-        def _process_evidence_holds_attempted_custody(
-            evidence: "FinlandCompositionProcessEvidence",
-        ) -> bool:
-            return (
-                evidence.rollback is not None
-                or bool(evidence.attempted_mutation_events)
-                or bool(evidence.attempted_write_audits)
-                or bool(evidence.attempted_write_receipts)
-                or bool(evidence.attempted_temporal_events)
-                or bool(evidence.attempted_migration_events)
-                or evidence.attempted_revision != evidence.before_apply_revision
-                or evidence.returned_revision != evidence.before_apply_revision
-                or evidence.attempted_state.to_ir_node()
-                != evidence.before_apply_state.to_ir_node()
-                or evidence.returned_state.to_ir_node()
-                != evidence.before_apply_state.to_ir_node()
-            )
+        # Singleton projection only after original-body admission. Unsupported
+        # expected/checked cardinality retains a discriminating witness instead
+        # of collapsing to None (which previously looked like admissible absence).
+        if len(expected_waves) == 1:
+            expected_wave = expected_waves[0]
+        elif len(expected_waves) > 1:
+            expected_wave = expected_waves[0]
+        else:
+            expected_wave = None
+        if len(checked_waves) == 1:
+            checked_wave = checked_waves[0]
+        elif len(checked_waves) > 1:
+            checked_wave = checked_waves[0]
+        else:
+            checked_wave = None
 
         if len(process_evidence_rows) == 1:
             process_evidence = process_evidence_rows[0]
         elif len(process_evidence_rows) > 1:
             # Unsupported cardinality: retain a discriminating custody witness
-            # (prefer attempted/inconsistent) so influence-only clearing cannot
+            # (prefer non-benign populations) so influence-only clearing cannot
             # vacate multi-row process evidence into a silent absence.
             process_evidence = next(
                 (
                     row
                     for row in process_evidence_rows
-                    if _process_evidence_holds_attempted_custody(row)
+                    if _process_evidence_holds_non_benign_process_custody(row)
                 ),
                 process_evidence_rows[0],
             )
@@ -2029,35 +2155,10 @@ def execute_replay_plan(
                     original_process_result.source_compilation_history_accounts[0]
                 )
         # Influence-only source-negative: omit process rails so receiving does
-        # not invent EMPTY_CAPTURE unresolved member-emission custody. Refuse
-        # unsupported multi-row process-evidence cardinality before that
-        # admission. Prove empty event/rollback rails AND attempted
-        # state/revision consistency before clearing; otherwise retain custody.
-        unsupported_process_evidence_cardinality = len(process_evidence_rows) > 1
-        process_attempted_or_rollback = (
-            process_evidence is not None
-            and (
-                process_evidence.rollback is not None
-                or bool(process_evidence.attempted_mutation_events)
-                or bool(process_evidence.attempted_write_audits)
-                or bool(process_evidence.attempted_write_receipts)
-                or bool(process_evidence.attempted_temporal_events)
-                or bool(process_evidence.attempted_migration_events)
-            )
-        )
-        process_attempted_state_or_revision = (
-            process_evidence is not None
-            and (
-                process_evidence.attempted_revision
-                != process_evidence.before_apply_revision
-                or process_evidence.returned_revision
-                != process_evidence.before_apply_revision
-                or process_evidence.attempted_state.to_ir_node()
-                != process_evidence.before_apply_state.to_ir_node()
-                or process_evidence.returned_state.to_ir_node()
-                != process_evidence.before_apply_state.to_ir_node()
-            )
-        )
+        # not invent EMPTY_CAPTURE unresolved member-emission custody. Admit
+        # only after one deterministic validator over the original custody
+        # bodies (cardinality, snapshot commitments, parent join, and complete
+        # benign emptiness) — never from projected singletons alone.
         if (
             terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
             and source_compilation_account is not None
@@ -2076,9 +2177,15 @@ def execute_replay_plan(
             and not terminal_receipts
             and not terminal_temporal
             and not terminal_migrations
-            and not unsupported_process_evidence_cardinality
-            and not process_attempted_or_rollback
-            and not process_attempted_state_or_revision
+            and _original_process_custody_admits_influence_only_absence(
+                expected_waves=expected_waves,
+                checked_waves=checked_waves,
+                process_evidence_rows=process_evidence_rows,
+                input_state=input_state,
+                input_revision=input_revision,
+                returned_snapshot=returned_snapshot,
+                returned_revision=returned_state.revision,
+            )
         ):
             process_evidence = None
         signals.parent_source_terminals.append(

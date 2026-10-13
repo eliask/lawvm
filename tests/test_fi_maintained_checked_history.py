@@ -1495,3 +1495,435 @@ def test_ordinary_influence_only_refuses_attempted_revision_without_event_rails(
     assert core_terminal.process_returned_revision == 0
     finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
     assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
+
+
+def test_ordinary_influence_only_refuses_multi_expected_checked_cardinality(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HIGH A: multi expected/checked rows must not clear as admissible absence."""
+
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+    from tests.test_fi_checked_transition_history_ingress_check import (
+        _build_parent_singleton_witness,
+    )
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    witness = _build_parent_singleton_witness()
+    checked_terminal = next(
+        terminal
+        for terminal in witness.finland_agreement.candidate.source_terminals
+        if terminal.expected_source_wave is not None
+        and terminal.checked_wave_evidence is not None
+    )
+    expected_row = checked_terminal.expected_source_wave
+    checked_row = checked_terminal.checked_wave_evidence
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    real_process = process_pipeline_module.process_muutoslaki_resolved
+    injected: list[object] = []
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled multi expected/checked cardinality probe",
+            ),
+        )
+
+    def inject_multi_expected_checked(call: object, **kwargs: object) -> object:
+        result = real_process(call, **kwargs)
+        amendment_id = getattr(call, "amendment_id", None)
+        if amendment_id != case.source_work_id:
+            return result
+        assert len(result.source_compilation_history_accounts) == 1
+        empty = _empty_zero_output_process_evidence(
+            state=ImmutableIRStateSnapshot(
+                exclusively_owned_root=result.output.ir
+            ),
+            revision=result.output.revision,
+            amendment_id=case.source_work_id,
+        )
+        object.__setattr__(
+            result,
+            "expected_source_waves",
+            (expected_row, expected_row),
+        )
+        object.__setattr__(
+            result,
+            "checked_transition_history_evidence",
+            (checked_row, checked_row),
+        )
+        object.__setattr__(result, "composition_process_evidence", (empty,))
+        injected.extend((expected_row, checked_row, empty))
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "process_muutoslaki_resolved",
+        inject_multi_expected_checked,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(
+            replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
+        ) as caught:
+            _run_ordinary_replay(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+            )
+    assert len(injected) == 3
+    refusal = caught.value
+    retained = next(
+        terminal
+        for terminal in refusal.finland_disagreement.candidate.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert retained.expected_source_wave is not None
+    assert retained.checked_wave_evidence is not None
+    assert retained.expected_source_wave is expected_row
+    assert retained.checked_wave_evidence is checked_row
+    finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
+
+
+def test_ordinary_influence_only_refuses_process_checkpoints_not_joined_to_parent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HIGH B: peer-consistent process checkpoints must join actual parent witnesses."""
+
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    real_process = process_pipeline_module.process_muutoslaki_resolved
+    injected: list[object] = []
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled process-checkpoint parent-join probe",
+            ),
+        )
+
+    def inject_peer_consistent_wrong_parent_revision(
+        call: object, **kwargs: object
+    ) -> object:
+        result = real_process(call, **kwargs)
+        amendment_id = getattr(call, "amendment_id", None)
+        if amendment_id != case.source_work_id:
+            return result
+        assert len(result.source_compilation_history_accounts) == 1
+        state = ImmutableIRStateSnapshot(exclusively_owned_root=result.output.ir)
+        parent_revision = result.output.revision
+        empty = _empty_zero_output_process_evidence(
+            state=state,
+            revision=parent_revision + 1,
+            amendment_id=case.source_work_id,
+        )
+        # Peer-consistent before/attempted/returned above the actual parent.
+        object.__setattr__(result, "composition_process_evidence", (empty,))
+        injected.append(empty)
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "process_muutoslaki_resolved",
+        inject_peer_consistent_wrong_parent_revision,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(
+            replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
+        ) as caught:
+            _run_ordinary_replay(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+            )
+    assert injected
+    refusal = caught.value
+    retained = next(
+        terminal
+        for terminal in refusal.finland_disagreement.candidate.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert retained.process_evidence is not None
+    assert (
+        retained.process_evidence.before_apply_revision
+        == retained.process_evidence.attempted_revision
+        == retained.process_evidence.returned_revision
+    )
+    assert retained.process_evidence.before_apply_revision == injected[0].before_apply_revision
+    assert retained.input_revision != retained.process_evidence.before_apply_revision
+    core_terminal = next(
+        terminal
+        for terminal in refusal.parent_receiving_input.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert core_terminal.process_evidence_present is True
+    finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
+
+
+def test_ordinary_influence_only_refuses_tampered_process_snapshot_commitment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HIGH B: tampered process snapshot_root must not clear as influence-only."""
+
+    from lawvm.core.promotion_chain_carriers.state_snapshot import (
+        IRStateSnapshotError,
+        ImmutableIRStateSnapshot as Snapshot,
+    )
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    real_process = process_pipeline_module.process_muutoslaki_resolved
+    injected: list[object] = []
+    tampered_root = "sha256:" + ("ab" * 32)
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled tampered snapshot_root probe",
+            ),
+        )
+
+    def inject_tampered_initial_snapshot_root(
+        call: object, **kwargs: object
+    ) -> object:
+        result = real_process(call, **kwargs)
+        amendment_id = getattr(call, "amendment_id", None)
+        if amendment_id != case.source_work_id:
+            return result
+        assert len(result.source_compilation_history_accounts) == 1
+        state = ImmutableIRStateSnapshot(exclusively_owned_root=result.output.ir)
+        empty = _empty_zero_output_process_evidence(
+            state=state,
+            revision=result.output.revision,
+            amendment_id=case.source_work_id,
+        )
+        # Coordinated marker tamper keeps to_ir_node on the fast path while
+        # making a fresh reconstruct disagree with the stored commitment.
+        object.__setattr__(empty.initial_state, "snapshot_root", tampered_root)
+        object.__setattr__(
+            empty.initial_state, "_validated_snapshot_root", tampered_root
+        )
+        rebuilt = Snapshot(exclusively_owned_root=empty.initial_state.to_ir_node())
+        assert rebuilt.snapshot_root != empty.initial_state.snapshot_root
+        object.__setattr__(result, "composition_process_evidence", (empty,))
+        injected.append(empty)
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "process_muutoslaki_resolved",
+        inject_tampered_initial_snapshot_root,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(
+            replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
+        ) as caught:
+            _run_ordinary_replay(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+            )
+    assert injected
+    refusal = caught.value
+    retained = next(
+        terminal
+        for terminal in refusal.finland_disagreement.candidate.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert retained.process_evidence is not None
+    assert retained.process_evidence.initial_state.snapshot_root == tampered_root
+    with pytest.raises(IRStateSnapshotError):
+        # Direct single-field tamper (without marker sync) still raises.
+        broken = ImmutableIRStateSnapshot(
+            exclusively_owned_root=retained.input_state.to_ir_node()
+        )
+        object.__setattr__(broken, "snapshot_root", tampered_root)
+        broken.to_ir_node()
+    core_terminal = next(
+        terminal
+        for terminal in refusal.parent_receiving_input.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert core_terminal.process_evidence_present is True
+    finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
+
+
+def test_ordinary_influence_only_refuses_nonempty_non_event_process_populations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HIGH C: nonempty emission/member/candidate populations must not clear."""
+
+    from lawvm.core.ir import (
+        IRNode,
+        IRNodeKind,
+        LegalAddress,
+        LegalOperation,
+        OperationSource,
+        StructuralAction,
+    )
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.replay_history_emission import FiUnjoinedEmissionPopulationResidual
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    emitted = LegalOperation(
+        op_id="adversarial_non_event_emission",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "3"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="3", text="adversarial"),
+        source=OperationSource(statute_id=case.source_work_id),
+    )
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    real_process = process_pipeline_module.process_muutoslaki_resolved
+    injected: list[object] = []
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled nonempty non-event process population probe",
+            ),
+        )
+
+    def inject_nonempty_emitted_population(call: object, **kwargs: object) -> object:
+        result = real_process(call, **kwargs)
+        amendment_id = getattr(call, "amendment_id", None)
+        if amendment_id != case.source_work_id:
+            return result
+        assert len(result.source_compilation_history_accounts) == 1
+        empty = _empty_zero_output_process_evidence(
+            state=ImmutableIRStateSnapshot(
+                exclusively_owned_root=result.output.ir
+            ),
+            revision=result.output.revision,
+            amendment_id=case.source_work_id,
+        )
+        # Empty event rails, but a nonempty emitted-operation population.
+        changed = dataclasses.replace(
+            empty,
+            emitted_operations=(emitted,),
+            unjoined_emission_population=FiUnjoinedEmissionPopulationResidual(
+                applied_members=(),
+                emitted_operations=(emitted,),
+            ),
+        )
+        object.__setattr__(result, "composition_process_evidence", (changed,))
+        injected.append(changed)
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "process_muutoslaki_resolved",
+        inject_nonempty_emitted_population,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(
+            replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
+        ) as caught:
+            _run_ordinary_replay(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+            )
+    assert injected
+    refusal = caught.value
+    retained = next(
+        terminal
+        for terminal in refusal.finland_disagreement.candidate.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert retained.process_evidence is not None
+    assert retained.process_evidence.emitted_operations == (emitted,)
+    assert not retained.process_evidence.attempted_mutation_events
+    assert retained.process_evidence.rollback is None
+    core_terminal = next(
+        terminal
+        for terminal in refusal.parent_receiving_input.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert core_terminal.process_evidence_present is True
+    finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
