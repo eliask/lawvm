@@ -53,10 +53,6 @@ class CompileGroupRequest:
     # Explicit, detached observation context.  It contains only source/group
     # correlation facts and never carries amendment operations or live state.
     observation_context: FinlandCompileGroupObservationContext | None = None
-    # When set on the selected-family source-formula route, exact whole-section
-    # REPLACE members whose section label is in this set omit ResolvedOp mint.
-    # Sealed transition outcomes own that family; other families still mint.
-    selected_family_resolved_op_omit_labels: frozenset[str] | None = None
 
 
 @dataclass(frozen=True, slots=True)

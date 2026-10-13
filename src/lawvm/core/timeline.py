@@ -1657,12 +1657,24 @@ def compile_timelines(
                     ),
                 )
             )
+        retained_influence_account = (
+            checked_history_composition.retained_unresolved_influence_account
+        )
         composition_accounts = tuple(
             wave.account for wave in checked_history_composition.waves
         )
-        if not composition_accounts:
+        if not composition_accounts and retained_influence_account is None:
             raise ValueError("checked-history composition has no intact wave accounts")
-        if any(
+        if retained_influence_account is not None:
+            if composition_accounts:
+                raise ValueError(
+                    "zero-wave retained influence composition refuses nonempty wave accounts"
+                )
+            if retained_influence_account.affected_work_id != base.statute_id:
+                raise ValueError(
+                    "checked-history composition and compile base name different affected works"
+                )
+        elif any(
             account.affected_work_id != base.statute_id
             for account in composition_accounts
         ):
@@ -3041,11 +3053,13 @@ def compile_timelines(
         producer=title_producer,
     )
     if checked_history_composition is not None:
-        _apply_checked_contribution_history_accounts(
-            map_workspace,
-            composition_accounts,
-            committed_contribution_producers,
-        )
+        if checked_history_composition.waves:
+            _apply_checked_contribution_history_accounts(
+                map_workspace,
+                composition_accounts,
+                committed_contribution_producers,
+            )
+        # Zero-wave influence-only: bind projection already; no wave landings.
     elif checked_transition_history_input is not None:
         _apply_checked_contribution_history(
             map_workspace,
@@ -5603,16 +5617,20 @@ def materialize_compiled_pit_ex(
     influence = compiled.required_effect_influence_account
     composition = compiled.checked_history_composition
     if composition is not None:
-        expected_influences = tuple(
-            sorted(
-                (
-                    row
-                    for wave in composition.waves
-                    for row in wave.account.influence_account.influences
-                ),
-                key=lambda row: row.history_input_terminal_root,
+        retained_influence_account = composition.retained_unresolved_influence_account
+        if retained_influence_account is not None:
+            expected_influences = retained_influence_account.influence_account.influences
+        else:
+            expected_influences = tuple(
+                sorted(
+                    (
+                        row
+                        for wave in composition.waves
+                        for row in wave.account.influence_account.influences
+                    ),
+                    key=lambda row: row.history_input_terminal_root,
+                )
             )
-        )
         if influence is None:
             raise ValueError(
                 "TIMELINE_CHECKED_HISTORY_INFLUENCE_REFUSED: "
@@ -6139,41 +6157,87 @@ def compile_timelines_ex(
             refuse_composition(
                 composition_check
             )
+        retained_influence_account = (
+            checked_history_composition.retained_unresolved_influence_account
+        )
         history_accounts = tuple(
             wave.account for wave in checked_history_composition.waves
         )
-        if not history_accounts:
+        if not history_accounts and retained_influence_account is None:
             raise ValueError("checked history composition has no intact wave accounts")
-        if any(account.affected_work_id != base.statute_id for account in history_accounts):
-            refuse_composition(
-                TimelineCheckedHistoryCompositionDisagreement(
-                    code=TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
-                    path="composition.affected_work_id",
-                    detail=(
-                        "retained wave accounts and the actual compiler base name "
-                        "different affected works"
+        if retained_influence_account is not None:
+            if history_accounts:
+                raise ValueError(
+                    "zero-wave retained influence composition refuses nonempty wave accounts"
+                )
+            if retained_influence_account.affected_work_id != base.statute_id:
+                refuse_composition(
+                    TimelineCheckedHistoryCompositionDisagreement(
+                        code=TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
+                        path="composition.affected_work_id",
+                        detail=(
+                            "retained influence account and the actual compiler base name "
+                            "different affected works"
+                        ),
+                        composition_root=checked_history_composition.composition_root,
+                        composition=checked_history_composition,
+                        supplied_expected_population=(
+                            checked_history_composition_expected_population
+                        ),
+                    )
+                )
+            required_effect_influence_account = (
+                retained_influence_account.influence_account
+            )
+            contribution_roots = (
+                retained_influence_account.contribution_occurrence_roots
+            )
+            contribution_producers = ()
+        else:
+            if any(account.affected_work_id != base.statute_id for account in history_accounts):
+                refuse_composition(
+                    TimelineCheckedHistoryCompositionDisagreement(
+                        code=TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
+                        path="composition.affected_work_id",
+                        detail=(
+                            "retained wave accounts and the actual compiler base name "
+                            "different affected works"
+                        ),
+                        composition_root=checked_history_composition.composition_root,
+                        composition=checked_history_composition,
+                        supplied_expected_population=(
+                            checked_history_composition_expected_population
+                        ),
+                    )
+                )
+            composition_influences = tuple(
+                sorted(
+                    (
+                        influence
+                        for account in history_accounts
+                        for influence in account.influence_account.influences
                     ),
-                    composition_root=checked_history_composition.composition_root,
-                    composition=checked_history_composition,
-                    supplied_expected_population=(
-                        checked_history_composition_expected_population
-                    ),
+                    key=lambda influence: influence.history_input_terminal_root,
                 )
             )
-        composition_influences = tuple(
-            sorted(
-                (
-                    influence
-                    for account in history_accounts
-                    for influence in account.influence_account.influences
-                ),
-                key=lambda influence: influence.history_input_terminal_root,
+            required_effect_influence_account = TimelineRequiredEffectInfluenceAccount(
+                affected_work_id=base.statute_id,
+                influences=composition_influences,
             )
-        )
-        required_effect_influence_account = TimelineRequiredEffectInfluenceAccount(
-            affected_work_id=base.statute_id,
-            influences=composition_influences,
-        )
+            contribution_roots = tuple(
+                occurrence_root
+                for account in history_accounts
+                for occurrence_root in account.contribution_occurrence_roots
+            )
+            if len(contribution_roots) != len(set(contribution_roots)):
+                raise ValueError(
+                    "checked history composition contains duplicate contribution occurrences"
+                )
+            contribution_producers = tuple(
+                derivation.producer
+                for account in history_accounts
+                for derivation in derive_committed_contribution_version_producers(account)
+            )
         if (
             checked_history_composition_expected_population.compiler_input_account_root
             != _input_account_root(input_account)
@@ -6194,20 +6258,6 @@ def compile_timelines_ex(
                     ),
                 )
             )
-        contribution_roots = tuple(
-            occurrence_root
-            for account in history_accounts
-            for occurrence_root in account.contribution_occurrence_roots
-        )
-        if len(contribution_roots) != len(set(contribution_roots)):
-            raise ValueError(
-                "checked history composition contains duplicate contribution occurrences"
-            )
-        contribution_producers = tuple(
-            derivation.producer
-            for account in history_accounts
-            for derivation in derive_committed_contribution_version_producers(account)
-        )
         composition_projection = timeline_checked_history_composition_output_projection(
             checked_history_composition,
             expected_population=checked_history_composition_expected_population,

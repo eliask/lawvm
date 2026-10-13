@@ -15,14 +15,12 @@ from pathlib import Path
 
 import pytest
 
-from lawvm.core.ir import LegalAddress
 from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffectPopulation
 from lawvm.finland.amendment_member_effect_check import (
     check_finland_amendment_member_effect_population,
 )
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor
-from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
@@ -44,8 +42,6 @@ from lawvm.finland.structural_replace_transition_check import (
 from lawvm.finland.structural_replace_transition_consumer import (
     FinlandStructuralReplaceConsumerAccount,
     ReplaceSuccessorInput,
-    reject_selected_family_resolved_op_reconstruction,
-    resolved_op_covered_by_structural_replace_consumer,
 )
 
 # Regression coordinates only — never used as production dispatch keys.
@@ -193,31 +189,17 @@ def test_second_shape_member_effect_checker_accepts_single_member() -> None:
     check_finland_amendment_member_effect_population(members)
 
 
-def test_second_shape_rejects_resolvedop_reconstruction() -> None:
-    _formula, _members, _sealed, consumer = _run_second_shape()
-    covered = list(consumer.covered_target_paths)
-    assert covered
-    path = covered[0]
-    label = path[-1][1]
-    leaked = ResolvedOp(
-        op=AmendmentOp(
-            op_type=OpType.REPLACE,
-            target_unit_kind="section",
-            target_section=label,
-            source_statute="synthetic",
-        ),
-        muutos_ir=None,
-        cross_ir=None,
-        amend_sub_ir=None,
-        target_norm=label,
-        target_unit_kind="section",
-        op_id="synthetic_second_shape_leak",
-        _target_address_override=LegalAddress(path=path),
+def test_second_shape_predecessor_reconstruction_guard_absent() -> None:
+    """Eligibility-owned exclusion deleted the post-compile reconstruction reject."""
+
+    import lawvm.finland.structural_replace_transition_consumer as consumer_mod
+
+    assert not hasattr(
+        consumer_mod, "reject_selected_family_resolved_op_reconstruction"
     )
-    assert resolved_op_covered_by_structural_replace_consumer(leaked, consumer)
-    with pytest.raises(ValueError, match="FI_SELECTED_FAMILY_RESOLVEDOP_RECONSTRUCTION"):
-        reject_selected_family_resolved_op_reconstruction([leaked], consumer)
-    assert reject_selected_family_resolved_op_reconstruction([], consumer) == []
+    assert not hasattr(
+        consumer_mod, "resolved_op_covered_by_structural_replace_consumer"
+    )
 
 
 def test_second_shape_compiled_path_omits_covered_resolvedop() -> None:
@@ -256,8 +238,13 @@ def test_second_shape_compiled_path_omits_covered_resolvedop() -> None:
     )
 
 
-def test_hostile_id_keyed_request_mismatch_does_not_route() -> None:
-    """Primary IDs on a second-shape process call must not fake eligibility."""
+def test_hostile_id_keyed_request_mismatch_does_not_select_family() -> None:
+    """Primary-keyed request cannot select or block Rank-2 eligibility routing.
+
+    Eligibility owns family selection. A mismatched caller request must remain
+    non-authorizing: it does not match_route for the Rank-2 IDs, and it must
+    not change the Rank-2 consumer outcome versus a request-absent call.
+    """
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
@@ -265,31 +252,39 @@ def test_hostile_id_keyed_request_mismatch_does_not_route() -> None:
     parent_xml = corpus.read_source(_SECOND_AFFECTED)
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    # Request claims primary route; process parent/amendment are Rank-2 IDs.
     mismatched = FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
-    consumers: list = []
-    formula_rows: list = []
-    process_muutoslaki(
-        ProcessAmendmentRequest(
-            amendment_id=_SECOND_AFFECTING,
-            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
-            ctx=context,
-            replay_mode="legal_pit",
-            parent_id=_SECOND_AFFECTED,
-            corpus=corpus,
-            source_formula_occurrence_request=mismatched,
-        ),
-        ProcessAmendmentSinks(
-            source_formula_occurrence_results_out=formula_rows,
-            structural_replace_consumer_accounts_out=consumers,
-        ),
-    )
-    assert consumers == []
-    assert formula_rows  # withheld / non-route terminal conserved
     assert not mismatched.matches_route(
         amendment_id=_SECOND_AFFECTING,
         parent_id=_SECOND_AFFECTED,
     )
+
+    def _run(*, request: FinlandSourceFormulaOccurrenceRequest | None) -> tuple[str, ...]:
+        consumers: list[FinlandStructuralReplaceConsumerAccount] = []
+        formula_rows: list[FinlandSourceFormulaOccurrenceResult] = []
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id=_SECOND_AFFECTING,
+                state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id=_SECOND_AFFECTED,
+                corpus=corpus,
+                source_formula_occurrence_request=request,
+            ),
+            ProcessAmendmentSinks(
+                source_formula_occurrence_results_out=(
+                    formula_rows if request is not None else None
+                ),
+                structural_replace_consumer_accounts_out=consumers,
+            ),
+        )
+        assert len(consumers) == 1
+        return tuple(sorted(consumers[0].covered_target_paths))
+
+    without_request = _run(request=None)
+    with_mismatch = _run(request=mismatched)
+    assert without_request == with_mismatch
+    assert without_request == ((("section", "1"),),)
 
 
 def test_hostile_duplicate_label_request_rejected() -> None:

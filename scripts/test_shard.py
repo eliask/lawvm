@@ -1292,6 +1292,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # receiving checker reseal the same real fixtures as the 2C tests.
         "test_fi_checked_transition_history_ingress.py",
         "test_fi_checked_transition_history_ingress_check.py",
+        "test_fi_maintained_checked_history.py",
+        "test_fi_parent_outside_dispatch.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
@@ -1513,6 +1515,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # producer-owned source subject/checker.
         "test_fi_parser_denominator_eligibility.py",
         "test_fi_parser_denominator_eligibility_check.py",
+        "test_fi_parser_operation_partition_check.py",
         "test_fi_johtolause_api.py",
         "test_fi_lower_*.py",
         "test_fi_normalize.py",
@@ -2558,6 +2561,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Core-neutral checked-transition history input carriers, CORE-1
         # checker, CORE-2 producer derivation, and the pure influence relation.
         "test_timeline_history_input_account.py",
+        "test_timeline_source_compilation_required_effect.py",
         "test_timeline_parent_storage_path.py",
         "test_compile_timelines_ex_checked_history.py",
         "test_replay_products_checked_history.py",

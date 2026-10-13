@@ -390,20 +390,6 @@ def compile_amendment_ops(
     source_title = source_title or source_model.title()
     amendment_issue_date = source_model.issue_date()
     amendment_effective_date = source_model.effective_date()
-    selected_family_resolved_op_omit_labels: frozenset[str] | None = None
-    if member_effect_inputs is not None:
-        expected = member_effect_inputs.request.source_expression_request.expected_labels
-        if type(expected) is not tuple or not expected:
-            raise ValueError(
-                "FI_SELECTED_FAMILY_RESOLVEDOP_OMIT_LABELS: source-formula "
-                "expected_labels must be a non-empty tuple when omitting mint"
-            )
-        if any(type(label) is not str or not label for label in expected):
-            raise ValueError(
-                "FI_SELECTED_FAMILY_RESOLVEDOP_OMIT_LABELS: expected_labels "
-                "must be non-empty strings"
-            )
-        selected_family_resolved_op_omit_labels = frozenset(expected)
     if parse_result is not None:
         from lawvm.finland.scope import source_descendant_scope_parse_from_result
 
@@ -544,9 +530,6 @@ def compile_amendment_ops(
                     amendment_group_ops=amendment_group_ops,
                     source_descendant_scope_parse=source_descendant_scope_parse,
                     scope_recovery=scope_recovery,
-                    selected_family_resolved_op_omit_labels=(
-                        selected_family_resolved_op_omit_labels
-                    ),
                     observation_context=(
                         build_group_observation_context(
                             source_ref=source_ref,

@@ -41,6 +41,7 @@ from lawvm.finland.source_coordinate_provenance import (
     FinlandSourceCoordinateStatus,
 )
 from lawvm.finland.source_formula_carriage import (
+    FinlandSourceFormulaOccurrenceResult,
     FINLAND_SOURCE_FORMULA_LABELS,
     FinlandSourceFormulaOccurrenceRequest,
     _source_formula_result_from_checked_subject,
@@ -456,6 +457,10 @@ def _member_effect_compile_inputs_from_checked_subject(
         eligibility_agreement=eligibility_agreement,
         selected_terminal=selected_terminal,
     )
+    if type(formula_result) is not FinlandSourceFormulaOccurrenceResult:
+        raise TypeError(
+            "checked-subject formula builder must return exactly FinlandSourceFormulaOccurrenceResult"
+        )
     selection = acquisition.operative_clause_selection
     return member_effect_compile_inputs_from_formula_products(
         request=formula_result.request,

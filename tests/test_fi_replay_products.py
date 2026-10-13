@@ -104,6 +104,8 @@ from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberDisposition,
     FinlandAmendmentMemberEffectPopulation,
 )
+from lawvm.finland.source_revision_physical_occurrence import FinlandPhysicalOccurrenceDisposition
+from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
 from lawvm.finland.scope import (
     SourceDescendantScopeResult,
     source_descendant_scope_result_is_well_formed,
@@ -148,6 +150,172 @@ from tests.test_fi_checked_transition_history_ingress_check import (
 )
 
 
+def test_reduced_assembly_is_neutral_to_compiled_output_sink_presence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Synthetic upstream rows drive real assembly and Core, not source parsing."""
+    from types import SimpleNamespace
+    from lawvm.core import timeline as _timeline
+    from lawvm.finland import replay_product_assembly as _assembly
+    from lawvm.finland.replay_capture import (
+        ReplayCaptureRequest,
+        resolve_replay_capture_sinks,
+    )
+    from lawvm.finland.replay_pipeline import ReplayPlan, ReplaySignalBuffers
+    from lawvm.finland.replay_product_assembly import (
+        ReplayProductAssemblyRequest,
+        assemble_replay_products,
+    )
+    source_id = "2005/886"
+    parent_id = "synthetic/replay-capture-neutrality"
+    cutoff = dt.date(2005, 11, 11)
+    compiled_row: dict[str, object] = {
+        "source_statute": source_id,
+        "action": "repeal",
+    }
+    output_prefix: dict[str, object] = {"caller": "prefix"}
+    compiled_output = [output_prefix]
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="19", text="Synthetic section 19"),),
+    )
+    ctx = StatuteContext(
+        id=parent_id,
+        title="Synthetic capture witness",
+        base_ir=body,
+        base_xml_bytes=b"<body/>",
+    )
+    plan = ReplayPlan(
+        parent_id=parent_id,
+        replay_mode="official_consolidation",
+        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        ctx=ctx,
+        initial_state=ReplayState(ir=body),
+        amendment_records=[{
+            "statute_id": source_id,
+            "included": True,
+            "effective_date": dt.date(2006, 1, 1),
+            "issue_date": cutoff,
+        }],
+        amendment_ids=[source_id],
+        cutoff_date=cutoff,
+        oracle_version_amendment_id=source_id,
+        oracle_suspect="",
+    )
+    repeal = LegalOperation(
+        op_id="synthetic_repeal_section_19",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "19"),)),
+        source=OperationSource(statute_id=source_id, effective="2006-01-01"),
+    )
+
+    def request_for(output: list[dict[str, object]] | None) -> ReplayProductAssemblyRequest:
+        capture = resolve_replay_capture_sinks(ReplayCaptureRequest(
+            compiled_ops_out=output,
+            lo_ops_out=None,
+            failed_ops_out=None,
+            build_full_products=False,
+        ))
+        assert capture.compiled_ops is not None
+        capture.compiled_ops.append(dict(compiled_row))
+        assert capture.legal_operations is not None
+        capture.legal_operations.append(repeal)
+        signals = ReplaySignalBuffers.empty()
+        signals.temporal_events.append(TemporalEvent(
+            event_id="capture-neutrality-missing-operation",
+            kind="commence",
+            effective="2006-01-01",
+            scope=TemporalScope(
+                target_statute=parent_id,
+                exact_addresses=(LegalAddress(path=(("section", "19"),)),),
+            ),
+            source=OperationSource(statute_id=source_id, effective="2006-01-01"),
+            target_operation=TemporalOperationSelector(
+                source_statute=source_id,
+                operation_id="missing-op",
+            ),
+        ))
+        return ReplayProductAssemblyRequest(
+            parent_id=parent_id,
+            mode="official_consolidation",
+            as_of=None,
+            profile=SimpleNamespace(synthesize_repeal_placeholders=False),
+            plan=plan,
+            corpus=None,
+            oracle_selector=None,
+            replay_fold_state=ReplayState(ir=body),
+            capture_sinks=capture,
+            signals=signals,
+            build_full_products=False,
+            strict_johto_temporal=False,
+            replay_meta_out=None,
+            replay_print=lambda _message: None,
+            debug_enabled=False,
+            debug_log=lambda _label, _value: None,
+        )
+
+    requests = (request_for(None), request_for(compiled_output))
+    real_horizon = _assembly.choose_replay_horizon
+    real_compile = _timeline.compile_timelines_ex
+    horizon_inputs = []
+    horizons = []
+    compile_operations = []
+    compile_results = []
+
+    def horizon_spy(request: Any) -> Any:
+        horizon_inputs.append(tuple(request.compiled_ops))
+        result = real_horizon(request)
+        horizons.append(result)
+        return result
+
+    def compile_spy(base: Any, ops: Any, *args: Any, **kwargs: Any) -> Any:
+        compile_operations.append(tuple(ops))
+        result = real_compile(base, ops, *args, **kwargs)
+        compile_results.append(result)
+        return result
+
+    monkeypatch.setattr(_assembly, "choose_replay_horizon", horizon_spy)
+    monkeypatch.setattr(_timeline, "compile_timelines_ex", compile_spy)
+    products = tuple(assemble_replay_products(request) for request in requests)
+    assert horizon_inputs == [(compiled_row,), (compiled_row,)]
+    assert horizons[0] == horizons[1]
+    assert horizons[0].materialize_as_of == cutoff.isoformat()
+    assert horizons[0].expires_as_of == cutoff.isoformat()
+    assert compile_operations == [(repeal,), (repeal,)]
+    assert compile_operations[0][0].provenance_tags == ()
+    assert compile_results[0].issues == compile_results[1].issues
+    for compiled in compile_results:
+        assert sum(
+            issue.kind == "temporal_operation_selector_unmatched"
+            for issue in compiled.issues
+        ) == 1
+    first, second = (product.absence_admission_context for product in products)
+    assert first is not None and second is not None
+    assert first.input_account.account_root == second.input_account.account_root
+    assert first.input_account.operation_root == second.input_account.operation_root
+    assert first.accepted_operation_root == second.accepted_operation_root
+    assert first.compile_context_root == second.compile_context_root
+    assert first.operations == second.operations == (repeal,)
+    assert products[0].timelines is products[1].timelines is None
+    assert products[0].materialization_spec is products[1].materialization_spec is None
+    assert products[0].materialization_issues == products[1].materialization_issues
+    for request, product in zip(requests, products, strict=True):
+        assert sum(
+            issue.kind == "temporal_operation_selector_unmatched"
+            for issue in product.materialization_issues
+        ) == 1
+        assert any(
+            finding.kind == "TIME.TIMELINE_EXECUTION_ISSUE"
+            and finding.detail["rule_id"] == "timeline.temporal_operation_selector_unmatched"
+            for finding in request.signals.findings
+        )
+    assert compiled_output == [output_prefix]
+    for request in requests:
+        assert request.capture_sinks.export_legacy_destinations() == ()
+    assert compiled_output == [output_prefix, compiled_row]
+
+
 @dataclass(frozen=True, slots=True)
 class _ParentProductsBoundaryInputs:
     context: StatuteContext
@@ -178,11 +346,13 @@ def parent_products_boundary_inputs() -> _ParentProductsBoundaryInputs:
     ):
         raise AssertionError("captured fold does not join the installed parent state")
     base = witness.actual_base
+    base_xml_bytes = get_corpus().read_source(base.statute_id)
+    assert type(base_xml_bytes) is bytes and base_xml_bytes
     context = StatuteContext(
         id=base.statute_id,
         title=base.title,
         base_ir=copy.deepcopy(base.body),
-        base_xml_bytes=b"",
+        base_xml_bytes=base_xml_bytes,
     )
     replay_state = ReplayState(
         ir=captured_fold.state.to_ir_node(),
@@ -195,7 +365,7 @@ def parent_products_boundary_inputs() -> _ParentProductsBoundaryInputs:
     )
 
 
-def test_parent_receiving_custody_rejects_reduced_products_before_core(
+def test_parent_receiving_custody_requires_original_fi_population_before_core(
     parent_products_boundary_inputs: _ParentProductsBoundaryInputs,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -205,7 +375,7 @@ def test_parent_receiving_custody_rejects_reduced_products_before_core(
         *_args: object,
         **_kwargs: object,
     ) -> object:
-        raise AssertionError("reduced parent custody reached Core, PIT, or timeline writes")
+        raise AssertionError("unbound parent custody reached Core, PIT, or timeline writes")
 
     monkeypatch.setattr(
         timeline_module,
@@ -223,8 +393,8 @@ def test_parent_receiving_custody_rejects_reduced_products_before_core(
         downstream_must_not_run,
     )
     with pytest.raises(
-        ValueError,
-        match="FI_PARENT_RECEIVING_CUSTODY_REQUIRES_FULL_PRODUCTS",
+        TypeError,
+        match="parent compiler refinement requires the original FI selected population",
     ):
         build_replay_products(
             ctx=inputs.context,
@@ -292,6 +462,103 @@ def test_no_parent_reduced_products_keep_preview_cache_inputs_inert(
         )
     assert products.timelines is None
     assert products.materialization_spec is None
+
+
+def test_reduced_products_recompile_absence_context_from_raw_and_warm_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            children=(IRNode(kind=IRNodeKind.CONTENT, text="base"),),
+        ),),
+    )
+    ctx = StatuteContext(
+        id="synthetic/reduced-preview-canonical-compile",
+        title="Reduced preview canonical compile",
+        base_ir=body,
+        base_xml_bytes=b"<body/>",
+    )
+    source = OperationSource(statute_id="2020/1", effective="2020-01-01")
+    target = LegalAddress(path=(("section", "1"),))
+    event = TemporalEvent(
+        event_id="reduced-preview-missing-operation",
+        kind="commence",
+        effective="2020-01-01",
+        scope=TemporalScope(target_statute=ctx.id, exact_addresses=(target,)),
+        source=source,
+        target_operation=TemporalOperationSelector(
+            source_statute="2020/1", operation_id="missing-op",
+        ),
+    )
+    operations: list[LegalOperation] = []
+    real_compile = timeline_module.compile_timelines_ex
+    compile_results: list[Any] = []
+
+    def compile_spy(base: Any, ops: Any, *args: Any, **kwargs: Any) -> Any:
+        result = real_compile(base, ops, *args, **kwargs)
+        compile_results.append(result)
+        return result
+
+    monkeypatch.setattr(timeline_module, "compile_timelines_ex", compile_spy)
+    cache: dict[object, object] = {}
+
+    def build(
+        *,
+        full: bool,
+        preview_raw: dict[LegalAddress, ProvisionTimeline] | None = None,
+        preview_cache: dict[object, object] | None = None,
+    ) -> ReplayProducts:
+        return build_replay_products(
+            ctx=ctx,
+            statute_id=ctx.id,
+            replay_fold_state=ReplayState(ir=body),
+            lo_ops_out=operations,
+            as_of="2021-01-01",
+            build_full_products=full,
+            temporal_events=(event,),
+            fold_backfill_preview_raw_timelines=preview_raw,
+            fold_backfill_preview_cache=preview_cache,
+        )
+
+    # Actual full compilation supplies both preview forms; reduced consumers
+    # must recover fresh compile-owned absence and residual context.
+    build(full=True, preview_cache=cache)
+    assert len(compile_results) == 1
+    raw_preview = compile_results[0].timelines
+    cached_reduced = build(full=False, preview_cache=cache)
+    raw_reduced = build(full=False, preview_raw=raw_preview)
+    assert len(compile_results) == 3
+    expected_issue = tuple(
+        issue for issue in compile_results[0].issues
+        if issue.kind == "temporal_operation_selector_unmatched"
+    )
+    assert len(expected_issue) == 1
+    for result in compile_results:
+        assert tuple(
+            issue for issue in result.issues
+            if issue.kind == "temporal_operation_selector_unmatched"
+        ) == expected_issue
+    for products in (cached_reduced, raw_reduced):
+        assert tuple(
+            issue for issue in products.materialization_issues
+            if issue.kind == "temporal_operation_selector_unmatched"
+        ) == expected_issue
+        assert products.timelines is None
+        assert products.materialization_spec is None
+        assert products.materialization_stage is None
+        assert products.absence_admission_context is not None
+        assert products.materialized_timeline_population is not None
+        assert products.materialized_timeline_population.pit_input_source == "unavailable"
+    cached_context = cached_reduced.absence_admission_context
+    raw_context = raw_reduced.absence_admission_context
+    assert cached_context is not None and raw_context is not None
+    assert cached_context.input_account.account_root == raw_context.input_account.account_root
+    assert cached_context.input_account.operation_root == raw_context.input_account.operation_root
+    assert cached_context.accepted_operation_root == raw_context.accepted_operation_root
+    assert cached_context.compile_context_root == raw_context.compile_context_root
 
 
 def _canonical_full_timeline_history_bytes(timelines: Timelines) -> bytes:
@@ -606,19 +873,21 @@ def _capture_fi_observer_replay(corpus) -> _FiObserverReplayCapture:
     or not Path(os.environ["LAWVM_FARCHIVE_DB"]).exists(),
     reason="LAWVM_FARCHIVE_DB archive is required for the real observer guard",
 )
-def test_real_2026_87_observation_sinks_do_not_select_replay_route(
+def test_real_2026_87_observation_sinks_preserve_checked_replay(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Formula/member observation sinks alone cannot select the checked route."""
+    """Adding observer sinks preserves this archived checked replay."""
 
     corpus = get_corpus()
     baseline = _capture_fi_observer_replay(corpus)
 
     import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
 
     original_process = process_pipeline.process_muutoslaki
     source_formula_rows: list[object] = []
     member_effect_populations: list[FinlandAmendmentMemberEffectPopulation] = []
+    process_results: list[FinlandProcessPhaseResult] = []
 
     def process_with_observation_sinks(
         request: ProcessAmendmentRequest,
@@ -632,7 +901,11 @@ def test_real_2026_87_observation_sinks_do_not_select_replay_route(
                 source_formula_occurrence_results_out=source_formula_rows,
                 member_effect_populations_out=member_effect_populations,
             )
-        return original_process(request, sinks)
+        result = original_process(request, sinks)
+        if request.amendment_id == "2026/87":
+            assert type(result) is FinlandProcessPhaseResult
+            process_results.append(result)
+        return result
 
     monkeypatch.setattr(
         process_pipeline,
@@ -641,29 +914,62 @@ def test_real_2026_87_observation_sinks_do_not_select_replay_route(
     )
     observed = _capture_fi_observer_replay(corpus)
     assert source_formula_rows == []
-    assert member_effect_populations == []
+    assert len(member_effect_populations) == 1
+    population = member_effect_populations[0]
+    assert type(population) is FinlandAmendmentMemberEffectPopulation
+    assert population.request == (
+        FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
+    )
+    assert population.formula_account is not None
+    assert (
+        population.formula_account.disposition
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    )
+    assert tuple(member.label for member in population.members) == ("3", "4")
+    member_ids = tuple(member.member_identity for member in population.members)
+    assert len(set(member_ids)) == 2
+    assert all(
+        member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
+        for member in population.members
+    )
+    assert (
+        population.coverage_total,
+        population.coverage_owned,
+        population.coverage_residual,
+    ) == (2, 2, 0)
 
     source_compiled_ids = tuple(
         row["op_id"]
         for row in observed.compiled_ops
         if row.get("source_statute") == "2026/87"
     )
-    assert source_compiled_ids == ("op_0", "op_1")
-    assert all(
-        sum(row.get("op_id") == op_id for row in observed.compiled_ops) == 1
-        for op_id in ("op_0", "op_1")
-    )
+    assert source_compiled_ids == ()
     source_stage_ops = tuple(
         op.op_id
         for entry in observed.result.source_compilation.stages
         for op in entry.stage.value
         if type(op) is ResolvedOp and op.resolved_source_statute == "2026/87"
     )
-    assert source_stage_ops == ("op_0", "op_1")
-    assert tuple(receipt.op_id for receipt in observed.write_receipts) == (
-        "op_0",
-        "op_1",
+    assert source_stage_ops == ()
+    assert len(process_results) == 1
+    process_result = process_results[0]
+    assert len(process_result.checked_transition_history_evidence) == 1
+    history = process_result.checked_transition_history_evidence[0]
+    bodies = history.ingress.transition_bodies
+    assert bodies is not None
+    assert bodies.member_effect_population is population
+    computations = bodies.checked_population.population.computations
+    assert tuple(item.attempt.member_identity for item in computations) == member_ids
+    assert all(item.live_witness is not None for item in computations)
+    assert all(
+        sum(item.attempt.member_identity == member_id for item in computations) == 1
+        for member_id in member_ids
     )
+    assert tuple(
+        item.live_witness.receipt.op_id
+        for item in computations
+        if item.live_witness is not None
+    ) == member_ids
 
     assert _project_compiled_ops_for_source_observer(
         observed.compiled_ops
@@ -716,6 +1022,7 @@ def test_real_2026_87_hostile_member_builder_refuses_replay_without_mutation(
         FinlandFixedDatePlanRouteBlocked,
         FinlandFixedDatePlanRouteBlockReason,
     )
+    from lawvm.finland.replay_entrypoint import FinlandParentCompositionProcessAbort
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceRequest,
     )
@@ -792,9 +1099,10 @@ def test_real_2026_87_hostile_member_builder_refuses_replay_without_mutation(
         "build_finland_amendment_member_effect_population",
         hostile_builder,
     )
-    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as blocked:
+    with pytest.raises(FinlandParentCompositionProcessAbort) as aborted:
         _capture_fi_observer_replay(corpus)
-    failure = blocked.value
+    failure = aborted.value.original_failure
+    assert aborted.value.__cause__ is failure
     assert type(failure) is FinlandFixedDatePlanRouteBlocked
     assert failure.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_BLOCKED"
     assert (
@@ -4177,6 +4485,7 @@ def _synthetic_cited_version_drop_products(
         "muutetaan 5 §:n 2 kohta, sellaisena kuin se on laissa 123/2019"
     ),
     with_typed_dependency: bool = True,
+    build_full_products: bool = True,
 ):
     """Build replay products containing a real cited-version snapshot op-drop.
 
@@ -4272,8 +4581,18 @@ def _synthetic_cited_version_drop_products(
         replay_fold_state=ReplayState(ir=base_body),
         lo_ops_out=ops,
         as_of="2021-01-01",
+        build_full_products=build_full_products,
     )
     return ctx, products
+
+
+def test_reduced_products_preserve_cited_version_snapshot_drop() -> None:
+    """Reduced products retain the production filter's typed drop account."""
+    _ctx, products = _synthetic_cited_version_drop_products(build_full_products=False)
+    assert products.timelines is None
+    assert products.materialization_spec is None
+    assert products.materialized_state is products.replay_fold_state
+    assert len(products.dropped_cited_version_snapshots) == 1
 
 
 def test_cited_version_snapshot_drop_is_witnessed_through_assembly_projection_and_certificate() -> None:

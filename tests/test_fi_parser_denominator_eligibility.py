@@ -3,6 +3,7 @@
 import contextlib
 import copy
 import dataclasses
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -13,6 +14,13 @@ import pytest
 
 from lawvm.core.promotion_chain_carriers.types import PromotionResidual
 from lawvm.core.phase_result import PhaseResult
+from lawvm.core.timeline_results import (
+    TimelineCompleteHistoryInputAgreement,
+    TimelineHistoryInputSourceTerminalKind,
+    TimelineRequiredEffectUnresolvedInput,
+    TimelineSourceCompilationSourceNegativeArm,
+    check_timeline_complete_history_input_account,
+)
 from lawvm.finland import process_pipeline
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor
@@ -80,12 +88,14 @@ from lawvm.finland.parser_denominator_receiving_check import (
     FinlandParserDenominatorReceivingAgreement,
     FinlandParserDenominatorReceivingDisagreement,
     FinlandParserDenominatorReceivingDisagreementCode,
-    FinlandParserDenominatorReceivingFinding,
     check_finland_parser_denominator_receiving,
 )
 from lawvm.finland.process_call import resolve_process_amendment_call
 from lawvm.finland.process_request import ProcessAmendmentRequest
-from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.process_result_builder import (
+    FinlandProcessPhaseResult,
+    ProcessAmendmentSinks,
+)
 from lawvm.finland.process_acquisition import (
     ProcessAcquisitionContext,
     ProcessAcquisitionResult,
@@ -780,27 +790,39 @@ def test_observer_hands_back_every_result_it_recorded() -> None:
 def test_unaccepted_receiving_result_neither_classifies_nor_changes_ordinary_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    baseline = _run_process("2026/87", "2023/127")
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping receiving path")
     original_receiving_check = (
         process_pipeline.check_finland_parser_denominator_receiving
     )
 
+    checked_results: list[FinlandParserDenominatorReceivingDisagreement] = []
+
     def substitute_receiving(*args: Any, **kwargs: Any) -> object:
-        accepted = original_receiving_check(*args, **kwargs)
-        assert type(accepted) is FinlandParserDenominatorReceivingAgreement
-        return FinlandParserDenominatorReceivingDisagreement(
-            relation=accepted.relation,
-            findings=(
-                FinlandParserDenominatorReceivingFinding(
-                    code=(
-                        FinlandParserDenominatorReceivingDisagreementCode
-                        .ACCOUNT_CHECK
-                    ),
-                    path="emitted_account_check",
-                    detail="synthetic accepted-account prerequisite disagreement",
-                ),
-            ),
+        relation = args[0]
+        relation_snapshot = copy.deepcopy(relation)
+        denominator = kwargs["received_denominator"]
+        denominator_snapshot = copy.deepcopy(denominator)
+        emitted_check = kwargs["emitted_account_check"]
+        altered_arguments = dict(kwargs)
+        altered_arguments["emitted_account_check"] = None
+        checked = original_receiving_check(*args, **altered_arguments)
+        assert type(checked) is FinlandParserDenominatorReceivingDisagreement
+        assert len(checked.findings) == 1
+        finding = checked.findings[0]
+        assert finding.code is FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK
+        assert finding.path == "emitted_account_check"
+        assert finding.detail == (
+            "emitted account-check result was non-positive or did not reconstruct"
         )
+        assert args[0] is relation
+        assert relation == relation_snapshot
+        assert kwargs["received_denominator"] is denominator
+        assert denominator == denominator_snapshot
+        assert kwargs["emitted_account_check"] is emitted_check
+        assert emitted_check is not None
+        checked_results.append(checked)
+        return checked
 
     def forbidden_classification(*_args: Any, **_kwargs: Any) -> object:
         raise AssertionError("unaccepted denominator reached eligibility")
@@ -815,9 +837,107 @@ def test_unaccepted_receiving_result_neither_classifies_nor_changes_ordinary_res
         "classify_finland_parser_denominator_eligibility",
         forbidden_classification,
     )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_classification,
+    )
+    baseline = _run_process("2026/87", "2023/127")
     run = _run_process("2026/87", "2023/127")
+    requested = _run_process("2026/87", "2023/127", request_present=True)
+    assert len(checked_results) == 3
     assert run.eligibility == ()
+    assert requested.eligibility == ()
     assert run.result == baseline.result
+    assert requested.result == baseline.result
+    assert baseline.member_effect_populations == ()
+    assert requested.member_effect_populations == ()
+    assert baseline.formula_results == ()
+    assert len(requested.formula_results) == 1
+    row = requested.formula_results[0]
+    assert row.request == _formula_request("2026/87", "2023/127")
+    assert row.account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    assert row.account.occurrence is None
+    assert "account_check" in row.account.detail
+    assert "emitted account-check result was non-positive or did not reconstruct" in row.account.detail
+    for result in (baseline, requested):
+        blocking = [
+            finding for finding in result.result.findings()
+            if finding.detail.get("rule_id") == "fi.parser_operation_partition.v1"
+        ]
+        assert blocking
+        assert all(finding.blocking for finding in blocking)
+        assert all(finding.detail.get("strict_disposition") == "block" for finding in blocking)
+
+
+@pytest.mark.parametrize("boundary", ("receiving", "eligibility"))
+@pytest.mark.parametrize("malformed", (None, object()), ids=("none", "object"))
+@pytest.mark.parametrize("request_present", (False, True))
+def test_malformed_checker_return_fails_loud_before_dispatch(
+    boundary: str,
+    malformed: object,
+    request_present: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping checker boundary")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    initial_ir = copy.deepcopy(context.base_ir)
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    partitions: list[Any] = []
+
+    def malformed_check(*_args: Any, **_kwargs: Any) -> object:
+        return malformed
+
+    def forbidden_dispatch(**_kwargs: Any) -> Never:
+        raise AssertionError("malformed checker return reached canonical dispatch")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        f"check_finland_parser_denominator_{boundary}",
+        malformed_check,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_dispatch,
+    )
+    with pytest.raises(
+        TypeError,
+        match=f"FI_PARSER_DENOMINATOR_{boundary.upper()}_RESULT_SPECIES",
+    ):
+        process_pipeline.process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=corpus,
+                source_formula_occurrence_request=(
+                    _formula_request("2026/87", "2023/127")
+                    if request_present else None
+                ),
+            ),
+            ProcessAmendmentSinks(
+                source_formula_occurrence_results_out=rows if request_present else None,
+                parser_operation_partition_results_out=partitions,
+            ),
+        )
+    assert context.base_ir == initial_ir
+    assert partitions == []
+    if request_present:
+        assert len(rows) == 1
+        assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+        assert rows[0].account.occurrence is None
+        assert rows[0].account.detail == (
+            "source formula occurrence was not produced by the completed process path"
+        )
+    else:
+        assert rows == []
 
 
 def test_eligibility_root_is_deterministic_across_python_hash_seeds() -> None:
@@ -1217,7 +1337,7 @@ def test_checked_subject_construction_preserves_captured_process_products(
 
     process_result_before = copy.deepcopy(capture.process_result)
     assert process_result_before == capture.process_result
-    assert type(capture.process_result) is PhaseResult
+    assert isinstance(capture.process_result, PhaseResult)
     process_output = capture.process_result.output
     assert type(process_output) is ReplayState
     output_ir_before = copy.deepcopy(process_output.ir)
@@ -1983,7 +2103,7 @@ def test_requested_process_uses_checked_subject_once_without_profile_forwarding(
     )
 
 
-def test_requested_process_substituted_no_eligible_checker_return_is_profile_mismatch(
+def test_requested_process_substituted_unavailable_eligibility_withholds_occurrence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     if not _farchive_available():
@@ -2042,9 +2162,9 @@ def test_requested_process_substituted_no_eligible_checker_return_is_profile_mis
     assert run.formula_results[0].request == _formula_request("2026/87", "2023/127")
     assert (
         run.formula_results[0].account.disposition
-        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
     )
-    assert "exactly one EligibleExactWholeSectionReplace" in (
+    assert "no eligible exact whole-section Replace source subject" in (
         run.formula_results[0].account.detail
     )
     assert run.member_effect_populations == ()
@@ -2052,6 +2172,585 @@ def test_requested_process_substituted_no_eligible_checker_return_is_profile_mis
     assert all(
         type(terminal) is not EligibleExactWholeSectionReplace
         for terminal in run.eligibility[0].account.terminals
+    )
+
+
+def test_requested_process_retains_source_compilation_negative_history_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unavailable eligibility reaches process history with acquired provenance."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    original_eligibility = (
+        process_pipeline.check_finland_parser_denominator_eligibility
+    )
+
+    def no_eligible(*args: Any, **kwargs: Any) -> Any:
+        agreement = original_eligibility(*args, **kwargs)
+        assert type(agreement) is FinlandParserDenominatorEligibilityAgreement
+        rewritten_terminals = tuple(
+            ExactWholeSectionReplaceEligibilityUnavailable(
+                source_order=terminal.source_order,
+                unit_kind=FinlandEligibilityUnitKind.EXPRESSION,
+                unit_count=terminal.unit_count,
+                source_unit_root=terminal.source_unit_root,
+                reason=(
+                    FinlandExactWholeSectionReplaceUnavailableReason
+                    .MEMBER_LABELS_UNAVAILABLE
+                ),
+            )
+            if type(terminal) is EligibleExactWholeSectionReplace
+            else terminal
+            for terminal in agreement.account.terminals
+        )
+        rewritten_account = dataclasses.replace(
+            agreement.account,
+            terminals=rewritten_terminals,
+        )
+        return FinlandParserDenominatorEligibilityAgreement(account=rewritten_account)
+
+    def forbidden_checked_helper(**_kwargs: Any) -> Never:
+        raise AssertionError("checked member helper must not run without eligible terminal")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_eligibility",
+        no_eligible,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_checked_helper,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert len(run.result.source_compilation_history_accounts) == 1
+    account = run.result.source_compilation_history_accounts[0]
+    provenance = account.source_compilation_provenance
+    assert provenance is not None
+    corpus = get_corpus()
+    acquired = corpus.read_source("2026/87")
+    assert acquired is not None
+    assert provenance.acquired_revision_root == (
+        "sha256:" + hashlib.sha256(acquired).hexdigest()
+    )
+    assert provenance.affecting_work_id == "2026/87"
+    assert provenance.affected_work_id == "2023/127"
+    assert provenance.unit_rows
+    assert all(
+        type(row.disposition) is TimelineSourceCompilationSourceNegativeArm
+        for row in provenance.unit_rows
+    )
+    unresolved = tuple(
+        terminal
+        for terminal in account.member_terminals
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+    assert unresolved
+    assert all(
+        terminal.source_terminal_kind
+        is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        for terminal in unresolved
+    )
+    assert type(check_timeline_complete_history_input_account(account)) is (
+        TimelineCompleteHistoryInputAgreement
+    )
+    assert run.result.checked_transition_history_evidence == ()
+    assert run.member_effect_populations == ()
+
+
+def test_source_compilation_adapter_refuses_forged_acquired_revision_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Acquired revision root must join the receiving XML hash, not a forge."""
+
+    from lawvm.finland.checked_transition_history_ingress import (
+        adapt_finland_source_compilation_eligibility_negatives_to_history_input,
+    )
+
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    eligibility = capture.eligibility_agreement.account
+    unavailable_terminals = tuple(
+        ExactWholeSectionReplaceEligibilityUnavailable(
+            source_order=terminal.source_order,
+            unit_kind=FinlandEligibilityUnitKind.EXPRESSION,
+            unit_count=terminal.unit_count,
+            source_unit_root=terminal.source_unit_root,
+            reason=(
+                FinlandExactWholeSectionReplaceUnavailableReason
+                .MEMBER_LABELS_UNAVAILABLE
+            ),
+        )
+        if type(terminal) is EligibleExactWholeSectionReplace
+        else terminal
+        for terminal in eligibility.terminals
+    )
+    negative_account = dataclasses.replace(
+        eligibility,
+        terminals=unavailable_terminals,
+    )
+    denominator = (
+        capture.receiving_agreement.relation.received_denominator
+    )
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    with pytest.raises(ValueError, match="acquired revision differs"):
+        adapt_finland_source_compilation_eligibility_negatives_to_history_input(
+            eligibility_account=negative_account,
+            receiving_relation=capture.receiving_agreement.relation,
+            acquired_source_bytes=b"<forged/>",
+            denominator=denominator,
+        )
+
+
+@pytest.mark.parametrize(
+    "mode",
+    (
+        "omit",
+        "weight_plus_one",
+        "single_row_weight_inflation",
+        "foreign_acquired_root",
+        "equal_weight_duplicate",
+        "overflow_category_swap",
+    ),
+)
+def test_process_refuses_altered_source_compilation_adapter_returns(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    """Process independently reconstructs and refuses forged adapter custody."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.core.timeline_results import (
+        TimelineSourceCompilationActionOverflowMetadata,
+        TimelineSourceCompilationProvenanceRoots,
+        TimelineSourceCompilationSourceNegativeArm,
+        TimelineSourceCompilationUnitRow,
+    )
+    from lawvm.finland import checked_transition_history_ingress as ingress
+    from lawvm.finland.checked_transition_history_ingress import (
+        adapt_finland_source_compilation_eligibility_negatives_to_history_input,
+    )
+
+    original_eligibility = (
+        process_pipeline.check_finland_parser_denominator_eligibility
+    )
+    real_adapt = adapt_finland_source_compilation_eligibility_negatives_to_history_input
+
+    def no_eligible(*args: Any, **kwargs: Any) -> Any:
+        agreement = original_eligibility(*args, **kwargs)
+        assert type(agreement) is FinlandParserDenominatorEligibilityAgreement
+        rewritten_terminals = tuple(
+            ExactWholeSectionReplaceEligibilityUnavailable(
+                source_order=terminal.source_order,
+                unit_kind=FinlandEligibilityUnitKind.EXPRESSION,
+                unit_count=terminal.unit_count,
+                source_unit_root=terminal.source_unit_root,
+                reason=(
+                    FinlandExactWholeSectionReplaceUnavailableReason
+                    .MEMBER_LABELS_UNAVAILABLE
+                ),
+            )
+            if type(terminal) is EligibleExactWholeSectionReplace
+            else terminal
+            for terminal in agreement.account.terminals
+        )
+        rewritten_account = dataclasses.replace(
+            agreement.account,
+            terminals=rewritten_terminals,
+        )
+        return FinlandParserDenominatorEligibilityAgreement(account=rewritten_account)
+
+    def forged_adapt(**kwargs: Any) -> Any:
+        honest = real_adapt(**kwargs)
+        assert honest is not None
+        provenance = honest.source_compilation_provenance
+        assert provenance is not None
+        if mode == "omit":
+            return None
+        if mode == "weight_plus_one":
+            first = provenance.unit_rows[0]
+            assert type(first.disposition) is TimelineSourceCompilationSourceNegativeArm
+            duplicate = TimelineSourceCompilationUnitRow(
+                source_unit_root=first.source_unit_root,
+                eligibility_terminal_root=(
+                    "sha256:" + ("ab" * 32)
+                ),
+                represented_unit_count=first.represented_unit_count,
+                disposition=TimelineSourceCompilationSourceNegativeArm(
+                    history_terminal_root=first.disposition.history_terminal_root,
+                    upstream_negative_root=first.disposition.upstream_negative_root,
+                ),
+            )
+            # Inflated weight via an extra coherent-looking row is refused
+            # before Core accepts the malformed account; force provenance
+            # rebuild through from_terminals by cloning honest then patching
+            # retained count through a rebuilt provenance carrier.
+            forged_provenance = TimelineSourceCompilationProvenanceRoots(
+                affecting_work_id=provenance.affecting_work_id,
+                affected_work_id=provenance.affected_work_id,
+                acquired_revision_root=provenance.acquired_revision_root,
+                denominator_account_root=provenance.denominator_account_root,
+                receiving_relation_root=provenance.receiving_relation_root,
+                eligibility_account_root=provenance.eligibility_account_root,
+                unit_rows=provenance.unit_rows + (duplicate,),
+                expression_overflow=provenance.expression_overflow,
+                residual_overflow=provenance.residual_overflow,
+                action_overflow=provenance.action_overflow,
+            )
+            return dataclasses.replace(
+                honest,
+                source_compilation_provenance=forged_provenance,
+            )
+        if mode == "single_row_weight_inflation":
+            # Stronger than duplicate-row: one coherent row whose represented
+            # weight alone differs from independent reconstruction.
+            first = provenance.unit_rows[0]
+            inflated = TimelineSourceCompilationUnitRow(
+                source_unit_root=first.source_unit_root,
+                eligibility_terminal_root=first.eligibility_terminal_root,
+                represented_unit_count=first.represented_unit_count + 1,
+                disposition=first.disposition,
+            )
+            forged_provenance = TimelineSourceCompilationProvenanceRoots(
+                affecting_work_id=provenance.affecting_work_id,
+                affected_work_id=provenance.affected_work_id,
+                acquired_revision_root=provenance.acquired_revision_root,
+                denominator_account_root=provenance.denominator_account_root,
+                receiving_relation_root=provenance.receiving_relation_root,
+                eligibility_account_root=provenance.eligibility_account_root,
+                unit_rows=(inflated, *provenance.unit_rows[1:]),
+                expression_overflow=provenance.expression_overflow,
+                residual_overflow=provenance.residual_overflow,
+                action_overflow=provenance.action_overflow,
+            )
+            return dataclasses.replace(
+                honest,
+                source_compilation_provenance=forged_provenance,
+            )
+        if mode == "foreign_acquired_root":
+            forged_provenance = TimelineSourceCompilationProvenanceRoots(
+                affecting_work_id=provenance.affecting_work_id,
+                affected_work_id=provenance.affected_work_id,
+                acquired_revision_root="sha256:" + ("ff" * 32),
+                denominator_account_root=provenance.denominator_account_root,
+                receiving_relation_root=provenance.receiving_relation_root,
+                eligibility_account_root=provenance.eligibility_account_root,
+                unit_rows=provenance.unit_rows,
+                expression_overflow=provenance.expression_overflow,
+                residual_overflow=provenance.residual_overflow,
+                action_overflow=provenance.action_overflow,
+            )
+            return dataclasses.replace(
+                honest,
+                source_compilation_provenance=forged_provenance,
+            )
+        if mode == "equal_weight_duplicate":
+            first = provenance.unit_rows[0]
+            duplicate = TimelineSourceCompilationUnitRow(
+                source_unit_root=first.source_unit_root,
+                eligibility_terminal_root=first.eligibility_terminal_root,
+                represented_unit_count=first.represented_unit_count,
+                disposition=first.disposition,
+            )
+            forged_provenance = TimelineSourceCompilationProvenanceRoots(
+                affecting_work_id=provenance.affecting_work_id,
+                affected_work_id=provenance.affected_work_id,
+                acquired_revision_root=provenance.acquired_revision_root,
+                denominator_account_root=provenance.denominator_account_root,
+                receiving_relation_root=provenance.receiving_relation_root,
+                eligibility_account_root=provenance.eligibility_account_root,
+                unit_rows=(first, duplicate),
+                expression_overflow=provenance.expression_overflow,
+                residual_overflow=provenance.residual_overflow,
+                action_overflow=provenance.action_overflow,
+            )
+            return dataclasses.replace(
+                honest,
+                source_compilation_provenance=forged_provenance,
+            )
+        assert mode == "overflow_category_swap"
+        from lawvm.core.timeline_results import TimelineSourceCompilationCountedOverflow
+
+        # Hold original bodies fixed and swap in a coherent nonzero overflow
+        # commitment that independent reconstruction from the denominator
+        # cannot produce.
+        forged_expression_overflow = TimelineSourceCompilationCountedOverflow(
+            original_overflow_root="sha256:" + ("11" * 32),
+            omitted_count=1,
+            omitted_digest="sha256:" + ("22" * 32),
+        )
+        forged_provenance = TimelineSourceCompilationProvenanceRoots(
+            affecting_work_id=provenance.affecting_work_id,
+            affected_work_id=provenance.affected_work_id,
+            acquired_revision_root=provenance.acquired_revision_root,
+            denominator_account_root=provenance.denominator_account_root,
+            receiving_relation_root=provenance.receiving_relation_root,
+            eligibility_account_root=provenance.eligibility_account_root,
+            unit_rows=provenance.unit_rows,
+            expression_overflow=forged_expression_overflow,
+            residual_overflow=provenance.residual_overflow,
+            action_overflow=TimelineSourceCompilationActionOverflowMetadata(
+                action_overflow_root=provenance.action_overflow.action_overflow_root
+            ),
+        )
+        return dataclasses.replace(
+            honest,
+            source_compilation_provenance=forged_provenance,
+        )
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_eligibility",
+        no_eligible,
+    )
+    monkeypatch.setattr(
+        ingress,
+        "adapt_finland_source_compilation_eligibility_negatives_to_history_input",
+        forged_adapt,
+    )
+    with pytest.raises(
+        (ValueError, TypeError, RuntimeError),
+        match=(
+            "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED|"
+            "eligibility_terminal_root values must be unique|"
+            "source-compilation provenance"
+        ),
+    ):
+        _run_process("2026/87", "2023/127", request_present=True)
+
+
+@pytest.mark.parametrize(
+    "disposition",
+    (
+        FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD,
+        FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH,
+        FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+        FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_RESOURCE_LIMIT,
+    ),
+)
+def test_process_retains_eligible_pre_occurrence_construction_refusals_as_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+    disposition: FinlandPhysicalOccurrenceDisposition,
+) -> None:
+    """Eligible typed construction refusals retain unresolved history custody."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.source_revision_physical_occurrence import (
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+
+    real_helper = process_pipeline._route_checked_subject_member_effect_compile_inputs
+
+    def refuse_construction(**kwargs: Any) -> Any:
+        compile_inputs = real_helper(**kwargs)
+        refused = build_finland_source_formula_occurrence_terminal_account(
+            disposition=disposition,
+            detail=f"synthetic eligible pre-occurrence refusal:{disposition.value}",
+        )
+        return dataclasses.replace(compile_inputs, formula_account=refused)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_construction,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert len(run.result.source_formula_construction_accounts) == 1
+    construction = run.result.source_formula_construction_accounts[0]
+    assert construction.disposition is disposition
+    assert run.result.checked_transition_history_evidence == ()
+    assert len(run.result.source_compilation_history_accounts) == 1
+    account = run.result.source_compilation_history_accounts[0]
+    provenance = account.source_compilation_provenance
+    assert provenance is not None
+    assert provenance.retained_source_negative_count >= 1
+    assert provenance.represented_unit_weight >= 1
+    assert all(
+        type(row.disposition) is TimelineSourceCompilationSourceNegativeArm
+        for row in provenance.unit_rows
+    )
+    for row in provenance.unit_rows:
+        row_disposition = row.disposition
+        assert type(row_disposition) is TimelineSourceCompilationSourceNegativeArm
+        assert row_disposition.upstream_negative_root == construction.evidence_root
+        assert row_disposition.upstream_negative_root != row.eligibility_terminal_root
+    unresolved = tuple(
+        terminal
+        for terminal in account.member_terminals
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+    assert unresolved
+    assert all(
+        terminal.source_terminal_kind
+        is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        and terminal.compiled_occurrence_root is None
+        and terminal.plan_member_ref is None
+        and terminal.checked_transition_outcome_root is None
+        and f"eligible_pre_occurrence_block:{disposition.value}"
+        in terminal.reason_codes
+        for terminal in unresolved
+    )
+    assert type(check_timeline_complete_history_input_account(account)) is (
+        TimelineCompleteHistoryInputAgreement
+    )
+
+
+def test_process_refuses_selected_partition_agreement_without_checked_spine_or_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Agreement+failed VERIFIED must not strip selected without checked custody."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+
+    real_helper = process_pipeline._route_checked_subject_member_effect_compile_inputs
+    real_retain = process_pipeline._retain_source_compilation_history_account
+    real_partition = process_pipeline.check_parser_operation_partition
+    retained_calls = {"count": 0}
+    partition_selected_seen = {"count": 0}
+
+    def refuse_construction(**kwargs: Any) -> Any:
+        compile_inputs = real_helper(**kwargs)
+        refused = build_finland_source_formula_occurrence_terminal_account(
+            disposition=(
+                FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
+            ),
+            detail="synthetic selected partition custody-loss adversary",
+        )
+        return dataclasses.replace(compile_inputs, formula_account=refused)
+
+    def drop_history_retention(**kwargs: Any) -> None:
+        retained_calls["count"] += 1
+        # Deliberately omit retention so Agreement selected rows have no spine.
+        _ = kwargs
+
+    def observe_partition(*args: Any, **kwargs: Any) -> Any:
+        result = real_partition(*args, **kwargs)
+        if type(result) is ParserOperationPartitionAgreement:
+            assert result.selected_operations
+            partition_selected_seen["count"] += 1
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_construction,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_source_compilation_history_account",
+        drop_history_retention,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_parser_operation_partition",
+        observe_partition,
+    )
+    with pytest.raises(
+        RuntimeError,
+        match="FI_SELECTED_PARTITION_CUSTODY_LOSS",
+    ):
+        _run_process("2026/87", "2023/127", request_present=True)
+    assert retained_calls["count"] >= 1
+    assert partition_selected_seen["count"] == 1
+    # Control: honest retention still succeeds on the same refusal.
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_source_compilation_history_account",
+        real_retain,
+    )
+    control = _run_process("2026/87", "2023/127", request_present=True)
+    assert type(control.result) is FinlandProcessPhaseResult
+    assert len(control.result.source_compilation_history_accounts) == 1
+    assert control.result.checked_transition_history_evidence == ()
+
+
+def test_process_retains_eligible_real_helper_revision_unavailable_as_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real checked-subject helper revision unavailability retains unresolved history."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    real_helper = process_pipeline._route_checked_subject_member_effect_compile_inputs
+
+    def missing_witness_construction(**kwargs: Any) -> Any:
+        acquisition = kwargs["acquisition"]
+        missing_witness = FiSourceWitnessProjection(
+            source_statute=acquisition.source_witness_projection.source_statute,
+            record=None,
+            residuals=(
+                PromotionResidual(
+                    code="fi_source_witness_checked_subject_missing",
+                    blocking=True,
+                    subject_id=acquisition.source_witness_projection.source_statute,
+                ),
+            ),
+        )
+        return real_helper(
+            **{
+                **kwargs,
+                "acquisition": dataclasses.replace(
+                    acquisition,
+                    source_witness_projection=missing_witness,
+                ),
+            }
+        )
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        missing_witness_construction,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert len(run.result.source_formula_construction_accounts) == 1
+    construction = run.result.source_formula_construction_accounts[0]
+    assert (
+        construction.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_REVISION_UNAVAILABLE
+    )
+    assert run.result.checked_transition_history_evidence == ()
+    assert len(run.result.source_compilation_history_accounts) == 1
+    account = run.result.source_compilation_history_accounts[0]
+    provenance = account.source_compilation_provenance
+    assert provenance is not None
+    assert provenance.represented_unit_weight >= 1
+    for row in provenance.unit_rows:
+        row_disposition = row.disposition
+        assert type(row_disposition) is TimelineSourceCompilationSourceNegativeArm
+        assert row_disposition.upstream_negative_root == construction.evidence_root
+    unresolved = tuple(
+        terminal
+        for terminal in account.member_terminals
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+    assert unresolved
+    assert all(
+        terminal.compiled_occurrence_root is None
+        and terminal.plan_member_ref is None
+        and terminal.checked_transition_outcome_root is None
+        for terminal in unresolved
+    )
+    assert type(check_timeline_complete_history_input_account(account)) is (
+        TimelineCompleteHistoryInputAgreement
     )
 
 
@@ -2099,21 +2798,13 @@ def test_requested_process_substituted_multiple_eligible_checker_return_is_profi
         "_route_checked_subject_member_effect_compile_inputs",
         forbidden_checked_helper,
     )
-    run = _run_process("2026/87", "2023/127", request_present=True)
-    assert len(run.formula_results) == 1
-    assert (
-        run.formula_results[0].account.disposition
-        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
-    )
-    assert run.member_effect_populations == ()
-    assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
-    assert (
-        sum(
-            type(terminal) is EligibleExactWholeSectionReplace
-            for terminal in run.eligibility[0].account.terminals
-        )
-        == 2
-    )
+    # Duplicate eligibility terminal roots are a malformed substitution: retain
+    # the loud refusal rather than inventing a second history owner.
+    with pytest.raises(
+        ValueError,
+        match="source-compilation unit specs repeat an eligibility terminal root",
+    ):
+        _run_process("2026/87", "2023/127", request_present=True)
 
 
 def test_requested_process_caller_label_mismatch_is_profile_mismatch(
@@ -2172,7 +2863,15 @@ def test_requested_process_caller_label_mismatch_is_profile_mismatch(
     assert "does not match the original validated caller request" in (
         formula_results[0].account.detail
     )
-    assert member_populations == []
+    assert len(member_populations) == 1
+    population = member_populations[0]
+    assert population.request.source_expression_request.expected_labels == ("3", "4")
+    assert population.formula_account is not None
+    assert population.formula_account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    assert population.source_expression_observation_root is not None
+    assert population.coordinate_observation_root is not None
+    assert population.coverage_total == 2
+    assert population.coverage_owned + population.coverage_residual == 2
 
 
 def test_requested_process_receiving_disagreement_withholds_without_checked_helper(
@@ -2181,32 +2880,23 @@ def test_requested_process_receiving_disagreement_withholds_without_checked_help
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
 
-    positive = _run_process("2026/87", "2023/127", request_present=True)
-    assert (
-        positive.formula_results[0].account.disposition
-        is FinlandPhysicalOccurrenceDisposition.VERIFIED
-    )
-
     original_receiving_check = (
         process_pipeline.check_finland_parser_denominator_receiving
     )
 
     def substitute_receiving(*args: Any, **kwargs: Any) -> object:
-        accepted = original_receiving_check(*args, **kwargs)
-        assert type(accepted) is FinlandParserDenominatorReceivingAgreement
-        return FinlandParserDenominatorReceivingDisagreement(
-            relation=accepted.relation,
-            findings=(
-                FinlandParserDenominatorReceivingFinding(
-                    code=(
-                        FinlandParserDenominatorReceivingDisagreementCode
-                        .ACCOUNT_CHECK
-                    ),
-                    path="emitted_account_check",
-                    detail="synthetic accepted-account prerequisite disagreement",
-                ),
-            ),
+        altered_arguments = dict(kwargs)
+        altered_arguments["emitted_account_check"] = None
+        checked = original_receiving_check(*args, **altered_arguments)
+        assert type(checked) is FinlandParserDenominatorReceivingDisagreement
+        assert len(checked.findings) == 1
+        finding = checked.findings[0]
+        assert finding.code is FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK
+        assert finding.path == "emitted_account_check"
+        assert finding.detail == (
+            "emitted account-check result was non-positive or did not reconstruct"
         )
+        return checked
 
     def forbidden_checked_helper(**_kwargs: Any) -> Never:
         raise AssertionError("checked member helper must not run on receiving disagreement")
@@ -2233,7 +2923,16 @@ def test_requested_process_receiving_disagreement_withholds_without_checked_help
         run.formula_results[0].account.detail
     )
     assert "account_check" in run.formula_results[0].account.detail
+    assert run.formula_results[0].account.occurrence is None
+    assert "emitted account-check result was non-positive or did not reconstruct" in run.formula_results[0].account.detail
     assert run.member_effect_populations == ()
+    blocking = [
+        finding for finding in run.result.findings()
+        if finding.detail.get("rule_id") == "fi.parser_operation_partition.v1"
+    ]
+    assert blocking
+    assert all(finding.blocking for finding in blocking)
+    assert all(finding.detail.get("strict_disposition") == "block" for finding in blocking)
 
 
 def test_requested_process_mixed_footing_keeps_helper_nonpositive_full_account(
@@ -2501,7 +3200,7 @@ def test_requested_process_genuine_no_eligible_footing_is_profile_mismatch(
         run.formula_results[0].account.disposition
         is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
     )
-    assert "exactly one EligibleExactWholeSectionReplace" in (
+    assert "no eligible exact whole-section Replace source subject" in (
         run.formula_results[0].account.detail
     )
     assert run.member_effect_populations == ()

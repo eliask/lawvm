@@ -44,6 +44,8 @@ from lawvm.finland.replay_horizon import ReplayHorizonRequest, choose_replay_hor
 from lawvm.finland.replay_pipeline import ReplayPlan, ReplaySignalBuffers
 from lawvm.finland.checked_transition_history_ingress import (
     FinlandParentCompositionReceivingDisagreement,
+    FinlandParentOutsideCompositionAgreement,
+    FinlandParentOutsideCompositionDisagreement,
 )
 from lawvm.finland.checked_transition_history_ingress_check import (
     FinlandParentCompositionReceivingAgreement,
@@ -268,24 +270,47 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         )
     finally:
         if parent_check_results or parent_receiving_inputs:
-            if len(parent_check_results) != 1 or len(parent_receiving_inputs) != 1:
+            if len(parent_check_results) != 1:
                 raise RuntimeError(
                     "parent compiler refinement produced partial result custody"
                 )
-            checked_parent_result = parent_check_results[0]
-            if type(checked_parent_result) not in {
+            parent_result = parent_check_results[0]
+            if type(parent_result) is FinlandParentOutsideCompositionAgreement:
+                if parent_receiving_inputs:
+                    raise RuntimeError(
+                        "Outside parent arm retained unexpected Core receiving inputs"
+                    )
+                request.signals.parent_receiving_check_result = parent_result
+                request.signals.parent_receiving_disagreement = None
+                request.signals.parent_receiving_input = None
+            elif type(parent_result) is FinlandParentOutsideCompositionDisagreement:
+                if parent_receiving_inputs:
+                    raise RuntimeError(
+                        "Outside parent disagreement retained unexpected Core inputs"
+                    )
+                request.signals.parent_receiving_check_result = parent_result
+                request.signals.parent_receiving_disagreement = None
+                request.signals.parent_receiving_input = None
+            elif type(parent_result) in {
                 FinlandParentCompositionReceivingAgreement,
                 FinlandParentCompositionReceivingDisagreement,
             }:
-                raise TypeError("parent compiler refinement returned an unknown FI result")
-            request.signals.parent_receiving_check_result = checked_parent_result
-            request.signals.parent_receiving_disagreement = (
-                checked_parent_result
-                if type(checked_parent_result)
-                is FinlandParentCompositionReceivingDisagreement
-                else None
-            )
-            request.signals.parent_receiving_input = parent_receiving_inputs[0]
+                if len(parent_receiving_inputs) != 1:
+                    raise RuntimeError(
+                        "checked parent arm requires exactly one Core receiving input"
+                    )
+                request.signals.parent_receiving_check_result = parent_result
+                request.signals.parent_receiving_disagreement = (
+                    parent_result
+                    if type(parent_result)
+                    is FinlandParentCompositionReceivingDisagreement
+                    else None
+                )
+                request.signals.parent_receiving_input = parent_receiving_inputs[0]
+            else:
+                raise TypeError(
+                    "parent compiler refinement returned an unknown FI result"
+                )
     request.signals.findings.extend(
         timeline_issues_to_findings(products.materialization_issues)
     )

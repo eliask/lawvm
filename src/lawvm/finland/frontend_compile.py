@@ -27,7 +27,7 @@ import hashlib
 import logging
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
-from dataclasses import dataclass, field, replace as dc_replace
+from dataclasses import dataclass, field, fields, replace as dc_replace
 from datetime import date
 from difflib import SequenceMatcher
 from enum import StrEnum
@@ -3356,6 +3356,10 @@ class _LegalOperationProduct:
 
     operations: tuple[LegalOperation, ...]
     lowering_diagnostics: tuple[ClauseAstLoweringDiagnostic, ...] = ()
+    parser_input_hash: str | None = None
+    denominator_source_hash: str | None = None
+    denominator_account_root: str | None = None
+    operation_value_roots: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if type(self.operations) is not tuple or not all(
@@ -3367,6 +3371,346 @@ class _LegalOperationProduct:
             for diagnostic in self.lowering_diagnostics
         ):
             raise TypeError("legal operation product diagnostics must be a tuple")
+        if (self.denominator_source_hash is None) != (self.denominator_account_root is None):
+            raise ValueError("legal operation product denominator hash and root must be present together")
+        if (self.parser_input_hash is None) != (self.operation_value_roots is None):
+            raise ValueError("legal operation product parser hash and value roots must be present together")
+        if self.denominator_source_hash is not None and self.denominator_source_hash != self.parser_input_hash:
+            raise ValueError("legal operation product denominator source hash differs from parser input hash")
+        for field_name, value in (
+            ("parser_input_hash", self.parser_input_hash),
+            ("denominator_source_hash", self.denominator_source_hash),
+        ):
+            if value is not None and (
+                type(value) is not str or len(value) != 64
+                or any(char not in "0123456789abcdef" for char in value)
+            ):
+                raise ValueError(f"legal operation product {field_name} must be 64 lowercase hex characters")
+        if self.denominator_account_root is not None and (
+            type(self.denominator_account_root) is not str
+            or len(self.denominator_account_root) != 71
+            or not self.denominator_account_root.startswith("sha256:")
+            or any(char not in "0123456789abcdef" for char in self.denominator_account_root[7:])
+        ):
+            raise ValueError("legal operation product denominator root must be sha256:<64 lowercase hex>")
+        if self.operation_value_roots is not None:
+            if type(self.operation_value_roots) is not tuple or len(self.operation_value_roots) != len(self.operations):
+                raise TypeError("legal operation product value roots must preserve operation tuple length")
+            if any(
+                type(root) is not str or len(root) != 71 or not root.startswith("sha256:")
+                or any(char not in "0123456789abcdef" for char in root[7:])
+                for root in self.operation_value_roots
+            ):
+                raise ValueError("legal operation product value roots must be sha256:<64 lowercase hex>")
+
+
+def _legal_operation_value_root(operation: LegalOperation) -> str:
+    """Commit one original typed operation, retaining the complete payload view."""
+    if type(operation) is not LegalOperation:
+        raise TypeError("original legal operation commitment requires exact LegalOperation")
+    from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_address_projection,
+        closed_legal_operation_projection,
+    )
+    from lawvm.core.ir import OperationOccurrenceDerivation
+
+    if operation.scope_confidence is None:
+        projection = closed_legal_operation_projection(operation)
+    else:
+        from lawvm.finland.execution_subject_adapter import fi_composite_operation_projection
+
+        projection = fi_composite_operation_projection(operation).projection
+    derivation = operation.producer_occurrence_derivation
+    if derivation is not None:
+        if type(derivation) is not OperationOccurrenceDerivation:
+            raise TypeError("original operation derivation must have its exact typed species")
+        OperationOccurrenceDerivation(
+            rule_id=derivation.rule_id,
+            parent_effect_id=derivation.parent_effect_id,
+            parent_action=derivation.parent_action,
+            parent_target=derivation.parent_target,
+        )
+    return canonical_json_hash(
+        {
+            "domain": "lawvm.fi.original_legal_operation_value.v1",
+            "operation": projection,
+            # The composite projection strips source-positional attrs. This
+            # additional exact payload witness must detect their later mutation.
+            "original_payload": (
+                cast(JsonValue, operation.payload.to_jsonable_dict())
+                if operation.payload is not None else None
+            ),
+            # Occurrence evidence is deliberately excluded from execution
+            # semantics, but its captured value must remain conserved here.
+            "original_occurrence_derivation": (
+                {
+                    "rule_id": derivation.rule_id,
+                    "parent_effect_id": derivation.parent_effect_id,
+                    "parent_action": derivation.parent_action.value,
+                    "parent_target": closed_address_projection(derivation.parent_target),
+                }
+                if derivation is not None else None
+            ),
+        }
+    )
+
+
+def _amendment_op_value_root(operation: AmendmentOp) -> str:
+    """Capture the closed normalized value, excluding selector memo caches.
+
+    This local JSON projection checks custody only. Ordinary owners continue
+    to decide whether the captured operation may execute.
+    """
+    from lawvm.core.parse_witness import parse_witness_to_dict
+    from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+    from lawvm.core.target_selector import AddressSegment
+    from lawvm.finland.op_provenance import (
+        ConfidenceTier, Parsed, Recovered, RecognitionCoverage, RecoverySurface,
+    )
+    from lawvm.finland.ops import PostRepealItemShiftEffect, SectionPathResolutionReason
+
+    if type(operation) is not AmendmentOp:
+        raise TypeError("normalized value capture requires exact AmendmentOp")
+
+    def optional_text(value: str | None, name: str) -> str | None:
+        if value is not None and type(value) is not str:
+            raise TypeError(f"normalized value {name} must be exact str or None")
+        return value
+
+    def text_tuple(value: tuple[str, ...], name: str) -> list[str]:
+        if type(value) is not tuple or any(type(member) is not str for member in value):
+            raise TypeError(f"normalized value {name} must be exact tuple[str, ...]")
+        return list(value)
+
+    def segments(value: tuple[AddressSegment, ...], name: str) -> list[dict[str, JsonValue]]:
+        if type(value) is not tuple:
+            raise TypeError(f"normalized value {name} must be exact tuple")
+        rows: list[dict[str, JsonValue]] = []
+        for segment in value:
+            if type(segment) is not AddressSegment or type(segment.kind) is not str or type(segment.label) is not str:
+                raise TypeError(f"normalized value {name} requires exact AddressSegment[str, str]")
+            rows.append({"kind": segment.kind, "label": segment.label})
+        return rows
+
+    selector = operation.target_selector
+    if type(selector) is not TargetSelector or type(selector.scope) is not TargetScope:
+        raise TypeError("normalized target selector requires exact TargetSelector and TargetScope")
+    scope = selector.scope
+    if type(scope.scope_status) is not ScopeStatus:
+        raise TypeError("normalized target scope requires exact ScopeStatus")
+    if selector.special is not None and type(selector.special) is not FacetKind:
+        raise TypeError("normalized target special requires exact FacetKind or None")
+    scope_confidence = operation.scope_confidence
+    scope_projection: JsonValue = None
+    if scope_confidence is not None:
+        if (
+            type(scope_confidence) is not ScopeConfidence
+            or type(scope_confidence.tag) is not str
+            or type(scope_confidence.source) is not ScopeResolutionSource
+            or type(scope_confidence.confidence) is not ScopeResolutionConfidence
+            or (
+                scope_confidence.fallback_reason is not None
+                and type(scope_confidence.fallback_reason) is not SectionPathResolutionReason
+            )
+        ):
+            raise TypeError("normalized scope confidence has unsupported exact species")
+        scope_projection = {
+            "tag": scope_confidence.tag,
+            "source": scope_confidence.source.value,
+            "confidence": scope_confidence.confidence.value,
+            "resolved_chapter": optional_text(scope_confidence.resolved_chapter, "scope.resolved_chapter"),
+            "fallback_reason": scope_confidence.fallback_reason.value if scope_confidence.fallback_reason is not None else None,
+        }
+
+    def spans(value: tuple[tuple[int, int], ...], name: str) -> list[list[int]]:
+        if type(value) is not tuple:
+            raise TypeError(f"normalized value {name} must be exact tuple")
+        rows: list[list[int]] = []
+        for span in value:
+            if type(span) is not tuple or len(span) != 2 or any(type(point) is not int for point in span):
+                raise TypeError(f"normalized value {name} requires exact (int, int) spans")
+            rows.append([span[0], span[1]])
+        return rows
+
+    shift = operation.post_repeal_item_shift_effect
+    shift_projection: JsonValue = None
+    if shift is not None:
+        if (
+            type(shift) is not PostRepealItemShiftEffect
+            or type(shift.source_clause) is not str
+            or type(shift.parse_witness) is not ParseWitness
+            or type(shift.rule_id) is not str
+        ):
+            raise TypeError("normalized item-shift effect has unsupported exact species")
+        shift_projection = {
+            "source_items": text_tuple(shift.source_items, "shift.source_items"),
+            "target_items": text_tuple(shift.target_items, "shift.target_items"),
+            "source_clause": shift.source_clause,
+            "source_span": spans((shift.source_span,), "shift.source_span")[0],
+            "parse_witness": cast(JsonValue, parse_witness_to_dict(shift.parse_witness)),
+            "rule_id": shift.rule_id,
+        }
+
+    activation = operation.temporal_activation
+    activation_projection: JsonValue = None
+    if activation is not None:
+        if (
+            type(activation) is not ActivationRule
+            or type(activation.kind) is not str
+            or activation.kind not in {"immediate", "fixed_date", "pending_decree", "pending_condition"}
+            or type(activation.effective_date) is not str
+            or type(activation.condition_ref) is not str
+            or type(activation.raw_text) is not str
+        ):
+            raise TypeError("normalized activation has unsupported exact shape")
+        activation_projection = {
+            "kind": activation.kind,
+            "effective_date": activation.effective_date,
+            "condition_ref": activation.condition_ref,
+            "raw_text": activation.raw_text,
+        }
+
+    if type(operation.op_type) is not OpType:
+        raise TypeError("normalized operation requires exact OpType")
+    if operation.move_clause_target_unit_kind is not None and (
+        type(operation.move_clause_target_unit_kind) is not str
+        or operation.move_clause_target_unit_kind not in {"section", "chapter", "part"}
+    ):
+        raise TypeError("normalized move target kind is outside its closed vocabulary")
+    if operation.source_issue_date is not None and type(operation.source_issue_date) is not date:
+        raise TypeError("normalized source issue date requires exact date or None")
+    for name, value in (
+        ("voimaantulo_repeal", operation.voimaantulo_repeal),
+        ("is_temporary", operation.is_temporary),
+        ("has_exact_bound_payload", operation.has_exact_bound_payload),
+        ("preserve_explicit_heading_facet", operation.preserve_explicit_heading_facet),
+        ("_from_fallback", operation._from_fallback),
+    ):
+        if type(value) is not bool:
+            raise TypeError(f"normalized value {name} requires exact bool")
+    for name, value in (("op_id", operation.op_id), ("source_statute", operation.source_statute), ("source_title", operation.source_title)):
+        if type(value) is not str:
+            raise TypeError(f"normalized value {name} requires exact str")
+    if operation.lo is not None and type(operation.lo) is not LegalOperation:
+        raise TypeError("normalized LO requires exact LegalOperation or None")
+
+    provenance = operation._provenance
+    provenance_projection: JsonValue = None
+    if type(provenance) is Parsed:
+        if type(provenance.grammar_rule_id) is not str:
+            raise TypeError("normalized Parsed provenance requires exact rule text")
+        provenance_projection = {"kind": "parsed", "grammar_rule_id": provenance.grammar_rule_id}
+    elif type(provenance) is Recovered:
+        if (
+            type(provenance.surface) is not RecoverySurface
+            or type(provenance.recognizer_ids) is not frozenset
+            or any(type(member) is not RecognizerId for member in provenance.recognizer_ids)
+            or type(provenance.tier) is not ConfidenceTier
+            or type(provenance.coverage) is not RecognitionCoverage
+            or type(provenance.from_fallback_provenance) is not bool
+        ):
+            raise TypeError("normalized Recovered provenance has unsupported exact shape")
+        provenance_projection = {
+            "kind": "recovered",
+            "surface": provenance.surface.value,
+            "recognizer_ids": sorted(member.value for member in provenance.recognizer_ids),
+            "tier": provenance.tier.value,
+            "coverage": {
+                "recognized_spans": spans(provenance.coverage.recognized_spans, "coverage.recognized_spans"),
+                "skipped_spans": spans(provenance.coverage.skipped_spans, "coverage.skipped_spans"),
+            },
+            "from_fallback_provenance": provenance.from_fallback_provenance,
+        }
+    elif provenance is not None:
+        raise TypeError("normalized provenance requires exact Parsed, Recovered or None")
+    stamped = operation._stamped_recognizers
+    if type(stamped) is not frozenset or any(type(member) is not RecognizerId for member in stamped):
+        raise TypeError("normalized recognizer stamps require exact frozenset[RecognizerId]")
+
+    projection: dict[str, JsonValue] = {
+        "op_id": operation.op_id,
+        "op_type": operation.op_type.value,
+        "target_selector": {
+            "relative_path": segments(selector.relative_path, "selector.relative_path"),
+            "scope": {
+                "scope_status": scope.scope_status.value,
+                "path": segments(scope.path, "scope.path"),
+                "rule_id": optional_text(scope.rule_id, "scope.rule_id"),
+            },
+            "special": selector.special.value if selector.special is not None else None,
+            "source_rule_id": optional_text(selector.source_rule_id, "selector.source_rule_id"),
+            "special_raw": optional_text(selector.special_raw, "selector.special_raw"),
+        },
+        "named_row_targets": text_tuple(operation.named_row_targets, "named_row_targets"),
+        "numbered_table_targets": text_tuple(operation.numbered_table_targets, "numbered_table_targets"),
+        "move_clause_target_unit_kind": operation.move_clause_target_unit_kind,
+        "voimaantulo_repeal": operation.voimaantulo_repeal,
+        "extraction_provenance_tags": text_tuple(operation.extraction_provenance_tags, "extraction_provenance_tags"),
+        "target_guessing_provenance_tags": text_tuple(operation.target_guessing_provenance_tags, "target_guessing_provenance_tags"),
+        "scope_provenance_tags": text_tuple(operation.scope_provenance_tags, "scope_provenance_tags"),
+        "scope_confidence": scope_projection,
+        "source_statute": operation.source_statute,
+        "source_issue_date": operation.source_issue_date.isoformat() if operation.source_issue_date is not None else None,
+        "source_title": operation.source_title,
+        "target_version_statute_id": optional_text(operation.target_version_statute_id, "target_version_statute_id"),
+        "post_repeal_item_shift_label": optional_text(operation.post_repeal_item_shift_label, "post_repeal_item_shift_label"),
+        "post_repeal_item_shift_effect": shift_projection,
+        "body_chapter_move_from": optional_text(operation.body_chapter_move_from, "body_chapter_move_from"),
+        "lo": _legal_operation_value_root(operation.lo) if operation.lo is not None else None,
+        "is_temporary": operation.is_temporary,
+        "has_exact_bound_payload": operation.has_exact_bound_payload,
+        "temporal_activation": activation_projection,
+        "preserve_explicit_heading_facet": operation.preserve_explicit_heading_facet,
+        "witness_rule_id": optional_text(operation.witness_rule_id, "witness_rule_id"),
+        "_provenance": provenance_projection,
+        "_stamped_recognizers": sorted(member.value for member in stamped),
+        "_from_fallback": operation._from_fallback,
+    }
+    # Both omitted fields cache the selector's compatibility projection and
+    # are invalidated/keyed by the selector; they own no independent meaning.
+    if {item.name for item in fields(AmendmentOp)} != {
+        *projection, "_target_cols_cache", "_target_cols_cache_selector",
+    }:
+        raise TypeError("FI_NORMALIZED_OPERATION_VALUE_FIELD_CENSUS: update the closed capture for AmendmentOp fields")
+    return canonical_json_hash({"domain": "lawvm.fi.normalized_amendment_op_value.v1", "amendment_op": projection})
+
+
+def _capture_legal_operation_product(
+    *,
+    parse_result: ClauseParseResult,
+    operations: tuple[LegalOperation, ...],
+    lowering_diagnostics: tuple[ClauseAstLoweringDiagnostic, ...],
+) -> _LegalOperationProduct:
+    """Snapshot first-lowering custody without re-entering the parser/lowerer."""
+    if type(parse_result) is not ClauseParseResult:
+        raise TypeError("original operation capture requires exact ClauseParseResult")
+    if type(parse_result.parser_input_text) is not str:
+        raise TypeError("ClauseParseResult.parser_input_text must be an exact string")
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAbsence, SourceExpressionDenominatorAccount,
+    )
+
+    parser_input_hash = hashlib.sha256(parse_result.parser_input_text.encode("utf-8")).hexdigest()
+    denominator = parse_result.source_expression_denominator
+    if type(denominator) is SourceExpressionDenominatorAccount:
+        if denominator.source_hash != parser_input_hash:
+            raise ValueError("source-expression denominator hash is not bound to parser input")
+        denominator_source_hash = denominator.source_hash
+        denominator_account_root = denominator.account_root
+    elif denominator is SourceExpressionDenominatorAbsence.RESULT_NOT_FROM_MAINTAINED_PARSE:
+        denominator_source_hash = None
+        denominator_account_root = None
+    else:
+        raise TypeError("ClauseParseResult carries an unknown denominator state")
+    return _LegalOperationProduct(
+        operations=operations,
+        lowering_diagnostics=lowering_diagnostics,
+        parser_input_hash=parser_input_hash,
+        denominator_source_hash=denominator_source_hash,
+        denominator_account_root=denominator_account_root,
+        operation_value_roots=tuple(_legal_operation_value_root(operation) for operation in operations),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -11152,6 +11496,7 @@ def normalize_and_compile_ops(
     precomputed_normalized_legal_operations: _CitedScopeNormalizedOperationProduct
     | None = None,
     precomputed_legal_operation_product: _LegalOperationProduct | None = None,
+    legal_operation_product_out: list[_LegalOperationProduct] | None = None,
     temporary_event_coalescence_out: list[TemporaryEventCoalescenceResult]
     | None = None,
 ) -> "PhaseResult[list[AmendmentOp]]":
@@ -11407,6 +11752,32 @@ def normalize_and_compile_ops(
             legal_ops = extract_johtolause_legal_ops_from_parse_result(
                 parse_result_local, diagnostics_out=_ingress_lowering_diagnostics
             )
+    if legal_operation_product_out is not None:
+        if type(legal_operation_product_out) is not list or legal_operation_product_out:
+            raise ValueError("original legal operation product sink must be an empty exact list")
+        if parse_result_local is None:
+            raise ValueError("original legal operation capture requires ClauseParseResult")
+        if precomputed_legal_operation_product is None:
+            original_product = _capture_legal_operation_product(
+                parse_result=parse_result_local,
+                operations=(tuple(prechecked_legal_ops) if prechecked_legal_ops is not None else tuple(legal_ops)),
+                lowering_diagnostics=tuple(_ingress_lowering_diagnostics),
+            )
+        else:
+            original_product = precomputed_legal_operation_product
+            recaptured_product = _capture_legal_operation_product(
+                parse_result=parse_result_local,
+                operations=original_product.operations,
+                lowering_diagnostics=original_product.lowering_diagnostics,
+            )
+            if (
+                original_product.parser_input_hash != recaptured_product.parser_input_hash
+                or original_product.denominator_source_hash != recaptured_product.denominator_source_hash
+                or original_product.denominator_account_root != recaptured_product.denominator_account_root
+                or original_product.operation_value_roots != recaptured_product.operation_value_roots
+            ):
+                raise ValueError("precomputed original legal operation snapshot is absent or changed")
+        legal_operation_product_out.append(original_product)
     for _ld in _ingress_lowering_diagnostics:
         frontend_findings_out.append(
             Finding(

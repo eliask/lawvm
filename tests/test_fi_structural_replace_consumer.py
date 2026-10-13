@@ -38,7 +38,6 @@ from lawvm.finland.structural_replace_transition_consumer import (
     ReplaceUnavailableAttempt,
     ReplaceWithheldAttempt,
     consume_finland_structural_replace_transition_outcomes,
-    reject_selected_family_resolved_op_reconstruction,
 )
 from lawvm.finland.structural_replace_transition_consumer_check import (
     FinlandStructuralReplaceConsumerAgreement,
@@ -709,15 +708,19 @@ def test_history_writer_is_not_invoked_by_consumer_source() -> None:
     assert "install_version" not in source
 
 
-def test_selected_resolved_op_reconstruction_guard_is_retained(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured = _capture(monkeypatch)
-    assert callable(reject_selected_family_resolved_op_reconstruction)
+def test_selected_resolved_op_reconstruction_guard_is_deleted() -> None:
+    """Predecessor reject guard must be absent after eligibility-owned exclusion."""
+
     source = Path(
         "src/lawvm/finland/structural_replace_transition_consumer.py"
     ).read_text(encoding="utf-8")
-    assert "FI_SELECTED_FAMILY_RESOLVEDOP_RECONSTRUCTION" in source
+    assert "reject_selected_family_resolved_op_reconstruction" not in source
+    assert "resolved_op_covered_by_structural_replace_consumer" not in source
+    assert "FI_SELECTED_FAMILY_RESOLVEDOP_RECONSTRUCTION" not in source
+    process_source = Path(
+        "src/lawvm/finland/process_pipeline.py"
+    ).read_text(encoding="utf-8")
+    assert "reject_selected_family_resolved_op_reconstruction" not in process_source
 
 
 def test_consumer_result_roots_are_deterministic(

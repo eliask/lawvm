@@ -598,8 +598,10 @@ def replay_xml(
                     capture_fi_member_slot_accounts
                 ),
                 retain_history_composition_process_evidence=(
-                    replay_call.checked_transition_history_input is not None
-                    or bool(replay_call._parent_source_formula_routes)
+                    # Ordinary checked composition retains process evidence for
+                    # every prepared parent population; private routes are not
+                    # the semantic selector.
+                    True
                 ),
                 _parent_source_formula_routes=(
                     replay_call._parent_source_formula_routes

@@ -9,6 +9,10 @@ from collections.abc import Callable
 from lxml import etree
 
 if TYPE_CHECKING:
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandSourceFormulaOccurrenceAccount,
+    )
+    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
     from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.replay_products import FiSourceCompilationStage
@@ -43,6 +47,7 @@ if TYPE_CHECKING:
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceResult,
     )
+    from lawvm.core.timeline_results import TimelineCheckedTransitionHistoryInputAccount
     from lawvm.core.timeline_results import TimelineHistoryCompositionExpectedWave
     from lawvm.core.timeline_results import TimelineParentCompositionReceivingInput
     from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
@@ -600,6 +605,7 @@ class ReplaySignalBuffers:
         source_formula_occurrence_results_out: list[
             "FinlandSourceFormulaOccurrenceResult"
         ] | None = None,
+        parser_operation_partition_results_out: list["ParserOperationPartitionResult"] | None = None,
         fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None,
         fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None = None,
     ) -> ProcessAmendmentSinks:
@@ -620,6 +626,13 @@ class ReplaySignalBuffers:
             raise ValueError(
                 "source formula result list is owned only by a parent source process"
             )
+        if self.parent_source_population is not None:
+            if type(parser_operation_partition_results_out) is not list:
+                raise TypeError("parent process requires its own parser partition result list")
+            if parser_operation_partition_results_out:
+                raise ValueError("parent parser partition result list must start empty")
+        elif parser_operation_partition_results_out is not None:
+            raise ValueError("parser partition result list is owned only by a parent source process")
         fi_creation_observation_sink = (
             (
                 fi_creation_observations_out
@@ -697,6 +710,7 @@ class ReplaySignalBuffers:
                 if self.parent_source_population is not None
                 else None
             ),
+            parser_operation_partition_results_out=parser_operation_partition_results_out,
         )
 
 
@@ -1437,6 +1451,509 @@ def _selection_metadata_by_amendment_record(
     return metadata_by_amendment
 
 
+def _snapshot_commitment_matches_owned_tree(
+    snapshot: ImmutableIRStateSnapshot,
+) -> bool:
+    """Prove snapshot_root and node_count still commit the owned IR tree."""
+
+    from lawvm.core.promotion_chain_carriers.state_snapshot import IRStateSnapshotError
+
+    try:
+        rebuilt = ImmutableIRStateSnapshot(
+            exclusively_owned_root=snapshot.to_ir_node()
+        )
+    except IRStateSnapshotError:
+        return False
+    return (
+        rebuilt.snapshot_root == snapshot.snapshot_root
+        and rebuilt.node_count == snapshot.node_count
+    )
+
+
+def _nested_process_accounting_is_benign_empty(
+    evidence: "FinlandCompositionProcessEvidence",
+) -> bool:
+    """Reconstruct coalescence/admission bodies before proving benign emptiness."""
+
+    from lawvm.finland.apply_loop_state import (
+        FinlandTimelineHistoryCoalescenceResult,
+        TimelineCandidateIdentityAdmission,
+        admit_final_timeline_candidates,
+    )
+
+    coalescence = evidence.coalescence
+    admission = evidence.candidate_admission
+    if (
+        coalescence.input_items
+        or coalescence.candidates
+        or coalescence.recognizer_accounts
+        or coalescence.snapshot_ownership_accounts
+        or coalescence.source_complete_scaffold_accounts
+        or admission.input_items
+        or admission.accepted_items
+        or admission.rejected_items
+        or admission.findings
+        or admission.input_count != 0
+        or admission.identity_account.op_ids
+        or admission.identity_account.blank_positions
+        or admission.identity_account.duplicate_ids
+    ):
+        return False
+    try:
+        rebuilt_coalescence = FinlandTimelineHistoryCoalescenceResult(
+            input_items=coalescence.input_items,
+            candidates=coalescence.candidates,
+            recognizer_accounts=coalescence.recognizer_accounts,
+            snapshot_ownership_accounts=coalescence.snapshot_ownership_accounts,
+            source_complete_scaffold_accounts=(
+                coalescence.source_complete_scaffold_accounts
+            ),
+        )
+        if (
+            rebuilt_coalescence.input_items != coalescence.input_items
+            or rebuilt_coalescence.candidates != coalescence.candidates
+            or rebuilt_coalescence.recognizer_accounts
+            != coalescence.recognizer_accounts
+            or rebuilt_coalescence.snapshot_ownership_accounts
+            != coalescence.snapshot_ownership_accounts
+            or rebuilt_coalescence.source_complete_scaffold_accounts
+            != coalescence.source_complete_scaffold_accounts
+        ):
+            return False
+        rebuilt_admission = admit_final_timeline_candidates(
+            admission.input_items,
+            amendment_id=admission.amendment_id,
+        )
+        if (
+            rebuilt_admission.input_items != admission.input_items
+            or rebuilt_admission.accepted_items != admission.accepted_items
+            or rebuilt_admission.rejected_items != admission.rejected_items
+            or rebuilt_admission.findings != admission.findings
+            or rebuilt_admission.input_count != admission.input_count
+            or rebuilt_admission.identity_account.op_ids
+            != admission.identity_account.op_ids
+            or rebuilt_admission.identity_account.blank_positions
+            != admission.identity_account.blank_positions
+            or rebuilt_admission.identity_account.duplicate_ids
+            != admission.identity_account.duplicate_ids
+            or rebuilt_admission.amendment_id != admission.amendment_id
+        ):
+            return False
+        # Re-validate retained carriers through their constructors so marker
+        # tampering that keeps empty arrays but breaks nested identity fails.
+        TimelineCandidateIdentityAdmission(
+            input_items=admission.input_items,
+            accepted_items=admission.accepted_items,
+            rejected_items=admission.rejected_items,
+            identity_account=admission.identity_account,
+            findings=admission.findings,
+            amendment_id=admission.amendment_id,
+            input_count=admission.input_count,
+        )
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _process_evidence_holds_non_benign_process_custody(
+    evidence: "FinlandCompositionProcessEvidence",
+) -> bool:
+    """True when process custody retains any non-benign population or waypoint drift."""
+
+    from lawvm.core.promotion_chain_carriers.state_snapshot import IRStateSnapshotError
+
+    coalescence = evidence.coalescence
+    admission = evidence.candidate_admission
+    if (
+        evidence.rollback is not None
+        or bool(evidence.attempted_mutation_events)
+        or bool(evidence.attempted_write_audits)
+        or bool(evidence.attempted_write_receipts)
+        or bool(evidence.attempted_temporal_events)
+        or bool(evidence.attempted_migration_events)
+        or bool(evidence.resolved_operations)
+        or bool(evidence.applied_members)
+        or bool(evidence.member_emission_captures)
+        or bool(evidence.emitted_operations)
+        or bool(coalescence.input_items)
+        or bool(coalescence.candidates)
+        or bool(coalescence.recognizer_accounts)
+        or bool(coalescence.snapshot_ownership_accounts)
+        or bool(coalescence.source_complete_scaffold_accounts)
+        or bool(admission.input_items)
+        or bool(admission.accepted_items)
+        or bool(admission.rejected_items)
+        or bool(admission.findings)
+        or admission.input_count != 0
+        or bool(admission.identity_account.op_ids)
+        or bool(evidence.unjoined_emission_population.applied_members)
+        or bool(evidence.unjoined_emission_population.emitted_operations)
+        or evidence.attempted_revision != evidence.before_apply_revision
+        or evidence.returned_revision != evidence.before_apply_revision
+    ):
+        return True
+    if not _nested_process_accounting_is_benign_empty(evidence):
+        return True
+    try:
+        before_node = evidence.before_apply_state.to_ir_node()
+        if evidence.attempted_state.to_ir_node() != before_node:
+            return True
+        if evidence.returned_state.to_ir_node() != before_node:
+            return True
+        if evidence.initial_state.to_ir_node() != before_node:
+            return True
+    except IRStateSnapshotError:
+        return True
+    return False
+
+
+def _influence_only_original_custody_populations_join(
+    *,
+    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...],
+    source_formula_construction_accounts: tuple[
+        "FinlandSourceFormulaOccurrenceAccount", ...
+    ],
+    source_formula_occurrence_results: tuple[
+        "FinlandSourceFormulaOccurrenceResult", ...
+    ],
+    original_process_result: "FinlandProcessPhaseResult | None",
+    parent_slot: "FinlandParentSourcePlanSlot",
+    source_compilation_history_account: (
+        "TimelineCheckedTransitionHistoryInputAccount | None"
+    ) = None,
+) -> bool:
+    """Exact original-custody joins required before influence-only clear.
+
+    Singleton cardinality is not enough: partition inputs must join the frozen
+    source/work selection; retained partition outputs must match a fresh
+    ordered reconstruction; provenance must join acquired bytes and the
+    canonical denominator/receiving/eligibility bodies retained on the
+    partition evidence; unit-row membership, multiplicity, weights, terminal
+    correspondence, and overflows must bind to an independent reconstruction
+    from those retained upstream bodies; and retained construction bodies must
+    recompute before that binding. Empty partition/construction populations
+    alone are not typed absence evidence and cannot admit influence-only clear.
+    """
+
+    from lawvm.core.timeline_results import (
+        TimelineCheckedTransitionHistoryInputAccount,
+    )
+    from lawvm.finland.checked_transition_history_ingress import (
+        rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_input,
+        rebuild_finland_source_compilation_eligibility_negatives_history_input,
+    )
+    from lawvm.finland.checked_transition_history_ingress_check import (
+        FinlandSourceCompilationHistoryBindingAgreement,
+        check_finland_source_compilation_history_binding,
+    )
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAccount,
+    )
+    from lawvm.finland.parser_denominator_eligibility import (
+        FinlandExactWholeSectionReplaceEligibilityAccount,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionAgreement,
+        check_parser_operation_partition,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandSourceFormulaOccurrenceAccount,
+    )
+
+    def _same_ordered_refs(left: tuple[object, ...], right: tuple[object, ...]) -> bool:
+        return (
+            type(left) is tuple
+            and type(right) is tuple
+            and len(left) == len(right)
+            and all(a is b for a, b in zip(left, right, strict=True))
+        )
+
+    def _provenance_binds_to_retained_upstream(
+        *,
+        construction: "FinlandSourceFormulaOccurrenceAccount | None",
+    ) -> bool:
+        """Bind proposed provenance to independent reconstruction of retained bodies."""
+
+        if type(source_compilation_history_account) is not (
+            TimelineCheckedTransitionHistoryInputAccount
+        ):
+            return False
+        provenance = source_compilation_history_account.source_compilation_provenance
+        if provenance is None:
+            return False
+        if (
+            provenance.affecting_work_id != parent_slot.source_work_id
+            or provenance.affected_work_id != parent_slot.source_parent_id
+            or source_compilation_history_account.affecting_work_id
+            != parent_slot.source_work_id
+            or source_compilation_history_account.affected_work_id
+            != parent_slot.source_parent_id
+        ):
+            return False
+        if type(proof_inputs.raw_source_bytes) is not bytes:
+            return False
+        live_acquired = (
+            "sha256:" + hashlib.sha256(proof_inputs.raw_source_bytes).hexdigest()
+        )
+        receiving = proof_inputs.receiving_relation
+        receiving_xml_root = "sha256:" + receiving.source_xml_hash
+        if provenance.acquired_revision_root != live_acquired:
+            return False
+        if live_acquired != receiving_xml_root:
+            return False
+        if provenance.receiving_relation_root != receiving.relation_root:
+            return False
+        denominator = proof_inputs.parse_result.source_expression_denominator
+        if type(denominator) is not SourceExpressionDenominatorAccount:
+            return False
+        if provenance.denominator_account_root != denominator.account_root:
+            return False
+        eligibility = proof_inputs.eligibility_account
+        if type(eligibility) is not FinlandExactWholeSectionReplaceEligibilityAccount:
+            return False
+        if provenance.eligibility_account_root != eligibility.account_root:
+            return False
+        if (
+            eligibility.denominator_account_root != denominator.account_root
+            or eligibility.receiving_relation_root != receiving.relation_root
+        ):
+            return False
+        if construction is not None:
+            if type(construction) is not FinlandSourceFormulaOccurrenceAccount:
+                return False
+            # Live construction body must recompute before reconstruction.
+            if construction.recompute_evidence_root() != construction.evidence_root:
+                return False
+            expected = (
+                rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_input(
+                    eligibility_account=eligibility,
+                    receiving_relation=receiving,
+                    acquired_source_bytes=proof_inputs.raw_source_bytes,
+                    denominator=denominator,
+                    blocked_upstream_root=construction.evidence_root,
+                    reason_code=(
+                        "eligible_pre_occurrence_block:"
+                        f"{construction.disposition.value}"
+                    ),
+                )
+            )
+        else:
+            expected = (
+                rebuild_finland_source_compilation_eligibility_negatives_history_input(
+                    eligibility_account=eligibility,
+                    receiving_relation=receiving,
+                    acquired_source_bytes=proof_inputs.raw_source_bytes,
+                    denominator=denominator,
+                )
+            )
+        try:
+            binding = check_finland_source_compilation_history_binding(
+                proposed=source_compilation_history_account,
+                expected=expected,
+            )
+        except (TypeError, ValueError):
+            return False
+        return type(binding) is FinlandSourceCompilationHistoryBindingAgreement
+
+    # Optional observer occurrence results are non-authorizing custody only.
+    # Admit them when they exactly join the frozen request; refuse stray rows.
+    if parent_slot.source_formula_request is None:
+        if source_formula_occurrence_results:
+            return False
+    else:
+        from lawvm.finland.source_formula_carriage import (
+            FinlandSourceFormulaOccurrenceResult,
+        )
+
+        if len(source_formula_occurrence_results) != 1:
+            return False
+        observer_row = source_formula_occurrence_results[0]
+        if type(observer_row) is not FinlandSourceFormulaOccurrenceResult:
+            return False
+        if observer_row.request != parent_slot.source_formula_request:
+            return False
+    if original_process_result is None:
+        return False
+    if (
+        len(original_process_result.parent_source_slots) != 1
+        or original_process_result.parent_source_slots[0] is not parent_slot
+    ):
+        return False
+    if len(parser_operation_partition_results) > 1:
+        return False
+    if len(source_formula_construction_accounts) > 1:
+        return False
+    # Empty partition/construction populations are not independently validated
+    # typed upstream evidence of absence; refuse rather than treat emptiness as
+    # a provenance substitute.
+    if not parser_operation_partition_results:
+        return False
+    retained = parser_operation_partition_results[0]
+    proof_inputs = retained.evidence.inputs
+    if (
+        proof_inputs.affecting_work_id != parent_slot.source_work_id
+        or proof_inputs.affected_work_id != parent_slot.source_parent_id
+    ):
+        return False
+    if type(retained) is ParserOperationOutsideFamilyAgreement:
+        fresh = check_parser_operation_partition(
+            inputs=retained.evidence.inputs,
+            proposal=retained.evidence.proposal,
+        )
+        if type(fresh) is not ParserOperationOutsideFamilyAgreement:
+            return False
+        if not _same_ordered_refs(
+            fresh.original_operations, retained.original_operations
+        ):
+            return False
+        if not _same_ordered_refs(
+            fresh.normalized_operations, retained.normalized_operations
+        ):
+            return False
+        if (
+            fresh.normalized_operation_value_roots
+            != retained.normalized_operation_value_roots
+        ):
+            return False
+        if len(source_formula_construction_accounts) != 0:
+            return False
+        if source_compilation_history_account is None:
+            return True
+        return _provenance_binds_to_retained_upstream(construction=None)
+    if type(retained) is not ParserOperationPartitionAgreement:
+        return False
+    fresh = check_parser_operation_partition(
+        inputs=retained.evidence.inputs,
+        proposal=retained.evidence.proposal,
+    )
+    if type(fresh) is not ParserOperationPartitionAgreement:
+        return False
+    # Retained partition outputs must match fresh ordered occurrence populations.
+    if not _same_ordered_refs(
+        fresh.selected_operations, retained.selected_operations
+    ):
+        return False
+    if not _same_ordered_refs(
+        fresh.ordinary_operations, retained.ordinary_operations
+    ):
+        return False
+    # Exact join: construction cardinality follows selected-family participation.
+    expected_construction = 1 if fresh.selected_operations else 0
+    if len(source_formula_construction_accounts) != expected_construction:
+        return False
+    if expected_construction == 0:
+        if source_compilation_history_account is None:
+            return True
+        return _provenance_binds_to_retained_upstream(construction=None)
+    if type(source_compilation_history_account) is not (
+        TimelineCheckedTransitionHistoryInputAccount
+    ):
+        return False
+    return _provenance_binds_to_retained_upstream(
+        construction=source_formula_construction_accounts[0]
+    )
+
+
+def _original_process_custody_admits_influence_only_absence(
+    *,
+    expected_waves: tuple["TimelineHistoryCompositionExpectedWave", ...],
+    checked_waves: tuple["FinlandCheckedTransitionHistoryProcessEvidence", ...],
+    process_evidence_rows: tuple["FinlandCompositionProcessEvidence", ...],
+    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...],
+    source_formula_construction_accounts: tuple[
+        "FinlandSourceFormulaOccurrenceAccount", ...
+    ],
+    source_formula_occurrence_results: tuple[
+        "FinlandSourceFormulaOccurrenceResult", ...
+    ],
+    original_process_result: "FinlandProcessPhaseResult | None",
+    parent_slot: "FinlandParentSourcePlanSlot",
+    source_compilation_history_account: (
+        "TimelineCheckedTransitionHistoryInputAccount | None"
+    ),
+    input_state: ImmutableIRStateSnapshot,
+    input_revision: int,
+    returned_snapshot: ImmutableIRStateSnapshot | None,
+    returned_revision: int | None,
+) -> bool:
+    """Admit influence-only clear only from original custody bodies.
+
+    Runs before singleton projection. Refuses unsupported expected/checked
+    cardinality, parser/construction/slot subject joins, process-evidence
+    multiplicity, non-benign nested process accounting, stale snapshot
+    commitments (root and node_count), and checkpoints that do not join the
+    actual parent input/return witnesses. Failed joins refuse regardless of
+    whether a process-evidence row is present.
+    """
+
+    from lawvm.core.promotion_chain_carriers.state_snapshot import IRStateSnapshotError
+
+    # Admissible absence is original zero expected/checked rows, not a
+    # multi-row collapse to None.
+    if len(expected_waves) != 0 or len(checked_waves) != 0:
+        return False
+    if len(process_evidence_rows) > 1:
+        return False
+    if not _influence_only_original_custody_populations_join(
+        parser_operation_partition_results=parser_operation_partition_results,
+        source_formula_construction_accounts=source_formula_construction_accounts,
+        source_formula_occurrence_results=source_formula_occurrence_results,
+        original_process_result=original_process_result,
+        parent_slot=parent_slot,
+        source_compilation_history_account=source_compilation_history_account,
+    ):
+        return False
+    if len(process_evidence_rows) == 0:
+        return True
+    if returned_snapshot is None or returned_revision is None:
+        return False
+    evidence = process_evidence_rows[0]
+    # Complete benign emptiness of process populations, including nested
+    # coalescence/admission accounting bodies — not event rails only.
+    if _process_evidence_holds_non_benign_process_custody(evidence):
+        return False
+    # Live snapshot commitments (root + node_count) and join to actual parent.
+    for snapshot in (
+        evidence.initial_state,
+        evidence.before_apply_state,
+        evidence.attempted_state,
+        evidence.returned_state,
+        input_state,
+        returned_snapshot,
+    ):
+        if not _snapshot_commitment_matches_owned_tree(snapshot):
+            return False
+    try:
+        parent_input_node = input_state.to_ir_node()
+        parent_returned_node = returned_snapshot.to_ir_node()
+        if parent_returned_node != parent_input_node:
+            return False
+        if returned_revision != input_revision:
+            return False
+        for snapshot, revision in (
+            (evidence.initial_state, evidence.before_apply_revision),
+            (evidence.before_apply_state, evidence.before_apply_revision),
+            (evidence.attempted_state, evidence.attempted_revision),
+            (evidence.returned_state, evidence.returned_revision),
+        ):
+            if snapshot.to_ir_node() != parent_input_node:
+                return False
+            if revision != input_revision:
+                return False
+            if snapshot.snapshot_root != input_state.snapshot_root:
+                return False
+            if snapshot.node_count != input_state.node_count:
+                return False
+        if returned_snapshot.snapshot_root != input_state.snapshot_root:
+            return False
+        if returned_snapshot.node_count != input_state.node_count:
+            return False
+    except IRStateSnapshotError:
+        return False
+    return True
+
+
 def execute_replay_plan(
     plan: ReplayPlan,
     *,
@@ -1489,15 +2006,15 @@ def execute_replay_plan(
         )
     if type(_parent_source_formula_routes) is not tuple:
         raise TypeError("private parent source-formula routes must be an exact tuple")
+    from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
+    from lawvm.finland.ops import ReplayProfile
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentSourcePlanSlot,
+        FinlandParentSourcePopulation,
+    )
+
     parent_route_by_source: dict[str, _ReplayParentSourceFormulaRoute] = {}
     if _parent_source_formula_routes:
-        from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
-        from lawvm.finland.ops import ReplayProfile
-        from lawvm.finland.checked_transition_history_ingress import (
-            FinlandParentSourcePlanSlot,
-            FinlandParentSourcePopulation,
-        )
-
         if any(
             type(route) is not _ReplayParentSourceFormulaRoute
             for route in _parent_source_formula_routes
@@ -1518,62 +2035,59 @@ def execute_replay_plan(
             raise ValueError("private parent source-formula routes contain duplicate sources")
         if any(source_id not in plan.amendment_ids for source_id in parent_route_by_source):
             raise ValueError("private parent source-formula route is absent from the prepared plan")
-        if type(plan.replay_profile) is not ReplayProfile:
-            raise TypeError("parent population requires the exact maintained ReplayProfile")
-        source_slots: list[FinlandParentSourcePlanSlot] = []
-        for order_index, record in enumerate(plan.amendment_records):
-            source_id = record["statute_id"]
-            source_parent_id = record["source_parent_id"]
-            effective_date = record["effective_date"]
-            edge_kind = record["edge_kind"]
-            if type(source_id) is not str or not source_id:
-                raise TypeError("prepared source record statute_id must be exact non-empty text")
-            if type(source_parent_id) is not str or not source_parent_id:
-                raise TypeError("prepared source record source_parent_id must be exact non-empty text")
-            if type(effective_date) is not str:
-                raise TypeError("prepared source record effective_date must be exact text")
-            if type(edge_kind) is not str or not edge_kind:
-                raise TypeError("prepared source record edge_kind must be exact non-empty text")
-            route = parent_route_by_source.get(source_id)
-            source_slots.append(
-                FinlandParentSourcePlanSlot(
-                    source_work_id=source_id,
-                    order_index=order_index,
-                    source_parent_id=source_parent_id,
-                    effective_date=effective_date,
-                    edge_kind=edge_kind,
-                    source_formula_request=(route.request if route is not None else None),
-                )
+    if type(plan.replay_profile) is not ReplayProfile:
+        raise TypeError("parent population requires the exact maintained ReplayProfile")
+    source_slots: list[FinlandParentSourcePlanSlot] = []
+    for order_index, record in enumerate(plan.amendment_records):
+        source_id = record["statute_id"]
+        source_parent_id = record["source_parent_id"]
+        effective_date = record["effective_date"]
+        edge_kind = record["edge_kind"]
+        if type(source_id) is not str or not source_id:
+            raise TypeError("prepared source record statute_id must be exact non-empty text")
+        if type(source_parent_id) is not str or not source_parent_id:
+            raise TypeError("prepared source record source_parent_id must be exact non-empty text")
+        if type(effective_date) is not str:
+            raise TypeError("prepared source record effective_date must be exact text")
+        if type(edge_kind) is not str or not edge_kind:
+            raise TypeError("prepared source record edge_kind must be exact non-empty text")
+        route = parent_route_by_source.get(source_id)
+        source_slots.append(
+            FinlandParentSourcePlanSlot(
+                source_work_id=source_id,
+                order_index=order_index,
+                source_parent_id=source_parent_id,
+                effective_date=effective_date,
+                edge_kind=edge_kind,
+                # Private route request is non-authorizing custody only.
+                source_formula_request=(route.request if route is not None else None),
             )
-        if tuple(slot.source_work_id for slot in source_slots) != tuple(
-            plan.amendment_ids
-        ):
-            raise ValueError(
-                "parent source population does not exactly join prepared amendment order"
-            )
-        cutoff_date = (
-            plan.cutoff_date.isoformat() if plan.cutoff_date is not None else ""
         )
-        initial_population = FinlandParentSourcePopulation(
-            parent_id=plan.parent_id,
-            replay_mode=plan.replay_mode,
-            cutoff_date=cutoff_date,
-            synthesize_repeal_placeholders=plan.replay_profile.synthesize_repeal_placeholders,
-            replace_same_numbered_section_insert=plan.replay_profile.replace_same_numbered_section_insert,
-            replace_same_numbered_container_insert=plan.replay_profile.replace_same_numbered_container_insert,
-            normalize_replay_text=plan.replay_profile.normalize_replay_text,
-            allows_context_dependent_anchor_resolution=(
-                plan.replay_profile.allows_context_dependent_anchor_resolution
-            ),
-            source_slots=tuple(source_slots),
-            selection_residuals=tuple(plan.amendment_selection_residuals),
-            initial_state=ImmutableIRStateSnapshot(
-                exclusively_owned_root=plan.initial_state.ir
-            ),
-            initial_revision=plan.initial_state.revision,
+    if tuple(slot.source_work_id for slot in source_slots) != tuple(plan.amendment_ids):
+        raise ValueError(
+            "parent source population does not exactly join prepared amendment order"
         )
-    else:
-        initial_population = None
+    cutoff_date = (
+        plan.cutoff_date.isoformat() if plan.cutoff_date is not None else ""
+    )
+    initial_population = FinlandParentSourcePopulation(
+        parent_id=plan.parent_id,
+        replay_mode=plan.replay_mode,
+        cutoff_date=cutoff_date,
+        synthesize_repeal_placeholders=plan.replay_profile.synthesize_repeal_placeholders,
+        replace_same_numbered_section_insert=plan.replay_profile.replace_same_numbered_section_insert,
+        replace_same_numbered_container_insert=plan.replay_profile.replace_same_numbered_container_insert,
+        normalize_replay_text=plan.replay_profile.normalize_replay_text,
+        allows_context_dependent_anchor_resolution=(
+            plan.replay_profile.allows_context_dependent_anchor_resolution
+        ),
+        source_slots=tuple(source_slots),
+        selection_residuals=tuple(plan.amendment_selection_residuals),
+        initial_state=ImmutableIRStateSnapshot(
+            exclusively_owned_root=plan.initial_state.ir
+        ),
+        initial_revision=plan.initial_state.revision,
+    )
     state = plan.initial_state
     capture_sinks = resolve_replay_capture_sinks(
         ReplayCaptureRequest(
@@ -1814,6 +2328,9 @@ def execute_replay_plan(
         input_revision: int,
         returned_state: ReplayState | None,
         offsets: _ParentSourceProcessOffsets,
+        parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = (),
+        source_formula_construction_accounts: tuple["FinlandSourceFormulaOccurrenceAccount", ...] = (),
+        original_process_result: "FinlandProcessPhaseResult | None" = None,
         unresolved_detail: str = "",
     ) -> None:
         if initial_population is None:
@@ -1826,6 +2343,9 @@ def execute_replay_plan(
 
         if type(slot) is not FinlandParentSourcePlanSlot:
             raise TypeError("parent process custody requires its frozen source slot")
+        from lawvm.finland.parser_operation_partition_check import (
+            ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement,
+        )
         if type(terminal_kind) is not FinlandParentSourceTerminalKind:
             raise TypeError("parent process custody requires a closed terminal kind")
         expected_waves = tuple(
@@ -1850,6 +2370,7 @@ def execute_replay_plan(
             or len(checked_waves) > 1
             or len(process_evidence_rows) > 1
             or len(source_formula_results) > 1
+            or len(parser_operation_partition_results) > 1
         ):
             terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
             detail = (
@@ -1857,15 +2378,69 @@ def execute_replay_plan(
                 "the bounded parent receiver retains one"
             )
         request_present = slot.source_formula_request is not None
-        expected_wave = expected_waves[0] if len(expected_waves) == 1 else None
-        checked_wave = checked_waves[0] if len(checked_waves) == 1 else None
-        process_evidence = (
-            process_evidence_rows[0] if len(process_evidence_rows) == 1 else None
-        )
+        if terminal_kind in {
+            FinlandParentSourceTerminalKind.CHECKED,
+            FinlandParentSourceTerminalKind.ORDINARY,
+            FinlandParentSourceTerminalKind.ZERO_OUTPUT,
+        } and (
+            len(parser_operation_partition_results) != 1
+            or type(parser_operation_partition_results[0]) not in (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement)
+        ):
+            terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+            suffix = "source process parser operation partition result is missing or disagreed"
+            detail = f"{detail[:400 - len(suffix) - 3]} | {suffix}" if detail else suffix
+        if (
+            terminal_kind is FinlandParentSourceTerminalKind.CHECKED
+            and len(parser_operation_partition_results) == 1
+            and type(parser_operation_partition_results[0]) is ParserOperationOutsideFamilyAgreement
+        ):
+            terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+            detail = "outside-family handoff contradicts checked-wave participation"
+        # Singleton projection only after original-body admission. Unsupported
+        # expected/checked cardinality retains a discriminating witness instead
+        # of collapsing to None (which previously looked like admissible absence).
+        if len(expected_waves) == 1:
+            expected_wave = expected_waves[0]
+        elif len(expected_waves) > 1:
+            expected_wave = expected_waves[0]
+        else:
+            expected_wave = None
+        if len(checked_waves) == 1:
+            checked_wave = checked_waves[0]
+        elif len(checked_waves) > 1:
+            checked_wave = checked_waves[0]
+        else:
+            checked_wave = None
+
+        if len(process_evidence_rows) == 1:
+            process_evidence = process_evidence_rows[0]
+        elif len(process_evidence_rows) > 1:
+            # Unsupported cardinality: retain a discriminating custody witness
+            # (prefer non-benign populations) so influence-only clearing cannot
+            # vacate multi-row process evidence into a silent absence.
+            process_evidence = next(
+                (
+                    row
+                    for row in process_evidence_rows
+                    if _process_evidence_holds_non_benign_process_custody(row)
+                ),
+                process_evidence_rows[0],
+            )
+        else:
+            process_evidence = None
         source_formula_result = (
             source_formula_results[0] if len(source_formula_results) == 1 else None
         )
-        if request_present and (expected_wave is None or checked_wave is None):
+        incomplete_checked_custody = (expected_wave is None) != (checked_wave is None)
+        # Outside is only the distinct OutsideFamilyAgreement, never an empty
+        # selected_operations PartitionAgreement. Caller request/sink presence
+        # is observer accounting only — it must not impose checked-wave custody.
+        proved_outside = (
+            len(parser_operation_partition_results) == 1
+            and type(parser_operation_partition_results[0])
+            is ParserOperationOutsideFamilyAgreement
+        )
+        if incomplete_checked_custody:
             if terminal_kind not in {
                 FinlandParentSourceTerminalKind.UNAVAILABLE,
                 FinlandParentSourceTerminalKind.REJECTED,
@@ -1873,7 +2448,7 @@ def execute_replay_plan(
             }:
                 terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
             missing_custody_detail = (
-                "the exact checked-family request returned without one joined "
+                "checked-family custody returned without exactly one joined "
                 "expected wave and checked process body"
             )
             if detail:
@@ -1886,6 +2461,113 @@ def execute_replay_plan(
             if returned_state is not None
             else None
         )
+        # Outside terminals join populations to the original FI body's
+        # immutable evidence/tuple carriers. Checked terminals keep the
+        # existing signal-slice custody owners.
+        if (
+            proved_outside
+            and original_process_result is not None
+            and process_evidence is not None
+            and len(original_process_result.composition_process_evidence) == 1
+            and process_evidence
+            is original_process_result.composition_process_evidence[0]
+        ):
+            terminal_operations = process_evidence.emitted_operations
+            terminal_temporal = original_process_result.temporal_events
+            terminal_migrations = original_process_result.migration_events
+            if process_evidence.rollback is None:
+                terminal_mutations = process_evidence.attempted_mutation_events
+                terminal_audits = process_evidence.attempted_write_audits
+                terminal_receipts = process_evidence.attempted_write_receipts
+            else:
+                # Rollback preserves attempted evidence on the rollback carrier;
+                # installed terminal slices stay empty/restored.
+                terminal_mutations = tuple(
+                    signals.mutation_events[offsets.mutation_event_start:]
+                )
+                terminal_audits = tuple(
+                    signals.write_audits[offsets.write_audit_start:]
+                )
+                terminal_receipts = tuple(
+                    signals.write_receipts[offsets.write_receipt_start:]
+                )
+        else:
+            terminal_operations = (
+                tuple(lo_ops_out[offsets.operation_start:])
+                if lo_ops_out is not None
+                else ()
+            )
+            terminal_mutations = tuple(
+                signals.mutation_events[offsets.mutation_event_start:]
+            )
+            terminal_audits = tuple(signals.write_audits[offsets.write_audit_start:])
+            terminal_receipts = tuple(
+                signals.write_receipts[offsets.write_receipt_start:]
+            )
+            terminal_temporal = tuple(
+                signals.temporal_events[offsets.temporal_event_start:]
+            )
+            terminal_migrations = tuple(
+                signals.migration_events[offsets.migration_event_start:]
+            )
+        source_compilation_account = None
+        if (
+            original_process_result is not None
+            and original_process_result.source_compilation_history_accounts
+        ):
+            if len(original_process_result.source_compilation_history_accounts) != 1:
+                terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+                detail = (
+                    "one source process returned multiple source-compilation "
+                    "history accounts where the bounded parent receiver retains one"
+                )
+            else:
+                source_compilation_account = (
+                    original_process_result.source_compilation_history_accounts[0]
+                )
+        # Influence-only source-negative: omit process rails so receiving does
+        # not invent EMPTY_CAPTURE unresolved member-emission custody. Admit
+        # only after one deterministic validator over the original custody
+        # bodies (cardinality, snapshot commitments, parent join, and complete
+        # benign emptiness) — never from projected singletons alone.
+        if (
+            terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+            and source_compilation_account is not None
+            and source_compilation_account.influence_count >= 1
+            and source_compilation_account.source_compilation_provenance is not None
+            and expected_wave is None
+            and checked_wave is None
+            and returned_snapshot is not None
+            and returned_state is not None
+            and returned_snapshot.to_ir_node() == input_state.to_ir_node()
+            and returned_state.revision == input_revision
+            and not terminal_operations
+            and not terminal_mutations
+            and not terminal_audits
+            and not terminal_receipts
+            and not terminal_temporal
+            and not terminal_migrations
+            and _original_process_custody_admits_influence_only_absence(
+                expected_waves=expected_waves,
+                checked_waves=checked_waves,
+                process_evidence_rows=process_evidence_rows,
+                parser_operation_partition_results=(
+                    parser_operation_partition_results
+                ),
+                source_formula_construction_accounts=(
+                    source_formula_construction_accounts
+                ),
+                source_formula_occurrence_results=source_formula_results,
+                original_process_result=original_process_result,
+                parent_slot=slot,
+                source_compilation_history_account=source_compilation_account,
+                input_state=input_state,
+                input_revision=input_revision,
+                returned_snapshot=returned_snapshot,
+                returned_revision=returned_state.revision,
+            )
+        ):
+            process_evidence = None
         signals.parent_source_terminals.append(
             FinlandParentSourceProcessTerminal(
                 source_work_id=slot.source_work_id,
@@ -1902,25 +2584,17 @@ def execute_replay_plan(
                 expected_source_wave=expected_wave,
                 checked_wave_evidence=checked_wave,
                 source_formula_occurrence_result=source_formula_result,
-                operations=(
-                    tuple(lo_ops_out[offsets.operation_start:])
-                    if lo_ops_out is not None
-                    else ()
-                ),
-                mutation_events=tuple(
-                    signals.mutation_events[offsets.mutation_event_start:]
-                ),
-                write_audits=tuple(signals.write_audits[offsets.write_audit_start:]),
-                write_receipts=tuple(
-                    signals.write_receipts[offsets.write_receipt_start:]
-                ),
-                temporal_events=tuple(
-                    signals.temporal_events[offsets.temporal_event_start:]
-                ),
-                migration_events=tuple(
-                    signals.migration_events[offsets.migration_event_start:]
-                ),
+                operations=terminal_operations,
+                mutation_events=terminal_mutations,
+                write_audits=terminal_audits,
+                write_receipts=terminal_receipts,
+                temporal_events=terminal_temporal,
+                migration_events=terminal_migrations,
                 source_formula_occurrence_results=source_formula_results,
+                parser_operation_partition_results=parser_operation_partition_results,
+                source_formula_construction_accounts=source_formula_construction_accounts,
+                original_process_result=original_process_result,
+                source_compilation_history_account=source_compilation_account,
                 unresolved_detail=detail,
             )
         )
@@ -1961,6 +2635,9 @@ def execute_replay_plan(
             list["FinlandSourceFormulaOccurrenceResult"] | None
         ) = [] if parent_slot is not None else None
         parent_source_formula_results_transferred = False
+        parent_source_parser_partition_sink: list["ParserOperationPartitionResult"] | None = (
+            [] if parent_slot is not None else None
+        )
 
         def transfer_parent_source_formula_results(
             source_result_sink: (
@@ -2102,6 +2779,7 @@ def execute_replay_plan(
                 expression_source_pair=expression_source_pair,
                 expression_source_gap=expression_source_gap,
                 amendment_edge_kind=record_edge_kinds.get(str(mid), "oracle_amendedBy"),
+                parent_source_slot=parent_slot,
                 source_formula_occurrence_request=(
                     parent_slot.source_formula_request
                     if parent_slot is not None
@@ -2191,6 +2869,7 @@ def execute_replay_plan(
                 source_formula_occurrence_results_out=(
                     parent_source_formula_result_sink
                 ),
+                parser_operation_partition_results_out=parent_source_parser_partition_sink,
             )
 
         def invoke_amendment_process(
@@ -2200,6 +2879,7 @@ def execute_replay_plan(
             input_state: ImmutableIRStateSnapshot | None = parent_input_state,
             input_revision: int = parent_input_revision,
             source_offsets: _ParentSourceProcessOffsets = parent_process_offsets,
+            source_partition_results: list["ParserOperationPartitionResult"] | None = parent_source_parser_partition_sink,
         ) -> PhaseResult[ReplayState]:
             try:
                 result = process_muutoslaki(
@@ -2220,6 +2900,7 @@ def execute_replay_plan(
                         input_revision=input_revision,
                         returned_state=None,
                         offsets=source_offsets,
+                        parser_operation_partition_results=tuple(source_partition_results or ()),
                         unresolved_detail=(
                             "process_muutoslaki raised at the retained source boundary: "
                             f"{type(exc).__name__}: {str(exc)[:300]}"
@@ -2326,13 +3007,35 @@ def execute_replay_plan(
                 len(signals.checked_transition_history_expectations)
                 - parent_process_offsets.expected_wave_start
             )
-            if parent_slot.source_formula_request is not None:
+            original_fi_result = (
+                _pm_result if type(_pm_result) is FinlandProcessPhaseResult else None
+            )
+            # Prefer the original returned-body partition anchor when present;
+            # exception paths may retain only the sink copy.
+            if original_fi_result is not None and (
+                original_fi_result.parser_operation_partition_results
+            ):
+                source_partition_rows = (
+                    original_fi_result.parser_operation_partition_results
+                )
+            else:
+                source_partition_rows = tuple(parent_source_parser_partition_sink or ())
+            if (
+                new_checked_wave_count == 1
+                and new_expected_wave_count == 1
+            ):
                 terminal_kind = (
                     FinlandParentSourceTerminalKind.CHECKED
-                    if new_checked_wave_count == 1
-                    and new_expected_wave_count == 1
-                    else FinlandParentSourceTerminalKind.UNRESOLVED
                 )
+            elif (
+                new_checked_wave_count != 0
+                or new_expected_wave_count != 0
+            ):
+                # Partial checked-wave custody that is not exactly one
+                # expected/evidence pair remains unresolved. Caller request
+                # presence is observer accounting only and must not select
+                # UNRESOLVED over ZERO_OUTPUT / ORDINARY / influence-only.
+                terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
             elif (
                 failed_ops_out is not None
                 and len(failed_ops_out) > parent_process_offsets.failed_op_start
@@ -2356,7 +3059,21 @@ def execute_replay_plan(
                 and len(signals.migration_events)
                 == parent_process_offsets.migration_event_start
             ):
-                terminal_kind = FinlandParentSourceTerminalKind.ZERO_OUTPUT
+                # Prefer influence-only UNRESOLVED when source-compilation
+                # history retains unresolved influence without a checked wave.
+                history_accounts = (
+                    original_fi_result.source_compilation_history_accounts
+                    if original_fi_result is not None
+                    else ()
+                )
+                if (
+                    len(history_accounts) == 1
+                    and history_accounts[0].influence_count >= 1
+                    and history_accounts[0].source_compilation_provenance is not None
+                ):
+                    terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+                else:
+                    terminal_kind = FinlandParentSourceTerminalKind.ZERO_OUTPUT
             else:
                 terminal_kind = FinlandParentSourceTerminalKind.ORDINARY
             append_parent_source_terminal(
@@ -2366,11 +3083,34 @@ def execute_replay_plan(
                 input_revision=parent_input_revision,
                 returned_state=state,
                 offsets=parent_process_offsets,
+                parser_operation_partition_results=source_partition_rows,
+                source_formula_construction_accounts=(
+                    original_fi_result.source_formula_construction_accounts
+                    if original_fi_result is not None
+                    else ()
+                ),
+                original_process_result=original_fi_result,
                 unresolved_detail=(
-                    "the exact checked-family request did not return one "
-                    "checked evidence wave"
-                    if terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
-                    else ""
+                    "source-compilation retained unresolved influence without a "
+                    "checked wave"
+                    if (
+                        terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+                        and original_fi_result is not None
+                        and len(
+                            original_fi_result.source_compilation_history_accounts
+                        )
+                        == 1
+                        and original_fi_result.source_compilation_history_accounts[
+                            0
+                        ].influence_count
+                        >= 1
+                    )
+                    else (
+                        "checked-family custody did not return exactly one "
+                        "expected wave and checked process body"
+                        if terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+                        else ""
+                    )
                 ),
             )
         # Per-amendment invariant checks are expensive for heavily-amended

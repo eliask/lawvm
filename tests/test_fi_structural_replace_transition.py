@@ -50,9 +50,18 @@ from lawvm.finland.phase_local_admission_check import (
 )
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.core.timeline_results import (
+    TimelineCompositionConsumerDisposition,
+    TimelineHistoryInputSourceTerminalKind,
+    TimelineRequiredEffectUnresolvedInput,
+    TimelineSourceCompilationSourceNegativeArm,
+)
+from lawvm.finland.parser_operation_partition_check import (
+    ParserOperationPartitionDisagreement,
+)
 from lawvm.finland.process_result_builder import (
     FinlandFixedDatePlanRouteBlocked,
-    FinlandFixedDatePlanRouteBlockReason,
+    FinlandProcessPhaseResult,
     ProcessAmendmentSinks,
 )
 from lawvm.finland.source_formula_carriage import (
@@ -617,7 +626,7 @@ class _ConsumerJoinProbe:
 
 def _run_public_route_with_install_count(
     monkeypatch: pytest.MonkeyPatch,
-) -> tuple[Exception | None, int]:
+) -> tuple[Exception | None, int, object | None]:
     original_with_ir = ReplayState.with_ir
     installation_calls = 0
 
@@ -633,8 +642,9 @@ def _run_public_route_with_install_count(
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
     initial = ReplayState(ir=copy.deepcopy(context.base_ir))
     public_error: Exception | None = None
+    process_result: object | None = None
     try:
-        process_muutoslaki(
+        process_result = process_muutoslaki(
             ProcessAmendmentRequest(
                 amendment_id="2026/87",
                 state=initial,
@@ -648,7 +658,7 @@ def _run_public_route_with_install_count(
         )
     except (FinlandFixedDatePlanRouteBlocked, ValueError) as error:
         public_error = error
-    return public_error, installation_calls
+    return public_error, installation_calls, process_result
 
 
 def _run_consistently_rerooted_consumer_probe(
@@ -1341,12 +1351,19 @@ def test_fixed_applied_validator_result_blocks_public_installation(
         "require_checked_exact_node_replace_for_applied_seal",
         fixed_none,
     )
-    public_error, installation_calls = _run_public_route_with_install_count(
-        monkeypatch
+    public_error, installation_calls, process_result = (
+        _run_public_route_with_install_count(monkeypatch)
     )
     assert calls == 2
-    assert type(public_error) is FinlandFixedDatePlanRouteBlocked
-    assert public_error.reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+    assert public_error is None
+    assert type(process_result) is FinlandProcessPhaseResult
+    assert len(process_result.checked_transition_history_evidence) == 1
+    evidence = process_result.checked_transition_history_evidence[0]
+    assert (
+        evidence.wave_evidence.consumer_disposition
+        is TimelineCompositionConsumerDisposition.BLOCKED
+    )
+    assert evidence.account.influence_count > 0
     assert installation_calls == 0
 
 
@@ -1382,21 +1399,26 @@ def test_fixed_no_write_validator_result_blocks_benign_fold(
     parent_xml = corpus.read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as raised:
-        process_muutoslaki(
-            ProcessAmendmentRequest(
-                amendment_id="2026/87",
-                state=ReplayState(ir=copy.deepcopy(landed), revision=2),
-                ctx=context,
-                replay_mode="legal_pit",
-                parent_id="2023/127",
-                corpus=corpus,
-                source_formula_occurrence_request=_request_87(),
-            ),
-            ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
-        )
+    process_result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(landed), revision=2),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request_87(),
+        ),
+        ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
+    )
     assert calls == 2
-    assert raised.value.reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+    assert type(process_result) is FinlandProcessPhaseResult
+    assert len(process_result.checked_transition_history_evidence) == 1
+    evidence = process_result.checked_transition_history_evidence[0]
+    assert (
+        evidence.wave_evidence.consumer_disposition
+        is TimelineCompositionConsumerDisposition.BLOCKED
+    )
     assert installation_calls == 0
 
 
@@ -1443,11 +1465,17 @@ def test_foreign_checked_validator_result_blocks_public_installation(
         "require_checked_exact_node_replace_for_applied_seal",
         lambda **_kwargs: foreign,
     )
-    public_error, installation_calls = _run_public_route_with_install_count(
-        monkeypatch
+    public_error, installation_calls, process_result = (
+        _run_public_route_with_install_count(monkeypatch)
     )
-    assert type(public_error) is FinlandFixedDatePlanRouteBlocked
-    assert public_error.reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+    assert public_error is None
+    assert type(process_result) is FinlandProcessPhaseResult
+    assert len(process_result.checked_transition_history_evidence) == 1
+    evidence = process_result.checked_transition_history_evidence[0]
+    assert (
+        evidence.wave_evidence.consumer_disposition
+        is TimelineCompositionConsumerDisposition.BLOCKED
+    )
     assert installation_calls == 0
 
 
@@ -1472,8 +1500,8 @@ def test_producer_validator_result_binding_guard_is_live(
         "check_finland_exact_node_replace_checked_postcondition",
         lambda **_kwargs: foreign,
     )
-    public_error, installation_calls = _run_public_route_with_install_count(
-        monkeypatch
+    public_error, installation_calls, _process_result = (
+        _run_public_route_with_install_count(monkeypatch)
     )
     assert public_error is None
     assert installation_calls == 1
@@ -1854,27 +1882,50 @@ def test_nested_only_same_label_scope_blocks_public_route_without_installation(
     parent_xml = corpus.read_source("2024/716")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as raised:
-        process_muutoslaki(
-            ProcessAmendmentRequest(
-                amendment_id="2026/100",
-                state=ReplayState(ir=nested_only),
-                ctx=context,
-                replay_mode="legal_pit",
-                parent_id="2024/716",
-                corpus=corpus,
-                source_formula_occurrence_request=_request_100(),
-            ),
-            ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
-        )
-    assert (
-        raised.value.reason
-        is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
+    process_result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/100",
+            state=ReplayState(ir=nested_only),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2024/716",
+            corpus=corpus,
+            source_formula_occurrence_request=_request_100(),
+        ),
+        ProcessAmendmentSinks(source_formula_occurrence_results_out=[]),
     )
-    assert raised.value.sealed_population is not None
-    assert (
-        type(raised.value.sealed_population.computations[0].result)
-        is TransitionRejected
+    # Nested-only same-label host state disagrees the parser-operation
+    # partition before the checked seal/consumer waist; public installation
+    # must still remain withheld (no with_ir fold). Required-effect history
+    # ownership is the source-compilation unresolved arm, not a checked wave.
+    assert type(process_result) is FinlandProcessPhaseResult
+    assert process_result.checked_transition_history_evidence == ()
+    assert len(process_result.source_compilation_history_accounts) == 1
+    account = process_result.source_compilation_history_accounts[0]
+    provenance = account.source_compilation_provenance
+    assert provenance is not None
+    assert provenance.retained_source_negative_count >= 1
+    assert all(
+        type(row.disposition) is TimelineSourceCompilationSourceNegativeArm
+        for row in provenance.unit_rows
+    )
+    unresolved = tuple(
+        terminal
+        for terminal in account.member_terminals
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+    assert unresolved
+    assert all(
+        terminal.source_terminal_kind
+        is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        and terminal.compiled_occurrence_root is None
+        and terminal.plan_member_ref is None
+        and terminal.checked_transition_outcome_root is None
+        for terminal in unresolved
+    )
+    assert len(process_result.parser_operation_partition_results) == 1
+    assert type(process_result.parser_operation_partition_results[0]) is (
+        ParserOperationPartitionDisagreement
     )
     assert installation_calls == 0
 
@@ -1903,31 +1954,36 @@ def test_failed_first_attempt_then_successful_second_remains_publicly_blocked(
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
     initial = ReplayState(ir=copy.deepcopy(context.base_ir))
     before = _root(initial.ir)
-    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as raised:
-        process_muutoslaki(
-            ProcessAmendmentRequest(
-                amendment_id="2026/87",
-                state=initial,
-                ctx=context,
-                replay_mode="legal_pit",
-                parent_id="2023/127",
-                corpus=corpus,
-                source_formula_occurrence_request=_request_87(),
-            ),
-            ProcessAmendmentSinks(
-                source_formula_occurrence_results_out=[],
-            ),
-        )
-    error = raised.value
-    assert error.reason is FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS
-    assert type(error.consumer_blocked) is FinlandStructuralReplaceConsumerBlocked
+    process_result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=initial,
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request_87(),
+        ),
+        ProcessAmendmentSinks(
+            source_formula_occurrence_results_out=[],
+        ),
+    )
+    assert type(process_result) is FinlandProcessPhaseResult
+    assert len(process_result.checked_transition_history_evidence) == 1
+    evidence = process_result.checked_transition_history_evidence[0]
+    assert (
+        evidence.wave_evidence.consumer_disposition
+        is TimelineCompositionConsumerDisposition.BLOCKED
+    )
+    bodies = evidence.ingress.transition_bodies
+    assert bodies is not None
+    assert type(bodies.consumer_result) is FinlandStructuralReplaceConsumerBlocked
     assert tuple(
-        type(item).__name__ for item in error.consumer_blocked.dispositions
+        type(item).__name__ for item in bodies.consumer_result.dispositions
     ) == ("ReplaceUnavailableAttempt", "ReplaceSuccessorInput")
     assert _root(initial.ir) == before
-    assert error.sealed_population is not None
-    assert error.sealed_population.computations[0].failure_evidence is not None
-    assert error.sealed_population.computations[1].live_witness is not None
+    assert bodies.checked_population.population.computations[0].failure_evidence is not None
+    assert bodies.checked_population.population.computations[1].live_witness is not None
 
 
 def test_wrong_occurrence_attachment_is_a_typed_checker_disagreement(

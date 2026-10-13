@@ -38,9 +38,13 @@ Four-way field freedom of the carriers owned here
 
 from dataclasses import dataclass, field
 from enum import Enum
+import hashlib
 from typing import TYPE_CHECKING, ClassVar, final
 
 from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandSourceFormulaOccurrenceAccount,
+)
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
@@ -62,6 +66,11 @@ from lawvm.core.timeline_results import (
     TimelineInfluenceScope,
     TimelineProvedExclusionInput,
     TimelineRequiredEffectUnresolvedInput,
+    TimelineSourceCompilationActionOverflowMetadata,
+    TimelineSourceCompilationCountedOverflow,
+    TimelineSourceCompilationProvenanceRoots,
+    TimelineSourceCompilationSourceNegativeArm,
+    TimelineSourceCompilationUnitRow,
     UnknownEffectiveInstant,
     UnknownInfluenceScope,
 )
@@ -125,10 +134,25 @@ from lawvm.finland.structural_replace_transition_consumer import (
 from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionDisagreement,
+        ParserOperationPartitionResult,
+    )
     from lawvm.core.observed_write_audit import ObservedWriteAudit
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAccount,
+        SourceExpressionOverflowCategory,
+    )
+    from lawvm.finland.parser_denominator_eligibility import (
+        FinlandExactWholeSectionReplaceEligibilityAccount,
+    )
+    from lawvm.finland.parser_denominator_receiving import (
+        FinlandParserDenominatorReceivingRelation,
+    )
     from lawvm.finland.process_result_builder import (
         FinlandCheckedTransitionHistoryProcessEvidence,
         FinlandCompositionProcessEvidence,
+        FinlandProcessPhaseResult,
     )
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceRequest,
@@ -1097,6 +1121,448 @@ def adapt_finland_checked_transitions_to_history_input(
     )
 
 
+_SOURCE_COMPILATION_HISTORY_ACCOUNT_SCHEMA_V2 = (
+    "timeline.checked_transition_history_input_account.internal.v2"
+)
+
+
+def _empty_source_compilation_counted_overflow() -> (
+    TimelineSourceCompilationCountedOverflow
+):
+    return TimelineSourceCompilationCountedOverflow(
+        original_overflow_root=None,
+        omitted_count=0,
+        omitted_digest=None,
+    )
+
+
+def _source_compilation_counted_overflow_from_denominator(
+    *,
+    denominator: "SourceExpressionDenominatorAccount",
+    category: "SourceExpressionOverflowCategory",
+) -> TimelineSourceCompilationCountedOverflow:
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionOverflowCategory,
+    )
+
+    if type(category) is not SourceExpressionOverflowCategory:
+        raise TypeError("source-compilation overflow category must be exactly typed")
+    selected = None
+    for overflow in denominator.overflows:
+        if overflow.category is category:
+            if selected is not None:
+                raise ValueError(
+                    f"denominator overflow category {category.value!r} occurs more than once"
+                )
+            selected = overflow
+    if selected is None:
+        return _empty_source_compilation_counted_overflow()
+    return TimelineSourceCompilationCountedOverflow(
+        original_overflow_root=selected.root,
+        omitted_count=selected.omitted_count,
+        omitted_digest=selected.omitted_digest,
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandSourceCompilationNegativeUnitSpec:
+    """One source-compilation unresolved unit reconstructed from original bodies."""
+
+    source_unit_root: str
+    eligibility_terminal_root: str
+    source_member_order: int | None
+    represented_unit_count: int
+    upstream_negative_root: str
+    reason_code: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandSourceCompilationHistoryAccountPair:
+    """Independently reconstructed expected account plus adapter proposed account."""
+
+    expected_account: TimelineCheckedTransitionHistoryInputAccount | None
+    proposed_account: TimelineCheckedTransitionHistoryInputAccount | None
+
+
+def _source_compilation_unresolved_terminal_from_parts(
+    *,
+    eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
+    source_unit_root: str,
+    source_member_order: int | None,
+    upstream_negative_root: str,
+    reason_code: str,
+) -> TimelineRequiredEffectUnresolvedInput:
+    return TimelineRequiredEffectUnresolvedInput(
+        profile_id=FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID,
+        source_terminal_kind=(
+            TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        ),
+        input_unit_ref=source_unit_root,
+        input_owner_ref=eligibility_account.account_root,
+        source_member_order=source_member_order,
+        affected_work_id=eligibility_account.affected_work_id,
+        affecting_work_id=eligibility_account.affecting_work_id,
+        compiled_occurrence_root=None,
+        plan_member_ref=None,
+        checked_transition_outcome_root=None,
+        outer_result_reason=reason_code,
+        upstream_unresolved_root=upstream_negative_root,
+        scope=UnknownInfluenceScope(),
+        activation=UnknownEffectiveInstant(),
+        reason_codes=(reason_code,),
+    )
+
+
+def _require_source_compilation_join(
+    *,
+    eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
+    receiving_relation: "FinlandParserDenominatorReceivingRelation",
+    acquired_source_bytes: bytes,
+    denominator: "SourceExpressionDenominatorAccount",
+) -> str:
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAccount,
+    )
+    from lawvm.finland.parser_denominator_eligibility import (
+        FinlandExactWholeSectionReplaceEligibilityAccount,
+    )
+    from lawvm.finland.parser_denominator_receiving import (
+        FinlandParserDenominatorReceivingRelation,
+    )
+
+    if type(eligibility_account) is not FinlandExactWholeSectionReplaceEligibilityAccount:
+        raise TypeError("source-compilation adaptation requires the exact eligibility account")
+    if type(receiving_relation) is not FinlandParserDenominatorReceivingRelation:
+        raise TypeError("source-compilation adaptation requires the exact receiving relation")
+    if type(acquired_source_bytes) is not bytes:
+        raise TypeError("source-compilation adaptation requires exact acquired source bytes")
+    if type(denominator) is not SourceExpressionDenominatorAccount:
+        raise TypeError("source-compilation adaptation requires the exact denominator account")
+    if (
+        eligibility_account.denominator_account_root != denominator.account_root
+        or eligibility_account.receiving_relation_root != receiving_relation.relation_root
+        or eligibility_account.affecting_work_id != receiving_relation.affecting_work_id
+        or eligibility_account.affected_work_id != receiving_relation.affected_work_id
+    ):
+        raise ValueError(
+            "source-compilation adaptation lost the eligibility/receiving/denominator join"
+        )
+    acquired_revision_root = (
+        "sha256:" + hashlib.sha256(acquired_source_bytes).hexdigest()
+    )
+    expected_acquired = "sha256:" + receiving_relation.source_xml_hash
+    if acquired_revision_root != expected_acquired:
+        raise ValueError(
+            "source-compilation acquired revision differs from receiving XML hash"
+        )
+    return acquired_revision_root
+
+
+def _eligibility_source_negative_unit_specs(
+    eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
+) -> tuple[FinlandSourceCompilationNegativeUnitSpec, ...]:
+    from lawvm.finland.parser_denominator_eligibility import (
+        ExactWholeSectionReplaceEligibilityContradicted,
+        ExactWholeSectionReplaceEligibilityInvalid,
+        ExactWholeSectionReplaceEligibilityUnavailable,
+    )
+
+    specs: list[FinlandSourceCompilationNegativeUnitSpec] = []
+    for terminal in eligibility_account.terminals:
+        if type(terminal) is ExactWholeSectionReplaceEligibilityUnavailable:
+            reason_code = f"eligibility_unavailable:{terminal.reason.value}"
+        elif type(terminal) is ExactWholeSectionReplaceEligibilityContradicted:
+            reason_code = f"eligibility_contradicted:{terminal.reason.value}"
+        elif type(terminal) is ExactWholeSectionReplaceEligibilityInvalid:
+            reason_code = f"eligibility_invalid:{terminal.reason.value}"
+        else:
+            # Outside and Eligible stay on their ordinary/checked owners here.
+            continue
+        specs.append(
+            FinlandSourceCompilationNegativeUnitSpec(
+                source_unit_root=terminal.source_unit_root,
+                eligibility_terminal_root=terminal.terminal_root,
+                source_member_order=terminal.source_order,
+                represented_unit_count=terminal.unit_count,
+                upstream_negative_root=terminal.terminal_root,
+                reason_code=reason_code,
+            )
+        )
+    return tuple(specs)
+
+
+def _eligible_pre_occurrence_block_unit_specs(
+    *,
+    eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
+    blocked_upstream_root: str,
+    reason_code: str,
+) -> tuple[FinlandSourceCompilationNegativeUnitSpec, ...]:
+    from lawvm.finland.parser_denominator_eligibility import (
+        EligibleExactWholeSectionReplace,
+    )
+
+    if type(blocked_upstream_root) is not str or not blocked_upstream_root.startswith(
+        "sha256:"
+    ):
+        raise TypeError(
+            "eligible pre-occurrence block requires an exact blocked upstream root"
+        )
+    if type(reason_code) is not str or not reason_code.strip():
+        raise ValueError("eligible pre-occurrence block requires a non-empty reason")
+    specs: list[FinlandSourceCompilationNegativeUnitSpec] = []
+    for terminal in eligibility_account.terminals:
+        if type(terminal) is not EligibleExactWholeSectionReplace:
+            continue
+        specs.append(
+            FinlandSourceCompilationNegativeUnitSpec(
+                source_unit_root=terminal.source_unit_root,
+                eligibility_terminal_root=terminal.terminal_root,
+                source_member_order=terminal.source_order,
+                represented_unit_count=terminal.unit_count,
+                # Physically blocked eligible units must not pretend the
+                # eligibility terminal itself was the negative result.
+                upstream_negative_root=blocked_upstream_root,
+                reason_code=reason_code,
+            )
+        )
+    return tuple(specs)
+
+
+def rebuild_finland_source_compilation_history_input(
+    *,
+    eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
+    receiving_relation: "FinlandParserDenominatorReceivingRelation",
+    acquired_source_bytes: bytes,
+    denominator: "SourceExpressionDenominatorAccount",
+    unit_specs: tuple[FinlandSourceCompilationNegativeUnitSpec, ...],
+) -> TimelineCheckedTransitionHistoryInputAccount | None:
+    """Independently reconstruct source-compilation history from original bodies.
+
+    This is the FI original-binding reconstruction. Adapter returns are checked
+    against it; Core grammar alone cannot establish the upstream join.
+    """
+
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionOverflowCategory,
+    )
+
+    acquired_revision_root = _require_source_compilation_join(
+        eligibility_account=eligibility_account,
+        receiving_relation=receiving_relation,
+        acquired_source_bytes=acquired_source_bytes,
+        denominator=denominator,
+    )
+    if type(unit_specs) is not tuple:
+        raise TypeError("source-compilation unit specs must be an exact tuple")
+    if not unit_specs:
+        return None
+
+    member_terminals: list[TimelineHistoryInputTerminal] = []
+    unit_rows: list[TimelineSourceCompilationUnitRow] = []
+    seen_eligibility_roots: set[str] = set()
+    for spec in unit_specs:
+        if type(spec) is not FinlandSourceCompilationNegativeUnitSpec:
+            raise TypeError(
+                "source-compilation unit specs must be exact negative unit specs"
+            )
+        if spec.eligibility_terminal_root in seen_eligibility_roots:
+            raise ValueError(
+                "source-compilation unit specs repeat an eligibility terminal root"
+            )
+        seen_eligibility_roots.add(spec.eligibility_terminal_root)
+        history_terminal = _source_compilation_unresolved_terminal_from_parts(
+            eligibility_account=eligibility_account,
+            source_unit_root=spec.source_unit_root,
+            source_member_order=spec.source_member_order,
+            upstream_negative_root=spec.upstream_negative_root,
+            reason_code=spec.reason_code,
+        )
+        member_terminals.append(history_terminal)
+        unit_rows.append(
+            TimelineSourceCompilationUnitRow(
+                source_unit_root=spec.source_unit_root,
+                eligibility_terminal_root=spec.eligibility_terminal_root,
+                represented_unit_count=spec.represented_unit_count,
+                disposition=TimelineSourceCompilationSourceNegativeArm(
+                    history_terminal_root=history_terminal.terminal_root,
+                    upstream_negative_root=spec.upstream_negative_root,
+                ),
+            )
+        )
+
+    action_overflow = next(
+        (
+            overflow
+            for overflow in eligibility_account.source_action_overflows
+            if overflow.category is SourceExpressionOverflowCategory.ACTIONS
+        ),
+        None,
+    )
+    provenance = TimelineSourceCompilationProvenanceRoots(
+        affecting_work_id=eligibility_account.affecting_work_id,
+        affected_work_id=eligibility_account.affected_work_id,
+        acquired_revision_root=acquired_revision_root,
+        denominator_account_root=eligibility_account.denominator_account_root,
+        receiving_relation_root=eligibility_account.receiving_relation_root,
+        eligibility_account_root=eligibility_account.account_root,
+        unit_rows=tuple(unit_rows),
+        expression_overflow=_source_compilation_counted_overflow_from_denominator(
+            denominator=denominator,
+            category=SourceExpressionOverflowCategory.EXPRESSIONS,
+        ),
+        residual_overflow=_source_compilation_counted_overflow_from_denominator(
+            denominator=denominator,
+            category=SourceExpressionOverflowCategory.RESIDUALS,
+        ),
+        action_overflow=TimelineSourceCompilationActionOverflowMetadata(
+            action_overflow_root=None if action_overflow is None else action_overflow.root
+        ),
+    )
+    return TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID,
+        affecting_work_id=eligibility_account.affecting_work_id,
+        affected_work_id=eligibility_account.affected_work_id,
+        member_terminals=tuple(member_terminals),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=provenance,
+        schema=_SOURCE_COMPILATION_HISTORY_ACCOUNT_SCHEMA_V2,
+    )
+
+
+def rebuild_finland_source_compilation_eligibility_negatives_history_input(
+    *,
+    eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
+    receiving_relation: "FinlandParserDenominatorReceivingRelation",
+    acquired_source_bytes: bytes,
+    denominator: "SourceExpressionDenominatorAccount",
+) -> TimelineCheckedTransitionHistoryInputAccount | None:
+    """Independently reconstruct Unavailable/Contradicted/Invalid history."""
+
+    return rebuild_finland_source_compilation_history_input(
+        eligibility_account=eligibility_account,
+        receiving_relation=receiving_relation,
+        acquired_source_bytes=acquired_source_bytes,
+        denominator=denominator,
+        unit_specs=_eligibility_source_negative_unit_specs(eligibility_account),
+    )
+
+
+def adapt_finland_source_compilation_eligibility_negatives_to_history_input(
+    *,
+    eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
+    receiving_relation: "FinlandParserDenominatorReceivingRelation",
+    acquired_source_bytes: bytes,
+    denominator: "SourceExpressionDenominatorAccount",
+) -> TimelineCheckedTransitionHistoryInputAccount | None:
+    """Project Unavailable/Contradicted/Invalid eligibility into Core history.
+
+    Outside-family terminals stay ordinary and are not converted into influence.
+    Returns ``None`` when the eligibility account has no source-negative units.
+    Acquired revision root is ``sha256:`` + digest of the acquired XML bytes.
+
+    Process receivers must independently reconstruct via
+    ``rebuild_finland_source_compilation_eligibility_negatives_history_input``
+    and refuse altered adapter returns; this helper alone is not original-binding
+    proof.
+    """
+
+    return rebuild_finland_source_compilation_eligibility_negatives_history_input(
+        eligibility_account=eligibility_account,
+        receiving_relation=receiving_relation,
+        acquired_source_bytes=acquired_source_bytes,
+        denominator=denominator,
+    )
+
+
+def rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_input(
+    *,
+    eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
+    receiving_relation: "FinlandParserDenominatorReceivingRelation",
+    acquired_source_bytes: bytes,
+    denominator: "SourceExpressionDenominatorAccount",
+    blocked_upstream_root: str,
+    reason_code: str,
+) -> TimelineCheckedTransitionHistoryInputAccount | None:
+    """Independently reconstruct eligible pre-occurrence blocker history."""
+
+    unit_specs = (
+        *_eligibility_source_negative_unit_specs(eligibility_account),
+        *_eligible_pre_occurrence_block_unit_specs(
+            eligibility_account=eligibility_account,
+            blocked_upstream_root=blocked_upstream_root,
+            reason_code=reason_code,
+        ),
+    )
+    return rebuild_finland_source_compilation_history_input(
+        eligibility_account=eligibility_account,
+        receiving_relation=receiving_relation,
+        acquired_source_bytes=acquired_source_bytes,
+        denominator=denominator,
+        unit_specs=unit_specs,
+    )
+
+
+def adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input(
+    *,
+    eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
+    receiving_relation: "FinlandParserDenominatorReceivingRelation",
+    acquired_source_bytes: bytes,
+    denominator: "SourceExpressionDenominatorAccount",
+    blocked_upstream_root: str,
+    reason_code: str,
+) -> TimelineCheckedTransitionHistoryInputAccount | None:
+    """Project eligible units blocked before occurrence/plan into Core history.
+
+    Retains eligibility negatives together with eligible pre-occurrence blockers
+    under one closed provenance account. Eligible units that reach checked
+    occurrence/plan stages stay on the checked owner instead.
+
+    Process receivers must independently reconstruct via
+    ``rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_input``
+    and refuse altered adapter returns.
+    """
+
+    return rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_input(
+        eligibility_account=eligibility_account,
+        receiving_relation=receiving_relation,
+        acquired_source_bytes=acquired_source_bytes,
+        denominator=denominator,
+        blocked_upstream_root=blocked_upstream_root,
+        reason_code=reason_code,
+    )
+
+
+def parser_operation_partition_disagreement_upstream_root(
+    disagreement: "ParserOperationPartitionDisagreement",
+) -> str:
+    """Stable upstream root for a partition refusal that blocks occurrence."""
+
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionDisagreement,
+    )
+
+    if type(disagreement) is not ParserOperationPartitionDisagreement:
+        raise TypeError(
+            "partition disagreement upstream root requires the exact disagreement"
+        )
+    return leaf_hash(
+        "fi.parser_operation_partition_disagreement.upstream.v1",
+        {
+            "findings": [
+                {
+                    "code": finding.code.value,
+                    "subject": finding.subject,
+                    "detail": finding.detail,
+                }
+                for finding in disagreement.findings
+            ],
+        },
+    )
+
+
 class FinlandParentSourceTerminalKind(Enum):
     """Observed disposition of one frozen parent-plan source slot."""
 
@@ -1125,6 +1591,11 @@ class FinlandParentReceivingFindingCode(Enum):
     COMPILER_CONTEXT = "parent_compiler_context"
     FINALIZATION_BODY_LOSS = "parent_finalization_body_loss"
     FINALIZATION_INSTALLATION = "parent_finalization_installation_mismatch"
+    OUTSIDE_PROOF_ABSENT = "parent_outside_proof_absent"
+    OUTSIDE_SELECTED_PARTICIPATION = "parent_outside_selected_participation"
+    OUTSIDE_EMPTY_DENOMINATOR = "parent_outside_empty_denominator"
+    OUTSIDE_CHECKED_PARTICIPATION = "parent_outside_checked_participation"
+    OUTSIDE_MALFORMED_RESULT = "parent_outside_malformed_result"
 
 
 @final
@@ -1254,6 +1725,15 @@ class FinlandParentSourceProcessTerminal:
     ] = ()
     unresolved_detail: str = ""
 
+    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
+    source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
+    # Internal original FI process return body; not a second author-carried
+    # crosswalk. Exception/unavailable terminals leave this None.
+    original_process_result: "FinlandProcessPhaseResult | None" = None
+    source_compilation_history_account: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None
+
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
@@ -1264,9 +1744,15 @@ class FinlandParentSourceProcessTerminal:
         from lawvm.finland.process_result_builder import (
             FinlandCheckedTransitionHistoryProcessEvidence,
             FinlandCompositionProcessEvidence,
+            FinlandProcessPhaseResult,
         )
         from lawvm.finland.source_formula_carriage import (
             FinlandSourceFormulaOccurrenceResult,
+        )
+        from lawvm.finland.parser_operation_partition_check import (
+            ParserOperationPartitionAgreement,
+            ParserOperationOutsideFamilyAgreement,
+            ParserOperationPartitionDisagreement,
         )
 
         if type(self.source_work_id) is not str or not self.source_work_id:
@@ -1308,6 +1794,69 @@ class FinlandParentSourceProcessTerminal:
             for result in self.source_formula_occurrence_results
         ):
             raise TypeError("parent process terminal has inexact source formula result rows")
+        if type(self.parser_operation_partition_results) is not tuple or any(
+            type(result) not in (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement, ParserOperationPartitionDisagreement)
+            for result in self.parser_operation_partition_results
+        ):
+            raise TypeError("parent process terminal has inexact parser partition result rows")
+        if type(self.source_formula_construction_accounts) is not tuple or any(
+            type(account) is not FinlandSourceFormulaOccurrenceAccount
+            for account in self.source_formula_construction_accounts
+        ):
+            raise TypeError("parent process terminal has inexact source construction accounts")
+        if self.original_process_result is not None and type(
+            self.original_process_result
+        ) is not FinlandProcessPhaseResult:
+            raise TypeError(
+                "parent process terminal original_process_result must be the exact FI body"
+            )
+        if self.source_compilation_history_account is not None and type(
+            self.source_compilation_history_account
+        ) is not TimelineCheckedTransitionHistoryInputAccount:
+            raise TypeError(
+                "parent process terminal source_compilation_history_account must be exact"
+            )
+        if (
+            self.source_compilation_history_account is not None
+            and self.source_compilation_history_account.source_compilation_provenance
+            is None
+        ):
+            raise ValueError(
+                "parent process source_compilation_history_account requires provenance"
+            )
+        if self.original_process_result is not None:
+            original_rows = self.original_process_result.parser_operation_partition_results
+            if (
+                len(self.parser_operation_partition_results) != len(original_rows)
+                or any(
+                    retained is not original
+                    for retained, original in zip(
+                        self.parser_operation_partition_results,
+                        original_rows,
+                        strict=True,
+                    )
+                )
+            ):
+                raise ValueError(
+                    "parent process terminal partition rows must be the original returned body"
+                )
+            original_source_compilation = (
+                self.original_process_result.source_compilation_history_accounts
+            )
+            if self.source_compilation_history_account is None:
+                if original_source_compilation:
+                    raise ValueError(
+                        "parent process terminal omitted original source-compilation account"
+                    )
+            elif (
+                len(original_source_compilation) != 1
+                or self.source_compilation_history_account
+                is not original_source_compilation[0]
+            ):
+                raise ValueError(
+                    "parent process terminal source-compilation account must be "
+                    "the original returned body"
+                )
         if len(self.source_formula_occurrence_results) == 1:
             if self.source_formula_occurrence_result is not self.source_formula_occurrence_results[0]:
                 raise ValueError(
@@ -1485,6 +2034,74 @@ class FinlandParentCompositionReceivingDisagreement:
             raise TypeError("parent refusal must retain exact prepared-input originals")
 
 
+class FinlandParentCompositionRouteKind(Enum):
+    """Closed FI whole-parent assembly route after exact receiving proof."""
+
+    CHECKED = "checked"
+    OUTSIDE = "outside"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentOutsideCompositionAgreement:
+    """Complete nonempty all-Outside parent intake; non-membership only."""
+
+    expected_population: FinlandParentSourcePopulation
+    candidate: FinlandParentCompositionReceivingCandidate
+    prepared_input_relation: TimelineParentCompilerInputRelation
+    route_kind: ClassVar[FinlandParentCompositionRouteKind] = (
+        FinlandParentCompositionRouteKind.OUTSIDE
+    )
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.expected_population) is not FinlandParentSourcePopulation:
+            raise TypeError("Outside agreement requires the exact frozen population")
+        if type(self.candidate) is not FinlandParentCompositionReceivingCandidate:
+            raise TypeError("Outside agreement requires the exact actual candidate")
+        if type(self.prepared_input_relation) is not TimelineParentCompilerInputRelation:
+            raise TypeError("Outside agreement requires exact prepared-input custody")
+        if not self.expected_population.source_slots:
+            raise ValueError("Outside agreement requires a nonempty frozen source plan")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentOutsideCompositionDisagreement:
+    """FI Outside-arm refusal retaining frozen plan and returned candidate."""
+
+    expected_population: FinlandParentSourcePopulation
+    candidate: FinlandParentCompositionReceivingCandidate
+    findings: tuple[FinlandParentReceivingFinding, ...]
+    prepared_input_relation: TimelineParentCompilerInputRelation | None = None
+    route_kind: ClassVar[FinlandParentCompositionRouteKind] = (
+        FinlandParentCompositionRouteKind.OUTSIDE
+    )
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.expected_population) is not FinlandParentSourcePopulation:
+            raise TypeError("Outside refusal requires original source population")
+        if type(self.candidate) is not FinlandParentCompositionReceivingCandidate:
+            raise TypeError("Outside refusal requires its submitted candidate")
+        if type(self.findings) is not tuple or not self.findings or not all(
+            type(finding) is FinlandParentReceivingFinding for finding in self.findings
+        ):
+            raise TypeError("Outside refusal requires typed disagreements")
+        if self.prepared_input_relation is not None and type(
+            self.prepared_input_relation
+        ) is not TimelineParentCompilerInputRelation:
+            raise TypeError("Outside refusal must retain exact prepared-input originals")
+
+
 __all__ = [
     "FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID",
     "FinlandCheckedTransitionHistoryIngressInput",
@@ -1499,6 +2116,17 @@ __all__ = [
     "FinlandParentCompositionReceivingCandidate",
     "FinlandParentReceivingFinding",
     "FinlandParentCompositionReceivingDisagreement",
+    "FinlandParentCompositionRouteKind",
+    "FinlandParentOutsideCompositionAgreement",
+    "FinlandParentOutsideCompositionDisagreement",
+    "FinlandSourceCompilationNegativeUnitSpec",
+    "FinlandSourceCompilationHistoryAccountPair",
     "adapt_finland_checked_transitions_to_history_input",
+    "adapt_finland_source_compilation_eligibility_negatives_to_history_input",
+    "adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input",
+    "parser_operation_partition_disagreement_upstream_root",
+    "rebuild_finland_source_compilation_eligibility_negatives_history_input",
+    "rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_input",
+    "rebuild_finland_source_compilation_history_input",
     "produced_plan_requires_transition_bodies",
 ]

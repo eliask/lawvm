@@ -5,7 +5,7 @@ does not install history, mint authority, or reinterpret source material.
 """
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
@@ -51,9 +51,6 @@ from lawvm.finland.structural_replace_transition_check import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
-if TYPE_CHECKING:
-    from lawvm.finland.ops import ResolvedOp
 
 _DISPOSITION_DOMAIN = "fi.structural_replace_history_ingress_disposition.v1"
 _ACCOUNT_DOMAIN = "fi.structural_replace_transition_consumer_account.v2"
@@ -607,38 +604,6 @@ def consume_finland_structural_replace_transition_outcomes(
     )
 
 
-def resolved_op_covered_by_structural_replace_consumer(
-    rop: "ResolvedOp",
-    account: FinlandStructuralReplaceConsumerAccount,
-) -> bool:
-    """Return whether a ResolvedOp target joins a changed successor target."""
-
-    if type(account) is not FinlandStructuralReplaceConsumerAccount:
-        raise TypeError("account must be exactly FinlandStructuralReplaceConsumerAccount")
-    address = rop.resolved_target_address
-    if address is None:
-        return False
-    path = address.path
-    return type(path) is tuple and bool(path) and path in account.covered_target_paths
-
-
-def reject_selected_family_resolved_op_reconstruction(
-    resolved: list["ResolvedOp"],
-    account: FinlandStructuralReplaceConsumerAccount,
-) -> list["ResolvedOp"]:
-    """Fail loud if selected-family ResolvedOp authority is reconstructed."""
-
-    if type(account) is not FinlandStructuralReplaceConsumerAccount:
-        raise TypeError("account must be exactly FinlandStructuralReplaceConsumerAccount")
-    for resolved_op in resolved:
-        if resolved_op_covered_by_structural_replace_consumer(resolved_op, account):
-            raise ValueError(
-                "FI_SELECTED_FAMILY_RESOLVEDOP_RECONSTRUCTION: selected-family "
-                "ResolvedOp must not be reconstructed after checked consumption"
-            )
-    return resolved
-
-
 __all__ = [
     "FINLAND_STRUCTURAL_REPLACE_CONSUMER_RULE_ID",
     "FinlandStructuralReplaceConsumerAccount",
@@ -651,6 +616,4 @@ __all__ = [
     "ReplaceUnavailableAttempt",
     "ReplaceWithheldAttempt",
     "consume_finland_structural_replace_transition_outcomes",
-    "reject_selected_family_resolved_op_reconstruction",
-    "resolved_op_covered_by_structural_replace_consumer",
 ]

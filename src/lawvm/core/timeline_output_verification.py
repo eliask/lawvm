@@ -15,6 +15,7 @@ separately binds the finished product to its pre-finish CORE-1 input facts.
 """
 
 from dataclasses import dataclass, field as dataclass_field
+import datetime as _checker_datetime
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
 import json as _checker_json
@@ -44,6 +45,56 @@ _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA = (
 _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
     "timeline.output_account.complete_declared_output_account.checked_history_composition.v10"
 )
+_ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA = (
+    "timeline.output_account_root.internal.v11"
+)
+_ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account."
+    "checked_history_zero_wave_influence.v11"
+)
+_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA = (
+    "timeline.checked_history_zero_wave_retained_influence.internal.v1"
+)
+_ZERO_WAVE_RETAINED_INFLUENCE_FIELDS = frozenset(
+    {
+        "schema",
+        "influence_account_root",
+        "influence_count",
+        "unresolved_terminals",
+        "source_history_input_account_root",
+        "profile_id",
+        "affecting_work_id",
+        "source_account_roots_root",
+        "source_compilation_provenance_root",
+    }
+)
+_ZERO_WAVE_UNRESOLVED_TERMINAL_FIELDS = frozenset(
+    {
+        "profile_id",
+        "source_terminal_kind",
+        "input_unit_ref",
+        "input_owner_ref",
+        "source_member_order",
+        "affected_work_id",
+        "affecting_work_id",
+        "compiled_occurrence_root",
+        "plan_member_ref",
+        "checked_transition_outcome_root",
+        "outer_result_reason",
+        "upstream_unresolved_root",
+        "scope",
+        "activation",
+        "reason_codes",
+    }
+)
+_ZERO_WAVE_SCOPE_FIELDS = frozenset(
+    {"kind", "write_region", "dependency_paths"}
+)
+_ZERO_WAVE_ACTIVATION_FIELDS = frozenset({"kind", "value"})
+_REQUIRED_EFFECT_INFLUENCE_SCHEMA = (
+    "timeline.required_effect_influence.internal.v1"
+)
+_INFLUENCE_DISCHARGE_UNDISCHARGED = "undischarged"
 _SERVING_SCHEMA = "timeline.frozen_serving_value_map.internal.v1"
 _DECLARED_SCHEMA = "timeline.frozen_declared_producer_population.internal.v1"
 _PRODUCED_SCHEMA = "timeline.frozen_produced_output_ledger.internal.v2"
@@ -6782,10 +6833,124 @@ _CONTRIBUTION_OCCURRENCE_SCHEMA = "timeline.contribution_occurrence.internal.v1"
 _CONTRIBUTION_CANDIDATE_VERSION_SCHEMA = "timeline.committed_contribution_candidate_version.internal.v1"
 _CONTRIBUTION_CANDIDATE_FACTS_SCHEMA = "timeline.contribution_candidate_facts.internal.v1"
 _HISTORY_INPUT_ACCOUNT_SCHEMA = "timeline.checked_transition_history_input_account.internal.v1"
+_HISTORY_INPUT_ACCOUNT_SCHEMA_V2 = (
+    "timeline.checked_transition_history_input_account.internal.v2"
+)
 _HISTORY_INPUT_TERMINAL_SCHEMA = "timeline.history_input_terminal.internal.v1"
 _HISTORY_INPUT_POPULATION_SCHEMA = "timeline.history_input_terminal_population.internal.v1"
 _SOURCE_ACCOUNT_ROOTS_SCHEMA = "timeline.checked_transition_source_account_roots.internal.v1"
 _INFLUENCE_ACCOUNT_SCHEMA = "timeline.required_effect_influence_account.internal.v1"
+_ZERO_WAVE_FIELD_REQUIRED = "required"
+_ZERO_WAVE_FIELD_OPTIONAL = "optional"
+_ZERO_WAVE_FIELD_ABSENT = "absent"
+_ZERO_WAVE_SCOPE_EXACT = "exact"
+_ZERO_WAVE_SCOPE_UNKNOWN = "unknown"
+_ZERO_WAVE_ACTIVATION_KNOWN = "known"
+_ZERO_WAVE_ACTIVATION_UNKNOWN = "unknown"
+_SOURCE_COMPILATION_UNRESOLVED_KIND = "source_compilation_unit_unresolved"
+_ZERO_WAVE_ACCOUNT_RESIDUAL_KINDS = frozenset(
+    {
+        "w2a_upstream_residual",
+        "unreadable_upstream_residual_slot",
+        "w2b_account_only_closure_residual",
+        "w2c_account_only_transition_residual",
+    }
+)
+# Mirrored from timeline_results._TIMELINE_UNRESOLVED_KIND_CONSTRAINT_SHAPES —
+# independent reconstruction; the verifier does not import the producer module.
+_ZERO_WAVE_UNRESOLVED_KIND_CONSTRAINTS: dict[str, dict[str, str]] = {
+    **{
+        kind: {
+            "input_owner_ref": _ZERO_WAVE_FIELD_REQUIRED,
+            "source_member_order": _ZERO_WAVE_FIELD_REQUIRED,
+            "affecting_work_id": _ZERO_WAVE_FIELD_REQUIRED,
+            "compiled_occurrence_root": _ZERO_WAVE_FIELD_REQUIRED,
+            "plan_member_ref": _ZERO_WAVE_FIELD_REQUIRED,
+            "checked_transition_outcome_root": _ZERO_WAVE_FIELD_REQUIRED,
+            "outer_result_reason": _ZERO_WAVE_FIELD_ABSENT,
+            "scope": _ZERO_WAVE_SCOPE_EXACT,
+            "activation": _ZERO_WAVE_ACTIVATION_KNOWN,
+        }
+        for kind in (
+            "replace_attempt_rejected",
+            "replace_attempt_withheld",
+            "replace_attempt_unavailable",
+            "replace_attempt_contradicted",
+        )
+    },
+    **{
+        kind: {
+            "input_owner_ref": _ZERO_WAVE_FIELD_REQUIRED,
+            "source_member_order": _ZERO_WAVE_FIELD_REQUIRED,
+            "affecting_work_id": _ZERO_WAVE_FIELD_REQUIRED,
+            "compiled_occurrence_root": _ZERO_WAVE_FIELD_REQUIRED,
+            "plan_member_ref": _ZERO_WAVE_FIELD_ABSENT,
+            "checked_transition_outcome_root": _ZERO_WAVE_FIELD_ABSENT,
+            "outer_result_reason": _ZERO_WAVE_FIELD_ABSENT,
+            "scope": _ZERO_WAVE_SCOPE_EXACT,
+            "activation": _ZERO_WAVE_ACTIVATION_UNKNOWN,
+        }
+        for kind in (
+            "unavailable_fixed_date_fact",
+            "contradicted_fixed_date_fact",
+            "invalid_boundary_input",
+        )
+    },
+    "w2b_included_occurrence_without_produced_plan": {
+        "input_owner_ref": _ZERO_WAVE_FIELD_REQUIRED,
+        "source_member_order": _ZERO_WAVE_FIELD_REQUIRED,
+        "affecting_work_id": _ZERO_WAVE_FIELD_REQUIRED,
+        "compiled_occurrence_root": _ZERO_WAVE_FIELD_REQUIRED,
+        "plan_member_ref": _ZERO_WAVE_FIELD_ABSENT,
+        "checked_transition_outcome_root": _ZERO_WAVE_FIELD_ABSENT,
+        "outer_result_reason": _ZERO_WAVE_FIELD_REQUIRED,
+        "scope": _ZERO_WAVE_SCOPE_EXACT,
+        "activation": _ZERO_WAVE_ACTIVATION_UNKNOWN,
+    },
+    "w2a_non_positive_member": {
+        "input_owner_ref": _ZERO_WAVE_FIELD_REQUIRED,
+        "source_member_order": _ZERO_WAVE_FIELD_REQUIRED,
+        "affecting_work_id": _ZERO_WAVE_FIELD_OPTIONAL,
+        "compiled_occurrence_root": _ZERO_WAVE_FIELD_ABSENT,
+        "plan_member_ref": _ZERO_WAVE_FIELD_ABSENT,
+        "checked_transition_outcome_root": _ZERO_WAVE_FIELD_ABSENT,
+        "outer_result_reason": _ZERO_WAVE_FIELD_ABSENT,
+        "scope": _ZERO_WAVE_SCOPE_UNKNOWN,
+        "activation": _ZERO_WAVE_ACTIVATION_UNKNOWN,
+    },
+    _SOURCE_COMPILATION_UNRESOLVED_KIND: {
+        "input_owner_ref": _ZERO_WAVE_FIELD_REQUIRED,
+        "source_member_order": _ZERO_WAVE_FIELD_OPTIONAL,
+        "affecting_work_id": _ZERO_WAVE_FIELD_REQUIRED,
+        "compiled_occurrence_root": _ZERO_WAVE_FIELD_ABSENT,
+        "plan_member_ref": _ZERO_WAVE_FIELD_ABSENT,
+        "checked_transition_outcome_root": _ZERO_WAVE_FIELD_ABSENT,
+        "outer_result_reason": _ZERO_WAVE_FIELD_REQUIRED,
+        "scope": _ZERO_WAVE_SCOPE_UNKNOWN,
+        "activation": _ZERO_WAVE_ACTIVATION_UNKNOWN,
+    },
+    **{
+        kind: {
+            "input_owner_ref": _ZERO_WAVE_FIELD_ABSENT,
+            "source_member_order": _ZERO_WAVE_FIELD_ABSENT,
+            "affecting_work_id": _ZERO_WAVE_FIELD_OPTIONAL,
+            "compiled_occurrence_root": _ZERO_WAVE_FIELD_ABSENT,
+            "plan_member_ref": _ZERO_WAVE_FIELD_ABSENT,
+            "checked_transition_outcome_root": _ZERO_WAVE_FIELD_ABSENT,
+            "outer_result_reason": _ZERO_WAVE_FIELD_ABSENT,
+            "scope": _ZERO_WAVE_SCOPE_UNKNOWN,
+            "activation": _ZERO_WAVE_ACTIVATION_UNKNOWN,
+        }
+        for kind in (
+            "unreadable_non_positive_member_slot",
+            "w2a_upstream_residual",
+            "unreadable_upstream_residual_slot",
+            "w2b_account_only_closure_residual",
+            "w2c_account_only_transition_residual",
+        )
+    },
+}
+_ZERO_WAVE_UNRESOLVED_KINDS = frozenset(_ZERO_WAVE_UNRESOLVED_KIND_CONSTRAINTS)
 _CONTRIBUTION_SOURCE_REPRESENTATION = "absent_operation_source"
 _COMMITTED_CONTRIBUTION_SOURCE_KINDS = frozenset({"replace_successor_input"})
 _HISTORY_INPUT_RESIDUAL_KINDS = frozenset(
@@ -7454,6 +7619,616 @@ def _contribution_zero_output_species_for_kind(
     )
 
 
+def _zero_wave_iso_date(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    """Admit one exact YYYY-MM-DD activation date."""
+
+    text = _text(value, path=path, code=code)
+    if len(text) != 10:
+        _fail(code, path, "known activation value must be an exact YYYY-MM-DD date")
+    try:
+        parsed = _checker_datetime.date.fromisoformat(text)
+    except ValueError:
+        _fail(code, path, "known activation value must be an exact YYYY-MM-DD date")
+    if parsed.isoformat() != text:
+        _fail(code, path, "known activation value must be an exact YYYY-MM-DD date")
+    return text
+
+
+def _zero_wave_canonical_text(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    """Admit non-blank strip-stable text used by unresolved terminal bodies."""
+
+    text = _text(value, path=path, code=code)
+    if not text or text != text.strip():
+        _fail(code, path, "value must be non-blank canonical text")
+    return text
+
+
+def _zero_wave_nonblank_text(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    """Admit non-blank text without strip-stability, matching ExactInfluenceScope."""
+
+    text = _text(value, path=path, code=code)
+    if not text.strip():
+        _fail(code, path, "value must be non-blank text")
+    return text
+
+
+def _zero_wave_field_presence(
+    value: Primitive,
+    *,
+    presence: str,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> None:
+    if presence == _ZERO_WAVE_FIELD_REQUIRED and value is None:
+        _fail(code, path, "field is required for the source terminal kind")
+    if presence == _ZERO_WAVE_FIELD_ABSENT and value is not None:
+        _fail(code, path, "field must be absent for the source terminal kind")
+
+
+def _zero_wave_scope_wire(
+    value: Primitive,
+    *,
+    path: str,
+    expected_kind: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> dict[str, Primitive]:
+    """Reconstruct the closed influence-scope wire used by terminal roots."""
+
+    scope = _mapping(value, path=path, fields=_ZERO_WAVE_SCOPE_FIELDS, code=code)
+    kind = _closed_text(
+        scope["kind"],
+        allowed=frozenset({_ZERO_WAVE_SCOPE_EXACT, _ZERO_WAVE_SCOPE_UNKNOWN}),
+        path=f"{path}.kind",
+        code=code,
+    )
+    if kind != expected_kind:
+        _fail(
+            code,
+            f"{path}.kind",
+            "scope exactness does not follow the source terminal kind",
+        )
+    if kind == _ZERO_WAVE_SCOPE_EXACT:
+        write_region_rows = _list(
+            scope["write_region"], path=f"{path}.write_region", code=code
+        )
+        if not write_region_rows:
+            _fail(code, f"{path}.write_region", "exact scope requires a non-empty write region")
+        write_region: list[Primitive] = []
+        for index, raw_pair in enumerate(write_region_rows):
+            pair_path = f"{path}.write_region[{index}]"
+            pair = _list(raw_pair, path=pair_path, code=code)
+            if len(pair) != 2:
+                _fail(code, pair_path, "write-region pair must have kind and label")
+            region_kind = _zero_wave_canonical_text(
+                pair[0], path=f"{pair_path}[0]", code=code
+            )
+            region_label = _text(pair[1], path=f"{pair_path}[1]", code=code)
+            if region_label != region_label.strip():
+                _fail(code, f"{pair_path}[1]", "write-region label must be canonical text")
+            write_region.append([region_kind, region_label])
+        dependency_rows = _list(
+            scope["dependency_paths"], path=f"{path}.dependency_paths", code=code
+        )
+        dependency_paths: list[str] = []
+        for index, raw_dependency in enumerate(dependency_rows):
+            # ExactInfluenceScope admits nonblank opaque coordinates without
+            # strip-stability; preserve that owner contract (do not trim).
+            dependency_paths.append(
+                _zero_wave_nonblank_text(
+                    raw_dependency,
+                    path=f"{path}.dependency_paths[{index}]",
+                    code=code,
+                )
+            )
+        return {
+            "kind": _ZERO_WAVE_SCOPE_EXACT,
+            "write_region": write_region,
+            "dependency_paths": dependency_paths,
+        }
+    if scope["write_region"] is not None or scope["dependency_paths"] is not None:
+        _fail(
+            code,
+            path,
+            "unknown scope must carry null write_region and dependency_paths",
+        )
+    return {
+        "kind": _ZERO_WAVE_SCOPE_UNKNOWN,
+        "write_region": None,
+        "dependency_paths": None,
+    }
+
+
+def _zero_wave_activation_wire(
+    value: Primitive,
+    *,
+    path: str,
+    expected_kind: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> dict[str, Primitive]:
+    """Reconstruct the closed activation wire used by terminal roots."""
+
+    activation = _mapping(
+        value, path=path, fields=_ZERO_WAVE_ACTIVATION_FIELDS, code=code
+    )
+    kind = _closed_text(
+        activation["kind"],
+        allowed=frozenset(
+            {_ZERO_WAVE_ACTIVATION_KNOWN, _ZERO_WAVE_ACTIVATION_UNKNOWN}
+        ),
+        path=f"{path}.kind",
+        code=code,
+    )
+    if kind != expected_kind:
+        _fail(
+            code,
+            f"{path}.kind",
+            "activation knowledge does not follow the source terminal kind",
+        )
+    if kind == _ZERO_WAVE_ACTIVATION_KNOWN:
+        return {
+            "kind": _ZERO_WAVE_ACTIVATION_KNOWN,
+            "value": _zero_wave_iso_date(
+                activation["value"], path=f"{path}.value", code=code
+            ),
+        }
+    if activation["value"] is not None:
+        _fail(code, f"{path}.value", "unknown activation value must be null")
+    return {"kind": _ZERO_WAVE_ACTIVATION_UNKNOWN, "value": None}
+
+
+def _reconstruct_zero_wave_retained_unresolved_influence(
+    retained_influence_value: Primitive,
+    *,
+    path: str,
+    affected_work_id: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    """Reconstruct retained unresolved influence from terminal bodies.
+
+    Mirrors ``derive_timeline_required_effect_influence`` over the retained
+    unresolved-terminal population and reconstructs the claimed source-history
+    account root from the same population plus retained account anchors.
+    Root/count-only assertions and terminals outside the canonical unresolved
+    grammar are refused.
+    """
+
+    retained_influence = _mapping(
+        retained_influence_value,
+        path=path,
+        fields=_ZERO_WAVE_RETAINED_INFLUENCE_FIELDS,
+        code=code,
+    )
+    if retained_influence["schema"] != _ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+            f"{path}.schema",
+            "zero-wave retained-influence schema is unsupported",
+        )
+    carried_influence_account_root = _root(
+        retained_influence["influence_account_root"],
+        path=f"{path}.influence_account_root",
+        code=code,
+    )
+    carried_influence_count = _integer(
+        retained_influence["influence_count"],
+        path=f"{path}.influence_count",
+        minimum=1,
+        code=code,
+    )
+    carried_source_history_root = _root(
+        retained_influence["source_history_input_account_root"],
+        path=f"{path}.source_history_input_account_root",
+        code=code,
+    )
+    account_profile_id = _history_input_anchor_text(
+        retained_influence["profile_id"],
+        path=f"{path}.profile_id",
+        code=code,
+    )
+    account_affecting_work_id = _history_input_anchor_text(
+        retained_influence["affecting_work_id"],
+        path=f"{path}.affecting_work_id",
+        code=code,
+    )
+    source_account_roots_root = _optional_root(
+        retained_influence["source_account_roots_root"],
+        path=f"{path}.source_account_roots_root",
+        code=code,
+    )
+    source_compilation_provenance_root = _optional_root(
+        retained_influence["source_compilation_provenance_root"],
+        path=f"{path}.source_compilation_provenance_root",
+        code=code,
+    )
+    terminal_rows = _list(
+        retained_influence["unresolved_terminals"],
+        path=f"{path}.unresolved_terminals",
+        code=code,
+    )
+    if not terminal_rows:
+        _fail(
+            code,
+            f"{path}.unresolved_terminals",
+            "zero-wave retained influence requires reconstructible unresolved terminals",
+        )
+    # (terminal_root, influence_root, kind, unknown_order, source_member_order)
+    derived_pairs: list[tuple[str, str, str, int, int]] = []
+    seen_terminal_roots: set[str] = set()
+    # Mirrors TimelineCheckedTransitionHistoryInputAccount input-unit uniqueness
+    # (source_terminal_kind, input_unit_ref, input_owner_ref) before reconstruction.
+    seen_input_unit_keys: set[tuple[str, str, str | None]] = set()
+    has_checked_stage = False
+    has_compilation_stage = False
+    for index, raw_terminal in enumerate(terminal_rows):
+        terminal_path = f"{path}.unresolved_terminals[{index}]"
+        terminal = _mapping(
+            raw_terminal,
+            path=terminal_path,
+            fields=_ZERO_WAVE_UNRESOLVED_TERMINAL_FIELDS,
+            code=code,
+        )
+        profile_id = _history_input_anchor_text(
+            terminal["profile_id"], path=f"{terminal_path}.profile_id", code=code
+        )
+        if profile_id != account_profile_id:
+            _fail(
+                code,
+                f"{terminal_path}.profile_id",
+                "retained unresolved terminal profile does not anchor the source account",
+            )
+        source_terminal_kind = _closed_text(
+            terminal["source_terminal_kind"],
+            allowed=_ZERO_WAVE_UNRESOLVED_KINDS,
+            path=f"{terminal_path}.source_terminal_kind",
+            code=code,
+        )
+        constraints = _ZERO_WAVE_UNRESOLVED_KIND_CONSTRAINTS[source_terminal_kind]
+        if source_terminal_kind == _SOURCE_COMPILATION_UNRESOLVED_KIND:
+            has_compilation_stage = True
+        else:
+            has_checked_stage = True
+        input_unit_ref = _root(
+            terminal["input_unit_ref"],
+            path=f"{terminal_path}.input_unit_ref",
+            code=code,
+        )
+        _zero_wave_field_presence(
+            terminal["input_owner_ref"],
+            presence=constraints["input_owner_ref"],
+            path=f"{terminal_path}.input_owner_ref",
+            code=code,
+        )
+        input_owner_ref = _optional_root(
+            terminal["input_owner_ref"],
+            path=f"{terminal_path}.input_owner_ref",
+            code=code,
+        )
+        input_unit_key = (source_terminal_kind, input_unit_ref, input_owner_ref)
+        if input_unit_key in seen_input_unit_keys:
+            _fail(
+                code,
+                terminal_path,
+                "retained unresolved terminals contain a duplicate input unit",
+            )
+        seen_input_unit_keys.add(input_unit_key)
+        _zero_wave_field_presence(
+            terminal["source_member_order"],
+            presence=constraints["source_member_order"],
+            path=f"{terminal_path}.source_member_order",
+            code=code,
+        )
+        source_member_order = _optional_integer(
+            terminal["source_member_order"],
+            path=f"{terminal_path}.source_member_order",
+            code=code,
+        )
+        terminal_affected_work_id = _history_input_anchor_text(
+            terminal["affected_work_id"],
+            path=f"{terminal_path}.affected_work_id",
+            code=code,
+        )
+        if terminal_affected_work_id != affected_work_id:
+            _fail(
+                code,
+                f"{terminal_path}.affected_work_id",
+                "retained unresolved terminal does not anchor the composition affected work",
+            )
+        _zero_wave_field_presence(
+            terminal["affecting_work_id"],
+            presence=constraints["affecting_work_id"],
+            path=f"{terminal_path}.affecting_work_id",
+            code=code,
+        )
+        affecting_work_id_value = terminal["affecting_work_id"]
+        affecting_work_id = (
+            None
+            if affecting_work_id_value is None
+            else _history_input_anchor_text(
+                affecting_work_id_value,
+                path=f"{terminal_path}.affecting_work_id",
+                code=code,
+            )
+        )
+        if (
+            affecting_work_id is not None
+            and affecting_work_id != account_affecting_work_id
+        ):
+            _fail(
+                code,
+                f"{terminal_path}.affecting_work_id",
+                "retained unresolved terminal does not anchor the source affecting work",
+            )
+        _zero_wave_field_presence(
+            terminal["compiled_occurrence_root"],
+            presence=constraints["compiled_occurrence_root"],
+            path=f"{terminal_path}.compiled_occurrence_root",
+            code=code,
+        )
+        compiled_occurrence_root = _optional_root(
+            terminal["compiled_occurrence_root"],
+            path=f"{terminal_path}.compiled_occurrence_root",
+            code=code,
+        )
+        _zero_wave_field_presence(
+            terminal["plan_member_ref"],
+            presence=constraints["plan_member_ref"],
+            path=f"{terminal_path}.plan_member_ref",
+            code=code,
+        )
+        plan_member_ref = _optional_root(
+            terminal["plan_member_ref"],
+            path=f"{terminal_path}.plan_member_ref",
+            code=code,
+        )
+        _zero_wave_field_presence(
+            terminal["checked_transition_outcome_root"],
+            presence=constraints["checked_transition_outcome_root"],
+            path=f"{terminal_path}.checked_transition_outcome_root",
+            code=code,
+        )
+        checked_transition_outcome_root = _optional_root(
+            terminal["checked_transition_outcome_root"],
+            path=f"{terminal_path}.checked_transition_outcome_root",
+            code=code,
+        )
+        _zero_wave_field_presence(
+            terminal["outer_result_reason"],
+            presence=constraints["outer_result_reason"],
+            path=f"{terminal_path}.outer_result_reason",
+            code=code,
+        )
+        outer_result_reason_value = terminal["outer_result_reason"]
+        outer_result_reason = (
+            None
+            if outer_result_reason_value is None
+            else _zero_wave_canonical_text(
+                outer_result_reason_value,
+                path=f"{terminal_path}.outer_result_reason",
+                code=code,
+            )
+        )
+        upstream_unresolved_root = _root(
+            terminal["upstream_unresolved_root"],
+            path=f"{terminal_path}.upstream_unresolved_root",
+            code=code,
+        )
+        scope_wire = _zero_wave_scope_wire(
+            terminal["scope"],
+            path=f"{terminal_path}.scope",
+            expected_kind=constraints["scope"],
+            code=code,
+        )
+        activation_wire = _zero_wave_activation_wire(
+            terminal["activation"],
+            path=f"{terminal_path}.activation",
+            expected_kind=constraints["activation"],
+            code=code,
+        )
+        reason_code_rows = _list(
+            terminal["reason_codes"],
+            path=f"{terminal_path}.reason_codes",
+            code=code,
+        )
+        if not reason_code_rows:
+            _fail(
+                code,
+                f"{terminal_path}.reason_codes",
+                "retained unresolved terminal requires non-empty reason codes",
+            )
+        reason_codes = [
+            _zero_wave_canonical_text(
+                reason,
+                path=f"{terminal_path}.reason_codes[{reason_index}]",
+                code=code,
+            )
+            for reason_index, reason in enumerate(reason_code_rows)
+        ]
+        terminal_root = _identity_hash(
+            {
+                "schema": _HISTORY_INPUT_TERMINAL_SCHEMA,
+                "species": "required_effect_unresolved",
+                "profile_id": profile_id,
+                "source_terminal_kind": source_terminal_kind,
+                "input_unit_ref": input_unit_ref,
+                "input_owner_ref": input_owner_ref,
+                "source_member_order": source_member_order,
+                "affected_work_id": terminal_affected_work_id,
+                "affecting_work_id": affecting_work_id,
+                "compiled_occurrence_root": compiled_occurrence_root,
+                "plan_member_ref": plan_member_ref,
+                "checked_transition_outcome_root": checked_transition_outcome_root,
+                "outer_result_reason": outer_result_reason,
+                "upstream_unresolved_root": upstream_unresolved_root,
+                "scope": scope_wire,
+                "activation": activation_wire,
+                "reason_codes": reason_codes,
+            }
+        )
+        if terminal_root in seen_terminal_roots:
+            _fail(
+                code,
+                terminal_path,
+                "retained unresolved terminal roots must be unique",
+            )
+        seen_terminal_roots.add(terminal_root)
+        influence_root = _identity_hash(
+            {
+                "schema": _REQUIRED_EFFECT_INFLUENCE_SCHEMA,
+                "history_input_terminal_root": terminal_root,
+                "source_terminal_kind": source_terminal_kind,
+                "affected_work_id": terminal_affected_work_id,
+                "affecting_work_id": affecting_work_id,
+                "compiled_occurrence_root": compiled_occurrence_root,
+                "plan_member_ref": plan_member_ref,
+                "checked_transition_outcome_root": checked_transition_outcome_root,
+                "upstream_unresolved_root": upstream_unresolved_root,
+                "scope": scope_wire,
+                "activation": activation_wire,
+                "reason_codes": reason_codes,
+                "discharge": _INFLUENCE_DISCHARGE_UNDISCHARGED,
+            }
+        )
+        unknown_order = 1 if source_member_order is None else 0
+        order_value = 0 if source_member_order is None else source_member_order
+        derived_pairs.append(
+            (
+                terminal_root,
+                influence_root,
+                source_terminal_kind,
+                unknown_order,
+                order_value,
+            )
+        )
+    influence_ordered_pairs = sorted(derived_pairs, key=lambda pair: pair[0])
+    if [pair[0] for pair in derived_pairs] != [
+        pair[0] for pair in influence_ordered_pairs
+    ]:
+        _fail(
+            code,
+            f"{path}.unresolved_terminals",
+            "retained unresolved terminals must be in ascending terminal-root order",
+        )
+    if len(influence_ordered_pairs) != carried_influence_count:
+        _fail(
+            code,
+            f"{path}.influence_count",
+            "retained influence count does not equal the reconstructed unresolved population",
+        )
+    expected_influence_account_root = _identity_hash(
+        {
+            "schema": _INFLUENCE_ACCOUNT_SCHEMA,
+            "affected_work_id": affected_work_id,
+            "influence_count": len(influence_ordered_pairs),
+            "influence_roots": [pair[1] for pair in influence_ordered_pairs],
+        }
+    )
+    if carried_influence_account_root != expected_influence_account_root:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.influence_account_root",
+            "retained influence account root does not reconstruct from unresolved terminals",
+        )
+    if has_compilation_stage and source_compilation_provenance_root is None:
+        _fail(
+            code,
+            f"{path}.source_compilation_provenance_root",
+            "source-compilation unresolved terminals require retained provenance custody",
+        )
+    if has_checked_stage and source_account_roots_root is None:
+        _fail(
+            code,
+            f"{path}.source_account_roots_root",
+            "checked-stage unresolved terminals require retained source-account roots",
+        )
+    if (
+        source_compilation_provenance_root is not None
+        and not has_compilation_stage
+        and source_account_roots_root is None
+    ):
+        _fail(
+            code,
+            f"{path}.source_compilation_provenance_root",
+            "source-compilation provenance without matching unresolved terminals is refused",
+        )
+    if not has_checked_stage and not has_compilation_stage:
+        _fail(
+            code,
+            f"{path}.unresolved_terminals",
+            "zero-wave retained influence requires reconstructible unresolved terminals",
+        )
+    encoding_ordered_pairs = sorted(
+        derived_pairs,
+        key=lambda pair: (pair[3], pair[4], pair[2], pair[0]),
+    )
+    member_terminal_roots = [
+        pair[0]
+        for pair in encoding_ordered_pairs
+        if pair[2] not in _ZERO_WAVE_ACCOUNT_RESIDUAL_KINDS
+    ]
+    residual_terminal_roots = [
+        pair[0]
+        for pair in encoding_ordered_pairs
+        if pair[2] in _ZERO_WAVE_ACCOUNT_RESIDUAL_KINDS
+    ]
+    account_schema = (
+        _HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        if source_compilation_provenance_root is not None
+        else _HISTORY_INPUT_ACCOUNT_SCHEMA
+    )
+    source_account_payload: dict[str, Primitive] = {
+        "schema": account_schema,
+        "profile_id": account_profile_id,
+        "affecting_work_id": account_affecting_work_id,
+        "affected_work_id": affected_work_id,
+        "member_terminal_count": len(member_terminal_roots),
+        "account_residual_terminal_count": len(residual_terminal_roots),
+        "committed_version_terminal_count": 0,
+        "benign_no_write_terminal_count": 0,
+        "proved_exclusion_terminal_count": 0,
+        "unresolved_required_effect_terminal_count": len(influence_ordered_pairs),
+        "invalid_or_unreadable_terminal_count": 0,
+        "member_terminal_population_root": _history_input_population_root(
+            stage="member",
+            terminal_roots=member_terminal_roots,
+        ),
+        "account_residual_terminal_population_root": _history_input_population_root(
+            stage="account_residual",
+            terminal_roots=residual_terminal_roots,
+        ),
+        "contribution_occurrence_roots": [],
+        "influence_account_root": expected_influence_account_root,
+    }
+    if source_account_roots_root is not None:
+        source_account_payload["source_account_roots_root"] = source_account_roots_root
+    if source_compilation_provenance_root is not None:
+        source_account_payload["source_compilation_provenance_root"] = (
+            source_compilation_provenance_root
+        )
+    expected_source_history_root = _identity_hash(source_account_payload)
+    if carried_source_history_root != expected_source_history_root:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.source_history_input_account_root",
+            "source-history account root does not reconstruct from retained unresolved terminals",
+        )
+    return expected_influence_account_root
+
+
 def _composition_history_relations(
     account: dict[str, Primitive],
     *,
@@ -7471,6 +8246,39 @@ def _composition_history_relations(
             "account.checked_history_composition_expectation",
             "composition output requires retained prewrite canonical bytes",
         )
+    account_schema = _text(
+        account.get("schema"), path="account.schema", code=code
+    )
+    account_profile = _text(
+        account.get("profile"), path="account.profile", code=code
+    )
+    zero_wave_influence_profile = (
+        account_schema == _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+        and account_profile
+        == _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+    )
+    composition_fields = frozenset(
+        {
+            "schema",
+            "composition_root",
+            "expected_population_root",
+            "affected_work_id",
+            "source_run_root",
+            "compiler_input_account_root",
+            "selected_source_subject_root",
+            "base_value_root",
+            "base_snapshot_root",
+            "base_revision",
+            "final_snapshot_root",
+            "final_revision",
+            "waves",
+            "ordinary_intervals",
+        }
+    )
+    if zero_wave_influence_profile:
+        composition_fields = composition_fields | {
+            "retained_unresolved_influence"
+        }
     expected_value = _decode(
         expected_projection,
         path="account.checked_history_composition_expectation",
@@ -7478,24 +8286,7 @@ def _composition_history_relations(
     expected = _mapping(
         expected_value,
         path=path,
-        fields=frozenset(
-            {
-                "schema",
-                "composition_root",
-                "expected_population_root",
-                "affected_work_id",
-                "source_run_root",
-                "compiler_input_account_root",
-                "selected_source_subject_root",
-                "base_value_root",
-                "base_snapshot_root",
-                "base_revision",
-                "final_snapshot_root",
-                "final_revision",
-                "waves",
-                "ordinary_intervals",
-            }
-        ),
+        fields=composition_fields,
         code=code,
     )
     if expected["schema"] != "timeline.checked_history_composition_output.v1":
@@ -7558,17 +8349,14 @@ def _composition_history_relations(
         path=f"{path}.ordinary_intervals",
         code=code,
     )
-    account_schema = _text(
-        account.get("schema"), path="account.schema", code=code
-    )
-    account_profile = _text(
-        account.get("profile"), path="account.profile", code=code
-    )
+    reconstructed_influence_account_root: str | None = None
     if (
         account_schema == _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
         and account_profile == _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
     ):
-        valid_wave_count = len(wave_rows) >= 2
+        valid_cardinality = (
+            len(wave_rows) >= 2 and len(interval_rows) == len(wave_rows) + 1
+        )
         cardinality_detail = (
             "composition requires at least two waves and prefix/between/suffix intervals"
         )
@@ -7576,9 +8364,25 @@ def _composition_history_relations(
         account_schema == _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
         and account_profile == _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
     ):
-        valid_wave_count = len(wave_rows) == 1
+        valid_cardinality = (
+            len(wave_rows) == 1 and len(interval_rows) == len(wave_rows) + 1
+        )
         cardinality_detail = (
             "single-wave composition requires exactly one wave and prefix/suffix intervals"
+        )
+    elif zero_wave_influence_profile:
+        reconstructed_influence_account_root = (
+            _reconstruct_zero_wave_retained_unresolved_influence(
+                expected["retained_unresolved_influence"],
+                path=f"{path}.retained_unresolved_influence",
+                affected_work_id=affected_work_id,
+                code=code,
+            )
+        )
+        valid_cardinality = len(wave_rows) == 0 and len(interval_rows) == 1
+        cardinality_detail = (
+            "zero-wave influence composition requires zero waves, one ordinary "
+            "interval, and reconstructible retained unresolved influence"
         )
     else:
         _fail(
@@ -7586,7 +8390,7 @@ def _composition_history_relations(
             "root_inventory.output_account",
             "composition relations require a supported checked-history profile",
         )
-    if not valid_wave_count or len(interval_rows) != len(wave_rows) + 1:
+    if not valid_cardinality:
         _fail(
             code,
             f"{path}.waves",
@@ -8189,7 +8993,7 @@ def _composition_history_relations(
     )
     if expected["selected_source_subject_root"] != selected_subject_root:
         _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{path}.selected_source_subject_root", "selected source population root does not reconstruct")
-    expected_population_preimage: Primitive = {
+    expected_population_preimage: dict[str, Primitive] = {
         "schema": "timeline.checked_history_composition_expected_population.v1",
         "affected_work_id": affected_work_id,
         "source_run_root": source_run_root,
@@ -8203,14 +9007,23 @@ def _composition_history_relations(
         "source_subject_roots": wave_subjects,
         "ordinary_interval_roots": interval_roots,
     }
-    if population_root != _identity_hash(expected_population_preimage):
-        _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{path}.expected_population_root", "retained population root does not reconstruct")
-    composition_preimage: Primitive = {
+    composition_preimage: dict[str, Primitive] = {
         "schema": "timeline.checked_history_composition.internal.v1",
         "expected_population_root": population_root,
         "wave_execution_roots": wave_execution_roots,
         "ordinary_interval_roots": interval_roots,
     }
+    if zero_wave_influence_profile:
+        if reconstructed_influence_account_root is None:
+            raise RuntimeError("zero-wave composition lost its reconstructed influence root")
+        expected_population_preimage["influence_account_root"] = (
+            reconstructed_influence_account_root
+        )
+        composition_preimage["influence_account_root"] = (
+            reconstructed_influence_account_root
+        )
+    if population_root != _identity_hash(expected_population_preimage):
+        _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{path}.expected_population_root", "retained population root does not reconstruct")
     if expected_root != _identity_hash(composition_preimage):
         _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{path}.composition_root", "composition root does not reconstruct")
 
@@ -9070,6 +9883,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
+        (
+            _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
     }:
         _fail(
             TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
@@ -9196,6 +10013,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
+        (
+            _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
     }:
         _fail(
             TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
@@ -9269,6 +10090,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
     if product.account_schema in {
         _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
         _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+        _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
     }:
         _composition_history_relations(
             account_mapping,
@@ -9447,21 +10269,119 @@ def bind_checked_history_input_to_frozen_output(
                 "retained composition projection must be an exact object",
             )
         expected_wave_rows = expected_projection.get("waves")
-        if type(expected_wave_rows) is not list or not expected_wave_rows:
+        if type(expected_wave_rows) is not list:
             return disagree(
                 "expected.checked_history_composition.waves",
-                "retained composition projection requires at least one exact wave",
+                "retained composition projection requires an exact wave list",
             )
-        expected_account_schema = (
-            _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
-            if len(expected_wave_rows) == 1
-            else _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
-        )
-        expected_account_profile = (
-            _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
-            if len(expected_wave_rows) == 1
-            else _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
-        )
+        if not expected_wave_rows:
+            retained_influence_path = (
+                "expected.checked_history_composition.retained_unresolved_influence"
+            )
+            retained_influence_value = expected_projection.get(
+                "retained_unresolved_influence"
+            )
+            if not _is_exact_mapping(retained_influence_value):
+                return disagree(
+                    retained_influence_path,
+                    "zero-wave composition requires retained unresolved influence",
+                )
+            retained_influence = retained_influence_value
+            if frozenset(retained_influence) != _ZERO_WAVE_RETAINED_INFLUENCE_FIELDS:
+                return disagree(
+                    retained_influence_path,
+                    "retained unresolved influence mapping fields do not match the closed schema",
+                )
+            if retained_influence.get("schema") != _ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA:
+                return disagree(
+                    f"{retained_influence_path}.schema",
+                    "zero-wave retained-influence schema is unsupported",
+                )
+            influence_count = retained_influence.get("influence_count")
+            if type(influence_count) is not int or influence_count < 1:
+                return disagree(
+                    f"{retained_influence_path}.influence_count",
+                    "zero-wave composition requires positive retained unresolved influence",
+                )
+            influence_account_root = retained_influence.get("influence_account_root")
+            if type(influence_account_root) is not str:
+                return disagree(
+                    f"{retained_influence_path}.influence_account_root",
+                    "zero-wave composition requires an exact retained influence account root",
+                )
+            source_history_root = retained_influence.get(
+                "source_history_input_account_root"
+            )
+            if type(source_history_root) is not str:
+                return disagree(
+                    f"{retained_influence_path}.source_history_input_account_root",
+                    "zero-wave composition requires retained source-history custody",
+                )
+            if type(retained_influence.get("profile_id")) is not str:
+                return disagree(
+                    f"{retained_influence_path}.profile_id",
+                    "zero-wave composition requires retained source-history profile custody",
+                )
+            if type(retained_influence.get("affecting_work_id")) is not str:
+                return disagree(
+                    f"{retained_influence_path}.affecting_work_id",
+                    "zero-wave composition requires retained source-history affecting-work custody",
+                )
+            source_account_roots_root = retained_influence.get(
+                "source_account_roots_root"
+            )
+            if source_account_roots_root is not None and type(
+                source_account_roots_root
+            ) is not str:
+                return disagree(
+                    f"{retained_influence_path}.source_account_roots_root",
+                    "zero-wave composition source-account roots must be exact or null",
+                )
+            source_compilation_provenance_root = retained_influence.get(
+                "source_compilation_provenance_root"
+            )
+            if source_compilation_provenance_root is not None and type(
+                source_compilation_provenance_root
+            ) is not str:
+                return disagree(
+                    f"{retained_influence_path}.source_compilation_provenance_root",
+                    "zero-wave composition source-compilation provenance must be exact or null",
+                )
+            if (
+                source_account_roots_root is None
+                and source_compilation_provenance_root is None
+            ):
+                return disagree(
+                    retained_influence_path,
+                    "zero-wave composition requires source-account or compilation provenance custody",
+                )
+            unresolved_terminals = retained_influence.get("unresolved_terminals")
+            if type(unresolved_terminals) is not list or not unresolved_terminals:
+                return disagree(
+                    f"{retained_influence_path}.unresolved_terminals",
+                    "zero-wave composition requires reconstructible unresolved terminals",
+                )
+            if len(unresolved_terminals) != influence_count:
+                return disagree(
+                    f"{retained_influence_path}.influence_count",
+                    "retained influence count does not equal the unresolved terminal population",
+                )
+            expected_account_schema = (
+                _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+            )
+            expected_account_profile = (
+                _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+            )
+        elif len(expected_wave_rows) == 1:
+            expected_account_schema = (
+                _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+            )
+            expected_account_profile = (
+                _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+            )
+        else:
+            expected_account_schema = _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+            expected_account_profile = _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
         if (
             extracted.account_schema != expected_account_schema
             or extracted.account_profile != expected_account_profile
