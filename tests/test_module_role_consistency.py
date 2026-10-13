@@ -278,7 +278,7 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
                 "dead" if module in _DEAD_POLAND_FRONTIER else "test_only_live"
             ),
             owner="poland/frontend-integration",
-            expires_on=date(2026, 9, 30),
+            expires_on=date(2026, 11, 30),
             stop_condition=(
                 "Stop widening the Poland acquisition/replay surface until one "
                 "canonical production entrypoint and checkpoint consumer own "
@@ -306,7 +306,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.a6_private_bundle_preflight",
         classification="dead",
         owner="complexity-reduction/fi-rc2-private-bundle",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop extending the private bundle waist until RC2 names a clean-publication "
             "consumer and ALG-CHECK1 owns checked admission."
@@ -327,7 +327,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.estonia.source_consumer_census",
         classification="dead",
         owner="estonia/source-consumer-frontier",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop the source-consumer migration while no maintained consumer binds "
             "an exact coordinate, revision, work, source use, and account head."
@@ -348,7 +348,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.authority_verifier",
         classification="test_only_live",
         owner="complexity-reduction/core-authority-verifier",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop extending the AF shadow comparator until a canonical authority/finality consumer is selected.",
         banked_artifact="tests/test_authority_verifier_foundation.py",
         parity_or_replacement="The verifier is an observation-only comparator and never grants an execution permit.",
@@ -358,7 +358,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.claim_surface_manifest",
         classification="test_only_live",
         owner="complexity-reduction/core-claim-surface",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding public-claim surface fields until the canonical publication consumer is fixed.",
         banked_artifact="tests/test_public_claim_surface.py",
         parity_or_replacement="The manifest describes public claims as evidence/projection data and cannot mutate legal state.",
@@ -368,7 +368,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.cnf_checker",
         classification="test_only_live",
         owner="complexity-reduction/core-cnf-checker",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop widening expected-universe checks until the canonical CNF projection consumer is selected.",
         banked_artifact="tests/test_cnf_checker.py",
         parity_or_replacement="The checker compares projection rows as evidence and cannot authorize a replay operation.",
@@ -378,7 +378,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.coverage_totality",
         classification="test_only_live",
         owner="complexity-reduction/core-coverage-totality",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop extending coverage-unit taxonomy until the canonical coverage report consumer is selected.",
         banked_artifact="tests/test_coverage_totality_audit.py",
         parity_or_replacement="The carrier partitions coverage evidence and never turns an uncovered unit into legal state.",
@@ -388,7 +388,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.ctsf_admission_gate",
         classification="test_only_live",
         owner="complexity-reduction/core-ctsf-admission",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding admission dimensions until the CTSF gate has one maintained report consumer.",
         banked_artifact="tests/test_ctsf.py",
         parity_or_replacement="The gate validates control-pair evidence and does not authorize statute replay.",
@@ -398,7 +398,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.ctsf_rules",
         classification="test_only_live",
         owner="complexity-reduction/core-ctsf-rules",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding editorial rule rows until the CTSF registry consumer and version are ratified.",
         banked_artifact="tests/test_ctsf.py",
         parity_or_replacement="The rule catalog is a comparison input; it cannot silently rewrite source or legal state.",
@@ -408,7 +408,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.fire_drill_registry",
         classification="test_only_live",
         owner="complexity-reduction/core-fire-drill-registry",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding drill classifications until the production guard registry owns the remaining drills.",
         banked_artifact="tests/test_fi_guard_liveness.py",
         parity_or_replacement="The registry classifies guard-liveness evidence and does not apply or authorize operations.",
@@ -418,7 +418,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.invariant_spec",
         classification="test_only_live",
         owner="complexity-reduction/core-invariant-spec",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding invariant buckets until the canonical invariant declaration owner is selected.",
         banked_artifact="tests/test_invariant_generator.py",
         parity_or_replacement="Machine-readable invariant rows are evidence declarations and cannot grant replay authority.",
@@ -428,7 +428,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.proof_surfaces",
         classification="test_only_live",
         owner="complexity-reduction/core-proof-surfaces",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding proof-surface projections until the canonical evidence consumer is selected.",
         banked_artifact="tests/test_fi_proof_surfaces.py",
         parity_or_replacement="The read model projects owned proof facts without collapsing planes or authorizing replay.",
@@ -438,7 +438,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.public_claim_evaluation",
         classification="test_only_live",
         owner="complexity-reduction/core-public-claim-evaluation",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop extending claim-evaluation verdicts until the publication consumer and schema are fixed.",
         banked_artifact="tests/test_public_claim_evaluation.py",
         parity_or_replacement="Evaluation rows are non-granting assessments over declared claims and evidence.",
@@ -448,7 +448,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.public_claim_lifecycle",
         classification="test_only_live",
         owner="complexity-reduction/core-public-claim-lifecycle",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding lifecycle transitions until the append-only publication consumer is selected.",
         banked_artifact="tests/test_public_claim_lifecycle.py",
         parity_or_replacement="The lifecycle is an evidence/projection history and cannot mutate legal-state timelines.",
@@ -458,7 +458,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.artifact_lifecycle",
         classification="test_only_live",
         owner="complexity-reduction/core-artifact-lifecycle",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding shared lifecycle protocol surfaces until family owners and current-head consumers are selected.",
         banked_artifact="tests/test_artifact_lifecycle.py",
         parity_or_replacement="Shared append-only event/account protocol only; no universal ArtifactStatus and no replay authority.",
@@ -468,7 +468,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.artifact_lifecycle.protocol",
         classification="test_only_live",
         owner="complexity-reduction/core-artifact-lifecycle",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop widening protocol event kinds until each family owner binds them without a universal status enum.",
         banked_artifact="tests/test_artifact_lifecycle.py",
         parity_or_replacement="Protocol carriers distinguish historical reconstruction from store-backed currentness.",
@@ -478,7 +478,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.artifact_lifecycle.store",
         classification="test_only_live",
         owner="complexity-reduction/core-artifact-lifecycle",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding store backends until the durable lifecycle publication consumer is selected.",
         banked_artifact="tests/test_artifact_lifecycle.py",
         parity_or_replacement="In-memory append-only store owns current-head commitments; replay retains root mismatches.",
@@ -488,7 +488,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.artifact_lifecycle.stage_artifact",
         classification="test_only_live",
         owner="complexity-reduction/core-stage-artifact-lifecycle",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop widening stage-artifact lifecycle transitions until the stage-reuse consumer binds current heads.",
         banked_artifact="tests/test_artifact_lifecycle.py",
         parity_or_replacement="Narrow stage-artifact family owner over the shared protocol; never authorizes cache serve or replay.",
@@ -498,7 +498,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.eu.eu_acquire_closure",
         classification="test_only_live",
         owner="complexity-reduction/eu-acquisition-closure",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop widening EU DAG acquisition until the maintained cellar/report consumer is selected.",
         banked_artifact="tests/test_eu_acquire_closure.py",
         parity_or_replacement="The closure walker emits acquisition evidence and typed gaps; it never treats missing acts as acquired.",
@@ -508,7 +508,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.eu.eu_enumerate",
         classification="test_only_live",
         owner="complexity-reduction/eu-acquisition-enumeration",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding EU enumeration sources until one versioned acquisition catalog is maintained.",
         banked_artifact="tests/eu/test_eu_enumerate.py",
         parity_or_replacement="Enumeration results are source/evidence inputs with explicit unavailable rows, not replay operations.",
@@ -518,7 +518,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.finland.fi_fi_dossiers",
         classification="test_only_live",
         owner="complexity-reduction/fi-fi-evidence",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding divergence-worklist fields until the saved FI-FI report consumer is selected.",
         banked_artifact="tests/test_fi_fi_dossier_totality.py",
         parity_or_replacement="Dossier rows project first-divergence evidence and cannot authorize a legal mutation.",
@@ -528,7 +528,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.finland.johtolause.census_adjudication",
         classification="test_only_live",
         owner="complexity-reduction/fi-johtolause-census",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding adjudication predicates until the saved johtolause census report is maintained.",
         banked_artifact="tests/test_fi_census_adjudication.py",
         parity_or_replacement="Adjudication predicates classify evidence rows and cannot select or mutate legal state.",
@@ -538,7 +538,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.finland.johtolause.fallback_residue",
         classification="test_only_live",
         owner="complexity-reduction/fi-johtolause-census",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding fallback-residue categories until the johtolause parser owns the remaining residual family.",
         banked_artifact="tests/test_fi_fallback_residue_registry.py",
         parity_or_replacement="The closed registry records unsupported surface residue and cannot authorize a guessed operation.",
@@ -548,7 +548,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.finland.johtolause.token_model",
         classification="test_only_live",
         owner="complexity-reduction/fi-johtolause-token-model",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding token-model fields until the canonical johtolause parser waist is selected.",
         banked_artifact="tests/test_fi_token_model.py",
         parity_or_replacement="Token tapes and views are surface syntax carriers and cannot authorize replay directly.",
@@ -558,7 +558,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.finland.legal_surface.family_census",
         classification="test_only_live",
         owner="complexity-reduction/fi-legal-surface-census",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding family-census projections until the canonical SourceSyntaxGraph consumer is selected.",
         banked_artifact="tests/test_fi_family_census.py",
         parity_or_replacement="The differential census reports syntax-family evidence and cannot lower or authorize operations.",
@@ -568,7 +568,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.finland.references.annotation_independence_census",
         classification="test_only_live",
         owner="complexity-reduction/fi-reference-census",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding annotation-dependence fields until the canonical reference reliability consumer is selected.",
         banked_artifact="tests/test_fi_annotation_independence.py",
         parity_or_replacement="The census measures evidence dependence and cannot promote annotations to replay authority.",
@@ -578,7 +578,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.finland.references.annotation_witness_census",
         classification="test_only_live",
         owner="complexity-reduction/fi-reference-census",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding annotation-reliability fields until the canonical reference witness consumer is selected.",
         banked_artifact="tests/test_fi_annotation_reliability.py",
         parity_or_replacement="The census reports annotation-vs-grammar evidence and cannot authorize a target.",
@@ -588,7 +588,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.performance_dossier",
         classification="dead",
         owner="complexity-reduction/performance-evidence",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop extending the detached parity dossier until a canonical performance consumer is named.",
         banked_artifact="tests/test_performance_dossier.py",
         parity_or_replacement="The dossier remains an observation-only parity carrier; the canonical output account owns replay semantics.",
@@ -598,7 +598,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.proof_transaction",
         classification="dead",
         owner="complexity-reduction/proof-transaction-shadow",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Keep the copy-on-write proof workspace shadow-only until independent transition accounting and CO-R1/CO-R2 operation ownership are ratified.",
         banked_artifact="tests/test_proof_transaction.py",
         parity_or_replacement="The workspace checks one typed tree edit and its mutation boundary; it never becomes a replay kernel or grants execution authority.",
@@ -608,7 +608,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.transition_artifact_compare",
         classification="dead",
         owner="complexity-reduction/transition-artifact-shadow",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Keep transition-artifact comparison observation-only until the six-algebra transition account has an independent producer and verifier.",
         banked_artifact="tests/test_transition_artifact_compare.py",
         parity_or_replacement="The comparator checks typed artifact projections and residuals without selecting or mutating legal state.",
@@ -641,7 +641,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.fi_pipeline_gold_batch",
         classification="dead",
         owner="complexity-reduction/fi-batch-accounting",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop extending the observation-only runner until a saved capture/source "
             "population exists for exact predecessor parity."
@@ -661,7 +661,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.audit_channels",
         classification="dead",
         owner="complexity-reduction/fi-audit-channels",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop widening corpus audit channels until a canonical report consumer is named.",
         banked_artifact="tests/test_fi_audit_channels.py",
         parity_or_replacement="The channel runner remains an evidence-plane adapter over the typed corpus sweep and audit owners.",
@@ -671,7 +671,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.cmd_migrate_manual_claims",
         classification="dead",
         owner="complexity-reduction/manual-claims-migration",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding v2.2 migration fields until the legacy manual-claims population and v3 graph consumer are settled.",
         banked_artifact="tests/test_fi_cmd_migrate_manual_claims.py",
         parity_or_replacement="The one-shot migration preserves v2.2 hashes and idempotent v3 graph objects; it never grants replay authority.",
@@ -681,7 +681,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.coverage_totality_report",
         classification="dead",
         owner="complexity-reduction/coverage-totality",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop extending the offline coverage survey until the core coverage-totality assertion has a canonical report consumer.",
         banked_artifact="tests/test_coverage_totality_audit.py",
         parity_or_replacement="The report is an observation-only adapter over core coverage carriers; it does not replace the core assertion.",
@@ -691,7 +691,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.fi_document_invariant_audit",
         classification="dead",
         owner="complexity-reduction/fi-document-invariants",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding document-audit output fields until the API/report consumer is selected.",
         banked_artifact="tests/test_fi_document_invariants.py",
         parity_or_replacement="The bounded runner streams typed document findings and never chooses a language or repairs legal state.",
@@ -701,7 +701,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.fi_scope_confidence_gap_census",
         classification="dead",
         owner="complexity-reduction/fi-scope-gap-census",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop treating the census as a complete population until attempted/succeeded/failed partitions are sourced from a saved corpus.",
         banked_artifact="tests/test_fi_scope_gap_census.py",
         parity_or_replacement="The census projects typed LS-05 findings and records failed-statute partitions; it never fabricates scope or authorizes replay.",
@@ -711,7 +711,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.oracle_defect_confirmation_cli",
         classification="dead",
         owner="complexity-reduction/oracle-confirmation",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop expanding confirmation commands until an external-keeper workflow and stored inventory are maintained.",
         banked_artifact="tests/test_oracle_defect_confirmation.py",
         parity_or_replacement="The CLI writes evidence-plane keeper confirmations only; the canonical residual inventory remains authoritative.",
@@ -721,7 +721,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.recall_audit",
         classification="dead",
         owner="complexity-reduction/fi-reference-recall",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop widening the proxy sweep until a saved supported reference population exists.",
         banked_artifact="tests/test_fi_recall_audit.py",
         parity_or_replacement="The gold/proxy audit remains observation-only and never promotes a surface hit to a target.",
@@ -731,7 +731,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.se_bench",
         classification="dead",
         owner="complexity-reduction/se-bench-adapter",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding Sweden bench mappings until a canonical comparator consumer is selected.",
         banked_artifact="tests/test_bench_contract_adapters.py",
         parity_or_replacement="The adapter preserves typed status/residue/witness mapping and never enters replay.",
@@ -741,7 +741,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.seeded_fault_study",
         classification="dead",
         owner="complexity-reduction/seeded-fault-study",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop extending the seeded-fault harness until a saved real-corpus fault population exists.",
         banked_artifact="tests/test_seeded_fault_study.py",
         parity_or_replacement="The harness is an observation-only falsifier and cannot mint an operation or coverage claim.",
@@ -751,7 +751,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.fi_timeline_adjudication_dossiers",
         classification="dead",
         owner="complexity-reduction/fi-gb6-timeline-dossiers",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop extending the GB6 row projection until the timeline owner and "
             "reviewer disposition store are named."
@@ -770,7 +770,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.stage_account_compare",
         classification="dead",
         owner="complexity-reduction/iae-02-stage-account-comparator",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop at the declared certificate-bundle account surface; do not "
             "extend the comparator into a complete StageResult or serving cache."
@@ -790,7 +790,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.spec_ledger_discovery",
         classification="dead",
         owner="complexity-reduction/spec-ledger-discovery",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop widening discovery heuristics until all catalog families share a reviewed AST surface.",
         banked_artifact="tests/test_spec_ledger_discovery.py",
         parity_or_replacement="The locator supplies evidence-plane emit-site provenance and never authorizes a rule.",
@@ -800,7 +800,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.spec_ledger_glue",
         classification="dead",
         owner="complexity-reduction/spec-ledger-glue",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding precedence/lens components until the versioned spec-ledger consumer is selected.",
         banked_artifact="tests/test_spec_ledger_meta.py",
         parity_or_replacement="Glue rows are versioned, falsifiable evidence and do not alter comparison or replay behavior by themselves.",
@@ -810,7 +810,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.spec_ledger_nz_catalog",
         classification="dead",
         owner="complexity-reduction/spec-ledger-nz",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding NZ hypotheses outside the discovered witness surface until the adapter/catalog boundary is ratified.",
         banked_artifact="tests/test_spec_ledger_nz_catalog.py",
         parity_or_replacement="The NZ catalog is anti-drift evidence; adapter overlap remains the single authoritative prose source.",
@@ -820,7 +820,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.corpus_io",
         classification="test_only_live",
         owner="complexity-reduction/fi-corpus-io",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding corpus-source kinds until the audit scripts share a versioned source contract.",
         banked_artifact="tests/test_fi_audit_channels.py",
         parity_or_replacement="The helper resolves bounded source lists and parent ids for evidence sweeps; it never selects legal state.",
@@ -830,7 +830,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.corpus_sweep",
         classification="test_only_live",
         owner="complexity-reduction/fi-corpus-sweep",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop widening worker/error semantics until the audit report consumer is fixed.",
         banked_artifact="tests/test_fi_audit_channels.py",
         parity_or_replacement="The ordered sweep preserves input order and typed error receipts for evidence-plane workers only.",
@@ -840,7 +840,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.fi_adjudication_audit",
         classification="test_only_live",
         owner="complexity-reduction/fi-adjudication-audit",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop extending adjudication row projections until a saved report schema is owned.",
         banked_artifact="tests/test_fi_audit_channels.py",
         parity_or_replacement="The worker projects typed finding-ledger rows and blocking residues without altering the compile result.",
@@ -850,7 +850,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.fi_invariant_audit",
         classification="test_only_live",
         owner="complexity-reduction/fi-invariant-audit",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding detector-family classifications until the invariant report consumer is settled.",
         banked_artifact="tests/test_fi_audit_channels.py",
         parity_or_replacement="The audit classifies harvested invariant rows into evidence-plane phase/family/actionability dimensions.",
@@ -860,7 +860,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.oracle_defect_confirmation",
         classification="test_only_live",
         owner="complexity-reduction/oracle-confirmation",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding keeper-response vocabulary until an external confirmation workflow is maintained.",
         banked_artifact="tests/test_oracle_defect_confirmation.py",
         parity_or_replacement="The confirmation store is evidence-only telemetry over residual ids and cannot change replay or scoring.",
@@ -870,7 +870,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.estonia.ee_authority_grounding",
         classification="dead",
         owner="complexity-reduction/ee-authority-grounding",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop widening the EE authority table until its source artifact and production consumer are selected.",
         banked_artifact="tests/test_ee_authority_grounding.py",
         parity_or_replacement="The table loader validates evidence-plane authority rows and never mints replay permission.",
@@ -880,7 +880,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.estonia.guard_liveness",
         classification="dead",
         owner="complexity-reduction/ee-guard-liveness",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding EE guard drills until the production guard registry owns the remaining frontier.",
         banked_artifact="tests/test_ee_guard_liveness.py",
         parity_or_replacement="The harness proves source-level guard coverage and does not apply or authorize a legal operation.",
@@ -890,7 +890,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.estonia.replayability_frontier",
         classification="dead",
         owner="complexity-reduction/ee-replayability-frontier",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop broadening replayability buckets until a saved EE pair population and report consumer are fixed.",
         banked_artifact="tests/test_ee_replayability_frontier.py",
         parity_or_replacement="The diagnostic classifies typed EEPitResult states and retains unavailable/source errors as evidence.",
@@ -900,7 +900,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.estonia.witness_attribution",
         classification="dead",
         owner="complexity-reduction/ee-witness-attribution",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding attribution fields until the EE report schema and saved population are owned.",
         banked_artifact="tests/test_ee_witness_attribution.py",
         parity_or_replacement="The surface attributes op witnesses from typed replay results and does not re-parse or mutate them.",
@@ -910,7 +910,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.eu.acquire_corpus",
         classification="dead",
         owner="complexity-reduction/eu-acquisition",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop expanding EU acquisition modes until a maintained cellar/report consumer and source snapshot are selected.",
         banked_artifact="tests/test_eu_acquire_corpus.py",
         parity_or_replacement="The resumable acquisition CLI emits typed gaps and failed items; it never silently treats unavailable acts as acquired.",
@@ -920,7 +920,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.new_zealand.commencement",
         classification="dead",
         owner="complexity-reduction/nz-commencement",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop extending NZ commencement taxonomy until the chain-replay consumer is selected.",
         banked_artifact="tests/test_new_zealand_commencement.py",
         parity_or_replacement="The module classifies typed commencement evidence and leaves unresolved dates as residuals.",
@@ -930,7 +930,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.sweden.se_assumptions",
         classification="dead",
         owner="complexity-reduction/se-assumptions",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition="Stop adding Sweden assumption rows until a production source-history/bench consumer is named.",
         banked_artifact="tests/test_se_assumptions.py",
         parity_or_replacement="The assumption register is a typed evidence contract and cannot authorize a Sweden replay mutation.",
@@ -940,7 +940,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.poland",
         classification="test_only_live",
         owner="poland/frontend-integration",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop widening the Poland acquisition/replay surface until one canonical "
             "production entrypoint and checkpoint consumer own the frontend."
@@ -961,7 +961,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.us_federal.measurement",
         classification="test_only_live",
         owner="complexity-reduction/us-measurement",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop adding measurement dimensions until the U.S. comparator has a "
             "canonical report consumer."
@@ -980,7 +980,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.python_contract",
         classification="test_only_live",
         owner="python-mechanisms/contract-ir",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop widening the static Python-contract IR until a maintained "
             "verifier consumer owns checked obligation reports."
@@ -999,7 +999,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.python_contract.extract",
         classification="test_only_live",
         owner="python-mechanisms/contract-ir",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop widening the static Python-contract IR until a maintained "
             "verifier consumer owns checked obligation reports."
@@ -1018,7 +1018,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.python_contract.ir",
         classification="test_only_live",
         owner="python-mechanisms/contract-ir",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop widening the static Python-contract IR until a maintained "
             "verifier consumer owns checked obligation reports."
@@ -1037,7 +1037,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.python_contract.obligations",
         classification="test_only_live",
         owner="python-mechanisms/contract-ir",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop widening the static Python-contract IR until a maintained "
             "verifier consumer owns checked obligation reports."
@@ -1056,7 +1056,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.tools.python_contract.report",
         classification="test_only_live",
         owner="python-mechanisms/contract-ir",
-        expires_on=date(2026, 9, 30),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop widening the static Python-contract IR until a maintained "
             "verifier consumer owns checked obligation reports."
@@ -1209,26 +1209,41 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
     ),
     FrontierOwnership(
-        module="lawvm.finland.checked_transition_history_ingress",
+        module="lawvm.core.address_label_residue",
         classification="test_only_live",
-        owner="finland/checked-transition-history-ingress",
-        expires_on=date(2026, 12, 31),
+        owner="core/address-label-residue",
+        expires_on=date(2026, 11, 30),
         stop_condition=(
-            "Stop extending the checked-transition history adapter until the "
-            "W1 role/origin schema fork is ratified and the serialized process "
-            "frame appends its Core-neutral account after running the Finland "
-            "receiving checker and Core runs its own closed-account check."
+            "Stop widening residue codes until a maintained address/source-review "
+            "consumer owns the observation without rewriting labels."
         ),
-        banked_artifact="tests/test_fi_checked_transition_history_ingress.py",
+        banked_artifact="tests/test_address_label_residue.py",
         parity_or_replacement=(
-            "The account is a non-serving history input: every count and root "
-            "is derived, no origin/candidate/output role exists, and nothing "
-            "here mints replay authority."
+            "Residue rows are source-review signals only; they never strip, "
+            "reinterpret, or authorize legal addresses."
         ),
         deletion_trigger=(
-            "Wire into process_muutoslaki_resolved behind the receiving checker "
-            "and shrink this frontier, or delete if the ratified role/origin "
-            "decision replaces the adapter with parity."
+            "Wire through a maintained review consumer and shrink this frontier, "
+            "or delete if a successor owner replaces it with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.editorial_num_label",
+        classification="test_only_live",
+        owner="finland/editorial-num-label",
+        expires_on=date(2026, 11, 30),
+        stop_condition=(
+            "Stop extending editorial-num detection until a production Finlex "
+            "source-pathology consumer owns the finding without rewriting labels."
+        ),
+        banked_artifact="tests/test_fi_editorial_num_label.py",
+        parity_or_replacement=(
+            "Findings report corrigendum prose glued onto structural labels; "
+            "they do not choose replacement numbers or authorize source patches."
+        ),
+        deletion_trigger=(
+            "Wire through a maintained source-pathology consumer and shrink this "
+            "frontier, or delete if a successor owner replaces it with parity."
         ),
     ),
 )

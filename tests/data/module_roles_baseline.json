@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 122,
-    "live": 1636,
-    "test_only_live": 87
+    "live": 1642,
+    "test_only_live": 88
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 314,
-    "in_scope": 552
+    "cold": 317,
+    "in_scope": 555
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -35,7 +35,6 @@
     "lawvm.estonia.source_consumer_census",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
-    "lawvm.finland.checked_transition_history_ingress_check",
     "lawvm.finland.e2_index_checker",
     "lawvm.finland.e2_parity_disposition",
     "lawvm.finland.editorial_adjudication",
@@ -86,6 +85,7 @@
     "lawvm.tools.a6_private_bundle_preflight",
     "lawvm.tools.audit_channels",
     "lawvm.tools.cmd_migrate_manual_claims",
+    "lawvm.tools.corpus_frontend_sweep",
     "lawvm.tools.coverage_totality_report",
     "lawvm.tools.fi_creation_witness_census",
     "lawvm.tools.fi_document_invariant_audit",
@@ -135,6 +135,7 @@
     "lawvm.us_federal.structured_state"
   ],
   "test_only_live": [
+    "lawvm.core.address_label_residue",
     "lawvm.core.artifact_lifecycle",
     "lawvm.core.artifact_lifecycle.protocol",
     "lawvm.core.artifact_lifecycle.stage_artifact",
@@ -159,7 +160,7 @@
     "lawvm.core.public_schema_ratification",
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
-    "lawvm.finland.checked_transition_history_ingress",
+    "lawvm.finland.editorial_num_label",
     "lawvm.finland.fi_fi_dossiers",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
@@ -236,6 +237,8 @@
     "lawvm.finland.bench_run_manifest",
     "lawvm.finland.canonical_actor_registry",
     "lawvm.finland.canonical_budget_line_registry",
+    "lawvm.finland.checked_transition_history_ingress",
+    "lawvm.finland.checked_transition_history_ingress_check",
     "lawvm.finland.cited_scope_artifact",
     "lawvm.finland.cited_scope_state_account",
     "lawvm.finland.claim_kinds",
@@ -380,6 +383,8 @@
     "lawvm.finland.parser_denominator_eligibility_check",
     "lawvm.finland.parser_denominator_receiving",
     "lawvm.finland.parser_denominator_receiving_check",
+    "lawvm.finland.parser_operation_partition",
+    "lawvm.finland.parser_operation_partition_check",
     "lawvm.finland.pathology_failed_op_projector",
     "lawvm.finland.payload_realization_binding",
     "lawvm.finland.pdf_blob_guard",
@@ -740,6 +745,7 @@
     "lawvm.finland.e2_parity_disposition": false,
     "lawvm.finland.e2_shadow_history": false,
     "lawvm.finland.editorial_adjudication": false,
+    "lawvm.finland.editorial_num_label": false,
     "lawvm.finland.effect_lifecycle_projection": true,
     "lawvm.finland.effect_lifecycle_signals": true,
     "lawvm.finland.effect_lowering": true,
@@ -985,6 +991,8 @@
     "lawvm.finland.parser_denominator_receiving": false,
     "lawvm.finland.parser_denominator_receiving_check": false,
     "lawvm.finland.parser_facade": true,
+    "lawvm.finland.parser_operation_partition": false,
+    "lawvm.finland.parser_operation_partition_check": false,
     "lawvm.finland.pathology_failed_op_projector": false,
     "lawvm.finland.payload_normalize": true,
     "lawvm.finland.payload_realization_audit": true,

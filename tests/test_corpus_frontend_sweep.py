@@ -1,6 +1,13 @@
 """Frontend corpus sweep reports missing archives and native label shapes."""
 
+import lawvm.tools.corpus_frontend_sweep as corpus_frontend_sweep
 from lawvm.tools.corpus_frontend_sweep import exercise_japan_witness, exercise_korea_witness
+
+
+def test_module_import_keeps_sweep_out_of_dead_set() -> None:
+    """Production entrypoints do not own the sweep; tests must keep it reachable."""
+
+    assert corpus_frontend_sweep.sweep_frontends.__name__ == "sweep_frontends"
 
 
 def test_japan_witness_splits_number_from_display_title() -> None:
