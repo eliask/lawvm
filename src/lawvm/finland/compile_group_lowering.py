@@ -87,11 +87,6 @@ class LowerGroupRequest:
     master: ReplayState | None = None
     lookups: ReplayLookups | None = None
     source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None
-    # When set, exact whole-section REPLACE members whose section label is in
-    # this set are not minted as ResolvedOp: the sealed transition consumer
-    # owns that family. Labels come from the source-formula request, never
-    # hardcoded statute IDs. Other families keep ordinary ResolvedOp mint.
-    selected_family_resolved_op_omit_labels: frozenset[str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,38 +94,6 @@ class LowerGroupSinks:
     """Mutable evidence/output channels for compile-group lowering."""
 
     compiled_ops_out: list[dict[str, object]] | None = None
-
-
-def _omit_selected_family_resolved_op_mint(
-    op: AmendmentOp,
-    target_view: _GroupTargetView,
-    *,
-    omit_labels: frozenset[str] | None,
-) -> bool:
-    """True when selected-family sealed consumer owns this exact Replace.
-
-    Omit mint only for exact whole-section REPLACE whose section label is in
-    the source-formula expected-label set. Subsection/item/facet/special and
-    all other action families still mint ResolvedOp. Absence of omit_labels
-    means the ordinary path (no selected-family consumer route).
-    """
-
-    if omit_labels is None or not omit_labels:
-        return False
-    if op.op_type is not OpType.REPLACE:
-        return False
-    if (
-        target_view.unit_kind != "section"
-        or target_view.paragraph is not None
-        or target_view.item is not None
-        or target_view.subitem is not None
-        or target_view.special is not None
-    ):
-        return False
-    section = target_view.section
-    if type(section) is not str or not section:
-        return False
-    return section in omit_labels
 
 
 def _classify_incumbent_legacy_whole_unit_payload_ownership(
@@ -278,18 +241,13 @@ def lower_group(
     sorted_ops = sort_group_ops_for_apply(sort_ctx, group_ops)
     sorted_ops = stabilize_insert_order(sorted_ops, sort_ctx)
 
-    omit_labels = request.selected_family_resolved_op_omit_labels
+    # Selected-family exact whole-section Replace exclusion is owned upstream by
+    # eligibility→partition typed unit-to-lowered-operation correspondence.
+    # This lowerer mints ResolvedOp for every AmendmentOp it receives; equal
+    # labels alone never omit a unit.
     resolved: list[ResolvedOp] = []
     for op in sorted_ops:
         target_view = _GroupTargetView.from_amendment_op(op)
-        if _omit_selected_family_resolved_op_mint(
-            op,
-            target_view,
-            omit_labels=omit_labels,
-        ):
-            # Selected-family exact whole-section REPLACE: sealed transition
-            # outcomes are the sole semantic owner. Do not mint ResolvedOp.
-            continue
         op = _bind_complete_whole_unit_payload(
             op,
             group_ops=tuple(sorted_ops),

@@ -4597,7 +4597,7 @@ def process_muutoslaki_resolved(
             # Selected-domain unresolved required effects continue as history
             # evidence: keep the original unchanged process state, withhold the
             # fold, and retain genuine positive/negative terminals. Selected-
-            # family ResolvedOp mint was already omitted at compile.
+            # family AmendmentOps were already excluded by partition.
             result_builder.checked_transition_history_evidence = (
                 _build_checked_transition_history_process_evidence(
                     checked_handoff=checked_handoff,
@@ -4626,7 +4626,7 @@ def process_muutoslaki_resolved(
                 )
             else:
                 # Benign no-write fold: keep serving revision unchanged.
-                # Selected-family ResolvedOp mint is already omitted.
+                # Selected-family ops were already excluded by partition.
                 pass
             result_builder.checked_transition_history_evidence = (
                 _build_checked_transition_history_process_evidence(
@@ -4644,18 +4644,10 @@ def process_muutoslaki_resolved(
         else:
             raise TypeError("checked consumer result has unknown species")
     resolved = compile_result.output
-    if structural_replace_consumer_account is not None:
-        from lawvm.finland.structural_replace_transition_consumer import (
-            reject_selected_family_resolved_op_reconstruction,
-        )
-
-        # Deletion guard: covered paths must not appear as ResolvedOp.
-        # Empty resolved is not totality proof — sealed account owns the
-        # accepted/rejected selected-family terminals.
-        resolved = reject_selected_family_resolved_op_reconstruction(
-            list(resolved),
-            structural_replace_consumer_account,
-        )
+    # Selected-family ResolvedOp exclusion is owned by eligibility→partition
+    # typed unit-to-lowered-operation correspondence before compile. Ordinary
+    # ops reaching compile mint ordinarily; no request-label omit or
+    # post-compile reconstruction reject remains.
     expression_source_gap = process_call.expression_source_gap
     if expression_source_gap is not None:
         if expression_source_gap.statute_id != amendment_id:
