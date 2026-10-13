@@ -1625,19 +1625,83 @@ def _influence_only_original_custody_populations_join(
     """Exact original-custody joins required before influence-only clear.
 
     Singleton cardinality is not enough: partition inputs must join the frozen
-    source/work selection, and retained construction bodies must commit to the
-    history provenance upstream-negative roots they claim to explain.
+    source/work selection; retained partition outputs must match a fresh
+    ordered reconstruction; provenance must join acquired bytes and the
+    canonical denominator/receiving/eligibility bodies retained on the
+    partition evidence; and retained construction bodies must recompute
+    before committing to history provenance upstream-negative roots.
     """
 
     from lawvm.core.timeline_results import (
         TimelineCheckedTransitionHistoryInputAccount,
         TimelineSourceCompilationSourceNegativeArm,
     )
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAccount,
+    )
+    from lawvm.finland.parser_denominator_eligibility import (
+        FinlandExactWholeSectionReplaceEligibilityAccount,
+    )
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationOutsideFamilyAgreement,
         ParserOperationPartitionAgreement,
         check_parser_operation_partition,
     )
+
+    def _same_ordered_refs(left: tuple[object, ...], right: tuple[object, ...]) -> bool:
+        return (
+            type(left) is tuple
+            and type(right) is tuple
+            and len(left) == len(right)
+            and all(a is b for a, b in zip(left, right, strict=True))
+        )
+
+    def _provenance_joins_retained_parser_evidence() -> bool:
+        if type(source_compilation_history_account) is not (
+            TimelineCheckedTransitionHistoryInputAccount
+        ):
+            return False
+        provenance = source_compilation_history_account.source_compilation_provenance
+        if provenance is None:
+            return False
+        if (
+            provenance.affecting_work_id != parent_slot.source_work_id
+            or provenance.affected_work_id != parent_slot.source_parent_id
+            or source_compilation_history_account.affecting_work_id
+            != parent_slot.source_work_id
+            or source_compilation_history_account.affected_work_id
+            != parent_slot.source_parent_id
+        ):
+            return False
+        if type(proof_inputs.raw_source_bytes) is not bytes:
+            return False
+        live_acquired = (
+            "sha256:" + hashlib.sha256(proof_inputs.raw_source_bytes).hexdigest()
+        )
+        receiving = proof_inputs.receiving_relation
+        receiving_xml_root = "sha256:" + receiving.source_xml_hash
+        if provenance.acquired_revision_root != live_acquired:
+            return False
+        if live_acquired != receiving_xml_root:
+            return False
+        if provenance.receiving_relation_root != receiving.relation_root:
+            return False
+        denominator = proof_inputs.parse_result.source_expression_denominator
+        if type(denominator) is not SourceExpressionDenominatorAccount:
+            return False
+        if provenance.denominator_account_root != denominator.account_root:
+            return False
+        eligibility = proof_inputs.eligibility_account
+        if type(eligibility) is not FinlandExactWholeSectionReplaceEligibilityAccount:
+            return False
+        if provenance.eligibility_account_root != eligibility.account_root:
+            return False
+        if (
+            eligibility.denominator_account_root != denominator.account_root
+            or eligibility.receiving_relation_root != receiving.relation_root
+        ):
+            return False
+        return True
 
     if source_formula_occurrence_results:
         return False
@@ -1668,7 +1732,24 @@ def _influence_only_original_custody_populations_join(
         )
         if type(fresh) is not ParserOperationOutsideFamilyAgreement:
             return False
-        return len(source_formula_construction_accounts) == 0
+        if not _same_ordered_refs(
+            fresh.original_operations, retained.original_operations
+        ):
+            return False
+        if not _same_ordered_refs(
+            fresh.normalized_operations, retained.normalized_operations
+        ):
+            return False
+        if (
+            fresh.normalized_operation_value_roots
+            != retained.normalized_operation_value_roots
+        ):
+            return False
+        if len(source_formula_construction_accounts) != 0:
+            return False
+        if source_compilation_history_account is None:
+            return True
+        return _provenance_joins_retained_parser_evidence()
     if type(retained) is not ParserOperationPartitionAgreement:
         return False
     fresh = check_parser_operation_partition(
@@ -1677,29 +1758,35 @@ def _influence_only_original_custody_populations_join(
     )
     if type(fresh) is not ParserOperationPartitionAgreement:
         return False
+    # Retained partition outputs must match fresh ordered occurrence populations.
+    if not _same_ordered_refs(
+        fresh.selected_operations, retained.selected_operations
+    ):
+        return False
+    if not _same_ordered_refs(
+        fresh.ordinary_operations, retained.ordinary_operations
+    ):
+        return False
     # Exact join: construction cardinality follows selected-family participation.
     expected_construction = 1 if fresh.selected_operations else 0
     if len(source_formula_construction_accounts) != expected_construction:
         return False
+    if source_compilation_history_account is not None or expected_construction == 1:
+        if not _provenance_joins_retained_parser_evidence():
+            return False
     if expected_construction == 0:
         return True
     if type(source_compilation_history_account) is not (
         TimelineCheckedTransitionHistoryInputAccount
     ):
         return False
+    construction = source_formula_construction_accounts[0]
+    # Live construction body must recompute before provenance root compare.
+    if construction.recompute_evidence_root() != construction.evidence_root:
+        return False
     provenance = source_compilation_history_account.source_compilation_provenance
     if provenance is None:
         return False
-    if (
-        provenance.affecting_work_id != parent_slot.source_work_id
-        or provenance.affected_work_id != parent_slot.source_parent_id
-        or source_compilation_history_account.affecting_work_id
-        != parent_slot.source_work_id
-        or source_compilation_history_account.affected_work_id
-        != parent_slot.source_parent_id
-    ):
-        return False
-    construction = source_formula_construction_accounts[0]
     negative_roots = tuple(
         row.disposition.upstream_negative_root
         for row in provenance.unit_rows

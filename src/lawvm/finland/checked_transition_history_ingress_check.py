@@ -1861,8 +1861,10 @@ def _finland_parent_influence_only_source_negative_is_proven(
     """Prove FI influence-only source-negative custody without a checked wave.
 
     Absence of a process-evidence row is not enough: original custody
-    populations must still join the frozen source/work selection and any
-    retained construction commitment against history provenance.
+    populations must still join the frozen source/work selection, retained
+    partition outputs must match a fresh reconstruction, provenance must join
+    acquired bytes and denominator/receiving/eligibility bodies, and any
+    retained construction body must recompute before provenance compare.
     """
 
     if type(terminal) is not FinlandParentSourceProcessTerminal:
