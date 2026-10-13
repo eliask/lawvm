@@ -9841,19 +9841,75 @@ def _path_is_prefix(
     return _path_starts_with(path, prefix)
 
 
-def _parent_checked_empty_ordinary_interval_is_proven(
-    terminal: TimelineParentCompositionProcessTerminal | None,
+def _parent_influence_only_source_negative_is_proven(
+    terminal: TimelineParentCompositionProcessTerminal,
+    *,
+    parent_id: str,
+) -> bool:
+    """Prove influence-only source-negative custody without a successful wave.
+
+    Admits UNRESOLVED terminals that retain sole source-compilation history
+    influence, omit process/execution rails, and conserve an unchanged returned
+    body. Does not qualify EMPTY_CAPTURE or other unresolved member-emission
+    accounts as a successful ordinary relation.
+    """
+
+    if type(terminal) is not TimelineParentCompositionProcessTerminal:
+        return False
+    if terminal.terminal_kind is not TimelineParentProcessTerminalKind.UNRESOLVED:
+        return False
+    account = terminal.source_compilation_history_account
+    if (
+        account is None
+        or type(account) is not TimelineCheckedTransitionHistoryInputAccount
+        or account.influence_count < 1
+        or account.source_compilation_provenance is None
+        or account.affected_work_id != parent_id
+        or account.affecting_work_id != terminal.source_work_id
+    ):
+        return False
+    if (
+        terminal.expected_source_wave is not None
+        or terminal.checked_wave_evidence is not None
+        or terminal.process_evidence_present
+        or terminal.execution_evidence is not None
+        or terminal.rollback_present
+        or terminal.source_formula_request_present
+    ):
+        return False
+    if terminal.returned_state is None or terminal.returned_revision is None:
+        return False
+    if (
+        terminal.returned_state.to_ir_node() != terminal.input_state.to_ir_node()
+        or terminal.returned_revision != terminal.input_revision
+    ):
+        return False
+    return not any(
+        (
+            terminal.operations,
+            terminal.write_receipts,
+            terminal.write_audits,
+            terminal.temporal_events,
+            terminal.migration_events,
+            terminal.mutation_events,
+            terminal.attempted_write_receipts,
+            terminal.attempted_write_audits,
+            terminal.attempted_temporal_events,
+            terminal.attempted_migration_events,
+            terminal.attempted_mutation_events,
+        )
+    )
+
+
+def _parent_empty_ordinary_process_rails_are_proven(
+    terminal: TimelineParentCompositionProcessTerminal,
     execution: TimelineParentProcessExecutionEvidence,
 ) -> bool:
-    """Prove an empty ordinary interval after a retained checked transition."""
+    """Prove empty ordinary process/apply/admission rails for one terminal."""
 
     if (
-        terminal is None
-        or type(terminal) is not TimelineParentCompositionProcessTerminal
+        type(terminal) is not TimelineParentCompositionProcessTerminal
         or type(execution) is not TimelineParentProcessExecutionEvidence
-        or terminal.terminal_kind is not TimelineParentProcessTerminalKind.CHECKED
-        or terminal.expected_source_wave is None
-        or terminal.checked_wave_evidence is None
         or not terminal.process_evidence_present
         or terminal.process_initial_state is None
         or terminal.process_before_apply_state is None
@@ -9865,18 +9921,12 @@ def _parent_checked_empty_ordinary_interval_is_proven(
         or terminal.returned_state is None
         or terminal.returned_revision is None
         or terminal.rollback_present
+        or execution.unresolved_member_emission_population is not None
     ):
         return False
-
-    wave = terminal.checked_wave_evidence
     if (
         terminal.process_initial_state.to_ir_node()
         != terminal.input_state.to_ir_node()
-        or wave.process_pre_state_root != terminal.input_state.snapshot_root
-        or wave.process_pre_revision != terminal.input_revision
-        or wave.process_post_state_root
-        != terminal.process_before_apply_state.snapshot_root
-        or wave.process_post_revision != terminal.process_before_apply_revision
         or terminal.process_attempted_state.to_ir_node()
         != terminal.process_before_apply_state.to_ir_node()
         or terminal.process_returned_state.to_ir_node()
@@ -9887,11 +9937,8 @@ def _parent_checked_empty_ordinary_interval_is_proven(
         != terminal.process_before_apply_revision
         or terminal.process_returned_revision != terminal.process_attempted_revision
         or terminal.returned_revision != terminal.process_returned_revision
-        or wave.process_post_state_root != terminal.returned_state.snapshot_root
-        or wave.process_post_revision != terminal.returned_revision
     ):
         return False
-
     return not any(
         (
             execution.resolved_source_operations,
@@ -9915,7 +9962,69 @@ def _parent_checked_empty_ordinary_interval_is_proven(
             terminal.attempted_migration_events,
             terminal.attempted_mutation_events,
         )
-    ) and execution.unresolved_member_emission_population is None
+    )
+
+
+def _parent_checked_empty_ordinary_interval_is_proven(
+    terminal: TimelineParentCompositionProcessTerminal | None,
+    execution: TimelineParentProcessExecutionEvidence,
+) -> bool:
+    """Prove an empty ordinary interval after a retained checked transition."""
+
+    if (
+        terminal is None
+        or type(terminal) is not TimelineParentCompositionProcessTerminal
+        or terminal.terminal_kind is not TimelineParentProcessTerminalKind.CHECKED
+        or terminal.expected_source_wave is None
+        or terminal.checked_wave_evidence is None
+    ):
+        return False
+    if not _parent_empty_ordinary_process_rails_are_proven(terminal, execution):
+        return False
+
+    wave = terminal.checked_wave_evidence
+    assert terminal.process_before_apply_state is not None
+    assert terminal.returned_state is not None
+    return (
+        wave.process_pre_state_root == terminal.input_state.snapshot_root
+        and wave.process_pre_revision == terminal.input_revision
+        and wave.process_post_state_root
+        == terminal.process_before_apply_state.snapshot_root
+        and wave.process_post_revision == terminal.process_before_apply_revision
+        and wave.process_post_state_root == terminal.returned_state.snapshot_root
+        and wave.process_post_revision == terminal.returned_revision
+    )
+
+
+def _parent_zero_output_empty_ordinary_interval_is_proven(
+    terminal: TimelineParentCompositionProcessTerminal | None,
+    execution: TimelineParentProcessExecutionEvidence,
+) -> bool:
+    """Prove an empty ordinary interval for a ZERO_OUTPUT process terminal.
+
+    Admits empty rails without inventing EMPTY_CAPTURE. Does not qualify
+    unchecked ORDINARY emptiness or unresolved member-emission accounts.
+    """
+
+    if (
+        terminal is None
+        or type(terminal) is not TimelineParentCompositionProcessTerminal
+        or terminal.terminal_kind is not TimelineParentProcessTerminalKind.ZERO_OUTPUT
+        or terminal.expected_source_wave is not None
+        or terminal.checked_wave_evidence is not None
+    ):
+        return False
+    if not _parent_empty_ordinary_process_rails_are_proven(terminal, execution):
+        return False
+    assert terminal.process_before_apply_state is not None
+    assert terminal.returned_state is not None
+    return (
+        terminal.process_before_apply_state.to_ir_node()
+        == terminal.input_state.to_ir_node()
+        and terminal.process_before_apply_revision == terminal.input_revision
+        and terminal.returned_state.to_ir_node() == terminal.input_state.to_ir_node()
+        and terminal.returned_revision == terminal.input_revision
+    )
 
 
 def check_timeline_parent_member_emission_relations(
@@ -10176,14 +10285,20 @@ def check_timeline_parent_member_emission_relations(
                     f"{path}.unresolved_member_emission_population",
                     "nonempty member or emission population lacks relations and a typed unresolved account",
                 )
-            elif not _parent_checked_empty_ordinary_interval_is_proven(
-                terminal,
-                execution,
+            elif not (
+                _parent_checked_empty_ordinary_interval_is_proven(
+                    terminal,
+                    execution,
+                )
+                or _parent_zero_output_empty_ordinary_interval_is_proven(
+                    terminal,
+                    execution,
+                )
             ):
                 refuse(
                     TimelineParentCompositionRefusalCode.PROCESS_JOIN,
                     f"{path}.unresolved_member_emission_population",
-                    "empty member and emission populations require a typed unresolved account unless the checked source proves its complete empty ordinary interval",
+                    "empty member and emission populations require a typed unresolved account unless the checked or zero-output source proves its complete empty ordinary interval",
                 )
         else:
             if not (
@@ -10543,16 +10658,35 @@ def check_timeline_parent_composition_receiving(
                 f"{path}.input_state",
                 "actual process input does not join the preceding returned parent state",
             )
-        if terminal.terminal_kind in {
-            TimelineParentProcessTerminalKind.UNAVAILABLE,
-            TimelineParentProcessTerminalKind.REJECTED,
-            TimelineParentProcessTerminalKind.UNRESOLVED,
-        } or terminal.returned_state is None:
+        influence_only = _parent_influence_only_source_negative_is_proven(
+            terminal,
+            parent_id=population.parent_id,
+        )
+        if (
+            terminal.terminal_kind
+            in {
+                TimelineParentProcessTerminalKind.UNAVAILABLE,
+                TimelineParentProcessTerminalKind.REJECTED,
+            }
+            or (
+                terminal.terminal_kind is TimelineParentProcessTerminalKind.UNRESOLVED
+                and not influence_only
+            )
+            or terminal.returned_state is None
+        ):
             refuse(
                 TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
                 f"{path}.terminal_kind",
                 f"selected source has no complete returned process terminal ({terminal.terminal_kind.value})",
             )
+            continue
+        if influence_only:
+            # Influence-only source-negative: conserve returned body and skip
+            # ordinary/checked process rails. Member-emission remains fail-closed
+            # whenever execution_evidence invents an unresolved account.
+            assert terminal.returned_revision is not None
+            previous_state = terminal.returned_state
+            previous_revision = terminal.returned_revision
             continue
         if terminal.source_formula_request_present and (
             terminal.terminal_kind is not TimelineParentProcessTerminalKind.CHECKED

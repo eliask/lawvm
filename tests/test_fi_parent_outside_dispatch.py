@@ -751,6 +751,216 @@ def test_parent_mixed_outside_plus_checked_refuses_outside_arm(
     assert mixed_result.findings
 
 
+def _empty_zero_output_process_evidence(
+    *,
+    state: ImmutableIRStateSnapshot,
+    revision: int,
+    amendment_id: str,
+):
+    """Empty ordinary rails for a ZERO_OUTPUT co-parent sibling."""
+
+    from lawvm.finland.apply_loop_state import (
+        FinlandTimelineHistoryCoalescenceResult,
+        admit_final_timeline_candidates,
+    )
+    from lawvm.finland.process_result_builder import FinlandCompositionProcessEvidence
+    from lawvm.finland.replay_history_emission import FiUnjoinedEmissionPopulationResidual
+
+    return FinlandCompositionProcessEvidence(
+        initial_state=state,
+        before_apply_state=state,
+        before_apply_revision=revision,
+        attempted_state=state,
+        attempted_revision=revision,
+        returned_state=state,
+        returned_revision=revision,
+        resolved_operations=(),
+        applied_members=(),
+        coalescence=FinlandTimelineHistoryCoalescenceResult(
+            input_items=(),
+            candidates=(),
+            recognizer_accounts=(),
+            snapshot_ownership_accounts=(),
+            source_complete_scaffold_accounts=(),
+        ),
+        candidate_admission=admit_final_timeline_candidates(
+            (),
+            amendment_id=amendment_id,
+        ),
+        emitted_operations=(),
+        member_emission_captures=(),
+        unjoined_emission_population=FiUnjoinedEmissionPopulationResidual(
+            applied_members=(),
+            emitted_operations=(),
+        ),
+        attempted_mutation_events=(),
+        attempted_write_audits=(),
+        attempted_write_receipts=(),
+        attempted_temporal_events=(),
+        attempted_migration_events=(),
+        rollback=None,
+    )
+
+
+def test_parent_mixed_outside_insert_plus_checked_completes_checked_arm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Outside Insert + checked Replace co-parent through ordinary/checked arm.
+
+    Outside-arm refusal remains the prior witness; this qualifies the open
+    checked-arm positive: empty ZERO_OUTPUT Outside sibling conserves its
+    OutsideFamilyAgreement, checked Replace retains its wave, and Core
+    compile→freeze→verify succeeds with attached parent custody.
+    """
+
+    from lawvm.core.timeline_output_verification import (
+        TimelineOutputVerificationAgreement,
+        verify_timeline_frozen_output,
+    )
+    from lawvm.core.timeline_results import TimelineParentProcessTerminalKind
+    from lawvm.finland import replay_products as product_owner
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+    )
+    from tests.test_fi_checked_transition_history_ingress_check import (
+        _build_parent_singleton_witness,
+    )
+
+    outside = _capture_outside_agreement(monkeypatch)
+    checked_w = _build_parent_singleton_witness()
+    outside_t = outside.candidate.source_terminals[0]
+    checked_t = checked_w.finland_agreement.candidate.source_terminals[0]
+    checked_pop = checked_w.finland_agreement.expected_population
+    checked_cand = checked_w.finland_agreement.candidate
+    assert type(outside_t.parser_operation_partition_results[0]) is (
+        ParserOperationOutsideFamilyAgreement
+    )
+    assert type(checked_t.parser_operation_partition_results[0]) is (
+        ParserOperationPartitionAgreement
+    )
+    assert checked_t.checked_wave_evidence is not None
+
+    initial = checked_pop.initial_state
+    initial_rev = checked_pop.initial_revision
+    outside_slot = dataclasses.replace(
+        outside.expected_population.source_slots[0],
+        order_index=0,
+        source_parent_id=checked_pop.parent_id,
+        source_formula_request=None,
+    )
+    checked_slot = dataclasses.replace(checked_pop.source_slots[0], order_index=1)
+    dual_pop = dataclasses.replace(
+        checked_pop,
+        source_slots=(outside_slot, checked_slot),
+    )
+    outside_sibling = dataclasses.replace(
+        outside_t,
+        order_index=0,
+        terminal_kind=FinlandParentSourceTerminalKind.ZERO_OUTPUT,
+        source_formula_request_present=False,
+        input_state=initial,
+        input_revision=initial_rev,
+        returned_state=initial,
+        returned_revision=initial_rev,
+        process_evidence=_empty_zero_output_process_evidence(
+            state=initial,
+            revision=initial_rev,
+            amendment_id=outside_t.source_work_id,
+        ),
+        operations=(),
+        mutation_events=(),
+        write_audits=(),
+        write_receipts=(),
+        temporal_events=(),
+        migration_events=(),
+        checked_wave_evidence=None,
+        expected_source_wave=None,
+        source_formula_occurrence_result=None,
+        source_formula_occurrence_results=(),
+        source_formula_construction_accounts=(),
+    )
+    checked_sibling = dataclasses.replace(
+        checked_t,
+        order_index=1,
+        input_state=initial,
+        input_revision=initial_rev,
+    )
+    dual_candidate = dataclasses.replace(
+        checked_cand,
+        pre_process_state=initial,
+        pre_process_revision=initial_rev,
+        source_terminals=(outside_sibling, checked_sibling),
+    )
+    assert not parent_candidate_complete_nonempty_all_outside(
+        expected_population=dual_pop,
+        candidate=dual_candidate,
+    )
+    fi = ingress_check.check_finland_parent_composition_receiving(
+        expected_population=dual_pop,
+        candidate=dual_candidate,
+        prepared_input_relation=checked_w.finland_agreement.prepared_input_relation,
+    )
+    assert type(fi) is FinlandParentCompositionReceivingAgreement
+    proj = ingress_check.adapt_finland_parent_receiving_to_core_input(fi)
+    parent_input = proj.receiving_input
+    assert tuple(t.terminal_kind for t in parent_input.source_terminals) == (
+        TimelineParentProcessTerminalKind.ZERO_OUTPUT,
+        TimelineParentProcessTerminalKind.CHECKED,
+    )
+    assert parent_input.source_terminals[0].execution_evidence is not None
+    assert (
+        parent_input.source_terminals[0].execution_evidence.unresolved_member_emission_population
+        is None
+    )
+    assert len(proj.source_bindings) == 2
+    assert type(proj.source_bindings[0].original_parser_operation_partition_results[0]) is (
+        ParserOperationOutsideFamilyAgreement
+    )
+    assert type(proj.source_bindings[1].original_parser_operation_partition_results[0]) is (
+        ParserOperationPartitionAgreement
+    )
+
+    core_call = checked_w.core_receiver_originals[0]
+    composition, expected = product_owner._build_parent_checked_history_composition(
+        parent_input=parent_input,
+        base=checked_w.actual_base,
+        operations=core_call.actual_operations or (),
+        temporal_events=core_call.actual_temporal_events or (),
+        migrations=core_call.actual_migration_events or (),
+        base_enacted_date=core_call.actual_base_enacted_date or "",
+    )
+    assert len(composition.waves) == 1
+    fi_checked = checked_sibling.checked_wave_evidence
+    assert fi_checked is not None
+    fi_wave = fi_checked.wave_evidence
+    assert composition.waves[0].execution_evidence_root == fi_wave.execution_evidence_root
+    assert composition.waves[0].source_subject_root == fi_wave.source_subject_root
+    assert composition.retained_unresolved_influence_account is None
+    assert len(composition.ordinary_intervals) >= 2
+
+    compiled = timeline_module.compile_timelines_ex(
+        checked_w.actual_base,
+        list(core_call.actual_operations or ()),
+        temporal_events=core_call.actual_temporal_events or (),
+        migration_events=core_call.actual_migration_events or (),
+        base_enacted_date=core_call.actual_base_enacted_date,
+        label_norm=fi_label_norm,
+        authority_context=core_call.actual_authority_context,
+        authorizations=core_call.actual_authorizations,
+        base_date=core_call.actual_base_date,
+        parent_composition_receiving_input=parent_input,
+        checked_history_composition=composition,
+        checked_history_composition_expected_population=expected,
+    )
+    product = compiled.frozen_output_product
+    assert product is not None
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
+    assert compiled.checked_history_composition is not None
+    assert compiled.checked_history_composition.parent_receiving_input is parent_input
+
+
 def test_malformed_outside_checker_return_fails_loud(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

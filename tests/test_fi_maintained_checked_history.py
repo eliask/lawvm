@@ -46,6 +46,7 @@ from lawvm.core.timeline_results import (
     TimelineCompleteHistoryInputAgreement,
     TimelineCompilationResult,
     TimelineParentCompositionOutputBindingAgreement,
+    TimelineParentProcessTerminalKind,
     check_timeline_complete_history_input_account,
     check_timeline_checked_history_composition,
 )
@@ -59,8 +60,8 @@ from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.statute import FiReplayRunAccount, ReplayResult
 from lawvm.finland.transparent_store import TransparentCorpusStore
 
-_FINLEX_ARCHIVE_PATH = (Path(__file__).resolve().parents[1] / "data/finlex.farchive")
-_AMENDMENT_INDEX_CSV = (Path(__file__).resolve().parents[1] / ".cache/finland/amendment_parents.csv")
+_FINLEX_ARCHIVE_PATH = Path("data/finlex.farchive")
+_AMENDMENT_INDEX_CSV = Path(".cache/finland/amendment_parents.csv")
 _AMENDMENT_INDEX_META = _AMENDMENT_INDEX_CSV.with_suffix(".meta.json")
 _INDEX_MUTATION_OWNERS = (
     "_amendment_index_cache_lock",
@@ -404,6 +405,11 @@ def _assert_ordinary_checked_activation(
     case: _OrdinaryWitnessCase,
     capture: _OrdinaryReplayCapture,
 ) -> TimelineCheckedHistoryComposition:
+    from lawvm.core.timeline_occurrence import (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE,
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA,
+    )
+
     compiled = capture.compiled
     composition = compiled.checked_history_composition
     if type(composition) is not TimelineCheckedHistoryComposition:
@@ -422,6 +428,55 @@ def _assert_ordinary_checked_activation(
         raise AssertionError("independent checked-history composition check disagreed")
     if composition_check.composition_root != composition.composition_root:
         raise AssertionError("composition agreement is bound to a different root")
+
+    retained = composition.retained_unresolved_influence_account
+    if retained is not None:
+        # Ordinary source-negative / pre-occurrence refusal: zero-wave influence.
+        if composition.waves or composition.expected_population.waves:
+            raise AssertionError(
+                "zero-wave retained influence composition retained nonempty waves"
+            )
+        if retained.influence_count < 1:
+            raise AssertionError("zero-wave retained influence lost unresolved influence")
+        if retained.affected_work_id != case.parent_id:
+            raise AssertionError("retained influence affected work drift")
+        if retained.affecting_work_id != case.source_work_id:
+            raise AssertionError("retained influence affecting work drift")
+        product = compiled.frozen_output_product
+        if type(product) is not TimelineFrozenOutputProduct:
+            raise AssertionError("zero-wave ordinary activation omitted frozen product")
+        if product.root_inventory.output_account.schema != (
+            TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA
+        ) or product.root_inventory.output_account.profile != (
+            TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE
+        ):
+            raise AssertionError("zero-wave ordinary activation lost v11 output profile")
+        parent_input = composition.parent_receiving_input
+        if parent_input is None:
+            raise AssertionError("zero-wave ordinary activation detached parent custody")
+        influence_terminals = tuple(
+            terminal
+            for terminal in parent_input.source_terminals
+            if terminal.source_work_id == case.source_work_id
+        )
+        if len(influence_terminals) != 1:
+            raise AssertionError("ordinary source-negative lost its sole witness terminal")
+        witness_terminal = influence_terminals[0]
+        if witness_terminal.terminal_kind is not TimelineParentProcessTerminalKind.UNRESOLVED:
+            raise AssertionError(
+                "ordinary source-negative terminal kind drift: "
+                f"{witness_terminal.terminal_kind!r}"
+            )
+        if witness_terminal.execution_evidence is not None:
+            raise AssertionError(
+                "ordinary source-negative invented member-emission execution evidence"
+            )
+        if witness_terminal.source_compilation_history_account is not retained:
+            raise AssertionError(
+                "ordinary source-negative lost exact retained history-account custody"
+            )
+        return composition
+
     if complete.contribution_count != len(case.expected_section_labels):
         raise AssertionError(
             "ordinary activation contribution_count drifted from expected labels: "
@@ -467,6 +522,11 @@ def _assert_committed_origins_and_no_selected_family_resolved_ops(
     capture: _OrdinaryReplayCapture,
 ) -> None:
     compiled = capture.compiled
+    composition = compiled.checked_history_composition
+    zero_wave_influence = (
+        type(composition) is TimelineCheckedHistoryComposition
+        and composition.retained_unresolved_influence_account is not None
+    )
     committed: list[CommittedContributionWriteOrigin] = []
     for timeline in compiled.timelines.values():
         for version in timeline.versions:
@@ -482,24 +542,37 @@ def _assert_committed_origins_and_no_selected_family_resolved_ops(
         if origin.affecting_work_id == case.source_work_id
         and origin.affected_work_id == case.parent_id
     )
-    if len(witness_committed) != len(case.expected_section_labels):
-        raise AssertionError(
-            "expected CommittedContributionWriteOrigin "
-            f"population for {case.source_work_id}; "
-            f"found={len(witness_committed)} expected={len(case.expected_section_labels)}"
+    if zero_wave_influence:
+        if witness_committed:
+            raise AssertionError(
+                "zero-wave ordinary source-negative invented "
+                f"CommittedContributionWriteOrigin rows for {case.source_work_id}"
+            )
+    else:
+        if len(witness_committed) != len(case.expected_section_labels):
+            raise AssertionError(
+                "expected CommittedContributionWriteOrigin "
+                f"population for {case.source_work_id}; "
+                f"found={len(witness_committed)} expected={len(case.expected_section_labels)}"
+            )
+        origin_paths = tuple(origin.resolved_target_path for origin in witness_committed)
+        expected_paths = tuple(
+            (("section", label),) for label in case.expected_section_labels
         )
-    origin_paths = tuple(origin.resolved_target_path for origin in witness_committed)
-    expected_paths = tuple((("section", label),) for label in case.expected_section_labels)
-    if Counter(origin_paths) != Counter(expected_paths):
-        raise AssertionError(
-            "CommittedContributionWriteOrigin path population drifted: "
-            f"{origin_paths!r} != {expected_paths!r}"
-        )
-    for origin in witness_committed:
-        if origin.authorizes_mutation or origin.replay_authorized:
-            raise AssertionError("CommittedContributionWriteOrigin must not authorize")
-        if origin.grants_execution_permit or origin.executes_operations:
-            raise AssertionError("CommittedContributionWriteOrigin must not execute")
+        if Counter(origin_paths) != Counter(expected_paths):
+            raise AssertionError(
+                "CommittedContributionWriteOrigin path population drifted: "
+                f"{origin_paths!r} != {expected_paths!r}"
+            )
+        for origin in witness_committed:
+            if origin.authorizes_mutation or origin.replay_authorized:
+                raise AssertionError(
+                    "CommittedContributionWriteOrigin must not authorize"
+                )
+            if origin.grants_execution_permit or origin.executes_operations:
+                raise AssertionError(
+                    "CommittedContributionWriteOrigin must not execute"
+                )
 
     witness_stages = tuple(
         stage
@@ -934,45 +1007,61 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
     )
     assert retained.influence_count >= 1
 
-    zero_wave_terminals = tuple(
-        dataclasses.replace(
-            source_terminal,
-            terminal_kind=TimelineParentProcessTerminalKind.UNRESOLVED,
-            expected_source_wave=None,
-            checked_wave_evidence=None,
-            operations=(),
-            write_receipts=(),
-            temporal_events=(),
-            migration_events=(),
-            mutation_events=(),
-            write_audits=(),
-            attempted_write_receipts=(),
-            attempted_temporal_events=(),
-            attempted_migration_events=(),
-            attempted_mutation_events=(),
-            attempted_write_audits=(),
-            process_evidence_present=False,
-            process_initial_state=None,
-            process_before_apply_state=None,
-            process_before_apply_revision=None,
-            process_attempted_state=None,
-            process_attempted_revision=None,
-            process_returned_state=None,
-            process_returned_revision=None,
-            execution_evidence=None,
-            unresolved_detail="zero-wave retained influence activation fixture",
-            source_compilation_history_account=(
-                retained
-                if index == 0
-                else None
-            ),
-        )
-        for index, source_terminal in enumerate(parent_input.source_terminals)
+    # Single-source influence-only population: attached Core receiving admits
+    # one UNRESOLVED terminal with retained history custody and no execution rails.
+    witness_terminals = tuple(
+        terminal
+        for terminal in parent_input.source_terminals
+        if terminal.source_work_id == case.source_work_id
     )
-    assert any(
-        terminal.source_compilation_history_account is retained
-        for terminal in zero_wave_terminals
+    assert len(witness_terminals) == 1
+    witness_terminal = witness_terminals[0]
+    witness_slots = tuple(
+        slot
+        for slot in parent_input.expected_population.source_slots
+        if slot.source_work_id == case.source_work_id
     )
+    assert len(witness_slots) == 1
+    sole_slot = dataclasses.replace(
+        witness_slots[0],
+        order_index=0,
+        checked_source_formula_requested=False,
+    )
+    sole_terminal = dataclasses.replace(
+        witness_terminal,
+        order_index=0,
+        terminal_kind=TimelineParentProcessTerminalKind.UNRESOLVED,
+        source_formula_request_present=False,
+        expected_source_wave=None,
+        checked_wave_evidence=None,
+        operations=(),
+        write_receipts=(),
+        temporal_events=(),
+        migration_events=(),
+        mutation_events=(),
+        write_audits=(),
+        attempted_write_receipts=(),
+        attempted_temporal_events=(),
+        attempted_migration_events=(),
+        attempted_mutation_events=(),
+        attempted_write_audits=(),
+        process_evidence_present=False,
+        process_initial_state=None,
+        process_before_apply_state=None,
+        process_before_apply_revision=None,
+        process_attempted_state=None,
+        process_attempted_revision=None,
+        process_returned_state=None,
+        process_returned_revision=None,
+        execution_evidence=None,
+        returned_state=parent_input.expected_population.initial_state,
+        returned_revision=parent_input.expected_population.initial_revision,
+        input_state=parent_input.expected_population.initial_state,
+        input_revision=parent_input.expected_population.initial_revision,
+        unresolved_detail="zero-wave retained influence activation fixture",
+        source_compilation_history_account=retained,
+    )
+    assert sole_terminal.source_compilation_history_account is retained
     # Influence-only zero-wave has no ordinary mutation span: align finalization
     # to the retained initial body and compile without inventing ordinary ops.
     # Clear prepared temporal/migration occurrence rows so the sole interval stays
@@ -994,14 +1083,35 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
         prepared_migrations=(),
         migration_occurrences=(),
     )
+    zero_wave_population = dataclasses.replace(
+        parent_input.expected_population,
+        source_slots=(sole_slot,),
+    )
     zero_wave_input = dataclasses.replace(
         parent_input,
-        source_terminals=zero_wave_terminals,
+        expected_population=zero_wave_population,
+        source_terminals=(sole_terminal,),
         prepared_input_relation=zero_wave_relation,
+        pre_process_state=initial_state,
+        pre_process_revision=initial_revision,
         finalization=dataclasses.replace(
             parent_input.finalization,
             before_state=initial_state,
             before_revision=initial_revision,
+            returned_state=initial_state,
+            returned_revision=initial_revision + 1,
+            installed_state=initial_state,
+            installed_revision=initial_revision + 1,
+            raw_parent_return=initial_state,
+            raw_parent_return_revision=initial_revision + 1,
+            operations_before=(),
+            operations_after=(),
+            temporal_events_before=(),
+            temporal_events_after=(),
+            migration_events_before=(),
+            migration_events_after=(),
+            write_receipts_before=(),
+            write_receipts_after=(),
         ),
     )
     composition, expected = real_builder(
@@ -1025,13 +1135,8 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
     assert projection["waves"] == []
     assert "retained_unresolved_influence" in projection
 
-    # Detach parent receiving for the isolated Core freeze witness: this test
-    # proves FI construction + v11 freeze, not full parent-receiving revalidation
-    # of the influence-only fixture terminals.
-    detached_composition = dataclasses.replace(
-        composition,
-        parent_receiving_input=None,
-    )
+    # Attached custody: Core receiving must admit influence-only UNRESOLVED
+    # terminals and freeze v11 with the separate exact parent receiving subject.
     compiled = timeline_module.compile_timelines_ex(
         compile_base,
         [],
@@ -1039,7 +1144,8 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
         migration_events=(),
         base_enacted_date=compile_base_enacted_date,
         label_norm=fi_label_norm,
-        checked_history_composition=detached_composition,
+        parent_composition_receiving_input=zero_wave_input,
+        checked_history_composition=composition,
         checked_history_composition_expected_population=expected,
     )
     product = compiled.frozen_output_product

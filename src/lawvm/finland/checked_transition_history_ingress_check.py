@@ -1852,6 +1852,55 @@ def _check_parent_population_and_initial_state(
 
 
 
+def _finland_parent_influence_only_source_negative_is_proven(
+    terminal: FinlandParentSourceProcessTerminal,
+    *,
+    parent_id: str,
+) -> bool:
+    """Prove FI influence-only source-negative custody without a checked wave."""
+
+    if type(terminal) is not FinlandParentSourceProcessTerminal:
+        return False
+    if terminal.terminal_kind is not FinlandParentSourceTerminalKind.UNRESOLVED:
+        return False
+    account = terminal.source_compilation_history_account
+    if (
+        account is None
+        or type(account) is not TimelineCheckedTransitionHistoryInputAccount
+        or account.influence_count < 1
+        or account.source_compilation_provenance is None
+        or account.affected_work_id != parent_id
+        or account.affecting_work_id != terminal.source_work_id
+    ):
+        return False
+    if (
+        terminal.expected_source_wave is not None
+        or terminal.checked_wave_evidence is not None
+        or terminal.process_evidence is not None
+        or terminal.source_formula_request_present
+        or terminal.source_formula_occurrence_result is not None
+        or terminal.source_formula_occurrence_results
+    ):
+        return False
+    if terminal.returned_state is None or terminal.returned_revision is None:
+        return False
+    if (
+        terminal.returned_state.to_ir_node() != terminal.input_state.to_ir_node()
+        or terminal.returned_revision != terminal.input_revision
+    ):
+        return False
+    return not any(
+        (
+            terminal.operations,
+            terminal.mutation_events,
+            terminal.write_audits,
+            terminal.write_receipts,
+            terminal.temporal_events,
+            terminal.migration_events,
+        )
+    )
+
+
 def _check_parent_source_input_chain(
     *,
     index: int,
@@ -1893,11 +1942,17 @@ def _check_parent_source_input_chain(
             f"{path}.input_state",
             "process input does not join the previous actual returned state",
         )
+    influence_only = _finland_parent_influence_only_source_negative_is_proven(
+        terminal,
+        parent_id=expected_population.parent_id,
+    )
     if terminal.terminal_kind in {
         FinlandParentSourceTerminalKind.UNAVAILABLE,
         FinlandParentSourceTerminalKind.REJECTED,
-        FinlandParentSourceTerminalKind.UNRESOLVED,
-    }:
+    } or (
+        terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+        and not influence_only
+    ):
         _append_parent_receiving_finding(findings,
             FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
             f"{path}.terminal_kind",
@@ -3739,7 +3794,57 @@ def adapt_finland_parent_receiving_to_core_input(
                     detail=unresolved_detail,
                 )
             elif not applied_members and not coalescence.input_items:
-                if checked_empty_ordinary_interval:
+                zero_output_empty_ordinary_interval = (
+                    terminal.terminal_kind is FinlandParentSourceTerminalKind.ZERO_OUTPUT
+                    and process_evidence.rollback is None
+                    and not process_evidence.resolved_operations
+                    and not process_evidence.applied_members
+                    and not process_evidence.member_emission_captures
+                    and not coalescence.input_items
+                    and not coalescence.candidates
+                    and not admission.input_items
+                    and not admission.accepted_items
+                    and not admission.rejected_items
+                    and not process_evidence.emitted_operations
+                    and not process_evidence.attempted_write_receipts
+                    and not process_evidence.attempted_write_audits
+                    and not process_evidence.attempted_mutation_events
+                    and not process_evidence.attempted_temporal_events
+                    and not process_evidence.attempted_migration_events
+                    and not terminal.operations
+                    and not terminal.write_receipts
+                    and not terminal.write_audits
+                    and not terminal.mutation_events
+                    and not terminal.temporal_events
+                    and not terminal.migration_events
+                    and process_evidence.initial_state.to_ir_node()
+                    == terminal.input_state.to_ir_node()
+                    and process_evidence.before_apply_state.to_ir_node()
+                    == terminal.input_state.to_ir_node()
+                    and process_evidence.before_apply_revision
+                    == terminal.input_revision
+                    and process_evidence.attempted_state.to_ir_node()
+                    == process_evidence.before_apply_state.to_ir_node()
+                    and process_evidence.returned_state.to_ir_node()
+                    == process_evidence.attempted_state.to_ir_node()
+                    and process_evidence.attempted_revision
+                    == process_evidence.before_apply_revision
+                    and process_evidence.returned_revision
+                    == process_evidence.attempted_revision
+                    and terminal.returned_state is not None
+                    and terminal.returned_revision is not None
+                    and terminal.returned_state.to_ir_node()
+                    == process_evidence.returned_state.to_ir_node()
+                    and terminal.returned_revision
+                    == process_evidence.returned_revision
+                    and terminal.returned_state.to_ir_node()
+                    == terminal.input_state.to_ir_node()
+                    and terminal.returned_revision == terminal.input_revision
+                )
+                if (
+                    checked_empty_ordinary_interval
+                    or zero_output_empty_ordinary_interval
+                ):
                     unresolved_population = None
                 else:
                     unresolved_population = TimelineParentUnresolvedMemberEmissionPopulation(

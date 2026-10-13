@@ -1996,6 +1996,28 @@ def execute_replay_plan(
                 source_compilation_account = (
                     original_process_result.source_compilation_history_accounts[0]
                 )
+        # Influence-only source-negative: omit process rails so receiving does
+        # not invent EMPTY_CAPTURE unresolved member-emission custody.
+        if (
+            terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+            and source_compilation_account is not None
+            and source_compilation_account.influence_count >= 1
+            and source_compilation_account.source_compilation_provenance is not None
+            and expected_wave is None
+            and checked_wave is None
+            and not request_present
+            and returned_snapshot is not None
+            and returned_state is not None
+            and returned_snapshot.to_ir_node() == input_state.to_ir_node()
+            and returned_state.revision == input_revision
+            and not terminal_operations
+            and not terminal_mutations
+            and not terminal_audits
+            and not terminal_receipts
+            and not terminal_temporal
+            and not terminal_migrations
+        ):
+            process_evidence = None
         signals.parent_source_terminals.append(
             FinlandParentSourceProcessTerminal(
                 source_work_id=slot.source_work_id,
@@ -2496,7 +2518,21 @@ def execute_replay_plan(
                 and len(signals.migration_events)
                 == parent_process_offsets.migration_event_start
             ):
-                terminal_kind = FinlandParentSourceTerminalKind.ZERO_OUTPUT
+                # Prefer influence-only UNRESOLVED when source-compilation
+                # history retains unresolved influence without a checked wave.
+                history_accounts = (
+                    original_fi_result.source_compilation_history_accounts
+                    if original_fi_result is not None
+                    else ()
+                )
+                if (
+                    len(history_accounts) == 1
+                    and history_accounts[0].influence_count >= 1
+                    and history_accounts[0].source_compilation_provenance is not None
+                ):
+                    terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+                else:
+                    terminal_kind = FinlandParentSourceTerminalKind.ZERO_OUTPUT
             else:
                 terminal_kind = FinlandParentSourceTerminalKind.ORDINARY
             append_parent_source_terminal(
@@ -2514,10 +2550,26 @@ def execute_replay_plan(
                 ),
                 original_process_result=original_fi_result,
                 unresolved_detail=(
-                    "checked-family custody did not return exactly one "
-                    "expected wave and checked process body"
-                    if terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
-                    else ""
+                    "source-compilation retained unresolved influence without a "
+                    "checked wave"
+                    if (
+                        terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+                        and original_fi_result is not None
+                        and len(
+                            original_fi_result.source_compilation_history_accounts
+                        )
+                        == 1
+                        and original_fi_result.source_compilation_history_accounts[
+                            0
+                        ].influence_count
+                        >= 1
+                    )
+                    else (
+                        "checked-family custody did not return exactly one "
+                        "expected wave and checked process body"
+                        if terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+                        else ""
+                    )
                 ),
             )
         # Per-amendment invariant checks are expensive for heavily-amended

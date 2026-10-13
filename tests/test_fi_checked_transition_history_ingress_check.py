@@ -15899,40 +15899,50 @@ def _composition_matrix_preimages(
             "source_subject_roots": subjects,
         }
         selected_root = _composition_matrix_hash(selected_source)
+        population_preimage: dict[str, JsonValue] = {
+            "schema": "timeline.checked_history_composition_expected_population.v1",
+            "affected_work_id": value.affected_work_id,
+            "source_run_root": value.source_run_root,
+            "compiler_input_account_root": value.compiler_input_account_root,
+            "base_value_root": value.base_value_root,
+            "base_snapshot_root": value.base_snapshot_root,
+            "base_revision": value.base_revision,
+            "final_snapshot_root": value.final_snapshot_root,
+            "final_revision": value.final_revision,
+            "selected_source_subject_root": selected_root,
+            "source_subject_roots": subjects,
+            "ordinary_interval_roots": [
+                interval.interval_root for interval in value.ordinary_intervals
+            ],
+        }
+        retained = value.retained_unresolved_influence_account
+        if retained is not None:
+            population_preimage["influence_account_root"] = (
+                retained.influence_account.influence_account_root
+            )
         return {
             "selected_source_subject_root": selected_source,
-            "expected_population_root": {
-                "schema": "timeline.checked_history_composition_expected_population.v1",
-                "affected_work_id": value.affected_work_id,
-                "source_run_root": value.source_run_root,
-                "compiler_input_account_root": value.compiler_input_account_root,
-                "base_value_root": value.base_value_root,
-                "base_snapshot_root": value.base_snapshot_root,
-                "base_revision": value.base_revision,
-                "final_snapshot_root": value.final_snapshot_root,
-                "final_revision": value.final_revision,
-                "selected_source_subject_root": selected_root,
-                "source_subject_roots": subjects,
-                "ordinary_interval_roots": [
-                    interval.interval_root for interval in value.ordinary_intervals
-                ],
-            },
+            "expected_population_root": population_preimage,
         }
     if type(value) is TimelineCheckedHistoryComposition:
-        return {
-            "composition_root": {
-                "schema": "timeline.checked_history_composition.internal.v1",
-                "expected_population_root": (
-                    value.expected_population.expected_population_root
-                ),
-                "wave_execution_roots": [
-                    wave.execution_evidence_root for wave in value.waves
-                ],
-                "ordinary_interval_roots": [
-                    interval.interval_root for interval in value.ordinary_intervals
-                ],
-            }
+        composition_preimage: dict[str, JsonValue] = {
+            "schema": "timeline.checked_history_composition.internal.v1",
+            "expected_population_root": (
+                value.expected_population.expected_population_root
+            ),
+            "wave_execution_roots": [
+                wave.execution_evidence_root for wave in value.waves
+            ],
+            "ordinary_interval_roots": [
+                interval.interval_root for interval in value.ordinary_intervals
+            ],
         }
+        retained = value.retained_unresolved_influence_account
+        if retained is not None:
+            composition_preimage["influence_account_root"] = (
+                retained.influence_account.influence_account_root
+            )
+        return {"composition_root": composition_preimage}
     if type(value) is TimelineCheckedHistoryCompositionAgreement:
         return {
             "agreement_root": {
@@ -16045,6 +16055,48 @@ def _output_expectation_for_wave_account(
         plan_value_root=roots.plan_value_root,
         checked_transition_root=roots.checked_transition_root,
         checked_disposition_root=roots.checked_disposition_root,
+    )
+
+
+def _composition_matrix_retained_influence_account(
+    *,
+    affected_work_id: str,
+    affecting_work_id: str = "2099/matrix-influence",
+) -> TimelineCheckedTransitionHistoryInputAccount:
+    """Build a reconstructible retained influence account for matrix coordination."""
+
+    import lawvm.core.timeline_results as timeline_results_module
+    from tests.test_timeline_history_input_account import (
+        _PROFILE,
+        _compilation_roots,
+        _unresolved,
+    )
+
+    terminal = _unresolved(
+        TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED,
+        tag="matrix-zw",
+        overrides={
+            "profile_id": _PROFILE,
+            "affected_work_id": affected_work_id,
+            "affecting_work_id": affecting_work_id,
+        },
+    )
+    provenance = _compilation_roots(
+        terminal=terminal,
+        affecting_work_id=affecting_work_id,
+        affected_work_id=affected_work_id,
+    )
+    return TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=affecting_work_id,
+        affected_work_id=affected_work_id,
+        member_terminals=(terminal,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=provenance,
+        schema=(
+            timeline_results_module._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
     )
 
 
@@ -16267,6 +16319,20 @@ def _composition_matrix_alternatives(
             )
             for index, interval in enumerate(reversed(value.ordinary_intervals))
         )
+        retained = _composition_matrix_retained_influence_account(
+            affected_work_id=value.affected_work_id,
+        )
+        zero_wave_interval = TimelineHistoryCompositionOrdinaryInterval(
+            before_source_subject_root=None,
+            after_source_subject_root=None,
+            before_state_root=value.base_snapshot_root,
+            after_state_root=value.base_snapshot_root,
+            before_revision=value.base_revision,
+            after_revision=value.base_revision,
+            operation_occurrence_roots=(),
+            temporal_event_occurrence_roots=(),
+            migration_event_occurrence_roots=(),
+        )
         alternatives: dict[str, object] = {
             "affected_work_id": None,
             "source_run_root": root_a,
@@ -16284,6 +16350,7 @@ def _composition_matrix_alternatives(
                 ),
                 *value.ordinary_intervals[1:],
             ),
+            "retained_unresolved_influence_account": None,
         }
         return alternatives, {
             "affected_work_id": _CompositionCoordinatedAlternative(
@@ -16322,8 +16389,44 @@ def _composition_matrix_alternatives(
                     "the exact prefix, between, or suffix bridge"
                 ),
             ),
+            "retained_unresolved_influence_account": _CompositionCoordinatedAlternative(
+                bad_value=retained,
+                coordinated_changes=(
+                    ("waves", ()),
+                    ("ordinary_intervals", (zero_wave_interval,)),
+                    ("final_snapshot_root", value.base_snapshot_root),
+                    ("final_revision", value.base_revision),
+                ),
+                error_type=ValueError,
+                message=(
+                    f"{type(value).__name__} zero-wave retained influence "
+                    "refuses nonempty waves"
+                ),
+            ),
         }
     if type(value) is TimelineCheckedHistoryComposition:
+        retained = _composition_matrix_retained_influence_account(
+            affected_work_id=value.expected_population.affected_work_id,
+        )
+        zero_wave_interval = TimelineHistoryCompositionOrdinaryInterval(
+            before_source_subject_root=None,
+            after_source_subject_root=None,
+            before_state_root=value.expected_population.base_snapshot_root,
+            after_state_root=value.expected_population.base_snapshot_root,
+            before_revision=value.expected_population.base_revision,
+            after_revision=value.expected_population.base_revision,
+            operation_occurrence_roots=(),
+            temporal_event_occurrence_roots=(),
+            migration_event_occurrence_roots=(),
+        )
+        zero_expected = dataclasses.replace(
+            value.expected_population,
+            waves=(),
+            ordinary_intervals=(zero_wave_interval,),
+            final_snapshot_root=value.expected_population.base_snapshot_root,
+            final_revision=value.expected_population.base_revision,
+            retained_unresolved_influence_account=retained,
+        )
         return {
             "expected_population": dataclasses.replace(
                 value.expected_population,
@@ -16331,7 +16434,22 @@ def _composition_matrix_alternatives(
             ),
             "waves": (*value.waves[1:], value.waves[0]),
             "ordinary_intervals": tuple(reversed(value.ordinary_intervals)),
-        }, {}
+            "retained_unresolved_influence_account": None,
+        }, {
+            "retained_unresolved_influence_account": _CompositionCoordinatedAlternative(
+                bad_value=retained,
+                coordinated_changes=(
+                    ("expected_population", zero_expected),
+                    ("waves", ()),
+                    ("ordinary_intervals", (zero_wave_interval,)),
+                ),
+                error_type=ValueError,
+                message=(
+                    "composition retained unresolved influence must join "
+                    "its expected population"
+                ),
+            ),
+        }
     if type(value) is TimelineCheckedHistoryCompositionAgreement:
         return {
             "composition_root": root_a,
@@ -17046,8 +17164,8 @@ def test_composition_carriers_reject_wrong_species_and_mutable_aliases(
         _CompositionTupleFieldSlot(
             population,
             "waves",
-            ValueError,
-            "TimelineCheckedHistoryCompositionExpectedPopulation.waves requires at least one exact wave",
+            TypeError,
+            "TimelineCheckedHistoryCompositionExpectedPopulation.waves must be an exact tuple",
             "TimelineCheckedHistoryCompositionExpectedPopulation.waves must contain exact expected waves",
         ),
         _CompositionTupleFieldSlot(
@@ -17245,6 +17363,26 @@ def test_composition_carriers_reject_wrong_species_and_mutable_aliases(
             replacement=object(),
             error_type=TypeError,
             message="composition requires exact independently retained expectations",
+        ),
+        _CompositionRejectedFieldCase(
+            carrier=population,
+            field_name="retained_unresolved_influence_account",
+            replacement=object(),
+            error_type=TypeError,
+            message=(
+                "TimelineCheckedHistoryCompositionExpectedPopulation."
+                "retained_unresolved_influence_account must be exact"
+            ),
+        ),
+        _CompositionRejectedFieldCase(
+            carrier=composition,
+            field_name="retained_unresolved_influence_account",
+            replacement=object(),
+            error_type=ValueError,
+            message=(
+                "composition retained unresolved influence must join "
+                "its expected population"
+            ),
         ),
         *(
             _CompositionRejectedFieldCase(
@@ -17505,11 +17643,25 @@ def test_ordinary_intervals_cover_prefix_bridge_suffix_and_each_input_family(
             after_state_root=_COMPOSITION_MATRIX_ROOTS[2],
             after_revision=1,
         )
-    with pytest.raises(ValueError, match="must join at least one selected wave"):
+    # OrdinaryInterval alone admits both-null subjects (zero-wave domain).
+    # Nonzero-wave ExpectedPopulation still requires each interval to join a wave.
+    both_null = dataclasses.replace(
+        empty_prefix,
+        before_source_subject_root=None,
+        after_source_subject_root=None,
+    )
+    assert both_null.before_source_subject_root is None
+    assert both_null.after_source_subject_root is None
+    with pytest.raises(
+        ValueError,
+        match="must be the exact prefix, between, or suffix bridge",
+    ):
         dataclasses.replace(
-            empty_prefix,
-            before_source_subject_root=None,
-            after_source_subject_root=None,
+            population,
+            ordinary_intervals=(
+                both_null,
+                *population.ordinary_intervals[1:],
+            ),
         )
 
 
@@ -22075,3 +22227,237 @@ def test_process_requested_formula_route_binds_checked_subject_not_direct_observ
     assert "observe_finland_source_formula_occurrence_into_sink" not in route_source
     assert "member_effect_compile_inputs_from_formula_products" not in route_source
     assert "source_expression_request=" not in route_source
+
+
+def test_same_source_selected_occurrence_order_conserved_or_strip_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same-source selected occurrence order: live conservation or typed strip refusal.
+
+    Production 2026/87 PartitionAgreement keeps selected members in normalized
+    occurrence order through FI→Core source bindings. Stripping selected without
+    checked spine or history remains the comprehensive typed refusal
+    (FI_SELECTED_PARTITION_CUSTODY_LOSS) from the eligibility cone.
+    """
+
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+        check_parser_operation_partition,
+    )
+
+    witness = _build_parent_singleton_witness()
+    fi_terminal = witness.finland_agreement.candidate.source_terminals[0]
+    retained = fi_terminal.parser_operation_partition_results[0]
+    assert type(retained) is ParserOperationPartitionAgreement
+    assert retained.selected_operations
+    # Selected rows are an order-preserving projection of normalized occurrence.
+    selected_positions = tuple(
+        index
+        for index, operation in enumerate(retained.evidence.proposal.normalized_operations)
+        if any(operation is selected for selected in retained.selected_operations)
+    )
+    assert selected_positions == tuple(sorted(selected_positions))
+    assert tuple(
+        retained.evidence.proposal.normalized_operations[index]
+        for index in selected_positions
+    ) == retained.selected_operations
+
+    fresh = check_parser_operation_partition(
+        inputs=retained.evidence.inputs,
+        proposal=retained.evidence.proposal,
+    )
+    assert type(fresh) is ParserOperationPartitionAgreement
+    assert fresh.selected_operations == retained.selected_operations
+    assert fresh.ordinary_operations == retained.ordinary_operations
+
+    proj = ingress_check.adapt_finland_parent_receiving_to_core_input(
+        witness.finland_agreement
+    )
+    binding = proj.source_bindings[0]
+    assert binding.original_parser_operation_partition_results[0] is retained
+    assert binding.neutral_terminal.source_work_id == fi_terminal.source_work_id
+
+    # Comprehensive typed refusal when selected would strip without custody.
+    from tests.test_fi_parser_denominator_eligibility import (
+        test_process_refuses_selected_partition_agreement_without_checked_spine_or_history,
+    )
+
+    test_process_refuses_selected_partition_agreement_without_checked_spine_or_history(
+        monkeypatch
+    )
+
+
+def test_nonzero_wave_conserves_checked_wave_and_parser_origin_accounts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nonzero-wave receiving conserves checked waves and parser-origin Outside rows."""
+
+    from lawvm.finland import replay_products as product_owner
+    from lawvm.finland.apply_loop_state import (
+        FinlandTimelineHistoryCoalescenceResult,
+        admit_final_timeline_candidates,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+    )
+    from tests.test_fi_parent_outside_dispatch import _capture_outside_agreement
+
+    outside = _capture_outside_agreement(monkeypatch)
+    checked_w = _build_parent_singleton_witness()
+    outside_t = outside.candidate.source_terminals[0]
+    checked_t = checked_w.finland_agreement.candidate.source_terminals[0]
+    checked_pop = checked_w.finland_agreement.expected_population
+    assert type(outside_t.parser_operation_partition_results[0]) is (
+        ParserOperationOutsideFamilyAgreement
+    )
+    assert checked_t.checked_wave_evidence is not None
+    assert checked_t.expected_source_wave is not None
+
+    initial = checked_pop.initial_state
+    initial_rev = checked_pop.initial_revision
+    empty_pe = FinlandCompositionProcessEvidence(
+        initial_state=initial,
+        before_apply_state=initial,
+        before_apply_revision=initial_rev,
+        attempted_state=initial,
+        attempted_revision=initial_rev,
+        returned_state=initial,
+        returned_revision=initial_rev,
+        resolved_operations=(),
+        applied_members=(),
+        coalescence=FinlandTimelineHistoryCoalescenceResult(
+            input_items=(),
+            candidates=(),
+            recognizer_accounts=(),
+            snapshot_ownership_accounts=(),
+            source_complete_scaffold_accounts=(),
+        ),
+        candidate_admission=admit_final_timeline_candidates(
+            (),
+            amendment_id=outside_t.source_work_id,
+        ),
+        emitted_operations=(),
+        member_emission_captures=(),
+        unjoined_emission_population=FiUnjoinedEmissionPopulationResidual(
+            applied_members=(),
+            emitted_operations=(),
+        ),
+        attempted_mutation_events=(),
+        attempted_write_audits=(),
+        attempted_write_receipts=(),
+        attempted_temporal_events=(),
+        attempted_migration_events=(),
+        rollback=None,
+    )
+    outside_slot = dataclasses.replace(
+        outside.expected_population.source_slots[0],
+        order_index=0,
+        source_parent_id=checked_pop.parent_id,
+        source_formula_request=None,
+    )
+    checked_slot = dataclasses.replace(checked_pop.source_slots[0], order_index=1)
+    dual_pop = dataclasses.replace(
+        checked_pop,
+        source_slots=(outside_slot, checked_slot),
+    )
+    outside_sibling = dataclasses.replace(
+        outside_t,
+        order_index=0,
+        terminal_kind=FinlandParentSourceTerminalKind.ZERO_OUTPUT,
+        source_formula_request_present=False,
+        input_state=initial,
+        input_revision=initial_rev,
+        returned_state=initial,
+        returned_revision=initial_rev,
+        process_evidence=empty_pe,
+        operations=(),
+        mutation_events=(),
+        write_audits=(),
+        write_receipts=(),
+        temporal_events=(),
+        migration_events=(),
+        checked_wave_evidence=None,
+        expected_source_wave=None,
+        source_formula_occurrence_result=None,
+        source_formula_occurrence_results=(),
+        source_formula_construction_accounts=(),
+    )
+    checked_sibling = dataclasses.replace(
+        checked_t,
+        order_index=1,
+        input_state=initial,
+        input_revision=initial_rev,
+    )
+    dual_candidate = dataclasses.replace(
+        checked_w.finland_agreement.candidate,
+        pre_process_state=initial,
+        pre_process_revision=initial_rev,
+        source_terminals=(outside_sibling, checked_sibling),
+    )
+    fi = ingress_check.check_finland_parent_composition_receiving(
+        expected_population=dual_pop,
+        candidate=dual_candidate,
+        prepared_input_relation=checked_w.finland_agreement.prepared_input_relation,
+    )
+    assert type(fi) is FinlandParentCompositionReceivingAgreement
+    proj = ingress_check.adapt_finland_parent_receiving_to_core_input(fi)
+    parent_input = proj.receiving_input
+
+    # Parser-origin Outside negative/family account conserved through bindings.
+    assert type(proj.source_bindings[0].original_parser_operation_partition_results[0]) is (
+        ParserOperationOutsideFamilyAgreement
+    )
+    assert (
+        proj.source_bindings[0].original_parser_operation_partition_results[0]
+        is outside_sibling.parser_operation_partition_results[0]
+    )
+    # Checked construction account conserved on the Replace sibling.
+    assert proj.source_bindings[1].original_source_formula_construction_accounts == (
+        checked_sibling.source_formula_construction_accounts
+    )
+    assert parent_input.source_terminals[1].expected_source_wave is (
+        checked_sibling.expected_source_wave
+    )
+    core_wave = parent_input.source_terminals[1].checked_wave_evidence
+    fi_checked = checked_sibling.checked_wave_evidence
+    assert core_wave is not None and fi_checked is not None
+    fi_wave = fi_checked.wave_evidence
+    assert core_wave.execution_evidence_root == fi_wave.execution_evidence_root
+    assert core_wave.source_subject_root == fi_wave.source_subject_root
+
+    core_call = checked_w.core_receiver_originals[0]
+    composition, expected = product_owner._build_parent_checked_history_composition(
+        parent_input=parent_input,
+        base=checked_w.actual_base,
+        operations=core_call.actual_operations or (),
+        temporal_events=core_call.actual_temporal_events or (),
+        migrations=core_call.actual_migration_events or (),
+        base_enacted_date=core_call.actual_base_enacted_date or "",
+    )
+    assert len(composition.waves) >= 1
+    assert composition.retained_unresolved_influence_account is None
+    assert expected.waves
+    assert expected.retained_unresolved_influence_account is None
+    compiled = timeline_module.compile_timelines_ex(
+        checked_w.actual_base,
+        list(core_call.actual_operations or ()),
+        temporal_events=core_call.actual_temporal_events or (),
+        migration_events=core_call.actual_migration_events or (),
+        base_enacted_date=core_call.actual_base_enacted_date,
+        label_norm=fi_label_norm,
+        authority_context=core_call.actual_authority_context,
+        authorizations=core_call.actual_authorizations,
+        base_date=core_call.actual_base_date,
+        parent_composition_receiving_input=parent_input,
+        checked_history_composition=composition,
+        checked_history_composition_expected_population=expected,
+    )
+    assert compiled.checked_history_composition is not None
+    assert len(compiled.checked_history_composition.waves) == len(composition.waves)
+    assert type(verify_timeline_frozen_output(compiled.frozen_output_product)) is (
+        TimelineOutputVerificationAgreement
+    )
+    assert tuple(t.terminal_kind for t in parent_input.source_terminals) == (
+        TimelineParentProcessTerminalKind.ZERO_OUTPUT,
+        TimelineParentProcessTerminalKind.CHECKED,
+    )
