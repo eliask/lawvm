@@ -291,22 +291,24 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 request.signals.parent_receiving_check_result = parent_result
                 request.signals.parent_receiving_disagreement = None
                 request.signals.parent_receiving_input = None
-            elif type(parent_result) in {
-                FinlandParentCompositionReceivingAgreement,
-                FinlandParentCompositionReceivingDisagreement,
-            }:
+            elif type(parent_result) is FinlandParentCompositionReceivingAgreement:
                 if len(parent_receiving_inputs) != 1:
                     raise RuntimeError(
                         "checked parent arm requires exactly one Core receiving input"
                     )
                 request.signals.parent_receiving_check_result = parent_result
-                request.signals.parent_receiving_disagreement = (
-                    parent_result
-                    if type(parent_result)
-                    is FinlandParentCompositionReceivingDisagreement
-                    else None
-                )
+                request.signals.parent_receiving_disagreement = None
                 request.signals.parent_receiving_input = parent_receiving_inputs[0]
+            elif type(parent_result) is FinlandParentCompositionReceivingDisagreement:
+                if len(parent_receiving_inputs) > 1:
+                    raise RuntimeError(
+                        "checked parent disagreement retained multiple Core inputs"
+                    )
+                request.signals.parent_receiving_check_result = parent_result
+                request.signals.parent_receiving_disagreement = parent_result
+                request.signals.parent_receiving_input = (
+                    parent_receiving_inputs[0] if parent_receiving_inputs else None
+                )
             else:
                 raise TypeError(
                     "parent compiler refinement returned an unknown FI result"

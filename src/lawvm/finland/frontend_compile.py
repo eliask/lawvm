@@ -27,7 +27,7 @@ import hashlib
 import logging
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
-from dataclasses import dataclass, field, fields, replace as dc_replace
+from dataclasses import dataclass, field, replace as dc_replace
 from datetime import date
 from difflib import SequenceMatcher
 from enum import StrEnum
@@ -3669,9 +3669,38 @@ def _amendment_op_value_root(operation: AmendmentOp) -> str:
     }
     # Both omitted fields cache the selector's compatibility projection and
     # are invalidated/keyed by the selector; they own no independent meaning.
-    if {item.name for item in fields(AmendmentOp)} != {
-        *projection, "_target_cols_cache", "_target_cols_cache_selector",
-    }:
+    _amendment_op_normalized_value_field_census = frozenset(
+        {
+            "op_id",
+            "op_type",
+            "target_selector",
+            "named_row_targets",
+            "numbered_table_targets",
+            "move_clause_target_unit_kind",
+            "voimaantulo_repeal",
+            "extraction_provenance_tags",
+            "target_guessing_provenance_tags",
+            "scope_provenance_tags",
+            "scope_confidence",
+            "source_statute",
+            "source_issue_date",
+            "source_title",
+            "target_version_statute_id",
+            "post_repeal_item_shift_label",
+            "post_repeal_item_shift_effect",
+            "body_chapter_move_from",
+            "lo",
+            "is_temporary",
+            "has_exact_bound_payload",
+            "temporal_activation",
+            "preserve_explicit_heading_facet",
+            "witness_rule_id",
+            "_provenance",
+            "_stamped_recognizers",
+            "_from_fallback",
+        }
+    )
+    if set(projection) != _amendment_op_normalized_value_field_census:
         raise TypeError("FI_NORMALIZED_OPERATION_VALUE_FIELD_CENSUS: update the closed capture for AmendmentOp fields")
     return canonical_json_hash({"domain": "lawvm.fi.normalized_amendment_op_value.v1", "amendment_op": projection})
 

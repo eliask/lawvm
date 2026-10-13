@@ -4047,6 +4047,39 @@ def _select_pit_lineage_inputs(
     )
 
 
+def _parent_receiving_disagreement_blocks_ordinary_pit(
+    disagreement: "FinlandParentCompositionReceivingDisagreement",
+) -> bool:
+    """Whether an FI parent disagreement must refuse ordinary legal_pit replay.
+
+    Multi-source parents may retain unresolved influence-only zero-output sources
+    beside completed ordinary terminals without blocking PIT materialization.
+    Single-source checked-history witnesses and any non-unresolved-only finding
+    remain fail-closed.
+    """
+
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentCompositionReceivingDisagreement,
+        FinlandParentReceivingFindingCode,
+    )
+
+    if type(disagreement) is not FinlandParentCompositionReceivingDisagreement:
+        raise TypeError("parent replay gate requires the exact FI disagreement")
+    findings = disagreement.findings
+    if not findings:
+        return False
+    terminals = disagreement.candidate.source_terminals
+    if len(terminals) == 1:
+        return True
+    if all(
+        finding.code is FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED
+        and finding.path.endswith(".terminal_kind")
+        for finding in findings
+    ):
+        return False
+    return True
+
+
 def build_replay_products(
     *,
     ctx: "StatuteContext",
@@ -4362,70 +4395,76 @@ def build_replay_products(
                         ),
                     )
             parent_receiving_check_result_out.append(parent_receiving_check_result)
-            parent_receiving_input_out.append(parent_composition_receiving_input)
-
             if type(parent_receiving_check_result) is FinlandParentCompositionReceivingDisagreement:
-                from lawvm.finland.replay_entrypoint import (
-                    FinlandParentCompositionReceivingOutcomeRefusal,
-                )
+                if _parent_receiving_disagreement_blocks_ordinary_pit(
+                    parent_receiving_check_result
+                ):
+                    from lawvm.finland.replay_entrypoint import (
+                        FinlandParentCompositionReceivingOutcomeRefusal,
+                    )
 
-                raise FinlandParentCompositionReceivingOutcomeRefusal(
-                    finland_disagreement=parent_receiving_check_result,
-                    parent_receiving_input=parent_composition_receiving_input,
-                )
-            if type(parent_receiving_check_result) is not FinlandParentCompositionReceivingAgreement:
+                    raise FinlandParentCompositionReceivingOutcomeRefusal(
+                        finland_disagreement=parent_receiving_check_result,
+                        parent_receiving_input=parent_composition_receiving_input,
+                    )
+                parent_composition_receiving_input = None
+                parent_checked_history_composition = None
+                parent_checked_history_expected_population = None
+            elif type(parent_receiving_check_result) is FinlandParentCompositionReceivingAgreement:
+                parent_receiving_input_out.append(parent_composition_receiving_input)
+                try:
+                    (
+                        parent_checked_history_composition,
+                        parent_checked_history_expected_population,
+                    ) = _build_parent_checked_history_composition(
+                        parent_input=parent_composition_receiving_input,
+                        base=base_ir,
+                        operations=tuple(lo_ops),
+                        temporal_events=resolved_temporal_events,
+                        migrations=storage_migration_events,
+                        base_enacted_date=_base_enacted_date,
+                    )
+                except (
+                    _ParentOrdinaryOccurrenceRefusal,
+                    _ParentSiblingSourceNegativeBesideWavesRefusal,
+                ) as refused:
+                    if type(parent_receiving_check_result) is not FinlandParentCompositionReceivingAgreement:
+                        raise TypeError(
+                            "composition construction refusal requires the exact original FI agreement"
+                        ) from refused
+                    if (
+                        not parent_receiving_check_result_out
+                        or parent_receiving_check_result_out[-1]
+                        is not parent_receiving_check_result
+                    ):
+                        raise RuntimeError(
+                            "composition construction refusal lost the original FI result sink"
+                        ) from refused
+                    finland_disagreement = FinlandParentCompositionReceivingDisagreement(
+                        expected_population=finland_parent_expected_population,
+                        candidate=finland_parent_candidate,
+                        findings=(
+                            FinlandParentReceivingFinding(
+                                code=FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
+                                path=refused.path,
+                                detail=str(refused),
+                            ),
+                        ),
+                        prepared_input_relation=prepared_input_relation,
+                    )
+                    parent_receiving_check_result_out[-1] = finland_disagreement
+                    from lawvm.finland.replay_entrypoint import (
+                        FinlandParentCompositionReceivingOutcomeRefusal,
+                    )
+
+                    raise FinlandParentCompositionReceivingOutcomeRefusal(
+                        finland_disagreement=finland_disagreement,
+                        parent_receiving_input=parent_composition_receiving_input,
+                    ) from refused
+            else:
                 raise TypeError(
                     "checked parent receiver returned an unsupported exact result type"
                 )
-            try:
-                (
-                    parent_checked_history_composition,
-                    parent_checked_history_expected_population,
-                ) = _build_parent_checked_history_composition(
-                    parent_input=parent_composition_receiving_input,
-                    base=base_ir,
-                    operations=tuple(lo_ops),
-                    temporal_events=resolved_temporal_events,
-                    migrations=storage_migration_events,
-                    base_enacted_date=_base_enacted_date,
-                )
-            except (
-                _ParentOrdinaryOccurrenceRefusal,
-                _ParentSiblingSourceNegativeBesideWavesRefusal,
-            ) as refused:
-                if type(parent_receiving_check_result) is not FinlandParentCompositionReceivingAgreement:
-                    raise TypeError(
-                        "composition construction refusal requires the exact original FI agreement"
-                    ) from refused
-                if (
-                    not parent_receiving_check_result_out
-                    or parent_receiving_check_result_out[-1]
-                    is not parent_receiving_check_result
-                ):
-                    raise RuntimeError(
-                        "composition construction refusal lost the original FI result sink"
-                    ) from refused
-                finland_disagreement = FinlandParentCompositionReceivingDisagreement(
-                    expected_population=finland_parent_expected_population,
-                    candidate=finland_parent_candidate,
-                    findings=(
-                        FinlandParentReceivingFinding(
-                            code=FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
-                            path=refused.path,
-                            detail=str(refused),
-                        ),
-                    ),
-                    prepared_input_relation=prepared_input_relation,
-                )
-                parent_receiving_check_result_out[-1] = finland_disagreement
-                from lawvm.finland.replay_entrypoint import (
-                    FinlandParentCompositionReceivingOutcomeRefusal,
-                )
-
-                raise FinlandParentCompositionReceivingOutcomeRefusal(
-                    finland_disagreement=finland_disagreement,
-                    parent_receiving_input=parent_composition_receiving_input,
-                ) from refused
     from lawvm.finland.replay_fold_timeline_audit import (
         audit_fold_timeline_authority,
     )

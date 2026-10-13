@@ -162,7 +162,7 @@ def sweep_slot(slot: FrontendCorpusSlot, *, probe_limit: int) -> dict[str, Any]:
         return row
     try:
         row.update(_probe_archive(slot, path, probe_limit))
-    except Exception as exc:
+    except Exception as exc:  # lawvm-failloud: probe boundary reports archive read failures as row status
         row["status"] = "probe_failed"
         row["error"] = f"{type(exc).__name__}: {exc}"
     return row

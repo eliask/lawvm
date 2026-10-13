@@ -7595,7 +7595,10 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
             ],
         }
         if zero_wave_influence:
-            assert retained_account is not None
+            if retained_account is None:
+                raise TypeError(
+                    "zero-wave influence composition requires retained influence account"
+                )
             population_preimage["influence_account_root"] = (
                 retained_account.influence_account.influence_account_root
             )
@@ -9984,8 +9987,11 @@ def _parent_checked_empty_ordinary_interval_is_proven(
         return False
 
     wave = terminal.checked_wave_evidence
-    assert terminal.process_before_apply_state is not None
-    assert terminal.returned_state is not None
+    if (
+        terminal.process_before_apply_state is None
+        or terminal.returned_state is None
+    ):
+        return False
     return (
         wave.process_pre_state_root == terminal.input_state.snapshot_root
         and wave.process_pre_revision == terminal.input_revision
@@ -10017,8 +10023,11 @@ def _parent_zero_output_empty_ordinary_interval_is_proven(
         return False
     if not _parent_empty_ordinary_process_rails_are_proven(terminal, execution):
         return False
-    assert terminal.process_before_apply_state is not None
-    assert terminal.returned_state is not None
+    if (
+        terminal.process_before_apply_state is None
+        or terminal.returned_state is None
+    ):
+        return False
     return (
         terminal.process_before_apply_state.to_ir_node()
         == terminal.input_state.to_ir_node()
@@ -10665,7 +10674,13 @@ def check_timeline_parent_composition_receiving(
             # Influence-only source-negative: conserve returned body and skip
             # ordinary/checked process rails. Member-emission remains fail-closed
             # whenever execution_evidence invents an unresolved account.
-            assert terminal.returned_revision is not None
+            if terminal.returned_revision is None or terminal.returned_state is None:
+                refuse(
+                    TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
+                    f"{path}.returned_revision",
+                    "influence-only terminal lacks a complete returned body",
+                )
+                continue
             previous_state = terminal.returned_state
             previous_revision = terminal.returned_revision
             continue
