@@ -7653,6 +7653,20 @@ def _zero_wave_canonical_text(
     return text
 
 
+def _zero_wave_nonblank_text(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    """Admit non-blank text without strip-stability, matching ExactInfluenceScope."""
+
+    text = _text(value, path=path, code=code)
+    if not text.strip():
+        _fail(code, path, "value must be non-blank text")
+    return text
+
+
 def _zero_wave_field_presence(
     value: Primitive,
     *,
@@ -7712,8 +7726,10 @@ def _zero_wave_scope_wire(
         )
         dependency_paths: list[str] = []
         for index, raw_dependency in enumerate(dependency_rows):
+            # ExactInfluenceScope admits nonblank opaque coordinates without
+            # strip-stability; preserve that owner contract (do not trim).
             dependency_paths.append(
-                _zero_wave_canonical_text(
+                _zero_wave_nonblank_text(
                     raw_dependency,
                     path=f"{path}.dependency_paths[{index}]",
                     code=code,
@@ -7853,6 +7869,9 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
     # (terminal_root, influence_root, kind, unknown_order, source_member_order)
     derived_pairs: list[tuple[str, str, str, int, int]] = []
     seen_terminal_roots: set[str] = set()
+    # Mirrors TimelineCheckedTransitionHistoryInputAccount input-unit uniqueness
+    # (source_terminal_kind, input_unit_ref, input_owner_ref) before reconstruction.
+    seen_input_unit_keys: set[tuple[str, str, str | None]] = set()
     has_checked_stage = False
     has_compilation_stage = False
     for index, raw_terminal in enumerate(terminal_rows):
@@ -7899,6 +7918,14 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
             path=f"{terminal_path}.input_owner_ref",
             code=code,
         )
+        input_unit_key = (source_terminal_kind, input_unit_ref, input_owner_ref)
+        if input_unit_key in seen_input_unit_keys:
+            _fail(
+                code,
+                terminal_path,
+                "retained unresolved terminals contain a duplicate input unit",
+            )
+        seen_input_unit_keys.add(input_unit_key)
         _zero_wave_field_presence(
             terminal["source_member_order"],
             presence=constraints["source_member_order"],
