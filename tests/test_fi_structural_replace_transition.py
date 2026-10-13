@@ -50,7 +50,15 @@ from lawvm.finland.phase_local_admission_check import (
 )
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
-from lawvm.core.timeline_results import TimelineCompositionConsumerDisposition
+from lawvm.core.timeline_results import (
+    TimelineCompositionConsumerDisposition,
+    TimelineHistoryInputSourceTerminalKind,
+    TimelineRequiredEffectUnresolvedInput,
+    TimelineSourceCompilationSourceNegativeArm,
+)
+from lawvm.finland.parser_operation_partition_check import (
+    ParserOperationPartitionDisagreement,
+)
 from lawvm.finland.process_result_builder import (
     FinlandFixedDatePlanRouteBlocked,
     FinlandProcessPhaseResult,
@@ -1888,10 +1896,37 @@ def test_nested_only_same_label_scope_blocks_public_route_without_installation(
     )
     # Nested-only same-label host state disagrees the parser-operation
     # partition before the checked seal/consumer waist; public installation
-    # must still remain withheld (no with_ir fold).
+    # must still remain withheld (no with_ir fold). Required-effect history
+    # ownership is the source-compilation unresolved arm, not a checked wave.
     assert type(process_result) is FinlandProcessPhaseResult
     assert process_result.checked_transition_history_evidence == ()
+    assert len(process_result.source_compilation_history_accounts) == 1
+    account = process_result.source_compilation_history_accounts[0]
+    provenance = account.source_compilation_provenance
+    assert provenance is not None
+    assert provenance.retained_source_negative_count >= 1
+    assert all(
+        type(row.disposition) is TimelineSourceCompilationSourceNegativeArm
+        for row in provenance.unit_rows
+    )
+    unresolved = tuple(
+        terminal
+        for terminal in account.member_terminals
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+    assert unresolved
+    assert all(
+        terminal.source_terminal_kind
+        is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        and terminal.compiled_occurrence_root is None
+        and terminal.plan_member_ref is None
+        and terminal.checked_transition_outcome_root is None
+        for terminal in unresolved
+    )
     assert len(process_result.parser_operation_partition_results) == 1
+    assert type(process_result.parser_operation_partition_results[0]) is (
+        ParserOperationPartitionDisagreement
+    )
     assert installation_calls == 0
 
 

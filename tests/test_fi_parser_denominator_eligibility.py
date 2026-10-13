@@ -2306,6 +2306,267 @@ def test_source_compilation_adapter_refuses_forged_acquired_revision_bytes(
         )
 
 
+@pytest.mark.parametrize(
+    "mode",
+    (
+        "omit",
+        "weight_plus_one",
+        "foreign_acquired_root",
+        "equal_weight_duplicate",
+        "overflow_category_swap",
+    ),
+)
+def test_process_refuses_altered_source_compilation_adapter_returns(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    """Process independently reconstructs and refuses forged adapter custody."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.core.timeline_results import (
+        TimelineSourceCompilationActionOverflowMetadata,
+        TimelineSourceCompilationProvenanceRoots,
+        TimelineSourceCompilationSourceNegativeArm,
+        TimelineSourceCompilationUnitRow,
+    )
+    from lawvm.finland import checked_transition_history_ingress as ingress
+    from lawvm.finland.checked_transition_history_ingress import (
+        adapt_finland_source_compilation_eligibility_negatives_to_history_input,
+    )
+
+    original_eligibility = (
+        process_pipeline.check_finland_parser_denominator_eligibility
+    )
+    real_adapt = adapt_finland_source_compilation_eligibility_negatives_to_history_input
+
+    def no_eligible(*args: Any, **kwargs: Any) -> Any:
+        agreement = original_eligibility(*args, **kwargs)
+        assert type(agreement) is FinlandParserDenominatorEligibilityAgreement
+        rewritten_terminals = tuple(
+            ExactWholeSectionReplaceEligibilityUnavailable(
+                source_order=terminal.source_order,
+                unit_kind=FinlandEligibilityUnitKind.EXPRESSION,
+                unit_count=terminal.unit_count,
+                source_unit_root=terminal.source_unit_root,
+                reason=(
+                    FinlandExactWholeSectionReplaceUnavailableReason
+                    .MEMBER_LABELS_UNAVAILABLE
+                ),
+            )
+            if type(terminal) is EligibleExactWholeSectionReplace
+            else terminal
+            for terminal in agreement.account.terminals
+        )
+        rewritten_account = dataclasses.replace(
+            agreement.account,
+            terminals=rewritten_terminals,
+        )
+        return FinlandParserDenominatorEligibilityAgreement(account=rewritten_account)
+
+    def forged_adapt(**kwargs: Any) -> Any:
+        honest = real_adapt(**kwargs)
+        assert honest is not None
+        provenance = honest.source_compilation_provenance
+        assert provenance is not None
+        if mode == "omit":
+            return None
+        if mode == "weight_plus_one":
+            first = provenance.unit_rows[0]
+            assert type(first.disposition) is TimelineSourceCompilationSourceNegativeArm
+            duplicate = TimelineSourceCompilationUnitRow(
+                source_unit_root=first.source_unit_root,
+                eligibility_terminal_root=(
+                    "sha256:" + ("ab" * 32)
+                ),
+                represented_unit_count=first.represented_unit_count,
+                disposition=TimelineSourceCompilationSourceNegativeArm(
+                    history_terminal_root=first.disposition.history_terminal_root,
+                    upstream_negative_root=first.disposition.upstream_negative_root,
+                ),
+            )
+            # Inflated weight via an extra coherent-looking row is refused
+            # before Core accepts the malformed account; force provenance
+            # rebuild through from_terminals by cloning honest then patching
+            # retained count through a rebuilt provenance carrier.
+            forged_provenance = TimelineSourceCompilationProvenanceRoots(
+                affecting_work_id=provenance.affecting_work_id,
+                affected_work_id=provenance.affected_work_id,
+                acquired_revision_root=provenance.acquired_revision_root,
+                denominator_account_root=provenance.denominator_account_root,
+                receiving_relation_root=provenance.receiving_relation_root,
+                eligibility_account_root=provenance.eligibility_account_root,
+                unit_rows=provenance.unit_rows + (duplicate,),
+                expression_overflow=provenance.expression_overflow,
+                residual_overflow=provenance.residual_overflow,
+                action_overflow=provenance.action_overflow,
+            )
+            return dataclasses.replace(
+                honest,
+                source_compilation_provenance=forged_provenance,
+            )
+        if mode == "foreign_acquired_root":
+            forged_provenance = TimelineSourceCompilationProvenanceRoots(
+                affecting_work_id=provenance.affecting_work_id,
+                affected_work_id=provenance.affected_work_id,
+                acquired_revision_root="sha256:" + ("ff" * 32),
+                denominator_account_root=provenance.denominator_account_root,
+                receiving_relation_root=provenance.receiving_relation_root,
+                eligibility_account_root=provenance.eligibility_account_root,
+                unit_rows=provenance.unit_rows,
+                expression_overflow=provenance.expression_overflow,
+                residual_overflow=provenance.residual_overflow,
+                action_overflow=provenance.action_overflow,
+            )
+            return dataclasses.replace(
+                honest,
+                source_compilation_provenance=forged_provenance,
+            )
+        if mode == "equal_weight_duplicate":
+            first = provenance.unit_rows[0]
+            duplicate = TimelineSourceCompilationUnitRow(
+                source_unit_root=first.source_unit_root,
+                eligibility_terminal_root=first.eligibility_terminal_root,
+                represented_unit_count=first.represented_unit_count,
+                disposition=first.disposition,
+            )
+            forged_provenance = TimelineSourceCompilationProvenanceRoots(
+                affecting_work_id=provenance.affecting_work_id,
+                affected_work_id=provenance.affected_work_id,
+                acquired_revision_root=provenance.acquired_revision_root,
+                denominator_account_root=provenance.denominator_account_root,
+                receiving_relation_root=provenance.receiving_relation_root,
+                eligibility_account_root=provenance.eligibility_account_root,
+                unit_rows=(first, duplicate),
+                expression_overflow=provenance.expression_overflow,
+                residual_overflow=provenance.residual_overflow,
+                action_overflow=provenance.action_overflow,
+            )
+            return dataclasses.replace(
+                honest,
+                source_compilation_provenance=forged_provenance,
+            )
+        assert mode == "overflow_category_swap"
+        from lawvm.core.timeline_results import TimelineSourceCompilationCountedOverflow
+
+        # Hold original bodies fixed and swap in a coherent nonzero overflow
+        # commitment that independent reconstruction from the denominator
+        # cannot produce.
+        forged_expression_overflow = TimelineSourceCompilationCountedOverflow(
+            original_overflow_root="sha256:" + ("11" * 32),
+            omitted_count=1,
+            omitted_digest="sha256:" + ("22" * 32),
+        )
+        forged_provenance = TimelineSourceCompilationProvenanceRoots(
+            affecting_work_id=provenance.affecting_work_id,
+            affected_work_id=provenance.affected_work_id,
+            acquired_revision_root=provenance.acquired_revision_root,
+            denominator_account_root=provenance.denominator_account_root,
+            receiving_relation_root=provenance.receiving_relation_root,
+            eligibility_account_root=provenance.eligibility_account_root,
+            unit_rows=provenance.unit_rows,
+            expression_overflow=forged_expression_overflow,
+            residual_overflow=provenance.residual_overflow,
+            action_overflow=TimelineSourceCompilationActionOverflowMetadata(
+                action_overflow_root=provenance.action_overflow.action_overflow_root
+            ),
+        )
+        return dataclasses.replace(
+            honest,
+            source_compilation_provenance=forged_provenance,
+        )
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_eligibility",
+        no_eligible,
+    )
+    monkeypatch.setattr(
+        ingress,
+        "adapt_finland_source_compilation_eligibility_negatives_to_history_input",
+        forged_adapt,
+    )
+    with pytest.raises(
+        (ValueError, TypeError, RuntimeError),
+        match=(
+            "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED|"
+            "eligibility_terminal_root values must be unique|"
+            "source-compilation provenance"
+        ),
+    ):
+        _run_process("2026/87", "2023/127", request_present=True)
+
+
+def test_process_retains_eligible_physical_withhold_as_source_compilation_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Eligible subject withheld before occurrence retains unresolved history."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.source_revision_physical_occurrence import (
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+
+    real_helper = process_pipeline._route_checked_subject_member_effect_compile_inputs
+
+    def withhold_construction(**kwargs: Any) -> Any:
+        compile_inputs = real_helper(**kwargs)
+        withheld = build_finland_source_formula_occurrence_terminal_account(
+            disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD,
+            detail="synthetic eligible physical occurrence withhold",
+        )
+        return dataclasses.replace(compile_inputs, formula_account=withheld)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        withhold_construction,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert len(run.result.source_formula_construction_accounts) == 1
+    construction = run.result.source_formula_construction_accounts[0]
+    assert (
+        construction.disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+    assert run.result.checked_transition_history_evidence == ()
+    assert len(run.result.source_compilation_history_accounts) == 1
+    account = run.result.source_compilation_history_accounts[0]
+    provenance = account.source_compilation_provenance
+    assert provenance is not None
+    assert provenance.retained_source_negative_count >= 1
+    assert all(
+        type(row.disposition) is TimelineSourceCompilationSourceNegativeArm
+        for row in provenance.unit_rows
+    )
+    for row in provenance.unit_rows:
+        disposition = row.disposition
+        assert type(disposition) is TimelineSourceCompilationSourceNegativeArm
+        assert disposition.upstream_negative_root == construction.evidence_root
+        assert disposition.upstream_negative_root != row.eligibility_terminal_root
+    unresolved = tuple(
+        terminal
+        for terminal in account.member_terminals
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+    assert unresolved
+    assert all(
+        terminal.source_terminal_kind
+        is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        and terminal.compiled_occurrence_root is None
+        and terminal.plan_member_ref is None
+        and terminal.checked_transition_outcome_root is None
+        for terminal in unresolved
+    )
+    assert type(check_timeline_complete_history_input_account(account)) is (
+        TimelineCompleteHistoryInputAgreement
+    )
+
+
 def test_requested_process_substituted_multiple_eligible_checker_return_is_profile_mismatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

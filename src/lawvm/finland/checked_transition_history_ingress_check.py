@@ -3923,6 +3923,89 @@ def adapt_finland_parent_receiving_to_core_input(
     )
 
 
+def check_finland_source_compilation_history_binding(
+    *,
+    proposed: object,
+    expected: object,
+) -> None:
+    """Refuse adapter returns that omit or alter independently reconstructed custody.
+
+    ``expected`` must be reconstructed from acquired bytes, denominator, receiving
+    relation and eligibility terminals. Parent identity-copy and Core grammar are
+    not substitutes for this FI original-binding check.
+    """
+
+    from typing import cast
+
+    from lawvm.core.timeline_results import TimelineCheckedTransitionHistoryInputAccount
+
+    if expected is None:
+        if proposed is not None:
+            raise ValueError(
+                "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
+                "adapter returned a source-compilation account when independent "
+                "reconstruction has an empty negative population"
+            )
+        return
+    if type(expected) is not TimelineCheckedTransitionHistoryInputAccount:
+        raise TypeError(
+            "source-compilation binding expected account must be the exact history account"
+        )
+    expected_account = cast(TimelineCheckedTransitionHistoryInputAccount, expected)
+    if proposed is None:
+        raise ValueError(
+            "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
+            "adapter omitted the source-compilation account despite a nonzero "
+            "independent negative population"
+        )
+    if type(proposed) is not TimelineCheckedTransitionHistoryInputAccount:
+        raise TypeError(
+            "source-compilation binding proposed account must be the exact history account"
+        )
+    proposed_account = cast(TimelineCheckedTransitionHistoryInputAccount, proposed)
+    expected_provenance = expected_account.source_compilation_provenance
+    proposed_provenance = proposed_account.source_compilation_provenance
+    if expected_provenance is None or proposed_provenance is None:
+        raise ValueError(
+            "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
+            "source-compilation provenance is required on both accounts"
+        )
+    if (
+        proposed_provenance.acquired_revision_root
+        != expected_provenance.acquired_revision_root
+    ):
+        raise ValueError(
+            "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
+            "acquired revision root differs from independent reconstruction"
+        )
+    if (
+        proposed_provenance.retained_source_negative_count
+        != expected_provenance.retained_source_negative_count
+    ):
+        raise ValueError(
+            "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
+            "source-negative weight differs from independent reconstruction"
+        )
+    if (
+        proposed_provenance.expression_overflow
+        != expected_provenance.expression_overflow
+        or proposed_provenance.residual_overflow
+        != expected_provenance.residual_overflow
+        or proposed_provenance.action_overflow
+        != expected_provenance.action_overflow
+    ):
+        raise ValueError(
+            "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
+            "overflow commitments differ from independent reconstruction"
+        )
+    if proposed_account != expected_account:
+        raise ValueError(
+            "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
+            "adapter account differs from independent reconstruction of "
+            "acquired bytes, denominator, receiving relation and eligibility"
+        )
+
+
 def check_finland_parent_neutral_original_copy(
     *,
     expected_population: FinlandParentSourcePopulation,
@@ -5598,6 +5681,7 @@ __all__ = [
     "check_finland_parent_composition_receiving",
     "check_finland_parent_outside_composition_receiving",
     "check_finland_parent_neutral_original_copy",
+    "check_finland_source_compilation_history_binding",
     "adapt_finland_parent_receiving_to_core_input",
     "finland_parent_original_member_emission_profile_supported",
     "parent_candidate_complete_nonempty_all_outside",

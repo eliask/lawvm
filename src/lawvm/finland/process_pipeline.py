@@ -197,6 +197,7 @@ from lawvm.finland.parser_denominator_eligibility_check import (
 )
 from lawvm.finland.parser_denominator_receiving import (
     FinlandParserDenominatorAccountCheckUnavailable,
+    FinlandParserDenominatorReceivingRelation,
     build_finland_parser_denominator_receiving_relation,
     retain_finland_parser_denominator_emitted_account_check,
 )
@@ -845,6 +846,108 @@ def _raise_fixed_date_plan_route_block(
         consumer_blocked=consumer_blocked,
         history_evidence=history_evidence,
     )
+
+
+def _retain_source_compilation_history_account(
+    *,
+    result_builder: "ProcessResultBuilder",
+    expected_account: object,
+    proposed_account: object,
+    allow_replace: bool = False,
+) -> None:
+    """Bind adapter output to independent reconstruction, then retain custody."""
+
+    from lawvm.core.timeline_results import (
+        TimelineCheckedTransitionHistoryInputAccount,
+        TimelineCompleteHistoryInputAgreement,
+        check_timeline_complete_history_input_account,
+    )
+    from lawvm.finland.checked_transition_history_ingress_check import (
+        check_finland_source_compilation_history_binding,
+    )
+    from lawvm.finland.process_result_builder import ProcessResultBuilder
+
+    if type(result_builder) is not ProcessResultBuilder:
+        raise TypeError("source-compilation retention requires the process result builder")
+    check_finland_source_compilation_history_binding(
+        proposed=proposed_account,
+        expected=expected_account,
+    )
+    if proposed_account is None:
+        return
+    if type(proposed_account) is not TimelineCheckedTransitionHistoryInputAccount:
+        raise TypeError(
+            "source-compilation retention requires the exact history input account"
+        )
+    source_compilation_check = check_timeline_complete_history_input_account(
+        proposed_account
+    )
+    if type(source_compilation_check) is not TimelineCompleteHistoryInputAgreement:
+        raise ValueError(
+            "FI_SOURCE_COMPILATION_HISTORY_INPUT_REFUSED: "
+            f"{source_compilation_check.code.value}:"
+            f"{source_compilation_check.path}:"
+            f"{source_compilation_check.detail}"
+        )
+    if result_builder.source_compilation_history_accounts:
+        if not allow_replace:
+            raise RuntimeError(
+                "FI_SOURCE_COMPILATION_HISTORY_DUPLICATE: "
+                "one process invocation already retained its "
+                "source-compilation history account"
+            )
+        if len(result_builder.source_compilation_history_accounts) != 1:
+            raise RuntimeError(
+                "FI_SOURCE_COMPILATION_HISTORY_DUPLICATE: "
+                "source-compilation history account cardinality is not singleton"
+            )
+    result_builder.source_compilation_history_accounts = (proposed_account,)
+
+
+def _rebuild_and_adapt_eligible_pre_occurrence_source_compilation(
+    *,
+    eligibility_account: FinlandExactWholeSectionReplaceEligibilityAccount,
+    receiving_relation: FinlandParserDenominatorReceivingRelation,
+    acquired_source_bytes: bytes,
+    denominator: SourceExpressionDenominatorAccount,
+    blocked_upstream_root: str,
+    reason_code: str,
+) -> tuple[object, object]:
+    """Return (expected, proposed) for an eligible pre-occurrence blocker."""
+
+    from lawvm.finland.checked_transition_history_ingress import (
+        adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input,
+        rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_input,
+    )
+
+    if type(eligibility_account) is not FinlandExactWholeSectionReplaceEligibilityAccount:
+        raise TypeError("eligible pre-occurrence rebuild requires the eligibility account")
+    if type(receiving_relation) is not FinlandParserDenominatorReceivingRelation:
+        raise TypeError("eligible pre-occurrence rebuild requires the receiving relation")
+    if type(denominator) is not SourceExpressionDenominatorAccount:
+        raise TypeError("eligible pre-occurrence rebuild requires the denominator account")
+
+    expected = (
+        rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_input(
+            eligibility_account=eligibility_account,
+            receiving_relation=receiving_relation,
+            acquired_source_bytes=acquired_source_bytes,
+            denominator=denominator,
+            blocked_upstream_root=blocked_upstream_root,
+            reason_code=reason_code,
+        )
+    )
+    proposed = (
+        adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input(
+            eligibility_account=eligibility_account,
+            receiving_relation=receiving_relation,
+            acquired_source_bytes=acquired_source_bytes,
+            denominator=denominator,
+            blocked_upstream_root=blocked_upstream_root,
+            reason_code=reason_code,
+        )
+    )
+    return expected, proposed
 
 
 def _build_checked_transition_history_process_evidence(
@@ -3587,6 +3690,8 @@ def process_muutoslaki_resolved(
             parser_denominator_eligibility_observer.record(
                 parser_denominator_eligibility_result
             )
+    eligible_pre_occurrence_block_retained = False
+    eligible_construction_withheld = False
     if (
         type(parser_denominator_eligibility_result)
         is FinlandParserDenominatorEligibilityAgreement
@@ -3836,6 +3941,17 @@ def process_muutoslaki_resolved(
                 "one process invocation already retained its construction result"
             )
         result_builder.source_formula_construction_accounts = (route_publication,)
+        if (
+            route_publication.disposition
+            is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+            and type(receiving_for_route)
+            is FinlandParserDenominatorReceivingAgreement
+            and type(eligibility_for_route)
+            is FinlandParserDenominatorEligibilityAgreement
+        ):
+            # Eligible subject existed but physical occurrence was withheld
+            # before plan/transition roots exist.
+            eligible_construction_withheld = True
         sink_request = (
             source_formula_request_for_route
             if source_formula_request is not None
@@ -3908,6 +4024,48 @@ def process_muutoslaki_resolved(
                 ),
             )
     if (
+        eligible_construction_withheld
+        and type(parser_denominator_eligibility_result)
+        is FinlandParserDenominatorEligibilityAgreement
+        and type(parser_denominator_receiving_result)
+        is FinlandParserDenominatorReceivingAgreement
+    ):
+        accepted_denominator_for_source_negatives = (
+            parser_denominator_receiving_result.relation.received_denominator
+        )
+        if type(accepted_denominator_for_source_negatives) is not (
+            SourceExpressionDenominatorAccount
+        ):
+            raise TypeError(
+                "source-compilation negative custody requires the accepted "
+                "denominator account"
+            )
+        withheld_accounts = result_builder.source_formula_construction_accounts
+        if len(withheld_accounts) != 1:
+            raise RuntimeError(
+                "eligible pre-occurrence withhold requires the retained "
+                "construction account"
+            )
+        expected_source_compilation_account, proposed_source_compilation_account = (
+            _rebuild_and_adapt_eligible_pre_occurrence_source_compilation(
+                eligibility_account=parser_denominator_eligibility_result.account,
+                receiving_relation=parser_denominator_receiving_result.relation,
+                acquired_source_bytes=acquired_source_bytes,
+                denominator=accepted_denominator_for_source_negatives,
+                blocked_upstream_root=withheld_accounts[0].evidence_root,
+                reason_code=(
+                    "eligible_pre_occurrence_withheld:"
+                    f"{withheld_accounts[0].disposition.value}"
+                ),
+            )
+        )
+        _retain_source_compilation_history_account(
+            result_builder=result_builder,
+            expected_account=expected_source_compilation_account,
+            proposed_account=proposed_source_compilation_account,
+        )
+        eligible_pre_occurrence_block_retained = True
+    elif (
         type(parser_denominator_eligibility_result)
         is FinlandParserDenominatorEligibilityAgreement
         and type(parser_denominator_receiving_result)
@@ -3921,10 +4079,7 @@ def process_muutoslaki_resolved(
     ):
         from lawvm.finland.checked_transition_history_ingress import (
             adapt_finland_source_compilation_eligibility_negatives_to_history_input,
-        )
-        from lawvm.core.timeline_results import (
-            TimelineCompleteHistoryInputAgreement,
-            check_timeline_complete_history_input_account,
+            rebuild_finland_source_compilation_eligibility_negatives_history_input,
         )
 
         accepted_denominator_for_source_negatives = (
@@ -3937,7 +4092,15 @@ def process_muutoslaki_resolved(
                 "source-compilation negative custody requires the accepted "
                 "denominator account"
             )
-        source_compilation_account = (
+        expected_source_compilation_account = (
+            rebuild_finland_source_compilation_eligibility_negatives_history_input(
+                eligibility_account=parser_denominator_eligibility_result.account,
+                receiving_relation=parser_denominator_receiving_result.relation,
+                acquired_source_bytes=acquired_source_bytes,
+                denominator=accepted_denominator_for_source_negatives,
+            )
+        )
+        proposed_source_compilation_account = (
             adapt_finland_source_compilation_eligibility_negatives_to_history_input(
                 eligibility_account=parser_denominator_eligibility_result.account,
                 receiving_relation=parser_denominator_receiving_result.relation,
@@ -3945,26 +4108,11 @@ def process_muutoslaki_resolved(
                 denominator=accepted_denominator_for_source_negatives,
             )
         )
-        if source_compilation_account is not None:
-            source_compilation_check = check_timeline_complete_history_input_account(
-                source_compilation_account
-            )
-            if type(source_compilation_check) is not TimelineCompleteHistoryInputAgreement:
-                raise ValueError(
-                    "FI_SOURCE_COMPILATION_HISTORY_INPUT_REFUSED: "
-                    f"{source_compilation_check.code.value}:"
-                    f"{source_compilation_check.path}:"
-                    f"{source_compilation_check.detail}"
-                )
-            if result_builder.source_compilation_history_accounts:
-                raise RuntimeError(
-                    "FI_SOURCE_COMPILATION_HISTORY_DUPLICATE: "
-                    "one process invocation already retained its "
-                    "source-compilation history account"
-                )
-            result_builder.source_compilation_history_accounts = (
-                source_compilation_account,
-            )
+        _retain_source_compilation_history_account(
+            result_builder=result_builder,
+            expected_account=expected_source_compilation_account,
+            proposed_account=proposed_source_compilation_account,
+        )
     draft_parse_result = canonical_parse_result
     target_version_recovery_bindings = build_target_version_recovery_binding_set(
         parse_result=canonical_parse_result,
@@ -4066,6 +4214,53 @@ def process_muutoslaki_resolved(
                     "strict_disposition": "block",
                 },
             ))
+            if (
+                not eligible_pre_occurrence_block_retained
+                and type(parser_denominator_eligibility_result)
+                is FinlandParserDenominatorEligibilityAgreement
+                and type(parser_denominator_receiving_result)
+                is FinlandParserDenominatorReceivingAgreement
+                and parser_denominator_eligibility_result.account.eligible_count > 0
+            ):
+                from lawvm.finland.checked_transition_history_ingress import (
+                    parser_operation_partition_disagreement_upstream_root,
+                )
+
+                accepted_denominator_for_source_negatives = (
+                    parser_denominator_receiving_result.relation.received_denominator
+                )
+                if type(accepted_denominator_for_source_negatives) is not (
+                    SourceExpressionDenominatorAccount
+                ):
+                    raise TypeError(
+                        "source-compilation negative custody requires the accepted "
+                        "denominator account"
+                    )
+                expected_source_compilation_account, proposed_source_compilation_account = (
+                    _rebuild_and_adapt_eligible_pre_occurrence_source_compilation(
+                        eligibility_account=(
+                            parser_denominator_eligibility_result.account
+                        ),
+                        receiving_relation=(
+                            parser_denominator_receiving_result.relation
+                        ),
+                        acquired_source_bytes=acquired_source_bytes,
+                        denominator=accepted_denominator_for_source_negatives,
+                        blocked_upstream_root=(
+                            parser_operation_partition_disagreement_upstream_root(
+                                parser_operation_partition_result
+                            )
+                        ),
+                        reason_code="eligible_pre_occurrence_partition_refusal",
+                    )
+                )
+                _retain_source_compilation_history_account(
+                    result_builder=result_builder,
+                    expected_account=expected_source_compilation_account,
+                    proposed_account=proposed_source_compilation_account,
+                    allow_replace=True,
+                )
+                eligible_pre_occurrence_block_retained = True
         else:
             raise TypeError("partition checker returned outside its closed result union")
         frontend_normalization_findings = (
