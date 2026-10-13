@@ -733,7 +733,12 @@ def test_ordinary_archived_source_partition_custody_and_refusals(
     observations: list[tuple[FinlandParentReceivingFinding, ...]] = []
     pending_stale_operation: list[AmendmentOp] = []
 
-    def adapter(result: checker.FinlandParentCompositionReceivingCheckResult) -> checker.FiParentNeutralProjection:
+    def adapter(
+        result: (
+            checker.FinlandParentCompositionReceivingAgreement
+            | checker.FinlandParentCompositionReceivingDisagreement
+        ),
+    ) -> checker.FiParentNeutralProjection:
         projection = original_adapter(result)
         rows = projection.source_bindings
         assert len(rows) == len(result.candidate.source_terminals)
@@ -813,3 +818,239 @@ def test_ordinary_archived_source_partition_custody_and_refusals(
         assert observations[0] == ()
     else:
         assert any(finding.path.startswith("neutral_original_copy.source_bindings") for finding in observations[0])
+
+
+def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FI builder activates v11 retained-influence without inventing checked waves."""
+
+    from lawvm.core.timeline_occurrence import (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE,
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA,
+    )
+    from lawvm.core.ir import LegalOperation
+    from lawvm.core.timeline_results import (
+        TimelineHistoryInputSourceTerminalKind,
+        TimelineCheckedTransitionHistoryInputAccount,
+        TimelineParentCompositionReceivingInput,
+        TimelineParentProcessTerminalKind,
+        timeline_checked_history_composition_output_projection,
+    )
+    from lawvm.core import timeline_results as timeline_results_module
+    from lawvm.core.provenance import MigrationEvent
+    from lawvm.core.temporal import TemporalEvent
+    from lawvm.finland import replay_products as product_owner
+    from tests.test_timeline_history_input_account import (
+        _PROFILE,
+        _compilation_roots,
+        _unresolved,
+    )
+
+    if not _farchive_available():
+        pytest.skip(
+            "data/finlex.farchive not present; skipping ordinary cutover qualification"
+        )
+
+    captured: dict[str, object] = {}
+    real_builder = product_owner._build_parent_checked_history_composition
+
+    def observing_builder(
+        *,
+        parent_input: TimelineParentCompositionReceivingInput,
+        base: IRStatute,
+        operations: tuple[LegalOperation, ...],
+        temporal_events: tuple[TemporalEvent, ...],
+        migrations: tuple[MigrationEvent, ...],
+        base_enacted_date: str,
+    ) -> object:
+        captured.clear()
+        captured.update(
+            {
+                "parent_input": parent_input,
+                "base": base,
+                "operations": operations,
+                "temporal_events": temporal_events,
+                "migrations": migrations,
+                "base_enacted_date": base_enacted_date,
+            }
+        )
+        return real_builder(
+            parent_input=parent_input,
+            base=base,
+            operations=operations,
+            temporal_events=temporal_events,
+            migrations=migrations,
+            base_enacted_date=base_enacted_date,
+        )
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    monkeypatch.setattr(
+        product_owner,
+        "_build_parent_checked_history_composition",
+        observing_builder,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        _run_ordinary_replay(
+            monkeypatch=monkeypatch,
+            corpus=corpus,
+            case=case,
+            oracle_selector=selector,
+        )
+
+    assert captured, "ordinary replay did not reach parent checked composition"
+    parent_input = cast(
+        TimelineParentCompositionReceivingInput,
+        captured["parent_input"],
+    )
+    compile_base = cast(IRStatute, captured["base"])
+    compile_base_enacted_date = cast(str, captured["base_enacted_date"])
+    terminal = _unresolved(
+        TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED,
+        tag="fi-zw-activation",
+        overrides={
+            "profile_id": _PROFILE,
+            "affected_work_id": case.parent_id,
+            "affecting_work_id": case.source_work_id,
+        },
+    )
+    provenance = _compilation_roots(
+        terminal=terminal,
+        affecting_work_id=case.source_work_id,
+        affected_work_id=case.parent_id,
+    )
+    retained = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=case.source_work_id,
+        affected_work_id=case.parent_id,
+        member_terminals=(terminal,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=provenance,
+        schema=(
+            timeline_results_module._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
+    )
+    assert retained.influence_count >= 1
+
+    zero_wave_terminals = tuple(
+        dataclasses.replace(
+            source_terminal,
+            terminal_kind=TimelineParentProcessTerminalKind.UNRESOLVED,
+            expected_source_wave=None,
+            checked_wave_evidence=None,
+            operations=(),
+            write_receipts=(),
+            temporal_events=(),
+            migration_events=(),
+            mutation_events=(),
+            write_audits=(),
+            attempted_write_receipts=(),
+            attempted_temporal_events=(),
+            attempted_migration_events=(),
+            attempted_mutation_events=(),
+            attempted_write_audits=(),
+            process_evidence_present=False,
+            process_initial_state=None,
+            process_before_apply_state=None,
+            process_before_apply_revision=None,
+            process_attempted_state=None,
+            process_attempted_revision=None,
+            process_returned_state=None,
+            process_returned_revision=None,
+            execution_evidence=None,
+            unresolved_detail="zero-wave retained influence activation fixture",
+            source_compilation_history_account=(
+                retained
+                if index == 0
+                else None
+            ),
+        )
+        for index, source_terminal in enumerate(parent_input.source_terminals)
+    )
+    assert any(
+        terminal.source_compilation_history_account is retained
+        for terminal in zero_wave_terminals
+    )
+    # Influence-only zero-wave has no ordinary mutation span: align finalization
+    # to the retained initial body and compile without inventing ordinary ops.
+    # Clear prepared temporal/migration occurrence rows so the sole interval stays
+    # occurrence-empty and matches the empty compiler footing.
+    initial_state = parent_input.expected_population.initial_state
+    initial_revision = parent_input.expected_population.initial_revision
+    relation = parent_input.prepared_input_relation
+    assert relation is not None
+    zero_wave_relation = dataclasses.replace(
+        relation,
+        source_operations=(),
+        operations_before_preparation=(),
+        prepared_operations=(),
+        operation_occurrences=(),
+        temporal_events_before_preparation=(),
+        prepared_temporal_events=(),
+        temporal_event_occurrences=(),
+        migrations_before_preparation=(),
+        prepared_migrations=(),
+        migration_occurrences=(),
+    )
+    zero_wave_input = dataclasses.replace(
+        parent_input,
+        source_terminals=zero_wave_terminals,
+        prepared_input_relation=zero_wave_relation,
+        finalization=dataclasses.replace(
+            parent_input.finalization,
+            before_state=initial_state,
+            before_revision=initial_revision,
+        ),
+    )
+    composition, expected = real_builder(
+        parent_input=zero_wave_input,
+        base=compile_base,
+        operations=(),
+        temporal_events=(),
+        migrations=(),
+        base_enacted_date=compile_base_enacted_date,
+    )
+    assert composition.waves == ()
+    assert expected.waves == ()
+    assert composition.retained_unresolved_influence_account is retained
+    assert expected.retained_unresolved_influence_account is retained
+    assert composition.parent_receiving_input is zero_wave_input
+    assert len(composition.ordinary_intervals) == 1
+    projection = timeline_checked_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    assert projection["waves"] == []
+    assert "retained_unresolved_influence" in projection
+
+    # Detach parent receiving for the isolated Core freeze witness: this test
+    # proves FI construction + v11 freeze, not full parent-receiving revalidation
+    # of the influence-only fixture terminals.
+    detached_composition = dataclasses.replace(
+        composition,
+        parent_receiving_input=None,
+    )
+    compiled = timeline_module.compile_timelines_ex(
+        compile_base,
+        [],
+        temporal_events=(),
+        migration_events=(),
+        base_enacted_date=compile_base_enacted_date,
+        label_norm=fi_label_norm,
+        checked_history_composition=detached_composition,
+        checked_history_composition_expected_population=expected,
+    )
+    product = compiled.frozen_output_product
+    assert product is not None
+    assert (
+        product.root_inventory.output_account.schema
+        == TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA
+    )
+    assert (
+        product.root_inventory.output_account.profile
+        == TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE
+    )
+    verification = verify_timeline_frozen_output(product)
+    assert type(verification) is TimelineOutputVerificationAgreement

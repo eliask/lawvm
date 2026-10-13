@@ -7399,8 +7399,9 @@ class TimelineHistoryCompositionOrdinaryInterval:
         ):
             if root is not None:
                 _require_root(root, f"{name}.{field_name}")
-        if self.before_source_subject_root is None and self.after_source_subject_root is None:
-            raise ValueError(f"{name} must join at least one selected wave")
+        # Both subjects may be null only for the sole zero-wave influence
+        # interval (no checked wave boundaries). Non-empty wave compositions
+        # still require at least one subject join via ExpectedPopulation.
         _require_root(self.before_state_root, f"{name}.before_state_root")
         _require_root(self.after_state_root, f"{name}.after_state_root")
         _require_int(self.before_revision, f"{name}.before_revision")
@@ -7421,6 +7422,7 @@ class TimelineHistoryCompositionOrdinaryInterval:
         if (
             not self.operation_occurrence_roots
             and not self.temporal_event_occurrence_roots
+            and not self.migration_event_occurrence_roots
             and (
                 self.before_state_root != self.after_state_root
                 or self.before_revision != self.after_revision
@@ -7462,6 +7464,9 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
     final_revision: int
     waves: tuple[TimelineHistoryCompositionExpectedWave, ...]
     ordinary_intervals: tuple[TimelineHistoryCompositionOrdinaryInterval, ...]
+    retained_unresolved_influence_account: (
+        "TimelineCheckedTransitionHistoryInputAccount | None"
+    ) = None
     selected_source_subject_root: str = field(init=False)
     expected_population_root: str = field(init=False)
 
@@ -7489,8 +7494,8 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
             _require_root(root, f"{name}.{field_name}")
         _require_int(self.base_revision, f"{name}.base_revision")
         _require_int(self.final_revision, f"{name}.final_revision")
-        if type(self.waves) is not tuple or not self.waves:
-            raise ValueError(f"{name}.waves requires at least one exact wave")
+        if type(self.waves) is not tuple:
+            raise TypeError(f"{name}.waves must be an exact tuple")
         if not all(type(wave) is TimelineHistoryCompositionExpectedWave for wave in self.waves):
             raise TypeError(f"{name}.waves must contain exact expected waves")
         if type(self.ordinary_intervals) is not tuple or not all(
@@ -7498,10 +7503,44 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
             for interval in self.ordinary_intervals
         ):
             raise TypeError(f"{name}.ordinary_intervals must be an exact tuple")
-        if len(self.ordinary_intervals) != len(self.waves) + 1:
-            raise ValueError(
-                f"{name}.ordinary_intervals must include prefix, every inter-wave bridge, and suffix"
-            )
+        retained_account = self.retained_unresolved_influence_account
+        zero_wave_influence = retained_account is not None
+        if zero_wave_influence:
+            if type(retained_account) is not TimelineCheckedTransitionHistoryInputAccount:
+                raise TypeError(
+                    f"{name}.retained_unresolved_influence_account must be exact"
+                )
+            if self.waves:
+                raise ValueError(
+                    f"{name} zero-wave retained influence refuses nonempty waves"
+                )
+            if len(self.ordinary_intervals) != 1:
+                raise ValueError(
+                    f"{name} zero-wave retained influence requires exactly one ordinary interval"
+                )
+            if retained_account.affected_work_id != self.affected_work_id:
+                raise ValueError(
+                    f"{name}.retained_unresolved_influence_account must join the affected work"
+                )
+            if retained_account.influence_count < 1:
+                raise ValueError(
+                    f"{name} zero-wave retained influence requires positive unresolved influence"
+                )
+            if (
+                retained_account.source_account_roots is None
+                and retained_account.source_compilation_provenance is None
+            ):
+                raise ValueError(
+                    f"{name} zero-wave retained influence requires source-account or "
+                    "compilation provenance custody"
+                )
+        else:
+            if not self.waves:
+                raise ValueError(f"{name}.waves requires at least one exact wave")
+            if len(self.ordinary_intervals) != len(self.waves) + 1:
+                raise ValueError(
+                    f"{name}.ordinary_intervals must include prefix, every inter-wave bridge, and suffix"
+                )
         if any(wave.affected_work_id != self.affected_work_id for wave in self.waves):
             raise ValueError(f"{name}.waves must join the affected work")
         subjects = tuple(wave.source_subject_root for wave in self.waves)
@@ -7517,6 +7556,16 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
                 raise ValueError(
                     f"{name}.ordinary_intervals[{index}] must be the exact prefix, between, or suffix bridge"
                 )
+            if (
+                zero_wave_influence
+                and (
+                    interval.before_source_subject_root is not None
+                    or interval.after_source_subject_root is not None
+                )
+            ):
+                raise ValueError(
+                    f"{name}.ordinary_intervals[{index}] zero-wave span cannot name a checked wave subject"
+                )
         object.__setattr__(
             self,
             "selected_source_subject_root",
@@ -7529,27 +7578,31 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
                 }
             ),
         )
+        population_preimage: dict[str, JsonValue] = {
+            "schema": "timeline.checked_history_composition_expected_population.v1",
+            "affected_work_id": self.affected_work_id,
+            "source_run_root": self.source_run_root,
+            "compiler_input_account_root": self.compiler_input_account_root,
+            "base_value_root": self.base_value_root,
+            "base_snapshot_root": self.base_snapshot_root,
+            "base_revision": self.base_revision,
+            "final_snapshot_root": self.final_snapshot_root,
+            "final_revision": self.final_revision,
+            "selected_source_subject_root": self.selected_source_subject_root,
+            "source_subject_roots": list(subjects),
+            "ordinary_interval_roots": [
+                interval.interval_root for interval in self.ordinary_intervals
+            ],
+        }
+        if zero_wave_influence:
+            assert retained_account is not None
+            population_preimage["influence_account_root"] = (
+                retained_account.influence_account.influence_account_root
+            )
         object.__setattr__(
             self,
             "expected_population_root",
-            _identity_hash(
-                {
-                    "schema": "timeline.checked_history_composition_expected_population.v1",
-                    "affected_work_id": self.affected_work_id,
-                    "source_run_root": self.source_run_root,
-                    "compiler_input_account_root": self.compiler_input_account_root,
-                    "base_value_root": self.base_value_root,
-                    "base_snapshot_root": self.base_snapshot_root,
-                    "base_revision": self.base_revision,
-                    "final_snapshot_root": self.final_snapshot_root,
-                    "final_revision": self.final_revision,
-                    "selected_source_subject_root": self.selected_source_subject_root,
-                    "source_subject_roots": list(subjects),
-                    "ordinary_interval_roots": [
-                        interval.interval_root for interval in self.ordinary_intervals
-                    ],
-                }
-            ),
+            _identity_hash(population_preimage),
         )
 
 
@@ -7562,6 +7615,9 @@ class TimelineCheckedHistoryComposition:
     waves: tuple[TimelineHistoryCompositionWaveEvidence, ...]
     ordinary_intervals: tuple[TimelineHistoryCompositionOrdinaryInterval, ...]
     parent_receiving_input: "TimelineParentCompositionReceivingInput | None" = None  # pep649-forward-ref: same-module class defined later
+    retained_unresolved_influence_account: (
+        "TimelineCheckedTransitionHistoryInputAccount | None"
+    ) = None
     composition_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -7584,6 +7640,33 @@ class TimelineCheckedHistoryComposition:
             for interval in self.ordinary_intervals
         ):
             raise TypeError("composition.ordinary_intervals must be an exact tuple")
+        retained_account = self.retained_unresolved_influence_account
+        expected_retained = self.expected_population.retained_unresolved_influence_account
+        if (retained_account is None) != (expected_retained is None):
+            raise ValueError(
+                "composition retained unresolved influence must join its expected population"
+            )
+        if retained_account is not None:
+            if type(retained_account) is not TimelineCheckedTransitionHistoryInputAccount:
+                raise TypeError(
+                    "composition.retained_unresolved_influence_account must be exact"
+                )
+            if retained_account is not expected_retained:
+                raise ValueError(
+                    "composition retained unresolved influence differs from expected population"
+                )
+            if self.waves or self.expected_population.waves:
+                raise ValueError(
+                    "zero-wave retained influence composition refuses nonempty waves"
+                )
+            if self.ordinary_intervals != self.expected_population.ordinary_intervals:
+                raise ValueError(
+                    "zero-wave composition ordinary intervals differ from expected population"
+                )
+        elif self.waves != self.expected_population.waves:
+            # Non-zero-wave compositions still join wave evidence separately via
+            # expected_population.waves (expectations) vs self.waves (returns).
+            pass
         if self.parent_receiving_input is not None:
             if type(self.parent_receiving_input) is not TimelineParentCompositionReceivingInput:
                 raise TypeError("composition parent subject must be exact Core-neutral custody")
@@ -7600,6 +7683,17 @@ class TimelineCheckedHistoryComposition:
                 raise ValueError(
                     "parent-bound composition waves differ from its actual checked source terminals"
                 )
+            if retained_account is not None:
+                history_accounts = tuple(
+                    terminal.source_compilation_history_account
+                    for terminal in self.parent_receiving_input.source_terminals
+                    if terminal.source_compilation_history_account is not None
+                )
+                if len(history_accounts) != 1 or history_accounts[0] is not retained_account:
+                    raise ValueError(
+                        "zero-wave parent composition retained influence must be the "
+                        "exact sole source-compilation history account"
+                    )
             if self.parent_receiving_input.prepared_input_relation is None:
                 raise ValueError(
                     "parent-bound composition requires the exact prepared input relation"
@@ -7614,6 +7708,10 @@ class TimelineCheckedHistoryComposition:
                 interval.interval_root for interval in self.ordinary_intervals
             ],
         }
+        if retained_account is not None:
+            composition_preimage["influence_account_root"] = (
+                retained_account.influence_account.influence_account_root
+            )
         object.__setattr__(
             self,
             "composition_root",
@@ -12014,6 +12112,50 @@ def check_timeline_checked_history_composition(
             "expected_population",
             "returned composition differs from the separately retained source and interval expectation",
         )
+    retained_account = composition.retained_unresolved_influence_account
+    if retained_account is not None:
+        if composition.waves or expected.waves:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "waves",
+                "zero-wave retained influence refuses nonempty waves",
+            )
+        if composition.ordinary_intervals != expected.ordinary_intervals:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+                "ordinary_intervals",
+                "ordinary bridge population differs from the independently retained intervals",
+            )
+        if len(composition.ordinary_intervals) != 1:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+                "ordinary_intervals",
+                "zero-wave influence composition requires exactly one ordinary interval",
+            )
+        core1 = check_timeline_complete_history_input_account(retained_account)
+        if type(core1) is not TimelineCompleteHistoryInputAgreement:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "retained_unresolved_influence_account",
+                "retained influence account does not independently satisfy CORE-1 closure",
+            )
+        if retained_account.influence_count < 1:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "retained_unresolved_influence_account.influence_count",
+                "zero-wave retained influence requires positive unresolved influence",
+            )
+        return TimelineCheckedHistoryCompositionAgreement(
+            composition_root=composition.composition_root,
+            checked_wave_count=0,
+            checked_terminal_count=(
+                retained_account.history_input_terminal_count
+            ),
+            checked_committed_count=(
+                retained_account.committed_version_terminal_count
+            ),
+            checked_influence_count=retained_account.influence_count,
+        )
     if len(composition.waves) != len(expected.waves):
         return disagreement(
             TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
@@ -12488,6 +12630,93 @@ def check_timeline_checked_history_composition(
     )
 
 
+def _zero_wave_retained_unresolved_influence_projection(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+) -> dict[str, JsonValue]:
+    """Project a CORE-1 history account into the v11 retained-influence wire."""
+
+    from lawvm.core.timeline_occurrence import (
+        TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA,
+    )
+
+    unresolved = tuple(
+        terminal
+        for terminal in (
+            *account.member_terminals,
+            *account.account_residual_terminals,
+        )
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+    if not unresolved:
+        raise ValueError(
+            "zero-wave retained influence requires reconstructible unresolved terminals"
+        )
+    if len(unresolved) != account.influence_count:
+        raise ValueError(
+            "zero-wave retained influence count does not match unresolved terminals"
+        )
+    ordered = tuple(sorted(unresolved, key=lambda item: item.terminal_root))
+
+    def scope_wire(
+        scope: ExactInfluenceScope | UnknownInfluenceScope,
+    ) -> dict[str, JsonValue]:
+        if type(scope) is ExactInfluenceScope:
+            return {
+                "kind": "exact",
+                "write_region": [[kind, label] for kind, label in scope.write_region],
+                "dependency_paths": list(scope.dependency_paths),
+            }
+        return {"kind": "unknown", "write_region": None, "dependency_paths": None}
+
+    def activation_wire(
+        activation: KnownEffectiveInstant | UnknownEffectiveInstant,
+    ) -> dict[str, JsonValue]:
+        if type(activation) is KnownEffectiveInstant:
+            return {"kind": "known", "value": activation.value}
+        return {"kind": "unknown", "value": None}
+
+    source_account_roots_root: str | None = None
+    source_compilation_provenance_root: str | None = None
+    if account.source_account_roots is not None:
+        source_account_roots_root = account.source_account_roots.roots_root
+    if account.source_compilation_provenance is not None:
+        source_compilation_provenance_root = (
+            account.source_compilation_provenance.roots_root
+        )
+    return {
+        "schema": TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA,
+        "influence_account_root": account.influence_account.influence_account_root,
+        "influence_count": account.influence_count,
+        "unresolved_terminals": [
+            {
+                "profile_id": terminal.profile_id,
+                "source_terminal_kind": terminal.source_terminal_kind.value,
+                "input_unit_ref": terminal.input_unit_ref,
+                "input_owner_ref": terminal.input_owner_ref,
+                "source_member_order": terminal.source_member_order,
+                "affected_work_id": terminal.affected_work_id,
+                "affecting_work_id": terminal.affecting_work_id,
+                "compiled_occurrence_root": terminal.compiled_occurrence_root,
+                "plan_member_ref": terminal.plan_member_ref,
+                "checked_transition_outcome_root": (
+                    terminal.checked_transition_outcome_root
+                ),
+                "outer_result_reason": terminal.outer_result_reason,
+                "upstream_unresolved_root": terminal.upstream_unresolved_root,
+                "scope": scope_wire(terminal.scope),
+                "activation": activation_wire(terminal.activation),
+                "reason_codes": list(terminal.reason_codes),
+            }
+            for terminal in ordered
+        ],
+        "source_history_input_account_root": account.history_input_account_root,
+        "profile_id": account.profile_id,
+        "affecting_work_id": account.affecting_work_id,
+        "source_account_roots_root": source_account_roots_root,
+        "source_compilation_provenance_root": source_compilation_provenance_root,
+    }
+
+
 def timeline_checked_history_composition_output_projection(
     composition: TimelineCheckedHistoryComposition,
     *,
@@ -12586,13 +12815,13 @@ def timeline_checked_history_composition_output_projection(
                 "interval_root": interval.interval_root,
             }
         )
-    return {
+    projection: dict[str, JsonValue] = {
         "schema": "timeline.checked_history_composition_output.v1",
         "composition_root": composition.composition_root,
         "expected_population_root": expected_population.expected_population_root,
         "affected_work_id": expected_population.affected_work_id,
-                "source_run_root": expected_population.source_run_root,
-                "compiler_input_account_root": expected_population.compiler_input_account_root,
+        "source_run_root": expected_population.source_run_root,
+        "compiler_input_account_root": expected_population.compiler_input_account_root,
         "selected_source_subject_root": expected_population.selected_source_subject_root,
         "base_value_root": expected_population.base_value_root,
         "base_snapshot_root": expected_population.base_snapshot_root,
@@ -12602,6 +12831,12 @@ def timeline_checked_history_composition_output_projection(
         "waves": wave_rows,
         "ordinary_intervals": interval_rows,
     }
+    retained_account = composition.retained_unresolved_influence_account
+    if retained_account is not None:
+        projection["retained_unresolved_influence"] = (
+            _zero_wave_retained_unresolved_influence_projection(retained_account)
+        )
+    return projection
 
 
 # --- CORE-1: closed-account checker ----------------------------------------

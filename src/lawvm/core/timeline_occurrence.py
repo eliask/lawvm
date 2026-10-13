@@ -13242,7 +13242,35 @@ class TimelineMapWorkspace:
         history_accounts = candidate.contribution_history_input_accounts
         history_composition_projection = candidate.history_composition_projection
         history_composition_expectation = candidate.history_composition_expectation
-        if declared_producers.committed_contribution or history_accounts is not None:
+        zero_wave_influence_composition = False
+        if history_composition_projection is not None:
+            expected_waves_probe = history_composition_projection.get("waves")
+            if (
+                type(expected_waves_probe) is list
+                and len(expected_waves_probe) == 0
+                and type(history_composition_projection.get("retained_unresolved_influence"))
+                is dict
+            ):
+                zero_wave_influence_composition = True
+        if zero_wave_influence_composition:
+            if (
+                type(history_composition_projection) is not dict
+                or type(history_composition_expectation) is not bytes
+            ):
+                raise TypeError(
+                    "zero-wave influence composition finish requires its retained prewrite projection"
+                )
+            if declared_producers.committed_contribution:
+                raise ValueError(
+                    "zero-wave influence composition refuses committed contribution producers"
+                )
+            if history_accounts is not None and (
+                type(history_accounts) is not tuple or history_accounts
+            ):
+                raise ValueError(
+                    "zero-wave influence composition refuses retained wave accounts"
+                )
+        elif declared_producers.committed_contribution or history_accounts is not None:
             from lawvm.core.timeline_results import (
                 TimelineCheckedTransitionHistoryInputAccount,
                 contribution_checked_transition_history_input_projection,

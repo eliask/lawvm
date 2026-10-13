@@ -3096,6 +3096,143 @@ class _ParentOrdinaryOccurrenceRefusal(ValueError):
         )
 
 
+def _build_parent_zero_wave_influence_composition(
+    *,
+    parent_input: TimelineParentCompositionReceivingInput,
+    base: IRStatute,
+    operations: tuple[LegalOperation, ...],
+    temporal_events: tuple[TemporalEvent, ...],
+    migrations: tuple[MigrationEvent, ...],
+    base_enacted_date: str,
+    relation: TimelineParentCompilerInputRelation,
+    slot_indexes: dict[str, int],
+) -> tuple[
+    TimelineCheckedHistoryComposition,
+    TimelineCheckedHistoryCompositionExpectedPopulation,
+]:
+    """Compose v11 zero-wave retained influence without inventing successful waves."""
+
+    from lawvm.core.operation_calculus import project_operation_identity_population
+    from lawvm.core.timeline import _build_timeline_compilation_input_account
+    from lawvm.core.timeline_identity import timeline_identity_hash
+    from lawvm.core.timeline_occurrence import (
+        timeline_temporal_event_occurrence_root,
+    )
+
+    history_accounts = tuple(
+        terminal.source_compilation_history_account
+        for terminal in parent_input.source_terminals
+        if terminal.source_compilation_history_account is not None
+    )
+    if len(history_accounts) != 1:
+        raise ValueError(
+            "parent checked composition has zero original checked waves; "
+            "zero-wave influence-only composition requires exactly one retained "
+            "source-compilation history account"
+        )
+    retained_account = history_accounts[0]
+    if retained_account.influence_count < 1:
+        raise ValueError(
+            "zero-wave influence-only composition requires positive retained unresolved influence"
+        )
+    if retained_account.affected_work_id != parent_input.expected_population.parent_id:
+        raise ValueError(
+            "zero-wave retained influence must join the parent affected work"
+        )
+
+    compiler_account = _build_timeline_compilation_input_account(
+        base,
+        operations,
+        base_date=relation.base_date,
+        base_enacted_date=base_enacted_date,
+        label_norm=fi_label_norm,
+        label_normalization_policy_id=relation.label_normalization_policy_id,
+        temporal_events=temporal_events,
+        authority_context=relation.authority_context,
+        authorizations=relation.authorizations,
+        migration_events=migrations,
+    )
+
+    core_operations = tuple(
+        build_legal_operation_without_scope_confidence(operation)
+        for operation in operations
+    )
+    operation_identity_rows = project_operation_identity_population(
+        core_operations
+    ).rows
+    if len(operation_identity_rows) != len(operations):
+        raise ValueError("parent checked composition operation identity rows are incomplete")
+    operation_occurrence_roots: list[str] = []
+    for coordinate, operation in enumerate(operations):
+        if operation.source is None:
+            raise ValueError("parent checked composition operation lost its source subject")
+        source_id = operation.source.statute_id
+        if source_id not in slot_indexes:
+            raise ValueError(
+                f"parent checked composition operation has foreign source subject {source_id!r}"
+            )
+        operation_occurrence_roots.append(
+            operation_identity_rows[coordinate].producer_identity.producer_occurrence_root
+        )
+    if len(operation_occurrence_roots) != len(set(operation_occurrence_roots)):
+        raise _ParentOrdinaryOccurrenceRefusal(
+            interval_index=0,
+            field_name="operation_occurrence_roots",
+        )
+
+    temporal_event_occurrence_roots = tuple(
+        timeline_temporal_event_occurrence_root(row.prepared_event)
+        for row in relation.temporal_event_occurrences
+    )
+    if len(temporal_event_occurrence_roots) != len(set(temporal_event_occurrence_roots)):
+        raise _ParentOrdinaryOccurrenceRefusal(
+            interval_index=0,
+            field_name="temporal_event_occurrence_roots",
+        )
+
+    initial = parent_input.expected_population.initial_state
+    finalization = parent_input.finalization
+    sole_interval = TimelineHistoryCompositionOrdinaryInterval(
+        before_source_subject_root=None,
+        after_source_subject_root=None,
+        before_state_root=initial.snapshot_root,
+        after_state_root=finalization.before_state.snapshot_root,
+        before_revision=parent_input.expected_population.initial_revision,
+        after_revision=finalization.before_revision,
+        operation_occurrence_roots=tuple(operation_occurrence_roots),
+        temporal_event_occurrence_roots=temporal_event_occurrence_roots,
+        migration_event_occurrence_roots=(),
+    )
+    source_run_root = timeline_identity_hash(
+        {
+            "schema": "timeline.checked_history_composition_source_run.v1",
+            "selected_source_work_ids": [],
+            "source_subject_roots": [],
+        }
+    )
+    expected_population = TimelineCheckedHistoryCompositionExpectedPopulation(
+        affected_work_id=parent_input.expected_population.parent_id,
+        source_run_root=source_run_root,
+        compiler_input_account_root=compiler_account.account_root,
+        base_value_root=compiler_account.base_root,
+        base_snapshot_root=initial.snapshot_root,
+        base_revision=parent_input.expected_population.initial_revision,
+        final_snapshot_root=finalization.before_state.snapshot_root,
+        final_revision=finalization.before_revision,
+        waves=(),
+        ordinary_intervals=(sole_interval,),
+        retained_unresolved_influence_account=retained_account,
+    )
+    composition = TimelineCheckedHistoryComposition(
+        expected_population=expected_population,
+        waves=(),
+        ordinary_intervals=(sole_interval,),
+        parent_receiving_input=parent_input,
+        retained_unresolved_influence_account=retained_account,
+    )
+    return composition, expected_population
+
+
 def _build_parent_checked_history_composition(
     *,
     parent_input: TimelineParentCompositionReceivingInput,
@@ -3134,12 +3271,15 @@ def _build_parent_checked_history_composition(
         if terminal.checked_wave_evidence is not None
     )
     if not checked_terminals:
-        # Zero checked waves: do not fabricate an empty successful checked wave.
-        # Influence-only zero-wave composition remains a separate unfinished
-        # profile; missing checked waves must fail before ordinary compilation.
-        raise ValueError(
-            "parent checked composition has zero original checked waves; "
-            "zero-wave influence-only composition profile not yet activated"
+        return _build_parent_zero_wave_influence_composition(
+            parent_input=parent_input,
+            base=base,
+            operations=operations,
+            temporal_events=temporal_events,
+            migrations=migrations,
+            base_enacted_date=base_enacted_date,
+            relation=relation,
+            slot_indexes=slot_indexes,
         )
     expected_waves = tuple(
         terminal.expected_source_wave for terminal in checked_terminals
