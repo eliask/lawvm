@@ -3831,6 +3831,9 @@ def adapt_finland_parent_receiving_to_core_input(
                 if checked_evidence is not None
                 else None
             ),
+            source_compilation_history_account=(
+                terminal.source_compilation_history_account
+            ),
             operations=terminal.operations,
             write_receipts=terminal.write_receipts,
             temporal_events=terminal.temporal_events,
@@ -4425,6 +4428,11 @@ def check_finland_parent_neutral_original_copy(
                 if original_terminal.checked_wave_evidence is not None
                 else None
             ),
+        )
+        same_reference(
+            "source_terminals.source_compilation_history_account",
+            neutral_terminal.source_compilation_history_account,
+            original_terminal.source_compilation_history_account,
         )
 
         process_evidence = original_terminal.process_evidence

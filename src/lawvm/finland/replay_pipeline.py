@@ -1981,6 +1981,21 @@ def execute_replay_plan(
             terminal_migrations = tuple(
                 signals.migration_events[offsets.migration_event_start:]
             )
+        source_compilation_account = None
+        if (
+            original_process_result is not None
+            and original_process_result.source_compilation_history_accounts
+        ):
+            if len(original_process_result.source_compilation_history_accounts) != 1:
+                terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+                detail = (
+                    "one source process returned multiple source-compilation "
+                    "history accounts where the bounded parent receiver retains one"
+                )
+            else:
+                source_compilation_account = (
+                    original_process_result.source_compilation_history_accounts[0]
+                )
         signals.parent_source_terminals.append(
             FinlandParentSourceProcessTerminal(
                 source_work_id=slot.source_work_id,
@@ -2007,6 +2022,7 @@ def execute_replay_plan(
                 parser_operation_partition_results=parser_operation_partition_results,
                 source_formula_construction_accounts=source_formula_construction_accounts,
                 original_process_result=original_process_result,
+                source_compilation_history_account=source_compilation_account,
                 unresolved_detail=detail,
             )
         )

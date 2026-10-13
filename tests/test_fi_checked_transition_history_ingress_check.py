@@ -191,7 +191,6 @@ from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
 from lawvm.finland.process_result_builder import (
     FinlandCheckedTransitionHistoryProcessEvidence,
     FinlandCompositionProcessEvidence,
-    FinlandFixedDatePlanRouteBlocked,
     FinlandProcessPhaseResult,
     ProcessAmendmentSinks,
 )
@@ -7412,10 +7411,10 @@ def test_parent_receiving_outward_fi_refusal_preserves_source_records(
     ) == (3, 3, 3, 0)
 
 
-def test_parent_process_abort_retains_failed_terminal_and_unprocessed_suffix(
+def test_parent_process_continues_blocked_checked_source_with_unresolved_influence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failed checked route retains the actual prefix and does not finalize."""
+    """A blocked checked route retains influence and continues later sources."""
 
     facts, resolution, routes = _mixed_five_source_inputs()
     blocked_request = FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
@@ -7460,69 +7459,73 @@ def test_parent_process_abort_retains_failed_terminal_and_unprocessed_suffix(
         routes[0],
         dataclasses.replace(routes[1], request=blocked_request),
     )
-    with pytest.raises(
-        replay_entrypoint_module.FinlandParentCompositionProcessAbort
-    ) as aborted:
-        _run_parent_receiving_replay(
-            monkeypatcher=monkeypatch,
-            resolution=resolution,
-            source_formula_routes=blocked_routes,
-            synthetic_archive=True,
-            selection_basis="test_overlay_fixed_population_with_retained_2026_87",
-            observe_receivers=False,
-            expect_process_abort=True,
-            blocked_checked_source=True,
-            expected_base_source_sha256=(
-                "7e63b4f72a67c55813208b51cb6af4e232a79d90d6e41188aa5f692957163c39"
-            ),
-            expected_checked_source_sha256=(
-                "16ec0410484dbc5a34204dc37f21b1d4f167b3d9fac899a3aefdf569c3b315ba"
-            ),
-        )
-
-    failure = aborted.value
-    slots = failure.expected_population.source_slots
-    terminals = failure.source_terminals
+    outcome = _run_parent_receiving_replay(
+        monkeypatcher=monkeypatch,
+        resolution=resolution,
+        source_formula_routes=blocked_routes,
+        synthetic_archive=True,
+        selection_basis="test_overlay_fixed_population_with_retained_2026_87",
+        expect_process_abort=False,
+        expect_core_refusal=False,
+        blocked_checked_source=True,
+        expected_base_source_sha256=(
+            "7e63b4f72a67c55813208b51cb6af4e232a79d90d6e41188aa5f692957163c39"
+        ),
+        expected_checked_source_sha256=(
+            "16ec0410484dbc5a34204dc37f21b1d4f167b3d9fac899a3aefdf569c3b315ba"
+        ),
+    )
+    assert type(outcome) is _ParentReceivingPositiveWitness
+    terminals = outcome.original_neutral_input.source_terminals
+    slots = outcome.original_neutral_input.expected_population.source_slots
     assert tuple(slot.source_work_id for slot in slots) == tuple(
         row[0] for row in expected_slots
     )
-    assert tuple(
-        (slot.source_work_id, slot.order_index, slot.effective_date, slot.edge_kind, slot.source_formula_request)
-        for slot in slots
-    ) == expected_slots
     assert tuple(terminal.source_work_id for terminal in terminals) == tuple(
-        row[0] for row in expected_slots[:4]
+        row[0] for row in expected_slots
     )
     assert tuple(terminal.order_index for terminal in terminals) == tuple(
-        row[1] for row in expected_slots[:4]
+        row[1] for row in expected_slots
     )
-    assert tuple(terminal.terminal_kind for terminal in terminals) == (
-        FinlandParentSourceTerminalKind.ORDINARY,
-        FinlandParentSourceTerminalKind.CHECKED,
-        FinlandParentSourceTerminalKind.ORDINARY,
-        FinlandParentSourceTerminalKind.UNRESOLVED,
+    blocked_terminal = next(
+        terminal for terminal in terminals if terminal.source_work_id == "2099/17"
     )
-    assert failure.unprocessed_source_slots == (slots[4],)
-    assert failure.unprocessed_source_slots[0] is slots[4]
-    assert type(failure.original_failure) is FinlandFixedDatePlanRouteBlocked
-    assert failure.original_failure.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_BLOCKED"
-    assert failure.original_failure.field_path
-    assert failure.original_failure.detail
-    assert failure.original_failure.reason.value == "transition_residuals"
-    assert terminals[-1].returned_state is None
-    assert terminals[-1].returned_revision is None
-    assert "FinlandFixedDatePlanRouteBlocked" in terminals[-1].unresolved_detail
-    assert tuple(
-        result.request
-        for result in terminals[-1].source_formula_occurrence_results
-    ) == (blocked_request,)
-    assert terminals[-1].source_formula_occurrence_result is (
-        terminals[-1].source_formula_occurrence_results[0]
-    )
+    assert blocked_terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+    assert blocked_terminal.checked_wave_evidence is not None
     assert (
-        terminals[-1].source_formula_occurrence_results[0].account.disposition
-        is FinlandPhysicalOccurrenceDisposition.VERIFIED
+        blocked_terminal.checked_wave_evidence.consumer_disposition
+        is TimelineCompositionConsumerDisposition.BLOCKED
     )
+    assert blocked_terminal.checked_wave_evidence.account.influence_count > 0
+    assert blocked_terminal.returned_state is not None
+    assert blocked_terminal.returned_revision is not None
+    assert (
+        blocked_terminal.returned_state.snapshot_root
+        == blocked_terminal.input_state.snapshot_root
+    )
+    assert blocked_terminal.returned_revision == blocked_terminal.input_revision
+    # Later ordinary/checked sources still completed after the blocked wave.
+    assert tuple(terminal.source_work_id for terminal in terminals[4:]) == ("2100/19",)
+    process_calls = outcome.process_calls
+    assert tuple(call.source_work_id for call in process_calls) == tuple(
+        row[0] for row in expected_slots
+    )
+    blocked_process = next(
+        call for call in process_calls if call.source_work_id == "2099/17"
+    )
+    assert type(blocked_process.phase_result) is FinlandProcessPhaseResult
+    assert len(blocked_process.phase_result.checked_transition_history_evidence) == 1
+    assert (
+        blocked_process.phase_result.checked_transition_history_evidence[0]
+        .wave_evidence.consumer_disposition
+        is TimelineCompositionConsumerDisposition.BLOCKED
+    )
+    finland_blocked = next(
+        terminal
+        for terminal in outcome.finland_agreement.candidate.source_terminals
+        if terminal.source_work_id == "2099/17"
+    )
+    assert finland_blocked.terminal_kind is FinlandParentSourceTerminalKind.CHECKED
 
 
 @pytest.fixture(scope="module")
@@ -8333,7 +8336,7 @@ def composition_with_absent_section_effect(
     source_formula_results: list[FinlandSourceFormulaOccurrenceResult] = []
     attempted_legacy_operations: list[LegalOperation] = []
     try:
-        process_muutoslaki(
+        process_result = process_muutoslaki(
             ProcessAmendmentRequest(
                 amendment_id="2099/18",
                 state=fixture.real_phase.output,
@@ -8357,8 +8360,18 @@ def composition_with_absent_section_effect(
                 source_formula_occurrence_results_out=source_formula_results,
             ),
         )
-    except FinlandFixedDatePlanRouteBlocked as blocked:
-        blocked_history = blocked.history_evidence
+        assert type(process_result) is FinlandProcessPhaseResult
+        assert len(process_result.checked_transition_history_evidence) == 1
+        blocked_history = process_result.checked_transition_history_evidence[0]
+        assert process_result.output.revision == fixture.real_phase.output.revision
+        assert (
+            ImmutableIRStateSnapshot(
+                exclusively_owned_root=process_result.output.ir
+            ).snapshot_root
+            == ImmutableIRStateSnapshot(
+                exclusively_owned_root=fixture.real_phase.output.ir
+            ).snapshot_root
+        )
     finally:
         archive.close()
 
@@ -8494,7 +8507,7 @@ def composition_with_blocked_private_positive(
     source_formula_results: list[FinlandSourceFormulaOccurrenceResult] = []
     attempted_legacy_operations: list[LegalOperation] = []
     try:
-        process_muutoslaki(
+        process_result = process_muutoslaki(
             ProcessAmendmentRequest(
                 amendment_id="2100/17",
                 state=fixture.synthetic_phase.output,
@@ -8521,8 +8534,9 @@ def composition_with_blocked_private_positive(
                 source_formula_occurrence_results_out=source_formula_results,
             ),
         )
-    except FinlandFixedDatePlanRouteBlocked as blocked:
-        blocked_evidence = blocked.history_evidence
+        assert type(process_result) is FinlandProcessPhaseResult
+        assert len(process_result.checked_transition_history_evidence) == 1
+        blocked_evidence = process_result.checked_transition_history_evidence[0]
     finally:
         archive.close()
 

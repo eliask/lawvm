@@ -481,6 +481,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
     source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...]
     parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...]
     parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...]
+    source_compilation_history_accounts: tuple[
+        "TimelineCheckedTransitionHistoryInputAccount", ...
+    ]
 
     def __init__(
         self,
@@ -504,8 +507,14 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             "ParserOperationPartitionResult", ...
         ] = (),
         parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...] = (),
+        source_compilation_history_accounts: tuple[
+            "TimelineCheckedTransitionHistoryInputAccount", ...
+        ] = (),
     ) -> None:
-        from lawvm.core.timeline_results import TimelineHistoryCompositionExpectedWave
+        from lawvm.core.timeline_results import (
+            TimelineCheckedTransitionHistoryInputAccount,
+            TimelineHistoryCompositionExpectedWave,
+        )
         from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
         from lawvm.finland.parser_operation_partition_check import (
             ParserOperationOutsideFamilyAgreement,
@@ -545,16 +554,31 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             raise TypeError(
                 "parser operation partition results must be an exact typed tuple"
             )
+        if type(source_compilation_history_accounts) is not tuple or any(
+            type(account) is not TimelineCheckedTransitionHistoryInputAccount
+            for account in source_compilation_history_accounts
+        ):
+            raise TypeError(
+                "source compilation history accounts must be an exact typed tuple"
+            )
+        if any(
+            account.source_compilation_provenance is None
+            for account in source_compilation_history_accounts
+        ):
+            raise ValueError(
+                "source compilation history accounts require source-compilation provenance"
+            )
         if (
             not checked_transition_history_evidence
             and not composition_process_evidence
             and not source_formula_construction_accounts
             and not parser_operation_partition_results
             and not parent_source_slots
+            and not source_compilation_history_accounts
         ):
             raise ValueError(
                 "FinlandProcessPhaseResult requires retained source construction, "
-                "transition, composition, or parser-partition evidence"
+                "transition, composition, parser-partition, or source-compilation evidence"
             )
         if type(parent_source_slots) is not tuple or any(
             type(slot) is not FinlandParentSourcePlanSlot for slot in parent_source_slots
@@ -605,6 +629,11 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             parser_operation_partition_results,
         )
         object.__setattr__(self, "parent_source_slots", parent_source_slots)
+        object.__setattr__(
+            self,
+            "source_compilation_history_accounts",
+            source_compilation_history_accounts,
+        )
 
     def merge(
         self,
@@ -618,6 +647,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         other_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
         other_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
         other_parent_slots: tuple["FinlandParentSourcePlanSlot", ...] = ()
+        other_source_compilation: tuple[
+            "TimelineCheckedTransitionHistoryInputAccount", ...
+        ] = ()
         if type(other) is FinlandProcessPhaseResult:
             other_evidence = other.checked_transition_history_evidence
             other_expectations = other.expected_source_waves
@@ -625,6 +657,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             other_construction_accounts = other.source_formula_construction_accounts
             other_partition_results = other.parser_operation_partition_results
             other_parent_slots = other.parent_source_slots
+            other_source_compilation = other.source_compilation_history_accounts
         elif type(other) is not PhaseResult:
             raise TypeError("Finland process result can merge only a phase result")
         return FinlandProcessPhaseResult(
@@ -663,6 +696,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
                 self.parser_operation_partition_results + other_partition_results
             ),
             parent_source_slots=self.parent_source_slots + other_parent_slots,
+            source_compilation_history_accounts=(
+                self.source_compilation_history_accounts + other_source_compilation
+            ),
         )
 
 
@@ -1050,6 +1086,9 @@ class ProcessResultBuilder:
     source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
     parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
     parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...] = ()
+    source_compilation_history_accounts: tuple[
+        "TimelineCheckedTransitionHistoryInputAccount", ...
+    ] = ()
 
     def build(self, output_state: Any) -> PhaseResult[Any]:
         """Build PhaseResult from local phase-owned signals and project compat sinks."""
@@ -1147,6 +1186,7 @@ class ProcessResultBuilder:
             or self.source_formula_construction_accounts
             or self.parser_operation_partition_results
             or self.parent_source_slots
+            or self.source_compilation_history_accounts
         ):
             return FinlandProcessPhaseResult(
                 output=output_state,
@@ -1170,6 +1210,9 @@ class ProcessResultBuilder:
                 source_formula_construction_accounts=self.source_formula_construction_accounts,
                 parser_operation_partition_results=self.parser_operation_partition_results,
                 parent_source_slots=self.parent_source_slots,
+                source_compilation_history_accounts=(
+                    self.source_compilation_history_accounts
+                ),
             )
         return PhaseResult(
             output=output_state,

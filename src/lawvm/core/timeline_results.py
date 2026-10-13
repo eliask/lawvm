@@ -8181,6 +8181,9 @@ class TimelineParentCompositionProcessTerminal:
     write_audits: tuple[ObservedWriteAudit, ...] = ()
     attempted_write_audits: tuple[ObservedWriteAudit, ...] = ()
     execution_evidence: TimelineParentProcessExecutionEvidence | None = None
+    source_compilation_history_account: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -8265,6 +8268,20 @@ class TimelineParentCompositionProcessTerminal:
             self.execution_evidence
         ) is not TimelineParentProcessExecutionEvidence:
             raise TypeError("parent process execution projection must be exact")
+        if self.source_compilation_history_account is not None and type(
+            self.source_compilation_history_account
+        ) is not TimelineCheckedTransitionHistoryInputAccount:
+            raise TypeError(
+                "parent process source_compilation_history_account must be exact"
+            )
+        if (
+            self.source_compilation_history_account is not None
+            and self.source_compilation_history_account.source_compilation_provenance
+            is None
+        ):
+            raise ValueError(
+                "parent process source_compilation_history_account requires provenance"
+            )
         if self.process_evidence_present != (self.execution_evidence is not None):
             raise ValueError("parent process evidence marker and member custody must join")
         if type(self.unresolved_detail) is not str or len(self.unresolved_detail) > 400:

@@ -494,6 +494,9 @@ def _record_source_formula_cleanup_failure(
                 result.parser_operation_partition_results
             ),
             parent_source_slots=result.parent_source_slots,
+            source_compilation_history_accounts=(
+                result.source_compilation_history_accounts
+            ),
         )
     return PhaseResult(
         output=result.output,
@@ -3904,6 +3907,64 @@ def process_muutoslaki_resolved(
                     detail=footing_detail,
                 ),
             )
+    if (
+        type(parser_denominator_eligibility_result)
+        is FinlandParserDenominatorEligibilityAgreement
+        and type(parser_denominator_receiving_result)
+        is FinlandParserDenominatorReceivingAgreement
+        and (
+            parser_denominator_eligibility_result.account.unavailable_count
+            + parser_denominator_eligibility_result.account.contradicted_count
+            + parser_denominator_eligibility_result.account.invalid_count
+        )
+        > 0
+    ):
+        from lawvm.finland.checked_transition_history_ingress import (
+            adapt_finland_source_compilation_eligibility_negatives_to_history_input,
+        )
+        from lawvm.core.timeline_results import (
+            TimelineCompleteHistoryInputAgreement,
+            check_timeline_complete_history_input_account,
+        )
+
+        accepted_denominator_for_source_negatives = (
+            parser_denominator_receiving_result.relation.received_denominator
+        )
+        if type(accepted_denominator_for_source_negatives) is not (
+            SourceExpressionDenominatorAccount
+        ):
+            raise TypeError(
+                "source-compilation negative custody requires the accepted "
+                "denominator account"
+            )
+        source_compilation_account = (
+            adapt_finland_source_compilation_eligibility_negatives_to_history_input(
+                eligibility_account=parser_denominator_eligibility_result.account,
+                receiving_relation=parser_denominator_receiving_result.relation,
+                acquired_source_bytes=acquired_source_bytes,
+                denominator=accepted_denominator_for_source_negatives,
+            )
+        )
+        if source_compilation_account is not None:
+            source_compilation_check = check_timeline_complete_history_input_account(
+                source_compilation_account
+            )
+            if type(source_compilation_check) is not TimelineCompleteHistoryInputAgreement:
+                raise ValueError(
+                    "FI_SOURCE_COMPILATION_HISTORY_INPUT_REFUSED: "
+                    f"{source_compilation_check.code.value}:"
+                    f"{source_compilation_check.path}:"
+                    f"{source_compilation_check.detail}"
+                )
+            if result_builder.source_compilation_history_accounts:
+                raise RuntimeError(
+                    "FI_SOURCE_COMPILATION_HISTORY_DUPLICATE: "
+                    "one process invocation already retained its "
+                    "source-compilation history account"
+                )
+            result_builder.source_compilation_history_accounts = (
+                source_compilation_account,
+            )
     draft_parse_result = canonical_parse_result
     target_version_recovery_bindings = build_target_version_recovery_binding_set(
         parse_result=canonical_parse_result,
@@ -4293,55 +4354,55 @@ def process_muutoslaki_resolved(
             )
             e2_shadow_histories_out.append(shadow_history)
         if type(consumer_result) is FinlandStructuralReplaceConsumerBlocked:
-            history_evidence = _build_checked_transition_history_process_evidence(
-                checked_handoff=checked_handoff,
-                checked_plan=checked_plan,
-                expected_source_wave=expected_source_wave,
-                seal_result=seal_result,
-                transition_context=transition_context,
-                member_effect_population=population,
-                consumer_result=consumer_result,
-                initial_snapshot=initial_snapshot,
-                process_post_state=state,
+            # Selected-domain unresolved required effects continue as history
+            # evidence: keep the original unchanged process state, withhold the
+            # fold, and retain genuine positive/negative terminals. Selected-
+            # family ResolvedOp mint was already omitted at compile.
+            result_builder.checked_transition_history_evidence = (
+                _build_checked_transition_history_process_evidence(
+                    checked_handoff=checked_handoff,
+                    checked_plan=checked_plan,
+                    expected_source_wave=expected_source_wave,
+                    seal_result=seal_result,
+                    transition_context=transition_context,
+                    member_effect_population=population,
+                    consumer_result=consumer_result,
+                    initial_snapshot=initial_snapshot,
+                    process_post_state=state,
+                )
             )
-            _raise_fixed_date_plan_route_block(
-                checked_handoff=checked_handoff,
-                checked_plan=checked_plan,
-                reason=FinlandFixedDatePlanRouteBlockReason.TRANSITION_RESIDUALS,
-                field_path="consumer_result",
-                detail="checked transition dispositions retain unresolved required effects",
-                sealed_population=sealed_population,
-                consumer_blocked=consumer_result,
-                history_evidence=history_evidence,
-            )
-        if type(consumer_result) is not FinlandStructuralReplaceConsumerAccount:
-            raise TypeError("checked positive consumer result has unknown species")
-        structural_replace_consumer_account = consumer_result
-        if structural_replace_consumer_accounts_out is not None:
-            structural_replace_consumer_accounts_out.append(
-                structural_replace_consumer_account
-            )
-        if structural_replace_consumer_account.folded_state.snapshot_root != before_root:
-            state = state.with_ir(
-                structural_replace_consumer_account.folded_state.to_ir_node()
+        elif type(consumer_result) is FinlandStructuralReplaceConsumerAccount:
+            structural_replace_consumer_account = consumer_result
+            if structural_replace_consumer_accounts_out is not None:
+                structural_replace_consumer_accounts_out.append(
+                    structural_replace_consumer_account
+                )
+            if (
+                structural_replace_consumer_account.folded_state.snapshot_root
+                != before_root
+            ):
+                state = state.with_ir(
+                    structural_replace_consumer_account.folded_state.to_ir_node()
+                )
+            else:
+                # Benign no-write fold: keep serving revision unchanged.
+                # Selected-family ResolvedOp mint is already omitted.
+                pass
+            result_builder.checked_transition_history_evidence = (
+                _build_checked_transition_history_process_evidence(
+                    checked_handoff=checked_handoff,
+                    checked_plan=checked_plan,
+                    expected_source_wave=expected_source_wave,
+                    seal_result=seal_result,
+                    transition_context=transition_context,
+                    member_effect_population=population,
+                    consumer_result=consumer_result,
+                    initial_snapshot=initial_snapshot,
+                    process_post_state=state,
+                )
             )
         else:
-            # Benign no-write fold: keep serving revision unchanged.
-            # Selected-family ResolvedOp mint is already omitted.
-            pass
-        result_builder.checked_transition_history_evidence = (
-            _build_checked_transition_history_process_evidence(
-                checked_handoff=checked_handoff,
-                checked_plan=checked_plan,
-                expected_source_wave=expected_source_wave,
-                seal_result=seal_result,
-                transition_context=transition_context,
-                member_effect_population=population,
-                consumer_result=consumer_result,
-                initial_snapshot=initial_snapshot,
-                process_post_state=state,
-            )
-        )
+            raise TypeError("checked consumer result has unknown species")
     resolved = compile_result.output
     if structural_replace_consumer_account is not None:
         from lawvm.finland.structural_replace_transition_consumer import (

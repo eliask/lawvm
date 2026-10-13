@@ -3,6 +3,7 @@
 import contextlib
 import copy
 import dataclasses
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -13,6 +14,13 @@ import pytest
 
 from lawvm.core.promotion_chain_carriers.types import PromotionResidual
 from lawvm.core.phase_result import PhaseResult
+from lawvm.core.timeline_results import (
+    TimelineCompleteHistoryInputAgreement,
+    TimelineHistoryInputSourceTerminalKind,
+    TimelineRequiredEffectUnresolvedInput,
+    TimelineSourceCompilationSourceNegativeArm,
+    check_timeline_complete_history_input_account,
+)
 from lawvm.finland import process_pipeline
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor
@@ -84,7 +92,10 @@ from lawvm.finland.parser_denominator_receiving_check import (
 )
 from lawvm.finland.process_call import resolve_process_amendment_call
 from lawvm.finland.process_request import ProcessAmendmentRequest
-from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.process_result_builder import (
+    FinlandProcessPhaseResult,
+    ProcessAmendmentSinks,
+)
 from lawvm.finland.process_acquisition import (
     ProcessAcquisitionContext,
     ProcessAcquisitionResult,
@@ -2162,6 +2173,137 @@ def test_requested_process_substituted_unavailable_eligibility_withholds_occurre
         type(terminal) is not EligibleExactWholeSectionReplace
         for terminal in run.eligibility[0].account.terminals
     )
+
+
+def test_requested_process_retains_source_compilation_negative_history_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unavailable eligibility reaches process history with acquired provenance."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    original_eligibility = (
+        process_pipeline.check_finland_parser_denominator_eligibility
+    )
+
+    def no_eligible(*args: Any, **kwargs: Any) -> Any:
+        agreement = original_eligibility(*args, **kwargs)
+        assert type(agreement) is FinlandParserDenominatorEligibilityAgreement
+        rewritten_terminals = tuple(
+            ExactWholeSectionReplaceEligibilityUnavailable(
+                source_order=terminal.source_order,
+                unit_kind=FinlandEligibilityUnitKind.EXPRESSION,
+                unit_count=terminal.unit_count,
+                source_unit_root=terminal.source_unit_root,
+                reason=(
+                    FinlandExactWholeSectionReplaceUnavailableReason
+                    .MEMBER_LABELS_UNAVAILABLE
+                ),
+            )
+            if type(terminal) is EligibleExactWholeSectionReplace
+            else terminal
+            for terminal in agreement.account.terminals
+        )
+        rewritten_account = dataclasses.replace(
+            agreement.account,
+            terminals=rewritten_terminals,
+        )
+        return FinlandParserDenominatorEligibilityAgreement(account=rewritten_account)
+
+    def forbidden_checked_helper(**_kwargs: Any) -> Never:
+        raise AssertionError("checked member helper must not run without eligible terminal")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_finland_parser_denominator_eligibility",
+        no_eligible,
+    )
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        forbidden_checked_helper,
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert len(run.result.source_compilation_history_accounts) == 1
+    account = run.result.source_compilation_history_accounts[0]
+    provenance = account.source_compilation_provenance
+    assert provenance is not None
+    corpus = get_corpus()
+    acquired = corpus.read_source("2026/87")
+    assert acquired is not None
+    assert provenance.acquired_revision_root == (
+        "sha256:" + hashlib.sha256(acquired).hexdigest()
+    )
+    assert provenance.affecting_work_id == "2026/87"
+    assert provenance.affected_work_id == "2023/127"
+    assert provenance.unit_rows
+    assert all(
+        type(row.disposition) is TimelineSourceCompilationSourceNegativeArm
+        for row in provenance.unit_rows
+    )
+    unresolved = tuple(
+        terminal
+        for terminal in account.member_terminals
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+    assert unresolved
+    assert all(
+        terminal.source_terminal_kind
+        is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        for terminal in unresolved
+    )
+    assert type(check_timeline_complete_history_input_account(account)) is (
+        TimelineCompleteHistoryInputAgreement
+    )
+    assert run.result.checked_transition_history_evidence == ()
+    assert run.member_effect_populations == ()
+
+
+def test_source_compilation_adapter_refuses_forged_acquired_revision_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Acquired revision root must join the receiving XML hash, not a forge."""
+
+    from lawvm.finland.checked_transition_history_ingress import (
+        adapt_finland_source_compilation_eligibility_negatives_to_history_input,
+    )
+
+    capture = capture_checked_subject_products(
+        monkeypatch, "2026/87", "2023/127", ("3", "4")
+    )
+    eligibility = capture.eligibility_agreement.account
+    unavailable_terminals = tuple(
+        ExactWholeSectionReplaceEligibilityUnavailable(
+            source_order=terminal.source_order,
+            unit_kind=FinlandEligibilityUnitKind.EXPRESSION,
+            unit_count=terminal.unit_count,
+            source_unit_root=terminal.source_unit_root,
+            reason=(
+                FinlandExactWholeSectionReplaceUnavailableReason
+                .MEMBER_LABELS_UNAVAILABLE
+            ),
+        )
+        if type(terminal) is EligibleExactWholeSectionReplace
+        else terminal
+        for terminal in eligibility.terminals
+    )
+    negative_account = dataclasses.replace(
+        eligibility,
+        terminals=unavailable_terminals,
+    )
+    denominator = (
+        capture.receiving_agreement.relation.received_denominator
+    )
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    with pytest.raises(ValueError, match="acquired revision differs"):
+        adapt_finland_source_compilation_eligibility_negatives_to_history_input(
+            eligibility_account=negative_account,
+            receiving_relation=capture.receiving_agreement.relation,
+            acquired_source_bytes=b"<forged/>",
+            denominator=denominator,
+        )
 
 
 def test_requested_process_substituted_multiple_eligible_checker_return_is_profile_mismatch(
