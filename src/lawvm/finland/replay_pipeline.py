@@ -1453,7 +1453,7 @@ def _selection_metadata_by_amendment_record(
 def _snapshot_commitment_matches_owned_tree(
     snapshot: ImmutableIRStateSnapshot,
 ) -> bool:
-    """Prove snapshot_root still commits the owned IR tree (not a peer string)."""
+    """Prove snapshot_root and node_count still commit the owned IR tree."""
 
     from lawvm.core.promotion_chain_carriers.state_snapshot import IRStateSnapshotError
 
@@ -1463,7 +1463,95 @@ def _snapshot_commitment_matches_owned_tree(
         )
     except IRStateSnapshotError:
         return False
-    return rebuilt.snapshot_root == snapshot.snapshot_root
+    return (
+        rebuilt.snapshot_root == snapshot.snapshot_root
+        and rebuilt.node_count == snapshot.node_count
+    )
+
+
+def _nested_process_accounting_is_benign_empty(
+    evidence: "FinlandCompositionProcessEvidence",
+) -> bool:
+    """Reconstruct coalescence/admission bodies before proving benign emptiness."""
+
+    from lawvm.finland.apply_loop_state import (
+        FinlandTimelineHistoryCoalescenceResult,
+        TimelineCandidateIdentityAdmission,
+        admit_final_timeline_candidates,
+    )
+
+    coalescence = evidence.coalescence
+    admission = evidence.candidate_admission
+    if (
+        coalescence.input_items
+        or coalescence.candidates
+        or coalescence.recognizer_accounts
+        or coalescence.snapshot_ownership_accounts
+        or coalescence.source_complete_scaffold_accounts
+        or admission.input_items
+        or admission.accepted_items
+        or admission.rejected_items
+        or admission.findings
+        or admission.input_count != 0
+        or admission.identity_account.op_ids
+        or admission.identity_account.blank_positions
+        or admission.identity_account.duplicate_ids
+    ):
+        return False
+    try:
+        rebuilt_coalescence = FinlandTimelineHistoryCoalescenceResult(
+            input_items=coalescence.input_items,
+            candidates=coalescence.candidates,
+            recognizer_accounts=coalescence.recognizer_accounts,
+            snapshot_ownership_accounts=coalescence.snapshot_ownership_accounts,
+            source_complete_scaffold_accounts=(
+                coalescence.source_complete_scaffold_accounts
+            ),
+        )
+        if (
+            rebuilt_coalescence.input_items != coalescence.input_items
+            or rebuilt_coalescence.candidates != coalescence.candidates
+            or rebuilt_coalescence.recognizer_accounts
+            != coalescence.recognizer_accounts
+            or rebuilt_coalescence.snapshot_ownership_accounts
+            != coalescence.snapshot_ownership_accounts
+            or rebuilt_coalescence.source_complete_scaffold_accounts
+            != coalescence.source_complete_scaffold_accounts
+        ):
+            return False
+        rebuilt_admission = admit_final_timeline_candidates(
+            admission.input_items,
+            amendment_id=admission.amendment_id,
+        )
+        if (
+            rebuilt_admission.input_items != admission.input_items
+            or rebuilt_admission.accepted_items != admission.accepted_items
+            or rebuilt_admission.rejected_items != admission.rejected_items
+            or rebuilt_admission.findings != admission.findings
+            or rebuilt_admission.input_count != admission.input_count
+            or rebuilt_admission.identity_account.op_ids
+            != admission.identity_account.op_ids
+            or rebuilt_admission.identity_account.blank_positions
+            != admission.identity_account.blank_positions
+            or rebuilt_admission.identity_account.duplicate_ids
+            != admission.identity_account.duplicate_ids
+            or rebuilt_admission.amendment_id != admission.amendment_id
+        ):
+            return False
+        # Re-validate retained carriers through their constructors so marker
+        # tampering that keeps empty arrays but breaks nested identity fails.
+        TimelineCandidateIdentityAdmission(
+            input_items=admission.input_items,
+            accepted_items=admission.accepted_items,
+            rejected_items=admission.rejected_items,
+            identity_account=admission.identity_account,
+            findings=admission.findings,
+            amendment_id=admission.amendment_id,
+            input_count=admission.input_count,
+        )
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def _process_evidence_holds_non_benign_process_custody(
@@ -1488,14 +1576,22 @@ def _process_evidence_holds_non_benign_process_custody(
         or bool(evidence.emitted_operations)
         or bool(coalescence.input_items)
         or bool(coalescence.candidates)
+        or bool(coalescence.recognizer_accounts)
+        or bool(coalescence.snapshot_ownership_accounts)
+        or bool(coalescence.source_complete_scaffold_accounts)
         or bool(admission.input_items)
         or bool(admission.accepted_items)
         or bool(admission.rejected_items)
+        or bool(admission.findings)
+        or admission.input_count != 0
+        or bool(admission.identity_account.op_ids)
         or bool(evidence.unjoined_emission_population.applied_members)
         or bool(evidence.unjoined_emission_population.emitted_operations)
         or evidence.attempted_revision != evidence.before_apply_revision
         or evidence.returned_revision != evidence.before_apply_revision
     ):
+        return True
+    if not _nested_process_accounting_is_benign_empty(evidence):
         return True
     try:
         before_node = evidence.before_apply_state.to_ir_node()
@@ -1510,11 +1606,77 @@ def _process_evidence_holds_non_benign_process_custody(
     return False
 
 
+def _influence_only_original_custody_populations_join(
+    *,
+    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...],
+    source_formula_construction_accounts: tuple[
+        "FinlandSourceFormulaOccurrenceAccount", ...
+    ],
+    source_formula_occurrence_results: tuple[
+        "FinlandSourceFormulaOccurrenceResult", ...
+    ],
+    original_process_result: "FinlandProcessPhaseResult | None",
+    parent_slot: "FinlandParentSourcePlanSlot",
+) -> bool:
+    """Exact original-custody joins required before influence-only clear."""
+
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionAgreement,
+        check_parser_operation_partition,
+    )
+
+    if source_formula_occurrence_results:
+        return False
+    if original_process_result is None:
+        return False
+    if (
+        len(original_process_result.parent_source_slots) != 1
+        or original_process_result.parent_source_slots[0] is not parent_slot
+    ):
+        return False
+    if len(parser_operation_partition_results) > 1:
+        return False
+    if len(source_formula_construction_accounts) > 1:
+        return False
+    if not parser_operation_partition_results:
+        return len(source_formula_construction_accounts) == 0
+    retained = parser_operation_partition_results[0]
+    if type(retained) is ParserOperationOutsideFamilyAgreement:
+        fresh = check_parser_operation_partition(
+            inputs=retained.evidence.inputs,
+            proposal=retained.evidence.proposal,
+        )
+        if type(fresh) is not ParserOperationOutsideFamilyAgreement:
+            return False
+        return len(source_formula_construction_accounts) == 0
+    if type(retained) is not ParserOperationPartitionAgreement:
+        return False
+    fresh = check_parser_operation_partition(
+        inputs=retained.evidence.inputs,
+        proposal=retained.evidence.proposal,
+    )
+    if type(fresh) is not ParserOperationPartitionAgreement:
+        return False
+    # Exact join: construction cardinality follows selected-family participation.
+    expected_construction = 1 if fresh.selected_operations else 0
+    return len(source_formula_construction_accounts) == expected_construction
+
+
 def _original_process_custody_admits_influence_only_absence(
     *,
-    expected_waves: tuple[object, ...],
-    checked_waves: tuple[object, ...],
+    expected_waves: tuple["TimelineHistoryCompositionExpectedWave", ...],
+    checked_waves: tuple["FinlandCheckedTransitionHistoryProcessEvidence", ...],
     process_evidence_rows: tuple["FinlandCompositionProcessEvidence", ...],
+    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...],
+    source_formula_construction_accounts: tuple[
+        "FinlandSourceFormulaOccurrenceAccount", ...
+    ],
+    source_formula_occurrence_results: tuple[
+        "FinlandSourceFormulaOccurrenceResult", ...
+    ],
+    original_process_result: "FinlandProcessPhaseResult | None",
+    parent_slot: "FinlandParentSourcePlanSlot",
     input_state: ImmutableIRStateSnapshot,
     input_revision: int,
     returned_snapshot: ImmutableIRStateSnapshot | None,
@@ -1523,28 +1685,38 @@ def _original_process_custody_admits_influence_only_absence(
     """Admit influence-only clear only from original custody bodies.
 
     Runs before singleton projection. Refuses unsupported expected/checked
-    cardinality, process-evidence multiplicity, non-benign process populations,
-    stale snapshot commitments, and checkpoints that do not join the actual
-    parent input/return witnesses.
+    cardinality, parser/construction/slot subject joins, process-evidence
+    multiplicity, non-benign nested process accounting, stale snapshot
+    commitments (root and node_count), and checkpoints that do not join the
+    actual parent input/return witnesses.
     """
 
     from lawvm.core.promotion_chain_carriers.state_snapshot import IRStateSnapshotError
 
-    # HIGH A: admissible absence is original zero expected/checked rows, not a
+    # Admissible absence is original zero expected/checked rows, not a
     # multi-row collapse to None.
     if len(expected_waves) != 0 or len(checked_waves) != 0:
         return False
     if len(process_evidence_rows) > 1:
+        return False
+    if not _influence_only_original_custody_populations_join(
+        parser_operation_partition_results=parser_operation_partition_results,
+        source_formula_construction_accounts=source_formula_construction_accounts,
+        source_formula_occurrence_results=source_formula_occurrence_results,
+        original_process_result=original_process_result,
+        parent_slot=parent_slot,
+    ):
         return False
     if len(process_evidence_rows) == 0:
         return True
     if returned_snapshot is None or returned_revision is None:
         return False
     evidence = process_evidence_rows[0]
-    # HIGH C: complete benign emptiness of process populations, not event rails only.
+    # Complete benign emptiness of process populations, including nested
+    # coalescence/admission accounting bodies — not event rails only.
     if _process_evidence_holds_non_benign_process_custody(evidence):
         return False
-    # HIGH B: live snapshot commitments and join to actual parent witnesses.
+    # Live snapshot commitments (root + node_count) and join to actual parent.
     for snapshot in (
         evidence.initial_state,
         evidence.before_apply_state,
@@ -1574,7 +1746,11 @@ def _original_process_custody_admits_influence_only_absence(
                 return False
             if snapshot.snapshot_root != input_state.snapshot_root:
                 return False
+            if snapshot.node_count != input_state.node_count:
+                return False
         if returned_snapshot.snapshot_root != input_state.snapshot_root:
+            return False
+        if returned_snapshot.node_count != input_state.node_count:
             return False
     except IRStateSnapshotError:
         return False
@@ -2181,6 +2357,15 @@ def execute_replay_plan(
                 expected_waves=expected_waves,
                 checked_waves=checked_waves,
                 process_evidence_rows=process_evidence_rows,
+                parser_operation_partition_results=(
+                    parser_operation_partition_results
+                ),
+                source_formula_construction_accounts=(
+                    source_formula_construction_accounts
+                ),
+                source_formula_occurrence_results=source_formula_results,
+                original_process_result=original_process_result,
+                parent_slot=slot,
                 input_state=input_state,
                 input_revision=input_revision,
                 returned_snapshot=returned_snapshot,
