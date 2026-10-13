@@ -258,7 +258,9 @@ def test_hostile_id_keyed_request_mismatch_does_not_select_family() -> None:
         parent_id=_SECOND_AFFECTED,
     )
 
-    def _run(*, request: FinlandSourceFormulaOccurrenceRequest | None) -> tuple[str, ...]:
+    def _run(
+        *, request: FinlandSourceFormulaOccurrenceRequest | None
+    ) -> tuple[tuple[tuple[str, str], ...], ...]:
         consumers: list[FinlandStructuralReplaceConsumerAccount] = []
         formula_rows: list[FinlandSourceFormulaOccurrenceResult] = []
         process_muutoslaki(

@@ -17,7 +17,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 from types import FrameType
-from typing import Callable, Literal, TypeAlias, cast, overload
+from typing import Any, Callable, Literal, TypeAlias, cast, overload
 
 import pytest
 from farchive import Farchive
@@ -65,6 +65,7 @@ from lawvm.core.timeline_results import (
     TimelineHistoryCompositionMemberEvidence,
     TimelineHistoryCompositionWaveEvidence,
     TimelineHistoryInputSourceTerminalKind,
+    TimelineHistoryInputTerminal,
     TimelineHistoryCompositionOrdinaryInterval,
     TimelineParentCompositionRefusalCode,
     TimelineParentCompositionReceivingInput,
@@ -2122,7 +2123,7 @@ def _run_parent_receiving_replay(
         def writer_must_not_run(*_args: object, **_kwargs: object) -> object:
             raise AssertionError("Core reached the timeline writer before refusal")
 
-        def guarded_compile(*args: object, **kwargs: object) -> object:
+        def guarded_compile(*args: Any, **kwargs: Any) -> object:
             if expect_core_refusal or expect_core_only_refusal:
                 kwargs["_compile"] = writer_must_not_run
             compile_fn = cast(Callable[..., object], real_compile)
@@ -2214,7 +2215,7 @@ def _run_parent_receiving_replay(
 
         parent_temporal_occurrence_repeated = False
 
-        def observed_execute(plan: ReplayPlan, **kwargs: object) -> ReplayState:
+        def observed_execute(plan: ReplayPlan, **kwargs: Any) -> ReplayState:
             nonlocal capture_current_execution, parent_temporal_occurrence_repeated
             if not compare_mixed_fold_retention_requests:
                 signals = _require_replay_signal_buffers(kwargs.get("signal_buffers"))
@@ -3606,8 +3607,8 @@ def _run_route_free_automatic_replay_with_fixed_selection(
         resolver_selectors.append(selector)
         return witness.source_selection
 
-    def observed_compile(*args: object, **kwargs: object) -> object:
-        compile_fn = cast(Callable[..., object], real_compile)
+    def observed_compile(*args: Any, **kwargs: Any) -> TimelineCompilationResult:
+        compile_fn = cast(Callable[..., TimelineCompilationResult], real_compile)
         compiled = compile_fn(*args, **kwargs)
         if type(compiled) is TimelineCompilationResult:
             compilation_results.append(compiled)
@@ -4125,10 +4126,10 @@ def test_parent_receiving_product_modes_keep_compile_and_frozen_bindings(
     pit_calls: list[str] = []
     real_materialize = timeline_module.materialize_compiled_pit_ex
 
-    def observed_materialize(*args: object, **kwargs: object) -> object:
+    def observed_materialize(*args: Any, **kwargs: Any) -> object:
         pit_calls.append("materialize")
         assert build_full_products, "reduced parent products reached PIT"
-        return real_materialize(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+        return real_materialize(*args, **kwargs)
 
     monkeypatch.setattr(timeline_module, "materialize_compiled_pit_ex", observed_materialize)
     witness = _run_parent_receiving_replay(
@@ -5016,7 +5017,7 @@ def test_mixed_parent_sibling_source_negative_beside_checked_waves_refuses(
     facts, resolution, routes = _mixed_five_source_inputs()
     real_helper = process_pipeline_module._route_checked_subject_member_effect_compile_inputs
 
-    def refuse_prefix_source(**kwargs: object) -> object:
+    def refuse_prefix_source(**kwargs: Any) -> object:
         compile_inputs = real_helper(**kwargs)
         if kwargs.get("amendment_id") != "2098/125":
             return compile_inputs
@@ -5555,7 +5556,7 @@ def test_parent_actual_mixed_five_duplicate_prefix_hostiles_refuse_named_occupan
     chapter_call = chapter_witness.core_receiver_originals[0]
     workspace_attempts: list[bool] = []
 
-    def no_workspace(*args: object, **kwargs: object) -> object:
+    def no_workspace(*args: Any, **kwargs: Any) -> object:
         workspace_attempts.append(True)
         raise AssertionError("hostile correspondence reached timeline workspace")
 
@@ -10175,7 +10176,7 @@ def test_parent_finalizer_hostiles_refuse_both_compile_entries_before_workspace(
     )
     workspace_attempts: list[bool] = []
 
-    def no_workspace(*args: object, **kwargs: object) -> object:
+    def no_workspace(*args: Any, **kwargs: Any) -> object:
         workspace_attempts.append(True)
         raise AssertionError("finalizer hostile reached timeline workspace")
 
@@ -10841,7 +10842,7 @@ def test_complete_section_replace_audit_refinement_hostiles_both_compile_entries
     )
     workspace_attempts: list[bool] = []
 
-    def no_workspace(*args: object, **kwargs: object) -> object:
+    def no_workspace(*args: Any, **kwargs: Any) -> object:
         workspace_attempts.append(True)
         raise AssertionError("refinement hostile reached timeline workspace")
 
@@ -10999,7 +11000,7 @@ def test_complete_section_replace_audit_refinement_wrapped_physical_forge_refuse
     )
     workspace_attempts: list[bool] = []
 
-    def no_workspace(*args: object, **kwargs: object) -> object:
+    def no_workspace(*args: Any, **kwargs: Any) -> object:
         workspace_attempts.append(True)
         raise AssertionError("wrapped forge reached timeline workspace")
 
@@ -12234,18 +12235,24 @@ def _with_checkpoint(
 def _rebuilt_account(
     frame: IngressFrame,
     *,
-    members: tuple[object, ...] | None = None,
-    residuals: tuple[object, ...] | None = None,
+    members: tuple[Any, ...] | None = None,
+    residuals: tuple[Any, ...] | None = None,
 ) -> TimelineCheckedTransitionHistoryInputAccount:
     account = frame.account
+    member_terminals = cast(
+        tuple[TimelineHistoryInputTerminal, ...],
+        members if members is not None else account.member_terminals,
+    )
+    account_residual_terminals = cast(
+        tuple[TimelineHistoryInputTerminal, ...],
+        residuals if residuals is not None else account.account_residual_terminals,
+    )
     return TimelineCheckedTransitionHistoryInputAccount.from_terminals(
         profile_id=account.profile_id,
         affecting_work_id=account.affecting_work_id,
         affected_work_id=account.affected_work_id,
-        member_terminals=members if members is not None else account.member_terminals,  # ty: ignore[invalid-argument-type]
-        account_residual_terminals=(
-            residuals if residuals is not None else account.account_residual_terminals
-        ),  # ty: ignore[invalid-argument-type]
+        member_terminals=member_terminals,
+        account_residual_terminals=account_residual_terminals,
         source_account_roots=account.source_account_roots,
     )
 
@@ -12694,7 +12701,7 @@ def test_source_account_roots_must_join_the_supplied_bodies(
     _assert_disagreement(
         check_finland_checked_transition_history_ingress(
             ingress=primary_frame.ingress,
-            account=object(),  # ty: ignore[invalid-argument-type]
+            account=cast(TimelineCheckedTransitionHistoryInputAccount, object()),
         ),
         _C.SPECIES,
     )
@@ -12715,8 +12722,8 @@ def test_guard_removal_meta_checkpoint_join_is_live(
     _assert_disagreement(_check_with(primary_frame, ingress=stale), _C.CHECKPOINT)
     original = ingress_check._check_private_sequence_and_checkpoints
 
-    def neutralized(ingress: object, bodies: object) -> object:
-        return original(primary_frame.ingress, bodies)  # ty: ignore[invalid-argument-type]
+    def neutralized(ingress: Any, bodies: Any) -> Any:
+        return original(primary_frame.ingress, bodies)
 
     monkeypatch.setattr(ingress_check, "_check_private_sequence_and_checkpoints", neutralized)
     assert type(_check_with(primary_frame, ingress=stale)) is (
@@ -15615,7 +15622,7 @@ def test_checker_profile_and_disagreement_vocabulary_are_closed() -> None:
         "influence",
     }
     with pytest.raises(TypeError):
-        FinlandCheckedTransitionHistoryIngressDisagreement(code="join", path="x", detail="y")  # ty: ignore[invalid-argument-type]
+        FinlandCheckedTransitionHistoryIngressDisagreement(code=_C.JOIN, path="x", detail="y")
 
 
 _COMPOSITION_MATRIX_ROOTS = tuple(
@@ -19078,14 +19085,14 @@ def test_parent_member_emission_checked_empty_ordinary_intervals_are_conserved(
 
     facts, resolution, routes = _mixed_five_source_inputs()
     _install_synthetic_storage_profile(monkeypatch, profile="direct")
-    saved_copy_arguments: dict[str, object] = {}
+    saved_copy_arguments: dict[str, Any] = {}
     real_copy = ingress_check.check_finland_parent_neutral_original_copy
 
     def capture_copy_arguments(
-        **kwargs: object,
+        **kwargs: Any,
     ) -> tuple[FinlandParentReceivingFinding, ...]:
         saved_copy_arguments.update(kwargs)
-        return real_copy(**kwargs)  # ty: ignore[invalid-argument-type]
+        return real_copy(**kwargs)
 
     monkeypatch.setattr(
         ingress_check,
@@ -19354,7 +19361,7 @@ def test_parent_checked_empty_interval_attempted_event_refuses_before_core(
     )
     workspace_attempts: list[bool] = []
 
-    def no_workspace(*args: object, **kwargs: object) -> object:
+    def no_workspace(*args: Any, **kwargs: Any) -> object:
         workspace_attempts.append(True)
         raise AssertionError("FI attempted-event refusal reached timeline workspace")
 
@@ -19547,7 +19554,7 @@ def test_parent_checked_process_checkpoint_faults_refuse_both_compile_entries(
     )
     workspace_attempts: list[bool] = []
 
-    def no_workspace(*args: object, **kwargs: object) -> object:
+    def no_workspace(*args: Any, **kwargs: Any) -> object:
         workspace_attempts.append(True)
         raise AssertionError("checked checkpoint refusal reached timeline workspace")
 
@@ -19998,12 +20005,12 @@ def test_parent_member_emission_completeness_reference_and_transport_riders(
 
     facts, resolution, routes = _mixed_five_source_inputs()
     _install_synthetic_storage_profile(monkeypatch, profile="direct")
-    saved: dict[str, object] = {}
+    saved: dict[str, Any] = {}
     real_copy = ingress_check.check_finland_parent_neutral_original_copy
 
-    def capture_copy(**kwargs: object) -> tuple[FinlandParentReceivingFinding, ...]:
+    def capture_copy(**kwargs: Any) -> tuple[FinlandParentReceivingFinding, ...]:
         saved.update(kwargs)
-        return real_copy(**kwargs)  # ty: ignore[invalid-argument-type]
+        return real_copy(**kwargs)
 
     monkeypatch.setattr(
         ingress_check,
@@ -20055,14 +20062,11 @@ def test_parent_member_emission_completeness_reference_and_transport_riders(
         else binding
         for binding in cast(tuple[FiNeutralMemberEmissionBinding, ...], saved["emission_bindings"])
     )
-    copy_findings = real_copy(
-        **(
-            saved
-            | {
+    copy_findings = real_copy(**cast(Any, saved | {
                 "proposed_input": cloned_input,
                 "emission_bindings": cloned_bindings,
             }
-        )  # ty: ignore[invalid-argument-type]
+        )
     )
     assert any(
         "payload_completeness" in finding.path for finding in copy_findings
@@ -20094,14 +20098,11 @@ def test_parent_member_emission_completeness_reference_and_transport_riders(
                 saved["emission_bindings"],
             )
         )
-        bad_prefix_findings = real_copy(
-            **(
-                saved
-                | {
+        bad_prefix_findings = real_copy(**cast(Any, saved | {
                     "proposed_input": bad_prefix_input,
                     "emission_bindings": bad_prefix_bindings,
                 }
-            )  # ty: ignore[invalid-argument-type]
+            )
         )
         assert any(
             "storage_root_prefix" in finding.path
@@ -20463,7 +20464,7 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
     )
     write_attempts: list[bool] = []
 
-    def no_workspace(*args: object, **kwargs: object) -> object:
+    def no_workspace(*args: Any, **kwargs: Any) -> object:
         write_attempts.append(True)
         raise AssertionError("unexpected timeline workspace creation")
 
@@ -20588,12 +20589,12 @@ def test_parent_member_emission_foreign_equal_valued_binding_refuses(
 
     facts, resolution, routes = _mixed_five_source_inputs()
     _install_synthetic_storage_profile(monkeypatch, profile="direct")
-    saved: dict[str, object] = {}
+    saved: dict[str, Any] = {}
     real_copy = ingress_check.check_finland_parent_neutral_original_copy
 
-    def capture_copy(**kwargs: object) -> tuple[FinlandParentReceivingFinding, ...]:
+    def capture_copy(**kwargs: Any) -> tuple[FinlandParentReceivingFinding, ...]:
         saved.update(kwargs)
-        return real_copy(**kwargs)  # ty: ignore[invalid-argument-type]
+        return real_copy(**kwargs)
 
     monkeypatch.setattr(
         ingress_check,
@@ -20617,8 +20618,7 @@ def test_parent_member_emission_foreign_equal_valued_binding_refuses(
     assert foreign_capture is not first.original_capture
     assert foreign_capture == first.original_capture
     foreign_binding = dataclasses.replace(first, original_capture=foreign_capture)
-    findings = real_copy(
-        **(saved | {"emission_bindings": (foreign_binding, *bindings[1:])})  # ty: ignore[invalid-argument-type]
+    findings = real_copy(**cast(Any, saved | {"emission_bindings": (foreign_binding, *bindings[1:])})
     )
     assert any(
         "original_capture" in finding.path and "foreign" in finding.detail
@@ -20710,12 +20710,12 @@ def test_parent_member_emission_reversed_binding_order_refuses_fi_copy(
 
     facts, resolution, routes = _mixed_five_source_inputs()
     _install_synthetic_storage_profile(monkeypatch, profile="direct")
-    saved: dict[str, object] = {}
+    saved: dict[str, Any] = {}
     real_copy = ingress_check.check_finland_parent_neutral_original_copy
 
-    def capture_copy(**kwargs: object) -> tuple[FinlandParentReceivingFinding, ...]:
+    def capture_copy(**kwargs: Any) -> tuple[FinlandParentReceivingFinding, ...]:
         saved.update(kwargs)
-        return real_copy(**kwargs)  # ty: ignore[invalid-argument-type]
+        return real_copy(**kwargs)
 
     monkeypatch.setattr(
         ingress_check,
@@ -20736,8 +20736,7 @@ def test_parent_member_emission_reversed_binding_order_refuses_fi_copy(
     assert len(bindings) >= 2
     reversed_bindings = tuple(reversed(bindings))
     assert reversed_bindings != bindings
-    findings = real_copy(
-        **(saved | {"emission_bindings": reversed_bindings})  # ty: ignore[invalid-argument-type]
+    findings = real_copy(**cast(Any, saved | {"emission_bindings": reversed_bindings})
     )
     assert any(
         finding.path.endswith("emission_bindings.order")
@@ -20875,7 +20874,7 @@ def test_parent_member_emission_population_hostiles_both_compile_entries(
     )
     write_attempts: list[bool] = []
 
-    def no_workspace(*args: object, **kwargs: object) -> object:
+    def no_workspace(*args: Any, **kwargs: Any) -> object:
         write_attempts.append(True)
         raise AssertionError("unexpected timeline workspace creation")
 
@@ -21111,7 +21110,7 @@ def _run_chapter_original_copy_with_capture_mutation(
         mutated_copy,
     )
 
-    def no_workspace(*args: object, **kwargs: object) -> object:
+    def no_workspace(*args: Any, **kwargs: Any) -> object:
         workspace_attempts.append(True)
         raise AssertionError("chapter original-profile refusal reached timeline workspace")
 
@@ -21852,12 +21851,12 @@ def _run_actual_selector_route(
     execute_fn = cast(Callable[..., object], real_execute)
     compile_fn = cast(Callable[..., object], real_compile)
 
-    def observed_execute(plan: ReplayPlan, **kwargs: object) -> object:
+    def observed_execute(plan: ReplayPlan, **kwargs: Any) -> ReplayState:
         plans.append(plan)
-        return execute_fn(plan, **kwargs)
+        return cast(ReplayState, execute_fn(plan, **kwargs))
 
-    def observed_compile(*args: object, **kwargs: object) -> object:
-        compiled = compile_fn(*args, **kwargs)
+    def observed_compile(*args: Any, **kwargs: Any) -> TimelineCompilationResult:
+        compiled = cast(TimelineCompilationResult, compile_fn(*args, **kwargs))
         if type(compiled) is TimelineCompilationResult:
             bound = inspect.signature(compile_fn).bind(*args, **kwargs)
             bound.apply_defaults()
@@ -22597,20 +22596,21 @@ def test_nonzero_wave_conserves_checked_wave_and_parser_origin_accounts(
         list(core_call.actual_operations or ()),
         temporal_events=core_call.actual_temporal_events or (),
         migration_events=core_call.actual_migration_events or (),
-        base_enacted_date=core_call.actual_base_enacted_date,
+        base_enacted_date=core_call.actual_base_enacted_date or "",
         label_norm=fi_label_norm,
-        authority_context=core_call.actual_authority_context,
-        authorizations=core_call.actual_authorizations,
-        base_date=core_call.actual_base_date,
+        authority_context=core_call.actual_authority_context or DEFAULT_ENACTED_CONTEXT,
+        authorizations=core_call.actual_authorizations or (),
+        base_date=core_call.actual_base_date or "",
         parent_composition_receiving_input=parent_input,
         checked_history_composition=composition,
         checked_history_composition_expected_population=expected,
     )
     assert compiled.checked_history_composition is not None
     assert len(compiled.checked_history_composition.waves) == len(composition.waves)
-    assert type(verify_timeline_frozen_output(compiled.frozen_output_product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    frozen_product = compiled.frozen_output_product
+    assert frozen_product is not None
+    frozen_verify = verify_timeline_frozen_output(frozen_product)
+    assert type(frozen_verify) is TimelineOutputVerificationAgreement
     assert tuple(t.terminal_kind for t in parent_input.source_terminals) == (
         TimelineParentProcessTerminalKind.ZERO_OUTPUT,
         TimelineParentProcessTerminalKind.CHECKED,

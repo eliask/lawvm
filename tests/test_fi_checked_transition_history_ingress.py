@@ -14,7 +14,7 @@ The frame helpers here are imported by the checker test module.
 import copy
 import dataclasses
 from dataclasses import dataclass
-from typing import Callable, cast
+from typing import Any, Callable, cast
 
 import pytest
 
@@ -485,7 +485,7 @@ def with_poisoned_write(monkeypatch: pytest.MonkeyPatch) -> None:
 
     original = cast(Callable[..., WriteOutcome], transition.replace_at_witnessed)
 
-    def poisoned(*args: object, **kwargs: object) -> WriteOutcome:
+    def poisoned(*args: Any, **kwargs: Any) -> WriteOutcome:
         from lawvm.core.observed_write_audit import build_observed_write_audit
 
         write = original(*args, **kwargs)
@@ -617,6 +617,7 @@ def test_primary_fixture_adapts_two_applied_members_to_committed_terminals(
     derivations = derive_committed_contribution_version_producers(account)
     assert len(derivations) == 2
     roots = account.source_account_roots
+    assert roots is not None
     assert roots.checked_transition_root == seal.checked_population.checked_root
     assert roots.checked_disposition_root == result.account_root
 
@@ -767,7 +768,9 @@ def test_included_member_under_outer_unavailable_plan_is_member_owned_unresolved
     assert residual.reason_codes == ("extra_fact",)
     assert type(residual.scope) is UnknownInfluenceScope
     assert frame.account.influence_count == 3
-    assert frame.account.source_account_roots.checked_transition_root is None
+    source_roots = frame.account.source_account_roots
+    assert source_roots is not None
+    assert source_roots.checked_transition_root is None
     assert_conserved(frame)
 
 

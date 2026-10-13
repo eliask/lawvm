@@ -55,9 +55,15 @@ from lawvm.finland.consolidated_store import ConsolidatedArtifactSelector
 from lawvm.finland.corpus import get_consolidated_oracle_context
 from lawvm.finland.helpers import fi_label_norm
 from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.process_call import ResolvedProcessAmendmentCall
+from lawvm.finland.amendment_member_effect import FinlandMemberEffectCompileInputs
+from lawvm.finland.process_result_builder import (
+    FinlandCompositionProcessEvidence,
+    FinlandProcessPhaseResult,
+)
 from lawvm.finland.replay_pipeline import ReplayPlan
 from lawvm.finland.replay_request import ReplayXmlRequest
-from lawvm.finland.statute import FiReplayRunAccount, ReplayResult
+from lawvm.finland.statute import FiReplayRunAccount, ReplayResult, ReplayState
 from lawvm.finland.transparent_store import TransparentCorpusStore
 
 _FINLEX_ARCHIVE_PATH = Path("data/finlex.farchive")
@@ -254,7 +260,7 @@ def _run_ordinary_replay(
     execute_fn = cast(Callable[..., object], real_execute)
     compile_fn = cast(Callable[..., object], real_compile)
 
-    def observed_execute(plan: ReplayPlan, **kwargs: object) -> object:
+    def observed_execute(plan: ReplayPlan, **kwargs: Any) -> ReplayState:
         routes = kwargs.get("_parent_source_formula_routes", ())
         if routes:
             raise AssertionError(
@@ -265,17 +271,16 @@ def _run_ordinary_replay(
                 "ordinary qualification must not inject checked_transition_history_input"
             )
         plans.append(plan)
-        return execute_fn(plan, **kwargs)
+        return cast(ReplayState, execute_fn(plan, **kwargs))
 
-    def observed_compile(*args: object, **kwargs: object) -> object:
-        compiled = compile_fn(*args, **kwargs)
-        if type(compiled) is TimelineCompilationResult:
-            bound = inspect.signature(compile_fn).bind(*args, **kwargs)
-            bound.apply_defaults()
-            base = bound.arguments["base"]
-            if type(base) is not IRStatute:
-                raise AssertionError("ordinary compile base is not IRStatute")
-            compile_rows.append((base, compiled))
+    def observed_compile(*args: Any, **kwargs: Any) -> TimelineCompilationResult:
+        compiled = cast(TimelineCompilationResult, compile_fn(*args, **kwargs))
+        bound = inspect.signature(compile_fn).bind(*args, **kwargs)
+        bound.apply_defaults()
+        base = bound.arguments["base"]
+        if type(base) is not IRStatute:
+            raise AssertionError("ordinary compile base is not IRStatute")
+        compile_rows.append((base, compiled))
         return compiled
 
     with monkeypatch.context() as scoped:
@@ -766,17 +771,18 @@ def _run_parent_replay_with_optional_observer_routes(
 
     from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
 
-    typed_routes = tuple(routes)
+    typed_routes = cast(
+        tuple[_ReplayParentSourceFormulaRoute, ...], tuple(routes)
+    )
     if any(type(route) is not _ReplayParentSourceFormulaRoute for route in typed_routes):
         raise TypeError("observer routes must be exact _ReplayParentSourceFormulaRoute")
     compile_rows: list[TimelineCompilationResult] = []
     real_compile = timeline_module.compile_timelines_ex
     compile_fn = cast(Callable[..., object], real_compile)
 
-    def observed_compile(*args: object, **kwargs: object) -> object:
-        compiled = compile_fn(*args, **kwargs)
-        if type(compiled) is TimelineCompilationResult:
-            compile_rows.append(compiled)
+    def observed_compile(*args: Any, **kwargs: Any) -> TimelineCompilationResult:
+        compiled = cast(TimelineCompilationResult, compile_fn(*args, **kwargs))
+        compile_rows.append(compiled)
         return compiled
 
     with monkeypatch.context() as scoped:
@@ -908,7 +914,7 @@ def test_optional_observer_request_is_neutral_for_influence_only_parent_receivin
         process_pipeline_module._route_checked_subject_member_effect_compile_inputs
     )
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -1412,7 +1418,7 @@ def test_ordinary_influence_only_retains_attempted_process_custody_or_refuses(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -1422,8 +1428,8 @@ def test_ordinary_influence_only_retains_attempted_process_custody_or_refuses(
             ),
         )
 
-    def inject_attempted_process(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_attempted_process(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -1528,7 +1534,7 @@ def test_ordinary_influence_only_refuses_multi_row_process_evidence_cardinality(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -1538,8 +1544,8 @@ def test_ordinary_influence_only_refuses_multi_row_process_evidence_cardinality(
             ),
         )
 
-    def inject_multi_row_process_evidence(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_multi_row_process_evidence(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -1643,7 +1649,7 @@ def test_ordinary_influence_only_refuses_attempted_revision_without_event_rails(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -1653,8 +1659,8 @@ def test_ordinary_influence_only_refuses_attempted_revision_without_event_rails(
             ),
         )
 
-    def inject_attempted_revision(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_attempted_revision(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -1757,7 +1763,7 @@ def test_ordinary_influence_only_refuses_multi_expected_checked_cardinality(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -1767,8 +1773,8 @@ def test_ordinary_influence_only_refuses_multi_expected_checked_cardinality(
             ),
         )
 
-    def inject_multi_expected_checked(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_multi_expected_checked(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -1850,9 +1856,9 @@ def test_ordinary_influence_only_refuses_process_checkpoints_not_joined_to_paren
         process_pipeline_module._route_checked_subject_member_effect_compile_inputs
     )
     real_process = process_pipeline_module.process_muutoslaki_resolved
-    injected: list[object] = []
+    injected: list[FinlandCompositionProcessEvidence] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -1863,9 +1869,9 @@ def test_ordinary_influence_only_refuses_process_checkpoints_not_joined_to_paren
         )
 
     def inject_peer_consistent_wrong_parent_revision(
-        call: object, **kwargs: object
-    ) -> object:
-        result = real_process(call, **kwargs)
+        call: ResolvedProcessAmendmentCall, **kwargs: Any
+    ) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -1955,7 +1961,7 @@ def test_ordinary_influence_only_refuses_tampered_process_snapshot_commitment(
     injected: list[object] = []
     tampered_root = "sha256:" + ("ab" * 32)
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -1966,9 +1972,9 @@ def test_ordinary_influence_only_refuses_tampered_process_snapshot_commitment(
         )
 
     def inject_tampered_initial_snapshot_root(
-        call: object, **kwargs: object
-    ) -> object:
-        result = real_process(call, **kwargs)
+        call: ResolvedProcessAmendmentCall, **kwargs: Any
+    ) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2077,7 +2083,7 @@ def test_ordinary_influence_only_refuses_nonempty_non_event_process_populations(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -2087,8 +2093,8 @@ def test_ordinary_influence_only_refuses_nonempty_non_event_process_populations(
             ),
         )
 
-    def inject_nonempty_emitted_population(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_nonempty_emitted_population(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2177,7 +2183,7 @@ def test_ordinary_influence_only_refuses_duplicate_parser_partition_cardinality(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -2187,8 +2193,8 @@ def test_ordinary_influence_only_refuses_duplicate_parser_partition_cardinality(
             ),
         )
 
-    def inject_duplicate_parser_partition(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_duplicate_parser_partition(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2267,7 +2273,7 @@ def test_ordinary_influence_only_refuses_omitted_parent_selection_slot(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -2277,8 +2283,8 @@ def test_ordinary_influence_only_refuses_omitted_parent_selection_slot(
             ),
         )
 
-    def inject_omitted_parent_slot(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_omitted_parent_slot(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2353,7 +2359,7 @@ def test_ordinary_influence_only_refuses_duplicate_source_construction_account(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -2363,8 +2369,8 @@ def test_ordinary_influence_only_refuses_duplicate_source_construction_account(
             ),
         )
 
-    def inject_duplicate_construction(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_duplicate_construction(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2450,7 +2456,7 @@ def test_ordinary_influence_only_refuses_nested_coalescence_account_without_inpu
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -2460,8 +2466,8 @@ def test_ordinary_influence_only_refuses_nested_coalescence_account_without_inpu
             ),
         )
 
-    def inject_nested_coalescence_account(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_nested_coalescence_account(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2541,7 +2547,7 @@ def test_ordinary_influence_only_refuses_candidate_admission_count_identity_drif
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -2552,9 +2558,9 @@ def test_ordinary_influence_only_refuses_candidate_admission_count_identity_drif
         )
 
     def inject_admission_count_identity_drift(
-        call: object, **kwargs: object
-    ) -> object:
-        result = real_process(call, **kwargs)
+        call: ResolvedProcessAmendmentCall, **kwargs: Any
+    ) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2639,7 +2645,7 @@ def test_ordinary_influence_only_refuses_tampered_process_snapshot_node_count(
     injected: list[object] = []
     tampered_count = -1
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -2649,9 +2655,9 @@ def test_ordinary_influence_only_refuses_tampered_process_snapshot_node_count(
             ),
         )
 
-    def inject_tampered_node_count(call: object, **kwargs: object) -> object:
+    def inject_tampered_node_count(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
         nonlocal tampered_count
-        result = real_process(call, **kwargs)
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2733,7 +2739,7 @@ def test_ordinary_influence_only_refuses_absent_evidence_duplicate_parser_partit
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -2744,9 +2750,9 @@ def test_ordinary_influence_only_refuses_absent_evidence_duplicate_parser_partit
         )
 
     def inject_absent_duplicate_parser_partition(
-        call: object, **kwargs: object
-    ) -> object:
-        result = real_process(call, **kwargs)
+        call: ResolvedProcessAmendmentCall, **kwargs: Any
+    ) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2817,7 +2823,7 @@ def test_ordinary_influence_only_refuses_absent_evidence_omitted_selection_slot(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -2827,8 +2833,8 @@ def test_ordinary_influence_only_refuses_absent_evidence_omitted_selection_slot(
             ),
         )
 
-    def inject_absent_omitted_slot(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_absent_omitted_slot(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2895,7 +2901,7 @@ def test_ordinary_influence_only_refuses_absent_evidence_duplicate_construction(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: list[object] = []
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -2906,9 +2912,9 @@ def test_ordinary_influence_only_refuses_absent_evidence_duplicate_construction(
         )
 
     def inject_absent_duplicate_construction(
-        call: object, **kwargs: object
-    ) -> object:
-        result = real_process(call, **kwargs)
+        call: ResolvedProcessAmendmentCall, **kwargs: Any
+    ) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -2989,9 +2995,14 @@ def test_ordinary_influence_only_refuses_foreign_source_parser_partition(
         process_pipeline_module._route_checked_subject_member_effect_compile_inputs
     )
     real_process = process_pipeline_module.process_muutoslaki_resolved
-    foreign_partition: list[object] = []
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+        ParserOperationPartitionResult,
+    )
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    foreign_partition: list[ParserOperationPartitionResult] = []
+
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -3001,8 +3012,8 @@ def test_ordinary_influence_only_refuses_foreign_source_parser_partition(
             ),
         )
 
-    def capture_foreign_partition(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def capture_foreign_partition(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         if getattr(call, "amendment_id", None) == foreign_case.source_work_id:
             rows = result.parser_operation_partition_results
             assert len(rows) == 1
@@ -3033,12 +3044,13 @@ def test_ordinary_influence_only_refuses_foreign_source_parser_partition(
         capture_mp.undo()
     assert foreign_partition
     foreign = foreign_partition[0]
+    assert type(foreign) is ParserOperationPartitionAgreement
     assert foreign.evidence.inputs.affecting_work_id == foreign_case.source_work_id
 
     injected: list[object] = []
 
-    def inject_foreign_partition(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_foreign_partition(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         if getattr(call, "amendment_id", None) != case.source_work_id:
             return result
         assert len(result.source_compilation_history_accounts) == 1
@@ -3131,7 +3143,7 @@ def test_ordinary_influence_only_refuses_construction_provenance_root_drift(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: dict[str, object] = {}
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -3141,8 +3153,8 @@ def test_ordinary_influence_only_refuses_construction_provenance_root_drift(
             ),
         )
 
-    def inject_construction_root_drift(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_construction_root_drift(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         amendment_id = getattr(call, "amendment_id", None)
         if amendment_id != case.source_work_id:
             return result
@@ -3247,7 +3259,7 @@ def test_ordinary_influence_only_refuses_forged_acquired_revision_provenance(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: dict[str, object] = {}
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -3285,8 +3297,8 @@ def test_ordinary_influence_only_refuses_forged_acquired_revision_provenance(
             schema=account.schema,
         )
 
-    def inject_forged_acquired_revision(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_forged_acquired_revision(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         if getattr(call, "amendment_id", None) != case.source_work_id:
             return result
         hist = result.source_compilation_history_accounts
@@ -3385,7 +3397,7 @@ def test_ordinary_influence_only_refuses_retained_selected_ops_cleared(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: dict[str, object] = {}
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -3395,8 +3407,8 @@ def test_ordinary_influence_only_refuses_retained_selected_ops_cleared(
             ),
         )
 
-    def inject_cleared_selected_operations(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_cleared_selected_operations(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         if getattr(call, "amendment_id", None) != case.source_work_id:
             return result
         rows = result.parser_operation_partition_results
@@ -3477,7 +3489,7 @@ def test_ordinary_influence_only_refuses_construction_body_root_mismatch(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: dict[str, object] = {}
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -3487,8 +3499,8 @@ def test_ordinary_influence_only_refuses_construction_body_root_mismatch(
             ),
         )
 
-    def inject_tampered_construction_body(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_tampered_construction_body(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         if getattr(call, "amendment_id", None) != case.source_work_id:
             return result
         accounts = result.source_formula_construction_accounts
@@ -3578,7 +3590,7 @@ def test_ordinary_influence_only_refuses_empty_custody_partition_omission(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: dict[str, object] = {}
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -3588,8 +3600,8 @@ def test_ordinary_influence_only_refuses_empty_custody_partition_omission(
             ),
         )
 
-    def inject_empty_custody_omission(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_empty_custody_omission(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         if getattr(call, "amendment_id", None) != case.source_work_id:
             return result
         assert len(result.parser_operation_partition_results) == 1
@@ -3678,7 +3690,7 @@ def test_ordinary_influence_only_refuses_empty_custody_omission_plus_reroot(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: dict[str, object] = {}
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -3688,8 +3700,8 @@ def test_ordinary_influence_only_refuses_empty_custody_omission_plus_reroot(
             ),
         )
 
-    def inject_omission_plus_reroot(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_omission_plus_reroot(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         if getattr(call, "amendment_id", None) != case.source_work_id:
             return result
         hist = result.source_compilation_history_accounts
@@ -3816,7 +3828,7 @@ def test_ordinary_influence_only_refuses_inflated_provenance_unit_weight(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: dict[str, object] = {}
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -3826,8 +3838,8 @@ def test_ordinary_influence_only_refuses_inflated_provenance_unit_weight(
             ),
         )
 
-    def inject_inflated_unit_weight(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_inflated_unit_weight(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         if getattr(call, "amendment_id", None) != case.source_work_id:
             return result
         hist = result.source_compilation_history_accounts
@@ -3951,7 +3963,7 @@ def test_ordinary_influence_only_refuses_forged_eligibility_terminal_root(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     injected: dict[str, object] = {}
 
-    def refuse_source_anchor(**kwargs: object) -> object:
+    def refuse_source_anchor(**kwargs: Any) -> FinlandMemberEffectCompileInputs:
         compile_inputs = real_helper(**kwargs)
         return dataclasses.replace(
             compile_inputs,
@@ -3961,8 +3973,8 @@ def test_ordinary_influence_only_refuses_forged_eligibility_terminal_root(
             ),
         )
 
-    def inject_forged_eligibility_terminal(call: object, **kwargs: object) -> object:
-        result = real_process(call, **kwargs)
+    def inject_forged_eligibility_terminal(call: ResolvedProcessAmendmentCall, **kwargs: Any) -> FinlandProcessPhaseResult:
+        result = cast(FinlandProcessPhaseResult, real_process(call, **kwargs))
         if getattr(call, "amendment_id", None) != case.source_work_id:
             return result
         hist = result.source_compilation_history_accounts

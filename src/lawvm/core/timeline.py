@@ -6047,6 +6047,11 @@ def compile_timelines_ex(
             checked_transition_history_input.influence_account
         )
         source_roots = checked_transition_history_input.source_account_roots
+        if source_roots is None:
+            raise ValueError(
+                "checked_transition_history_input requires source_account_roots "
+                "for checked-history output expectation"
+            )
         checked_history_output_expectation = TimelineCheckedHistoryInputOutputExpectation(
             history_input_account_root=checked_transition_history_input.history_input_account_root,
             profile_id=checked_transition_history_input.profile_id,

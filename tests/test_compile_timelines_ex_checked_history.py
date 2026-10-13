@@ -11,7 +11,7 @@ not maintained-route activation.
 import dataclasses
 import json
 from hashlib import sha256
-from typing import Callable, cast
+from typing import Any, Callable, cast
 
 import pytest
 
@@ -120,6 +120,14 @@ def _statute(*, statute_id: str = "test/compile-checked-history") -> IRStatute:
         title="Checked history compile",
         body=IRNode(kind=IRNodeKind.BODY),
     )
+
+
+def _freeze_from_test_kwargs(**kwargs: Any) -> TimelineFrozenOutputProduct:
+    freeze_any = cast(
+        Callable[..., TimelineFrozenOutputProduct],
+        _freeze_timeline_output_product,
+    )
+    return freeze_any(**kwargs)
 
 
 def _complete_history(
@@ -1063,12 +1071,12 @@ def test_compile_refuses_finish_freezer_erasure_of_checked_history(monkeypatch, 
 
     original_finish = TimelineMapWorkspace.finish
 
-    def omit_history_before_freeze(**kwargs):
+    def omit_history_before_freeze(**kwargs: Any) -> TimelineFrozenOutputProduct:
         kwargs["contribution_history_input_projection"] = None
         kwargs["contribution_zero_output_receipts"] = ()
-        return _freeze_timeline_output_product(**kwargs)
+        return _freeze_from_test_kwargs(**kwargs)
 
-    def finish_with_erasing_freezer(self, *args, **kwargs):
+    def finish_with_erasing_freezer(self, *args: Any, **kwargs: Any):
         return original_finish(
             self,
             *args,
@@ -1175,7 +1183,7 @@ def test_compile_refuses_coherent_composition_substitution_at_finish(
     prewrite_expectation_bytes: list[bytes] = []
     prewrite_composition_roots: list[str] = []
 
-    def substitute_verified_product(**freeze_kwargs: object) -> TimelineFrozenOutputProduct:
+    def substitute_verified_product(**freeze_kwargs: Any) -> TimelineFrozenOutputProduct:
         projection = freeze_kwargs["contribution_history_composition_projection"]
         expectation = freeze_kwargs["contribution_history_composition_expectation"]
         assert type(projection) is dict
@@ -2109,15 +2117,14 @@ def test_zero_wave_influence_output_account_root_and_inventory_round_trip() -> N
         occurrence_mapping=zero_wave_product.root_inventory.occurrence_mapping,
         output_account=entry,
     )
-    assert type(verify_timeline_frozen_output(zero_wave_product)) is (
-        TimelineOutputVerificationAgreement
-    )
+    zero_verify = verify_timeline_frozen_output(zero_wave_product)
+    assert type(zero_verify) is TimelineOutputVerificationAgreement
     binding = bind_checked_history_input_to_frozen_output(
         expectation=None,
         composition_expectation=canonical_json_bytes(projection),
         expected_composition_root=str(projection["composition_root"]),
         product=zero_wave_product,
-        output_verification=verify_timeline_frozen_output(zero_wave_product),
+        output_verification=zero_verify,
     )
     assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
 
@@ -2464,17 +2471,17 @@ def test_zero_wave_freezer_selects_v11_and_binds() -> None:
         ),
     )
     projection_bytes = canonical_json_bytes(projection)
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     original_freeze = _freeze_timeline_output_product
 
-    def capture_freeze(**kwargs: object) -> TimelineFrozenOutputProduct:
+    def capture_freeze(**kwargs: Any) -> TimelineFrozenOutputProduct:
         captured.update(kwargs)
         return original_freeze(**kwargs)
 
     original_finish = TimelineMapWorkspace.finish
 
-    def finish_with_capture(self: TimelineMapWorkspace, *args: object, **kwargs: object):
+    def finish_with_capture(self: TimelineMapWorkspace, *args: Any, **kwargs: Any):
         return original_finish(
             self,
             *args,
@@ -2490,13 +2497,13 @@ def test_zero_wave_freezer_selects_v11_and_binds() -> None:
     finally:
         monkeypatch.undo()
     assert captured
-    freeze_kwargs = dict(captured)
+    freeze_kwargs: dict[str, Any] = dict(captured)
     freeze_kwargs["contribution_history_input_projection"] = None
     freeze_kwargs["contribution_zero_output_receipts"] = ()
     freeze_kwargs["contribution_history_composition_projection"] = projection
     freeze_kwargs["contribution_history_composition_expectation"] = projection_bytes
 
-    product = _freeze_timeline_output_product(**freeze_kwargs)
+    product = _freeze_from_test_kwargs(**freeze_kwargs)
     entry = product.root_inventory.output_account
     assert entry.schema == (
         TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA
@@ -2524,7 +2531,7 @@ def test_zero_wave_freezer_selects_v11_and_binds() -> None:
 
     # Absent / nonpositive influence through the producer boundary.
     with pytest.raises(ValueError, match="retained unresolved influence"):
-        _freeze_timeline_output_product(
+        _freeze_from_test_kwargs(
             **{
                 **freeze_kwargs,
                 "contribution_history_composition_projection": {
@@ -2536,7 +2543,7 @@ def test_zero_wave_freezer_selects_v11_and_binds() -> None:
     with pytest.raises(ValueError, match="positive retained influence count"):
         broken_retained = dict(projection["retained_unresolved_influence"])
         broken_retained["influence_count"] = 0
-        _freeze_timeline_output_product(
+        _freeze_from_test_kwargs(
             **{
                 **freeze_kwargs,
                 "contribution_history_composition_projection": {
@@ -2673,7 +2680,7 @@ def test_zero_wave_influence_refuses_forbidden_terminal_grammar() -> None:
         retained = _retained_unresolved_influence_object(
             terminals=(terminal,),
             source_history_input_account_root=checked_input.history_input_account_root,
-            **custody,
+            **cast(Any, custody),
         )
         retained["unresolved_terminals"] = [body]
         # Recompute influence from the forged body so refusal is grammar, not
@@ -2787,7 +2794,7 @@ def test_zero_wave_influence_refuses_forbidden_terminal_grammar() -> None:
             retained_influence=_retained_unresolved_influence_object(
                 terminals=(terminal,),
                 source_history_input_account_root=checked_input.history_input_account_root,
-                **custody,
+                **cast(Any, custody),
             ),
         ),
     )
@@ -2932,7 +2939,7 @@ def test_typed_zero_wave_composition_compiles_freezes_and_verifies_v11() -> None
     base = _statute(statute_id=_AFFECTED)
     legacy = timeline_module._build_timeline_compilation_input_account(
         base,
-        [],
+        (),
         base_date="",
         base_enacted_date="",
         label_norm=None,
@@ -3108,17 +3115,17 @@ def _freeze_zero_wave_composition_projection(
     """Drive the real freezer selection path for one zero-wave projection."""
 
     projection_bytes = canonical_json_bytes(projection)
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
     original_freeze = _freeze_timeline_output_product
 
-    def capture_freeze(**kwargs: object) -> TimelineFrozenOutputProduct:
+    def capture_freeze(**kwargs: Any) -> TimelineFrozenOutputProduct:
         captured.update(kwargs)
         return original_freeze(**kwargs)
 
     original_finish = TimelineMapWorkspace.finish
 
     def finish_with_capture(
-        self: TimelineMapWorkspace, *args: object, **kwargs: object
+        self: TimelineMapWorkspace, *args: Any, **kwargs: Any
     ):
         return original_finish(
             self,
@@ -3134,12 +3141,12 @@ def _freeze_zero_wave_composition_projection(
     finally:
         monkeypatch.undo()
     assert captured
-    freeze_kwargs = dict(captured)
+    freeze_kwargs: dict[str, Any] = dict(captured)
     freeze_kwargs["contribution_history_input_projection"] = None
     freeze_kwargs["contribution_zero_output_receipts"] = ()
     freeze_kwargs["contribution_history_composition_projection"] = projection
     freeze_kwargs["contribution_history_composition_expectation"] = projection_bytes
-    return _freeze_timeline_output_product(**freeze_kwargs)
+    return _freeze_from_test_kwargs(**freeze_kwargs)
 
 
 def test_zero_wave_influence_refuses_duplicate_input_unit_terminals() -> None:

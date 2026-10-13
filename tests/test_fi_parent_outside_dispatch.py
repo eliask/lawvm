@@ -8,6 +8,7 @@ from typing import Any, cast
 import pytest
 from farchive import Farchive
 
+from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
 from lawvm.core.ir import LegalOperation
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
@@ -943,11 +944,11 @@ def test_parent_mixed_outside_insert_plus_checked_completes_checked_arm(
         list(core_call.actual_operations or ()),
         temporal_events=core_call.actual_temporal_events or (),
         migration_events=core_call.actual_migration_events or (),
-        base_enacted_date=core_call.actual_base_enacted_date,
+        base_enacted_date=core_call.actual_base_enacted_date or "",
         label_norm=fi_label_norm,
-        authority_context=core_call.actual_authority_context,
-        authorizations=core_call.actual_authorizations,
-        base_date=core_call.actual_base_date,
+        authority_context=core_call.actual_authority_context or DEFAULT_ENACTED_CONTEXT,
+        authorizations=core_call.actual_authorizations or (),
+        base_date=core_call.actual_base_date or "",
         parent_composition_receiving_input=parent_input,
         checked_history_composition=composition,
         checked_history_composition_expected_population=expected,
