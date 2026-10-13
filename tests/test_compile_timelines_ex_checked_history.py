@@ -62,6 +62,8 @@ from lawvm.core.timeline_results import (
     CarriedSectionHeadingCorrespondence,
     ExactInfluenceScope,
     KnownEffectiveInstant,
+    TimelineCheckedTransitionHistoryInputAccount,
+    TimelineHistoryInputSourceTerminalKind,
     TimelineHistoryInputTerminal,
     TimelineCompilationResult,
     TimelineCompleteHistoryInputAccount,
@@ -75,12 +77,17 @@ from lawvm.core.timeline_results import (
     UnknownInfluenceScope,
     derive_timeline_required_effect_influence,
 )
+import lawvm.core.timeline_results as _timeline_results_for_schema
 from lawvm.finland.helpers import fi_label_norm
 from tests.test_timeline_history_input_account import (
     _AFFECTED,
+    _AFFECTING,
+    _PROFILE,
     _account,
     _benign,
+    _compilation_roots,
     _positive_account,
+    _roots,
     _tampered,
     _unresolved,
     _zero_output_account,
@@ -1839,6 +1846,10 @@ def _retained_unresolved_influence_object(
     source_history_input_account_root: str,
     influence_account_root: str | None = None,
     influence_count: int | None = None,
+    profile_id: str = _PROFILE,
+    affecting_work_id: str = _AFFECTING,
+    source_account_roots_root: str | None = None,
+    source_compilation_provenance_root: str | None = None,
 ) -> dict[str, JsonValue]:
     """Build reconstructible retained influence from exact unresolved terminals."""
 
@@ -1854,6 +1865,8 @@ def _retained_unresolved_influence_object(
             "influence_roots": [item.influence_root for item in influences],
         }
     )
+    if source_account_roots_root is None and source_compilation_provenance_root is None:
+        source_account_roots_root = _roots().roots_root
     return {
         "schema": TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA,
         "influence_account_root": (
@@ -1866,6 +1879,10 @@ def _retained_unresolved_influence_object(
             _retained_unresolved_terminal_body(terminal) for terminal in ordered
         ],
         "source_history_input_account_root": source_history_input_account_root,
+        "profile_id": profile_id,
+        "affecting_work_id": affecting_work_id,
+        "source_account_roots_root": source_account_roots_root,
+        "source_compilation_provenance_root": source_compilation_provenance_root,
     }
 
 
@@ -2039,6 +2056,7 @@ def _zero_wave_fixture() -> tuple[
 ]:
     terminal = _unresolved()
     checked_input = _account((terminal,), ())
+    assert checked_input.source_account_roots is not None
     compiled = compile_timelines_ex(
         _statute(statute_id=_AFFECTED),
         [],
@@ -2051,6 +2069,14 @@ def _zero_wave_fixture() -> tuple[
     projection = _synthetic_zero_wave_influence_projection(
         terminals=(terminal,),
         source_history_input_account_root=checked_input.history_input_account_root,
+        retained_influence=_retained_unresolved_influence_object(
+            terminals=(terminal,),
+            source_history_input_account_root=checked_input.history_input_account_root,
+            profile_id=checked_input.profile_id,
+            affecting_work_id=checked_input.affecting_work_id,
+            source_account_roots_root=checked_input.source_account_roots.roots_root,
+            source_compilation_provenance_root=None,
+        ),
     )
     return product, projection, terminal, checked_input.history_input_account_root
 
@@ -2375,6 +2401,10 @@ def test_zero_wave_binding_named_disagreement_for_malformed_retained_influence()
         "schema",
         "unresolved_terminals",
         "source_history_input_account_root",
+        "profile_id",
+        "affecting_work_id",
+        "source_account_roots_root",
+        "source_compilation_provenance_root",
     ):
         broken = dict(projection["retained_unresolved_influence"])
         del broken[missing_field]
@@ -2410,9 +2440,18 @@ def test_zero_wave_freezer_selects_v11_and_binds() -> None:
 
     terminal = _unresolved()
     checked_input = _account((terminal,), ())
+    assert checked_input.source_account_roots is not None
     projection = _synthetic_zero_wave_influence_projection(
         terminals=(terminal,),
         source_history_input_account_root=checked_input.history_input_account_root,
+        retained_influence=_retained_unresolved_influence_object(
+            terminals=(terminal,),
+            source_history_input_account_root=checked_input.history_input_account_root,
+            profile_id=checked_input.profile_id,
+            affecting_work_id=checked_input.affecting_work_id,
+            source_account_roots_root=checked_input.source_account_roots.roots_root,
+            source_compilation_provenance_root=None,
+        ),
     )
     projection_bytes = canonical_json_bytes(projection)
     captured: dict[str, object] = {}
@@ -2502,3 +2541,354 @@ def test_zero_wave_freezer_selects_v11_and_binds() -> None:
                 ),
             }
         )
+
+
+def test_zero_wave_influence_refuses_source_history_custody_mismatch() -> None:
+    """Retained terminals must reconstruct the claimed source-history account."""
+
+    product, honest_projection, terminal, source_root = _zero_wave_fixture()
+    second = _unresolved(tag="second")
+    two_account = _account((terminal, second), ())
+    one_account = _account((terminal,), ())
+    assert two_account.source_account_roots is not None
+    assert one_account.source_account_roots is not None
+    assert two_account.history_input_account_root != one_account.history_input_account_root
+
+    # Unrelated source-history root under otherwise honest retained bodies.
+    substituted = _product_with_zero_wave_influence_profile(
+        product,
+        _synthetic_zero_wave_influence_projection(
+            terminals=(terminal,),
+            source_history_input_account_root="sha256:" + ("ab" * 32),
+            retained_influence=_retained_unresolved_influence_object(
+                terminals=(terminal,),
+                source_history_input_account_root="sha256:" + ("ab" * 32),
+                profile_id=one_account.profile_id,
+                affecting_work_id=one_account.affecting_work_id,
+                source_account_roots_root=one_account.source_account_roots.roots_root,
+                source_compilation_provenance_root=None,
+            ),
+        ),
+    )
+    substituted_verify = verify_timeline_frozen_output(substituted)
+    assert type(substituted_verify) is TimelineOutputVerificationDisagreement
+    assert substituted_verify.path.endswith("source_history_input_account_root")
+
+    # Two-terminal source account claimed while retaining one terminal.
+    two_claimed_one_retained = _synthetic_zero_wave_influence_projection(
+        terminals=(terminal,),
+        source_history_input_account_root=two_account.history_input_account_root,
+        retained_influence=_retained_unresolved_influence_object(
+            terminals=(terminal,),
+            source_history_input_account_root=two_account.history_input_account_root,
+            profile_id=two_account.profile_id,
+            affecting_work_id=two_account.affecting_work_id,
+            source_account_roots_root=two_account.source_account_roots.roots_root,
+            source_compilation_provenance_root=None,
+        ),
+    )
+    two_one_product = _product_with_zero_wave_influence_profile(
+        product, two_claimed_one_retained
+    )
+    two_one_verify = verify_timeline_frozen_output(two_one_product)
+    assert type(two_one_verify) is TimelineOutputVerificationDisagreement
+    assert two_one_verify.path.endswith("source_history_input_account_root")
+
+    # One-terminal source account claimed while retaining two distinct terminals.
+    two_retained = _synthetic_zero_wave_influence_projection(
+        terminals=(terminal, second),
+        source_history_input_account_root=one_account.history_input_account_root,
+        retained_influence=_retained_unresolved_influence_object(
+            terminals=(terminal, second),
+            source_history_input_account_root=one_account.history_input_account_root,
+            profile_id=one_account.profile_id,
+            affecting_work_id=one_account.affecting_work_id,
+            source_account_roots_root=one_account.source_account_roots.roots_root,
+            source_compilation_provenance_root=None,
+        ),
+    )
+    two_retained_product = _product_with_zero_wave_influence_profile(
+        product, two_retained
+    )
+    two_retained_verify = verify_timeline_frozen_output(two_retained_product)
+    assert type(two_retained_verify) is TimelineOutputVerificationDisagreement
+    assert two_retained_verify.path.endswith("source_history_input_account_root")
+
+    # Honest two-terminal control still verifies and binds.
+    honest_two = _synthetic_zero_wave_influence_projection(
+        terminals=(terminal, second),
+        source_history_input_account_root=two_account.history_input_account_root,
+        retained_influence=_retained_unresolved_influence_object(
+            terminals=(terminal, second),
+            source_history_input_account_root=two_account.history_input_account_root,
+            profile_id=two_account.profile_id,
+            affecting_work_id=two_account.affecting_work_id,
+            source_account_roots_root=two_account.source_account_roots.roots_root,
+            source_compilation_provenance_root=None,
+        ),
+    )
+    honest_two_product = _product_with_zero_wave_influence_profile(product, honest_two)
+    honest_two_verify = verify_timeline_frozen_output(honest_two_product)
+    assert type(honest_two_verify) is TimelineOutputVerificationAgreement
+    honest_two_binding = bind_checked_history_input_to_frozen_output(
+        expectation=None,
+        composition_expectation=canonical_json_bytes(honest_two),
+        expected_composition_root=str(honest_two["composition_root"]),
+        product=honest_two_product,
+        output_verification=honest_two_verify,
+    )
+    assert type(honest_two_binding) is TimelineCheckedHistoryOutputBindingAgreement
+    assert type(
+        verify_timeline_frozen_output(
+            _product_with_zero_wave_influence_profile(product, honest_projection)
+        )
+    ) is TimelineOutputVerificationAgreement
+    assert source_root == one_account.history_input_account_root
+
+
+def test_zero_wave_influence_refuses_forbidden_terminal_grammar() -> None:
+    """Receiving grammar enforces canonical unresolved kind constraints."""
+
+    product, _honest, terminal, _source_root = _zero_wave_fixture()
+    checked_input = _account((terminal,), ())
+    assert checked_input.source_account_roots is not None
+    custody = {
+        "profile_id": checked_input.profile_id,
+        "affecting_work_id": checked_input.affecting_work_id,
+        "source_account_roots_root": checked_input.source_account_roots.roots_root,
+        "source_compilation_provenance_root": None,
+    }
+
+    def refuse(body: dict[str, JsonValue], *, path_suffix: str, detail_part: str) -> None:
+        retained = _retained_unresolved_influence_object(
+            terminals=(terminal,),
+            source_history_input_account_root=checked_input.history_input_account_root,
+            **custody,
+        )
+        retained["unresolved_terminals"] = [body]
+        # Recompute influence from the forged body so refusal is grammar, not
+        # an accidental root mismatch against an unrelated preimage.
+        forged_terminal_root = timeline_identity_hash(
+            {
+                "schema": "timeline.history_input_terminal.internal.v1",
+                "species": "required_effect_unresolved",
+                "profile_id": body["profile_id"],
+                "source_terminal_kind": body["source_terminal_kind"],
+                "input_unit_ref": body["input_unit_ref"],
+                "input_owner_ref": body["input_owner_ref"],
+                "source_member_order": body["source_member_order"],
+                "affected_work_id": body["affected_work_id"],
+                "affecting_work_id": body["affecting_work_id"],
+                "compiled_occurrence_root": body["compiled_occurrence_root"],
+                "plan_member_ref": body["plan_member_ref"],
+                "checked_transition_outcome_root": body[
+                    "checked_transition_outcome_root"
+                ],
+                "outer_result_reason": body["outer_result_reason"],
+                "upstream_unresolved_root": body["upstream_unresolved_root"],
+                "scope": body["scope"],
+                "activation": body["activation"],
+                "reason_codes": body["reason_codes"],
+            }
+        )
+        influence_root = timeline_identity_hash(
+            {
+                "schema": "timeline.required_effect_influence.internal.v1",
+                "history_input_terminal_root": forged_terminal_root,
+                "source_terminal_kind": body["source_terminal_kind"],
+                "affected_work_id": body["affected_work_id"],
+                "affecting_work_id": body["affecting_work_id"],
+                "compiled_occurrence_root": body["compiled_occurrence_root"],
+                "plan_member_ref": body["plan_member_ref"],
+                "checked_transition_outcome_root": body[
+                    "checked_transition_outcome_root"
+                ],
+                "upstream_unresolved_root": body["upstream_unresolved_root"],
+                "scope": body["scope"],
+                "activation": body["activation"],
+                "reason_codes": body["reason_codes"],
+                "discharge": "undischarged",
+            }
+        )
+        retained["influence_account_root"] = timeline_identity_hash(
+            {
+                "schema": "timeline.required_effect_influence_account.internal.v1",
+                "affected_work_id": body["affected_work_id"],
+                "influence_count": 1,
+                "influence_roots": [influence_root],
+            }
+        )
+        retained["influence_count"] = 1
+        # Source-history root is left as the honest one-terminal root so the
+        # grammar refusal fires before or instead of a custody mismatch when
+        # the forged body still happens to reconstruct the same account shape.
+        projection = _synthetic_zero_wave_influence_projection(
+            terminals=(terminal,),
+            source_history_input_account_root=checked_input.history_input_account_root,
+            retained_influence=retained,
+        )
+        forged_product = _product_with_zero_wave_influence_profile(product, projection)
+        refusal = verify_timeline_frozen_output(forged_product)
+        assert type(refusal) is TimelineOutputVerificationDisagreement
+        assert refusal.path.endswith(path_suffix) or path_suffix in refusal.path
+        assert detail_part in refusal.detail
+
+    honest_body = _retained_unresolved_terminal_body(terminal)
+
+    unknown_kind = dict(honest_body)
+    unknown_kind["source_terminal_kind"] = "not_a_terminal_kind"
+    refuse(unknown_kind, path_suffix="source_terminal_kind", detail_part="closed vocabulary")
+
+    missing_plan = dict(honest_body)
+    missing_plan["plan_member_ref"] = None
+    refuse(missing_plan, path_suffix="plan_member_ref", detail_part="required")
+
+    bad_scope_activation = dict(honest_body)
+    bad_scope_activation["scope"] = {
+        "kind": "unknown",
+        "write_region": None,
+        "dependency_paths": None,
+    }
+    bad_scope_activation["activation"] = {"kind": "unknown", "value": None}
+    refuse(bad_scope_activation, path_suffix="scope.kind", detail_part="scope exactness")
+
+    bad_dependencies = dict(honest_body)
+    bad_dependencies["scope"] = {
+        "kind": "exact",
+        "write_region": [["section", "9"]],
+        "dependency_paths": [123, {"bad": "path"}],
+    }
+    refuse(
+        bad_dependencies,
+        path_suffix="dependency_paths[0]",
+        detail_part="exact string",
+    )
+
+    bad_date = dict(honest_body)
+    bad_date["activation"] = {"kind": "known", "value": "definitely-not-a-date"}
+    refuse(bad_date, path_suffix="activation.value", detail_part="YYYY-MM-DD")
+
+    # Honest neighboring control remains green.
+    honest_product = _product_with_zero_wave_influence_profile(
+        product,
+        _synthetic_zero_wave_influence_projection(
+            terminals=(terminal,),
+            source_history_input_account_root=checked_input.history_input_account_root,
+            retained_influence=_retained_unresolved_influence_object(
+                terminals=(terminal,),
+                source_history_input_account_root=checked_input.history_input_account_root,
+                **custody,
+            ),
+        ),
+    )
+    assert type(verify_timeline_frozen_output(honest_product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+@pytest.mark.parametrize(
+    "kind",
+    (
+        TimelineHistoryInputSourceTerminalKind.REPLACE_ATTEMPT_REJECTED,
+        TimelineHistoryInputSourceTerminalKind.REPLACE_ATTEMPT_WITHHELD,
+        TimelineHistoryInputSourceTerminalKind.REPLACE_ATTEMPT_UNAVAILABLE,
+        TimelineHistoryInputSourceTerminalKind.REPLACE_ATTEMPT_CONTRADICTED,
+        TimelineHistoryInputSourceTerminalKind.UNAVAILABLE_FIXED_DATE_FACT,
+        TimelineHistoryInputSourceTerminalKind.CONTRADICTED_FIXED_DATE_FACT,
+        TimelineHistoryInputSourceTerminalKind.INVALID_BOUNDARY_INPUT,
+        TimelineHistoryInputSourceTerminalKind.W2B_INCLUDED_OCCURRENCE_WITHOUT_PRODUCED_PLAN,
+        TimelineHistoryInputSourceTerminalKind.W2A_NON_POSITIVE_MEMBER,
+        TimelineHistoryInputSourceTerminalKind.UNREADABLE_NON_POSITIVE_MEMBER_SLOT,
+        TimelineHistoryInputSourceTerminalKind.W2A_UPSTREAM_RESIDUAL,
+        TimelineHistoryInputSourceTerminalKind.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+        TimelineHistoryInputSourceTerminalKind.W2B_ACCOUNT_ONLY_CLOSURE_RESIDUAL,
+        TimelineHistoryInputSourceTerminalKind.W2C_ACCOUNT_ONLY_TRANSITION_RESIDUAL,
+    ),
+)
+def test_zero_wave_influence_accepts_canonical_unresolved_kinds(
+    kind: TimelineHistoryInputSourceTerminalKind,
+) -> None:
+    """All checked-stage unresolved kinds reconstruct under the receiving grammar."""
+
+    residual_kinds = {
+        TimelineHistoryInputSourceTerminalKind.W2A_UPSTREAM_RESIDUAL,
+        TimelineHistoryInputSourceTerminalKind.UNREADABLE_UPSTREAM_RESIDUAL_SLOT,
+        TimelineHistoryInputSourceTerminalKind.W2B_ACCOUNT_ONLY_CLOSURE_RESIDUAL,
+        TimelineHistoryInputSourceTerminalKind.W2C_ACCOUNT_ONLY_TRANSITION_RESIDUAL,
+    }
+    terminal = _unresolved(kind, tag=kind.value)
+    if kind in residual_kinds:
+        checked_input = _account((), (terminal,))
+    else:
+        checked_input = _account((terminal,), ())
+    assert checked_input.source_account_roots is not None
+    empty_compiled = compile_timelines_ex(_statute(statute_id=_AFFECTED), [])
+    product = _frozen_product(empty_compiled)
+    projection = _synthetic_zero_wave_influence_projection(
+        terminals=(terminal,),
+        source_history_input_account_root=checked_input.history_input_account_root,
+        retained_influence=_retained_unresolved_influence_object(
+            terminals=(terminal,),
+            source_history_input_account_root=checked_input.history_input_account_root,
+            profile_id=checked_input.profile_id,
+            affecting_work_id=checked_input.affecting_work_id,
+            source_account_roots_root=checked_input.source_account_roots.roots_root,
+            source_compilation_provenance_root=None,
+        ),
+    )
+    zero_wave_product = _product_with_zero_wave_influence_profile(product, projection)
+    verification = verify_timeline_frozen_output(zero_wave_product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+    binding = bind_checked_history_input_to_frozen_output(
+        expectation=None,
+        composition_expectation=canonical_json_bytes(projection),
+        expected_composition_root=str(projection["composition_root"]),
+        product=zero_wave_product,
+        output_verification=verification,
+    )
+    assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
+
+
+def test_zero_wave_influence_accepts_source_compilation_unresolved_kind() -> None:
+    """Source-compilation unresolved terminals reconstruct with provenance custody."""
+
+    kind = TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+    terminal = _unresolved(kind, tag="sourcecomp")
+    provenance = _compilation_roots(terminal=terminal)
+    checked_input = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=_AFFECTING,
+        affected_work_id=_AFFECTED,
+        member_terminals=(terminal,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=provenance,
+        schema=(
+            _timeline_results_for_schema._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
+    )
+    empty_compiled = compile_timelines_ex(_statute(statute_id=_AFFECTED), [])
+    product = _frozen_product(empty_compiled)
+    projection = _synthetic_zero_wave_influence_projection(
+        terminals=(terminal,),
+        source_history_input_account_root=checked_input.history_input_account_root,
+        retained_influence=_retained_unresolved_influence_object(
+            terminals=(terminal,),
+            source_history_input_account_root=checked_input.history_input_account_root,
+            profile_id=checked_input.profile_id,
+            affecting_work_id=checked_input.affecting_work_id,
+            source_account_roots_root=None,
+            source_compilation_provenance_root=provenance.roots_root,
+        ),
+    )
+    zero_wave_product = _product_with_zero_wave_influence_profile(product, projection)
+    verification = verify_timeline_frozen_output(zero_wave_product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+    binding = bind_checked_history_input_to_frozen_output(
+        expectation=None,
+        composition_expectation=canonical_json_bytes(projection),
+        expected_composition_root=str(projection["composition_root"]),
+        product=zero_wave_product,
+        output_verification=verification,
+    )
+    assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement

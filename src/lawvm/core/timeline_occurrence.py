@@ -9223,6 +9223,10 @@ def _freeze_timeline_output_product(
                     "influence_count",
                     "unresolved_terminals",
                     "source_history_input_account_root",
+                    "profile_id",
+                    "affecting_work_id",
+                    "source_account_roots_root",
+                    "source_compilation_provenance_root",
                 }
             )
             if retained_fields != required_retained_fields:
@@ -9245,6 +9249,36 @@ def _freeze_timeline_output_product(
             if type(retained_influence.get("source_history_input_account_root")) is not str:
                 raise ValueError(
                     "zero-wave influence composition requires retained source-history custody"
+                )
+            if type(retained_influence.get("profile_id")) is not str:
+                raise ValueError(
+                    "zero-wave influence composition requires retained source-history profile custody"
+                )
+            if type(retained_influence.get("affecting_work_id")) is not str:
+                raise ValueError(
+                    "zero-wave influence composition requires retained source-history affecting-work custody"
+                )
+            source_account_roots_root = retained_influence.get("source_account_roots_root")
+            if source_account_roots_root is not None and type(source_account_roots_root) is not str:
+                raise ValueError(
+                    "zero-wave influence composition source-account roots must be exact or null"
+                )
+            source_compilation_provenance_root = retained_influence.get(
+                "source_compilation_provenance_root"
+            )
+            if (
+                source_compilation_provenance_root is not None
+                and type(source_compilation_provenance_root) is not str
+            ):
+                raise ValueError(
+                    "zero-wave influence composition source-compilation provenance must be exact or null"
+                )
+            if (
+                source_account_roots_root is None
+                and source_compilation_provenance_root is None
+            ):
+                raise ValueError(
+                    "zero-wave influence composition requires source-account or compilation provenance custody"
                 )
             unresolved_terminals = retained_influence.get("unresolved_terminals")
             if type(unresolved_terminals) is not list or not unresolved_terminals:
