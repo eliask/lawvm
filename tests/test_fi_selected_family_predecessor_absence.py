@@ -7,8 +7,6 @@ absence and request/sink neutrality for the family; it does not claim CLEAR,
 release, or corpus-wide coverage.
 """
 
-from __future__ import annotations
-
 import ast
 import copy
 import inspect
