@@ -134,7 +134,10 @@ from lawvm.finland.structural_replace_transition_consumer import (
 from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
-    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionDisagreement,
+        ParserOperationPartitionResult,
+    )
     from lawvm.core.observed_write_audit import ObservedWriteAudit
     from lawvm.finland.johtolause.source_expression_denominator import (
         SourceExpressionDenominatorAccount,
@@ -1174,6 +1177,15 @@ class FinlandSourceCompilationNegativeUnitSpec:
     reason_code: str
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandSourceCompilationHistoryAccountPair:
+    """Independently reconstructed expected account plus adapter proposed account."""
+
+    expected_account: TimelineCheckedTransitionHistoryInputAccount | None
+    proposed_account: TimelineCheckedTransitionHistoryInputAccount | None
+
+
 def _source_compilation_unresolved_terminal_from_parts(
     *,
     eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
@@ -1524,7 +1536,7 @@ def adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_in
 
 
 def parser_operation_partition_disagreement_upstream_root(
-    disagreement: object,
+    disagreement: "ParserOperationPartitionDisagreement",
 ) -> str:
     """Stable upstream root for a partition refusal that blocks occurrence."""
 
@@ -2108,6 +2120,7 @@ __all__ = [
     "FinlandParentOutsideCompositionAgreement",
     "FinlandParentOutsideCompositionDisagreement",
     "FinlandSourceCompilationNegativeUnitSpec",
+    "FinlandSourceCompilationHistoryAccountPair",
     "adapt_finland_checked_transitions_to_history_input",
     "adapt_finland_source_compilation_eligibility_negatives_to_history_input",
     "adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input",

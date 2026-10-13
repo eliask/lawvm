@@ -3923,21 +3923,26 @@ def adapt_finland_parent_receiving_to_core_input(
     )
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandSourceCompilationHistoryBindingAgreement:
+    """FI original-binding agreement: proposed matches independent reconstruction."""
+
+    expected_account: TimelineCheckedTransitionHistoryInputAccount | None
+    proposed_account: TimelineCheckedTransitionHistoryInputAccount | None
+
+
 def check_finland_source_compilation_history_binding(
     *,
-    proposed: object,
-    expected: object,
-) -> None:
+    proposed: TimelineCheckedTransitionHistoryInputAccount | None,
+    expected: TimelineCheckedTransitionHistoryInputAccount | None,
+) -> FinlandSourceCompilationHistoryBindingAgreement:
     """Refuse adapter returns that omit or alter independently reconstructed custody.
 
     ``expected`` must be reconstructed from acquired bytes, denominator, receiving
     relation and eligibility terminals. Parent identity-copy and Core grammar are
     not substitutes for this FI original-binding check.
     """
-
-    from typing import cast
-
-    from lawvm.core.timeline_results import TimelineCheckedTransitionHistoryInputAccount
 
     if expected is None:
         if proposed is not None:
@@ -3946,12 +3951,14 @@ def check_finland_source_compilation_history_binding(
                 "adapter returned a source-compilation account when independent "
                 "reconstruction has an empty negative population"
             )
-        return
+        return FinlandSourceCompilationHistoryBindingAgreement(
+            expected_account=None,
+            proposed_account=None,
+        )
     if type(expected) is not TimelineCheckedTransitionHistoryInputAccount:
         raise TypeError(
             "source-compilation binding expected account must be the exact history account"
         )
-    expected_account = cast(TimelineCheckedTransitionHistoryInputAccount, expected)
     if proposed is None:
         raise ValueError(
             "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
@@ -3962,9 +3969,8 @@ def check_finland_source_compilation_history_binding(
         raise TypeError(
             "source-compilation binding proposed account must be the exact history account"
         )
-    proposed_account = cast(TimelineCheckedTransitionHistoryInputAccount, proposed)
-    expected_provenance = expected_account.source_compilation_provenance
-    proposed_provenance = proposed_account.source_compilation_provenance
+    expected_provenance = expected.source_compilation_provenance
+    proposed_provenance = proposed.source_compilation_provenance
     if expected_provenance is None or proposed_provenance is None:
         raise ValueError(
             "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
@@ -3998,12 +4004,16 @@ def check_finland_source_compilation_history_binding(
             "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
             "overflow commitments differ from independent reconstruction"
         )
-    if proposed_account != expected_account:
+    if proposed != expected:
         raise ValueError(
             "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED: "
             "adapter account differs from independent reconstruction of "
             "acquired bytes, denominator, receiving relation and eligibility"
         )
+    return FinlandSourceCompilationHistoryBindingAgreement(
+        expected_account=expected,
+        proposed_account=proposed,
+    )
 
 
 def check_finland_parent_neutral_original_copy(
@@ -5681,6 +5691,7 @@ __all__ = [
     "check_finland_parent_composition_receiving",
     "check_finland_parent_outside_composition_receiving",
     "check_finland_parent_neutral_original_copy",
+    "FinlandSourceCompilationHistoryBindingAgreement",
     "check_finland_source_compilation_history_binding",
     "adapt_finland_parent_receiving_to_core_input",
     "finland_parent_original_member_emission_profile_supported",
