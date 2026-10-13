@@ -44,6 +44,16 @@ _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA = (
 _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
     "timeline.output_account.complete_declared_output_account.checked_history_composition.v10"
 )
+_ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA = (
+    "timeline.output_account_root.internal.v11"
+)
+_ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account."
+    "checked_history_zero_wave_influence.v11"
+)
+_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA = (
+    "timeline.checked_history_zero_wave_retained_influence.internal.v1"
+)
 _SERVING_SCHEMA = "timeline.frozen_serving_value_map.internal.v1"
 _DECLARED_SCHEMA = "timeline.frozen_declared_producer_population.internal.v1"
 _PRODUCED_SCHEMA = "timeline.frozen_produced_output_ledger.internal.v2"
@@ -7471,6 +7481,39 @@ def _composition_history_relations(
             "account.checked_history_composition_expectation",
             "composition output requires retained prewrite canonical bytes",
         )
+    account_schema = _text(
+        account.get("schema"), path="account.schema", code=code
+    )
+    account_profile = _text(
+        account.get("profile"), path="account.profile", code=code
+    )
+    zero_wave_influence_profile = (
+        account_schema == _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+        and account_profile
+        == _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+    )
+    composition_fields = frozenset(
+        {
+            "schema",
+            "composition_root",
+            "expected_population_root",
+            "affected_work_id",
+            "source_run_root",
+            "compiler_input_account_root",
+            "selected_source_subject_root",
+            "base_value_root",
+            "base_snapshot_root",
+            "base_revision",
+            "final_snapshot_root",
+            "final_revision",
+            "waves",
+            "ordinary_intervals",
+        }
+    )
+    if zero_wave_influence_profile:
+        composition_fields = composition_fields | {
+            "retained_unresolved_influence"
+        }
     expected_value = _decode(
         expected_projection,
         path="account.checked_history_composition_expectation",
@@ -7478,24 +7521,7 @@ def _composition_history_relations(
     expected = _mapping(
         expected_value,
         path=path,
-        fields=frozenset(
-            {
-                "schema",
-                "composition_root",
-                "expected_population_root",
-                "affected_work_id",
-                "source_run_root",
-                "compiler_input_account_root",
-                "selected_source_subject_root",
-                "base_value_root",
-                "base_snapshot_root",
-                "base_revision",
-                "final_snapshot_root",
-                "final_revision",
-                "waves",
-                "ordinary_intervals",
-            }
-        ),
+        fields=composition_fields,
         code=code,
     )
     if expected["schema"] != "timeline.checked_history_composition_output.v1":
@@ -7558,17 +7584,13 @@ def _composition_history_relations(
         path=f"{path}.ordinary_intervals",
         code=code,
     )
-    account_schema = _text(
-        account.get("schema"), path="account.schema", code=code
-    )
-    account_profile = _text(
-        account.get("profile"), path="account.profile", code=code
-    )
     if (
         account_schema == _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
         and account_profile == _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
     ):
-        valid_wave_count = len(wave_rows) >= 2
+        valid_cardinality = (
+            len(wave_rows) >= 2 and len(interval_rows) == len(wave_rows) + 1
+        )
         cardinality_detail = (
             "composition requires at least two waves and prefix/between/suffix intervals"
         )
@@ -7576,9 +7598,49 @@ def _composition_history_relations(
         account_schema == _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
         and account_profile == _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
     ):
-        valid_wave_count = len(wave_rows) == 1
+        valid_cardinality = (
+            len(wave_rows) == 1 and len(interval_rows) == len(wave_rows) + 1
+        )
         cardinality_detail = (
             "single-wave composition requires exactly one wave and prefix/suffix intervals"
+        )
+    elif zero_wave_influence_profile:
+        retained_influence = _mapping(
+            expected["retained_unresolved_influence"],
+            path=f"{path}.retained_unresolved_influence",
+            fields=frozenset(
+                {
+                    "schema",
+                    "influence_account_root",
+                    "influence_count",
+                }
+            ),
+            code=code,
+        )
+        if retained_influence["schema"] != _ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+                f"{path}.retained_unresolved_influence.schema",
+                "zero-wave retained-influence schema is unsupported",
+            )
+        _root(
+            retained_influence["influence_account_root"],
+            path=f"{path}.retained_unresolved_influence.influence_account_root",
+            code=code,
+        )
+        influence_count = _integer(
+            retained_influence["influence_count"],
+            path=f"{path}.retained_unresolved_influence.influence_count",
+            code=code,
+        )
+        valid_cardinality = (
+            len(wave_rows) == 0
+            and len(interval_rows) == 1
+            and influence_count >= 1
+        )
+        cardinality_detail = (
+            "zero-wave influence composition requires zero waves, one ordinary "
+            "interval, and positive retained unresolved influence"
         )
     else:
         _fail(
@@ -7586,7 +7648,7 @@ def _composition_history_relations(
             "root_inventory.output_account",
             "composition relations require a supported checked-history profile",
         )
-    if not valid_wave_count or len(interval_rows) != len(wave_rows) + 1:
+    if not valid_cardinality:
         _fail(
             code,
             f"{path}.waves",
@@ -9070,6 +9132,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
+        (
+            _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
     }:
         _fail(
             TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
@@ -9196,6 +9262,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
+        (
+            _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
     }:
         _fail(
             TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
@@ -9269,6 +9339,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
     if product.account_schema in {
         _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
         _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+        _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
     }:
         _composition_history_relations(
             account_mapping,
@@ -9447,21 +9518,43 @@ def bind_checked_history_input_to_frozen_output(
                 "retained composition projection must be an exact object",
             )
         expected_wave_rows = expected_projection.get("waves")
-        if type(expected_wave_rows) is not list or not expected_wave_rows:
+        if type(expected_wave_rows) is not list:
             return disagree(
                 "expected.checked_history_composition.waves",
-                "retained composition projection requires at least one exact wave",
+                "retained composition projection requires an exact wave list",
             )
-        expected_account_schema = (
-            _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
-            if len(expected_wave_rows) == 1
-            else _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
-        )
-        expected_account_profile = (
-            _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
-            if len(expected_wave_rows) == 1
-            else _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
-        )
+        if not expected_wave_rows:
+            retained_influence_value = expected_projection.get(
+                "retained_unresolved_influence"
+            )
+            if not _is_exact_mapping(retained_influence_value):
+                return disagree(
+                    "expected.checked_history_composition.retained_unresolved_influence",
+                    "zero-wave composition requires retained unresolved influence",
+                )
+            retained_influence = retained_influence_value
+            influence_count = retained_influence["influence_count"]
+            if type(influence_count) is not int or influence_count < 1:
+                return disagree(
+                    "expected.checked_history_composition.retained_unresolved_influence.influence_count",
+                    "zero-wave composition requires positive retained unresolved influence",
+                )
+            expected_account_schema = (
+                _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+            )
+            expected_account_profile = (
+                _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+            )
+        elif len(expected_wave_rows) == 1:
+            expected_account_schema = (
+                _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+            )
+            expected_account_profile = (
+                _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+            )
+        else:
+            expected_account_schema = _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+            expected_account_profile = _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
         if (
             extracted.account_schema != expected_account_schema
             or extracted.account_profile != expected_account_profile

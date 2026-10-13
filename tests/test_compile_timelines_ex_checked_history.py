@@ -32,11 +32,21 @@ from lawvm.core.timeline import (
     materialize_compiled_pit_ex,
     materialize_pit_ex,
 )
+from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.core.timeline_occurrence import (
+    TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA,
+    TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE,
+    TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA,
+    TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE,
+    TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA,
+    TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE,
+    TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA,
     TimelineFrozenOutputProduct,
     TimelineMapWorkspace,
     TimelineMapWorkspaceFinishBundle,
+    TimelineOutputRootInventory,
     _freeze_timeline_output_product,
+    _timeline_output_account_zero_wave_influence_composition_root,
 )
 from lawvm.core.timeline_output_verification import (
     TimelineCheckedHistoryOutputBindingAgreement,
@@ -1771,3 +1781,371 @@ def test_compiler_service_preserves_compile_produced_influence() -> None:
     )
     assert pit.materialization_status == "degraded_timeline_issues"
     assert any(issue.kind == "required_effect_influence_active" for issue in pit.issues)
+
+
+def _synthetic_zero_wave_influence_projection(
+    *,
+    influence_account_root: str,
+    influence_count: int,
+    affected_work_id: str = _AFFECTED,
+) -> dict[str, JsonValue]:
+    """Build a self-rooted zero-wave composition projection with retained influence."""
+
+    base_snapshot_root = "sha256:" + ("11" * 32)
+    source_run_root = "sha256:" + ("22" * 32)
+    compiler_input_account_root = "sha256:" + ("33" * 32)
+    base_value_root = "sha256:" + ("44" * 32)
+    interval_preimage: dict[str, JsonValue] = {
+        "schema": "timeline.history_composition_ordinary_interval.v1",
+        "before_source_subject_root": None,
+        "after_source_subject_root": None,
+        "before_state_root": base_snapshot_root,
+        "after_state_root": base_snapshot_root,
+        "before_revision": 0,
+        "after_revision": 0,
+        "operation_occurrence_roots": [],
+        "temporal_event_occurrence_roots": [],
+        "migration_event_occurrence_roots": [],
+    }
+    interval_root = timeline_identity_hash(interval_preimage)
+    selected_source_subject_root = timeline_identity_hash(
+        {
+            "schema": "timeline.history_composition_selected_source_population.v1",
+            "affected_work_id": affected_work_id,
+            "source_run_root": source_run_root,
+            "source_subject_roots": [],
+        }
+    )
+    expected_population_root = timeline_identity_hash(
+        {
+            "schema": "timeline.checked_history_composition_expected_population.v1",
+            "affected_work_id": affected_work_id,
+            "source_run_root": source_run_root,
+            "compiler_input_account_root": compiler_input_account_root,
+            "base_value_root": base_value_root,
+            "base_snapshot_root": base_snapshot_root,
+            "base_revision": 0,
+            "final_snapshot_root": base_snapshot_root,
+            "final_revision": 0,
+            "selected_source_subject_root": selected_source_subject_root,
+            "source_subject_roots": [],
+            "ordinary_interval_roots": [interval_root],
+        }
+    )
+    composition_root = timeline_identity_hash(
+        {
+            "schema": "timeline.checked_history_composition.internal.v1",
+            "expected_population_root": expected_population_root,
+            "wave_execution_roots": [],
+            "ordinary_interval_roots": [interval_root],
+        }
+    )
+    return {
+        "schema": "timeline.checked_history_composition_output.v1",
+        "composition_root": composition_root,
+        "expected_population_root": expected_population_root,
+        "affected_work_id": affected_work_id,
+        "source_run_root": source_run_root,
+        "compiler_input_account_root": compiler_input_account_root,
+        "selected_source_subject_root": selected_source_subject_root,
+        "base_value_root": base_value_root,
+        "base_snapshot_root": base_snapshot_root,
+        "base_revision": 0,
+        "final_snapshot_root": base_snapshot_root,
+        "final_revision": 0,
+        "waves": [],
+        "ordinary_intervals": [
+            {
+                "schema": "timeline.checked_history_composition_output_interval.v1",
+                "before_source_subject_root": None,
+                "after_source_subject_root": None,
+                "before_state_root": base_snapshot_root,
+                "after_state_root": base_snapshot_root,
+                "before_revision": 0,
+                "after_revision": 0,
+                "operation_occurrence_roots": [],
+                "temporal_event_occurrence_roots": [],
+                "migration_event_occurrence_roots": [],
+                "interval_root": interval_root,
+            }
+        ],
+        "retained_unresolved_influence": {
+            "schema": TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA,
+            "influence_account_root": influence_account_root,
+            "influence_count": influence_count,
+        },
+    }
+
+
+def _product_with_zero_wave_influence_profile(
+    product: TimelineFrozenOutputProduct,
+    projection: dict[str, JsonValue],
+    *,
+    account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA
+    ),
+    account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE
+    ),
+    account_root_fn: Callable[[bytes], str] = (
+        _timeline_output_account_zero_wave_influence_composition_root
+    ),
+) -> TimelineFrozenOutputProduct:
+    """Relabel a zero-committed product as the zero-wave influence composition profile."""
+
+    account_preimage = json.loads(product.output_account.canonical_preimage)
+    assert type(account_preimage) is dict
+    for key in (
+        "checked_transition_history_input",
+        "checked_history_zero_output_receipts",
+        "checked_history_input_expectation_root",
+        "contribution_zero_output_receipts",
+        "contribution_version_index",
+    ):
+        account_preimage.pop(key, None)
+    account_preimage["schema"] = account_schema
+    account_preimage["profile"] = account_profile
+    account_preimage["checked_transition_history_composition"] = projection
+    account_preimage["checked_history_composition_expectation_root"] = (
+        timeline_identity_hash(projection)
+    )
+    account_preimage_bytes = canonical_json_bytes(account_preimage)
+    projection_bytes = canonical_json_bytes(projection)
+    output_account = dataclasses.replace(
+        product.output_account,
+        canonical_preimage=account_preimage_bytes,
+        checked_history_input_expectation=None,
+        checked_history_composition_expectation=projection_bytes,
+    )
+    original_entry = product.root_inventory.output_account
+    output_account_entry = dataclasses.replace(
+        original_entry,
+        schema=account_schema,
+        profile=account_profile,
+        canonical_preimage=account_preimage_bytes,
+        baseline_root=account_root_fn(account_preimage_bytes),
+    )
+    root_inventory = dataclasses.replace(
+        product.root_inventory,
+        output_account=output_account_entry,
+    )
+    return dataclasses.replace(
+        product,
+        output_account=output_account,
+        root_inventory=root_inventory,
+    )
+
+
+def test_zero_wave_influence_output_account_root_and_inventory_round_trip() -> None:
+    """The v11 paired schema/profile recomputes and inventory-accepts exactly."""
+
+    checked_input = _account((_unresolved(),), ())
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=checked_input,
+    )
+    product = _frozen_product(compiled)
+    influence = compiled.required_effect_influence_account
+    assert influence is not None and influence.influence_count > 0
+    projection = _synthetic_zero_wave_influence_projection(
+        influence_account_root=influence.influence_account_root,
+        influence_count=influence.influence_count,
+    )
+    zero_wave_product = _product_with_zero_wave_influence_profile(product, projection)
+    entry = zero_wave_product.root_inventory.output_account
+    assert entry.schema == (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA
+    )
+    assert entry.profile == (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE
+    )
+    assert (
+        _timeline_output_account_zero_wave_influence_composition_root(
+            entry.canonical_preimage
+        )
+        == entry.baseline_root
+    )
+    # Inventory accept for the rebuilt three-entry carrier.
+    TimelineOutputRootInventory(
+        value_map=zero_wave_product.root_inventory.value_map,
+        occurrence_mapping=zero_wave_product.root_inventory.occurrence_mapping,
+        output_account=entry,
+    )
+    assert type(verify_timeline_frozen_output(zero_wave_product)) is (
+        TimelineOutputVerificationAgreement
+    )
+
+
+def test_zero_wave_influence_profile_refuses_v8_v9_v10_mislabel() -> None:
+    """Older composition/zero-only labels cannot carry the zero-wave grammar."""
+
+    checked_input = _account((_unresolved(),), ())
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=checked_input,
+    )
+    product = _frozen_product(compiled)
+    influence = compiled.required_effect_influence_account
+    assert influence is not None
+    projection = _synthetic_zero_wave_influence_projection(
+        influence_account_root=influence.influence_account_root,
+        influence_count=influence.influence_count,
+    )
+    # Older composition profiles do not admit the v11 influence field; strip it
+    # so the refuse lands on wave cardinality rather than closed-field mismatch.
+    legacy_projection = dict(projection)
+    del legacy_projection["retained_unresolved_influence"]
+
+    multiwave_mislabeled = _product_with_zero_wave_influence_profile(
+        product,
+        legacy_projection,
+        account_schema=TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA,
+        account_profile=TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE,
+        account_root_fn=timeline_occurrence._timeline_output_account_composition_root,
+    )
+    multiwave_refusal = verify_timeline_frozen_output(multiwave_mislabeled)
+    assert type(multiwave_refusal) is TimelineOutputVerificationDisagreement
+    assert multiwave_refusal.code is (
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
+    )
+    assert "at least two waves" in multiwave_refusal.detail
+
+    singleton_mislabeled = _product_with_zero_wave_influence_profile(
+        product,
+        legacy_projection,
+        account_schema=TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA,
+        account_profile=TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE,
+        account_root_fn=(
+            timeline_occurrence._timeline_output_account_single_wave_composition_root
+        ),
+    )
+    singleton_refusal = verify_timeline_frozen_output(singleton_mislabeled)
+    assert type(singleton_refusal) is TimelineOutputVerificationDisagreement
+    assert singleton_refusal.code is (
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
+    )
+    assert "exactly one wave" in singleton_refusal.detail
+
+    # New grammar fields under a legacy composition profile are also refused.
+    new_grammar_under_v9 = _product_with_zero_wave_influence_profile(
+        product,
+        projection,
+        account_schema=TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA,
+        account_profile=TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE,
+        account_root_fn=timeline_occurrence._timeline_output_account_composition_root,
+    )
+    new_grammar_refusal = verify_timeline_frozen_output(new_grammar_under_v9)
+    assert type(new_grammar_refusal) is TimelineOutputVerificationDisagreement
+    assert "mapping fields" in new_grammar_refusal.detail
+
+    # Cross-pairing schema/profile is refused at inventory identity.
+    valid_zero_wave = _product_with_zero_wave_influence_profile(product, projection)
+    with pytest.raises(ValueError, match="schema/profile identity"):
+        TimelineOutputRootInventory(
+            value_map=valid_zero_wave.root_inventory.value_map,
+            occurrence_mapping=valid_zero_wave.root_inventory.occurrence_mapping,
+            output_account=dataclasses.replace(
+                valid_zero_wave.root_inventory.output_account,
+                profile=TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE,
+            ),
+        )
+
+
+def test_zero_wave_influence_profile_refuses_nonzero_wave_cardinality() -> None:
+    """The v11 profile cannot be used to launder a successful checked wave."""
+
+    witness = _build_parent_singleton_witness()
+    product = witness.compilation_result.frozen_output_product
+    assert product is not None
+    projection_bytes = product.output_account.checked_history_composition_expectation
+    assert type(projection_bytes) is bytes
+    projection = json.loads(projection_bytes)
+    assert type(projection) is dict
+    influence = witness.compilation_result.required_effect_influence_account
+    influence_root = (
+        influence.influence_account_root
+        if influence is not None
+        else "sha256:" + ("55" * 32)
+    )
+    influence_count = influence.influence_count if influence is not None else 1
+    if influence_count < 1:
+        influence_count = 1
+    projection["retained_unresolved_influence"] = {
+        "schema": TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA,
+        "influence_account_root": influence_root,
+        "influence_count": influence_count,
+    }
+    # Keep the singleton wave under the zero-wave profile label.
+    mislabeled = _frozen_product_with_composition_projection(
+        product,
+        projection,
+        account_profile="single_wave_v10",
+    )
+    # Force v11 labels onto the one-wave projection.
+    account_preimage = json.loads(mislabeled.output_account.canonical_preimage)
+    assert type(account_preimage) is dict
+    account_preimage["schema"] = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA
+    )
+    account_preimage["profile"] = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE
+    )
+    account_preimage["checked_transition_history_composition"] = projection
+    account_preimage["checked_history_composition_expectation_root"] = (
+        timeline_identity_hash(projection)
+    )
+    account_bytes = canonical_json_bytes(account_preimage)
+    projection_bytes = canonical_json_bytes(projection)
+    output_account = dataclasses.replace(
+        mislabeled.output_account,
+        canonical_preimage=account_bytes,
+        checked_history_composition_expectation=projection_bytes,
+    )
+    entry = dataclasses.replace(
+        mislabeled.root_inventory.output_account,
+        schema=TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA,
+        profile=TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE,
+        canonical_preimage=account_bytes,
+        baseline_root=_timeline_output_account_zero_wave_influence_composition_root(
+            account_bytes
+        ),
+    )
+    forged = dataclasses.replace(
+        mislabeled,
+        output_account=output_account,
+        root_inventory=dataclasses.replace(
+            mislabeled.root_inventory,
+            output_account=entry,
+        ),
+    )
+    refusal = verify_timeline_frozen_output(forged)
+    assert type(refusal) is TimelineOutputVerificationDisagreement
+    assert refusal.code is TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
+    assert "zero waves" in refusal.detail
+
+
+def test_zero_wave_influence_profile_refuses_missing_retained_influence() -> None:
+    """The v11 grammar cannot omit retained unresolved influence."""
+
+    checked_input = _account((_unresolved(),), ())
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        checked_transition_history_input=checked_input,
+    )
+    product = _frozen_product(compiled)
+    influence = compiled.required_effect_influence_account
+    assert influence is not None
+    projection = _synthetic_zero_wave_influence_projection(
+        influence_account_root=influence.influence_account_root,
+        influence_count=influence.influence_count,
+    )
+    del projection["retained_unresolved_influence"]
+    broken = _product_with_zero_wave_influence_profile(product, projection)
+    refusal = verify_timeline_frozen_output(broken)
+    assert type(refusal) is TimelineOutputVerificationDisagreement
+    assert refusal.code is TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
+    assert refusal.path == "account.checked_transition_history_composition"
+    assert "mapping fields" in refusal.detail
