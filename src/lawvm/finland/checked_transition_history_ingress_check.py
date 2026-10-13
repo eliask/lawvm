@@ -1856,10 +1856,22 @@ def _finland_parent_influence_only_source_negative_is_proven(
     terminal: FinlandParentSourceProcessTerminal,
     *,
     parent_id: str,
+    parent_slot: FinlandParentSourcePlanSlot,
 ) -> bool:
-    """Prove FI influence-only source-negative custody without a checked wave."""
+    """Prove FI influence-only source-negative custody without a checked wave.
+
+    Absence of a process-evidence row is not enough: original custody
+    populations must still join the frozen source/work selection and any
+    retained construction commitment against history provenance.
+    """
 
     if type(terminal) is not FinlandParentSourceProcessTerminal:
+        return False
+    if type(parent_slot) is not FinlandParentSourcePlanSlot:
+        return False
+    if parent_slot.source_work_id != terminal.source_work_id:
+        return False
+    if parent_slot.source_parent_id != parent_id:
         return False
     if terminal.terminal_kind is not FinlandParentSourceTerminalKind.UNRESOLVED:
         return False
@@ -1889,7 +1901,7 @@ def _finland_parent_influence_only_source_negative_is_proven(
         or terminal.returned_revision != terminal.input_revision
     ):
         return False
-    return not any(
+    if any(
         (
             terminal.operations,
             terminal.mutation_events,
@@ -1898,6 +1910,23 @@ def _finland_parent_influence_only_source_negative_is_proven(
             terminal.temporal_events,
             terminal.migration_events,
         )
+    ):
+        return False
+    # Failed original-custody admission must block regardless of whether a
+    # process-evidence row was present to clear.
+    from lawvm.finland.replay_pipeline import (
+        _influence_only_original_custody_populations_join,
+    )
+
+    return _influence_only_original_custody_populations_join(
+        parser_operation_partition_results=terminal.parser_operation_partition_results,
+        source_formula_construction_accounts=(
+            terminal.source_formula_construction_accounts
+        ),
+        source_formula_occurrence_results=terminal.source_formula_occurrence_results,
+        original_process_result=terminal.original_process_result,
+        parent_slot=parent_slot,
+        source_compilation_history_account=account,
     )
 
 
@@ -1945,6 +1974,7 @@ def _check_parent_source_input_chain(
     influence_only = _finland_parent_influence_only_source_negative_is_proven(
         terminal,
         parent_id=expected_population.parent_id,
+        parent_slot=slot,
     )
     if terminal.terminal_kind in {
         FinlandParentSourceTerminalKind.UNAVAILABLE,

@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceResult,
     )
+    from lawvm.core.timeline_results import TimelineCheckedTransitionHistoryInputAccount
     from lawvm.core.timeline_results import TimelineHistoryCompositionExpectedWave
     from lawvm.core.timeline_results import TimelineParentCompositionReceivingInput
     from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
@@ -1617,9 +1618,21 @@ def _influence_only_original_custody_populations_join(
     ],
     original_process_result: "FinlandProcessPhaseResult | None",
     parent_slot: "FinlandParentSourcePlanSlot",
+    source_compilation_history_account: (
+        "TimelineCheckedTransitionHistoryInputAccount | None"
+    ) = None,
 ) -> bool:
-    """Exact original-custody joins required before influence-only clear."""
+    """Exact original-custody joins required before influence-only clear.
 
+    Singleton cardinality is not enough: partition inputs must join the frozen
+    source/work selection, and retained construction bodies must commit to the
+    history provenance upstream-negative roots they claim to explain.
+    """
+
+    from lawvm.core.timeline_results import (
+        TimelineCheckedTransitionHistoryInputAccount,
+        TimelineSourceCompilationSourceNegativeArm,
+    )
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationOutsideFamilyAgreement,
         ParserOperationPartitionAgreement,
@@ -1642,6 +1655,12 @@ def _influence_only_original_custody_populations_join(
     if not parser_operation_partition_results:
         return len(source_formula_construction_accounts) == 0
     retained = parser_operation_partition_results[0]
+    proof_inputs = retained.evidence.inputs
+    if (
+        proof_inputs.affecting_work_id != parent_slot.source_work_id
+        or proof_inputs.affected_work_id != parent_slot.source_parent_id
+    ):
+        return False
     if type(retained) is ParserOperationOutsideFamilyAgreement:
         fresh = check_parser_operation_partition(
             inputs=retained.evidence.inputs,
@@ -1660,7 +1679,35 @@ def _influence_only_original_custody_populations_join(
         return False
     # Exact join: construction cardinality follows selected-family participation.
     expected_construction = 1 if fresh.selected_operations else 0
-    return len(source_formula_construction_accounts) == expected_construction
+    if len(source_formula_construction_accounts) != expected_construction:
+        return False
+    if expected_construction == 0:
+        return True
+    if type(source_compilation_history_account) is not (
+        TimelineCheckedTransitionHistoryInputAccount
+    ):
+        return False
+    provenance = source_compilation_history_account.source_compilation_provenance
+    if provenance is None:
+        return False
+    if (
+        provenance.affecting_work_id != parent_slot.source_work_id
+        or provenance.affected_work_id != parent_slot.source_parent_id
+        or source_compilation_history_account.affecting_work_id
+        != parent_slot.source_work_id
+        or source_compilation_history_account.affected_work_id
+        != parent_slot.source_parent_id
+    ):
+        return False
+    construction = source_formula_construction_accounts[0]
+    negative_roots = tuple(
+        row.disposition.upstream_negative_root
+        for row in provenance.unit_rows
+        if type(row.disposition) is TimelineSourceCompilationSourceNegativeArm
+    )
+    if not negative_roots:
+        return False
+    return all(root == construction.evidence_root for root in negative_roots)
 
 
 def _original_process_custody_admits_influence_only_absence(
@@ -1677,6 +1724,9 @@ def _original_process_custody_admits_influence_only_absence(
     ],
     original_process_result: "FinlandProcessPhaseResult | None",
     parent_slot: "FinlandParentSourcePlanSlot",
+    source_compilation_history_account: (
+        "TimelineCheckedTransitionHistoryInputAccount | None"
+    ),
     input_state: ImmutableIRStateSnapshot,
     input_revision: int,
     returned_snapshot: ImmutableIRStateSnapshot | None,
@@ -1688,7 +1738,8 @@ def _original_process_custody_admits_influence_only_absence(
     cardinality, parser/construction/slot subject joins, process-evidence
     multiplicity, non-benign nested process accounting, stale snapshot
     commitments (root and node_count), and checkpoints that do not join the
-    actual parent input/return witnesses.
+    actual parent input/return witnesses. Failed joins refuse regardless of
+    whether a process-evidence row is present.
     """
 
     from lawvm.core.promotion_chain_carriers.state_snapshot import IRStateSnapshotError
@@ -1705,6 +1756,7 @@ def _original_process_custody_admits_influence_only_absence(
         source_formula_occurrence_results=source_formula_occurrence_results,
         original_process_result=original_process_result,
         parent_slot=parent_slot,
+        source_compilation_history_account=source_compilation_history_account,
     ):
         return False
     if len(process_evidence_rows) == 0:
@@ -2366,6 +2418,7 @@ def execute_replay_plan(
                 source_formula_occurrence_results=source_formula_results,
                 original_process_result=original_process_result,
                 parent_slot=slot,
+                source_compilation_history_account=source_compilation_account,
                 input_state=input_state,
                 input_revision=input_revision,
                 returned_snapshot=returned_snapshot,
