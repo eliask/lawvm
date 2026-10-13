@@ -712,6 +712,45 @@ def test_outside_arm_refuses_selected_negative_and_empty_denominator_shapes(
     )
 
 
+def test_parent_mixed_outside_plus_checked_refuses_outside_arm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Outside Insert sibling + checked kind cannot route through Outside arm."""
+
+    agreement = _capture_outside_agreement(monkeypatch)
+    population = agreement.expected_population
+    candidate = agreement.candidate
+    relation = agreement.prepared_input_relation
+    outside_terminal = candidate.source_terminals[0]
+    checked_sibling = dataclasses.replace(
+        outside_terminal,
+        source_work_id="2026/87",
+        order_index=outside_terminal.order_index + 1,
+        terminal_kind=FinlandParentSourceTerminalKind.CHECKED,
+        parser_operation_partition_results=(),
+        original_process_result=None,
+        checked_wave_evidence=None,
+        expected_source_wave=None,
+    )
+    mixed_candidate = dataclasses.replace(
+        candidate,
+        source_terminals=(outside_terminal, checked_sibling),
+    )
+    assert not parent_candidate_complete_nonempty_all_outside(
+        expected_population=population,
+        candidate=mixed_candidate,
+    )
+    mixed_result = ingress_check.check_finland_parent_outside_composition_receiving(
+        expected_population=population,
+        candidate=mixed_candidate,
+        prepared_input_relation=relation,
+    )
+    # Outside arm must remain a typed refusal for mixed Outside+checked; the
+    # checked-arm ordinary-entrypoint positive for this co-parent stays open.
+    assert type(mixed_result) is FinlandParentOutsideCompositionDisagreement
+    assert mixed_result.findings
+
+
 def test_malformed_outside_checker_return_fails_loud(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
