@@ -20350,7 +20350,10 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
     audit_multiplicity_input = replace_selected_member_input(
         dataclasses.replace(old_member, write_audit=audit_multiplicity)
     )
-    unrefined_relation = next(
+    # Chapter ordinary bridge may refine every complete-section member. Prefer a
+    # naturally unrefined row; otherwise strip one refinement so the raw-audit
+    # rebuilt guard stays discriminating.
+    natural_unrefined = next(
         (
             candidate
             for source_terminal in original.source_terminals
@@ -20361,13 +20364,67 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
             and candidate.member.write_audit is not None
             and candidate.member.full_tree_before is not None
             and candidate.member.full_tree_after is not None
+            and candidate.storage_root_prefix is not None
         ),
         None,
     )
-    assert unrefined_relation is not None, (
-        "actual mixed parent witness omitted an unrefined member for the raw-audit guard"
-    )
-    unrefined_member = unrefined_relation.member
+    if natural_unrefined is not None:
+        unrefined_base_input = original
+        unrefined_relation = natural_unrefined
+        unrefined_member = natural_unrefined.member
+    else:
+        refined_candidate = next(
+            (
+                candidate
+                for source_terminal in original.source_terminals
+                if source_terminal.execution_evidence is not None
+                for candidate in source_terminal.execution_evidence.member_emission_relations
+                if candidate.member.complete_section_replace_audit_refinement is not None
+                and candidate.member.write_receipt is not None
+                and candidate.member.write_audit is not None
+                and candidate.member.full_tree_before is not None
+                and candidate.member.full_tree_after is not None
+                and candidate.storage_root_prefix is not None
+            ),
+            None,
+        )
+        assert refined_candidate is not None, (
+            "actual mixed parent witness omitted a member usable for the raw-audit guard"
+        )
+        from lawvm.core.observed_write_audit import build_observed_write_audit as _build_audit
+
+        assert refined_candidate.member.write_receipt is not None
+        assert refined_candidate.member.full_tree_before is not None
+        assert refined_candidate.member.full_tree_after is not None
+        assert refined_candidate.storage_root_prefix is not None
+        rebuilt_unrefined_audit = _build_audit(
+            refined_candidate.member.full_tree_before.to_ir_node(),
+            refined_candidate.member.full_tree_after.to_ir_node(),
+            refined_candidate.member.write_receipt,
+            strip_root_prefix=refined_candidate.storage_root_prefix,
+        )
+        stripped_member = dataclasses.replace(
+            refined_candidate.member,
+            complete_section_replace_audit_refinement=None,
+            write_audit=rebuilt_unrefined_audit,
+        )
+        unrefined_base_input = replace_member_input(
+            original,
+            refined_candidate,
+            stripped_member,
+        )
+        unrefined_relation = next(
+            candidate
+            for source_terminal in unrefined_base_input.source_terminals
+            if source_terminal.execution_evidence is not None
+            for candidate in source_terminal.execution_evidence.member_emission_relations
+            if candidate.member is stripped_member
+            or (
+                candidate.member.complete_section_replace_audit_refinement is None
+                and candidate.member.write_receipt is stripped_member.write_receipt
+            )
+        )
+        unrefined_member = unrefined_relation.member
     assert unrefined_member.write_receipt is not None
     assert unrefined_member.write_audit is not None
     assert unrefined_member.full_tree_before is not None
@@ -20391,7 +20448,7 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
         ),
     )
     unrefined_audit_multiplicity_input = replace_member_input(
-        original,
+        unrefined_base_input,
         unrefined_relation,
         dataclasses.replace(
             unrefined_member,

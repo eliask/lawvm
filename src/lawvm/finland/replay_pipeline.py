@@ -1894,9 +1894,41 @@ def execute_replay_plan(
             detail = "outside-family handoff contradicts checked-wave participation"
         expected_wave = expected_waves[0] if len(expected_waves) == 1 else None
         checked_wave = checked_waves[0] if len(checked_waves) == 1 else None
-        process_evidence = (
-            process_evidence_rows[0] if len(process_evidence_rows) == 1 else None
-        )
+
+        def _process_evidence_holds_attempted_custody(
+            evidence: "FinlandCompositionProcessEvidence",
+        ) -> bool:
+            return (
+                evidence.rollback is not None
+                or bool(evidence.attempted_mutation_events)
+                or bool(evidence.attempted_write_audits)
+                or bool(evidence.attempted_write_receipts)
+                or bool(evidence.attempted_temporal_events)
+                or bool(evidence.attempted_migration_events)
+                or evidence.attempted_revision != evidence.before_apply_revision
+                or evidence.returned_revision != evidence.before_apply_revision
+                or evidence.attempted_state.to_ir_node()
+                != evidence.before_apply_state.to_ir_node()
+                or evidence.returned_state.to_ir_node()
+                != evidence.before_apply_state.to_ir_node()
+            )
+
+        if len(process_evidence_rows) == 1:
+            process_evidence = process_evidence_rows[0]
+        elif len(process_evidence_rows) > 1:
+            # Unsupported cardinality: retain a discriminating custody witness
+            # (prefer attempted/inconsistent) so influence-only clearing cannot
+            # vacate multi-row process evidence into a silent absence.
+            process_evidence = next(
+                (
+                    row
+                    for row in process_evidence_rows
+                    if _process_evidence_holds_attempted_custody(row)
+                ),
+                process_evidence_rows[0],
+            )
+        else:
+            process_evidence = None
         source_formula_result = (
             source_formula_results[0] if len(source_formula_results) == 1 else None
         )
@@ -1997,10 +2029,11 @@ def execute_replay_plan(
                     original_process_result.source_compilation_history_accounts[0]
                 )
         # Influence-only source-negative: omit process rails so receiving does
-        # not invent EMPTY_CAPTURE unresolved member-emission custody. Prove
-        # attempted-process and rollback rails are absent before clearing;
-        # otherwise retain them so custody cannot be erased by influence-only
-        # routing.
+        # not invent EMPTY_CAPTURE unresolved member-emission custody. Refuse
+        # unsupported multi-row process-evidence cardinality before that
+        # admission. Prove empty event/rollback rails AND attempted
+        # state/revision consistency before clearing; otherwise retain custody.
+        unsupported_process_evidence_cardinality = len(process_evidence_rows) > 1
         process_attempted_or_rollback = (
             process_evidence is not None
             and (
@@ -2010,6 +2043,19 @@ def execute_replay_plan(
                 or bool(process_evidence.attempted_write_receipts)
                 or bool(process_evidence.attempted_temporal_events)
                 or bool(process_evidence.attempted_migration_events)
+            )
+        )
+        process_attempted_state_or_revision = (
+            process_evidence is not None
+            and (
+                process_evidence.attempted_revision
+                != process_evidence.before_apply_revision
+                or process_evidence.returned_revision
+                != process_evidence.before_apply_revision
+                or process_evidence.attempted_state.to_ir_node()
+                != process_evidence.before_apply_state.to_ir_node()
+                or process_evidence.returned_state.to_ir_node()
+                != process_evidence.before_apply_state.to_ir_node()
             )
         )
         if (
@@ -2030,7 +2076,9 @@ def execute_replay_plan(
             and not terminal_receipts
             and not terminal_temporal
             and not terminal_migrations
+            and not unsupported_process_evidence_cardinality
             and not process_attempted_or_rollback
+            and not process_attempted_state_or_revision
         ):
             process_evidence = None
         signals.parent_source_terminals.append(

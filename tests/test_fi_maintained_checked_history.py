@@ -1276,3 +1276,222 @@ def test_ordinary_influence_only_retains_attempted_process_custody_or_refuses(
     assert core_attempt.attempted_mutation_events
     finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
     assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
+
+
+def test_ordinary_influence_only_refuses_multi_row_process_evidence_cardinality(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Multi-row process evidence must not clear into influence-only absence."""
+
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.apply_events import ApplyMutationEvent
+    from lawvm.finland.apply_loop_state import AmendmentTransactionRollback
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    real_process = process_pipeline_module.process_muutoslaki_resolved
+    injected: list[object] = []
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled multi-row process-evidence cardinality probe",
+            ),
+        )
+
+    def inject_multi_row_process_evidence(call: object, **kwargs: object) -> object:
+        result = real_process(call, **kwargs)
+        amendment_id = getattr(call, "amendment_id", None)
+        if amendment_id != case.source_work_id:
+            return result
+        assert len(result.source_compilation_history_accounts) == 1
+        empty = _empty_zero_output_process_evidence(
+            state=ImmutableIRStateSnapshot(
+                exclusively_owned_root=result.output.ir
+            ),
+            revision=result.output.revision,
+            amendment_id=case.source_work_id,
+        )
+        event = ApplyMutationEvent(
+            op_id="adversarial_multi_row_attempt",
+            source_statute=case.source_work_id,
+            action="replace",
+            helper="adversarial_multi_row_process_attempt",
+            outcome="applied",
+            resolved_target_path=(("section", "3"),),
+        )
+        attempted = dataclasses.replace(
+            empty,
+            attempted_mutation_events=(event,),
+            rollback=AmendmentTransactionRollback(
+                mutation_events=(event,),
+                write_audits=(),
+                write_receipts=(),
+                migration_events=(),
+                temporal_events=(),
+            ),
+        )
+        object.__setattr__(
+            result,
+            "composition_process_evidence",
+            (empty, attempted),
+        )
+        injected.extend((empty, attempted))
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "process_muutoslaki_resolved",
+        inject_multi_row_process_evidence,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(
+            replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
+        ) as caught:
+            _run_ordinary_replay(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+            )
+    assert len(injected) == 2
+    refusal = caught.value
+    retained = next(
+        terminal
+        for terminal in refusal.finland_disagreement.candidate.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert retained.process_evidence is not None
+    assert retained.process_evidence.rollback is not None
+    assert retained.process_evidence.attempted_mutation_events
+    core_terminal = next(
+        terminal
+        for terminal in refusal.parent_receiving_input.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert core_terminal.process_evidence_present is True
+    assert core_terminal.rollback_present is True
+    assert core_terminal.attempted_mutation_events
+    finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
+
+
+def test_ordinary_influence_only_refuses_attempted_revision_without_event_rails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty event rails must not erase attempted revision before influence-only clear."""
+
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    real_helper = (
+        process_pipeline_module._route_checked_subject_member_effect_compile_inputs
+    )
+    real_process = process_pipeline_module.process_muutoslaki_resolved
+    injected: list[object] = []
+
+    def refuse_source_anchor(**kwargs: object) -> object:
+        compile_inputs = real_helper(**kwargs)
+        return dataclasses.replace(
+            compile_inputs,
+            formula_account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_ANCHOR_UNAVAILABLE,
+                detail="controlled attempted-revision-without-rails probe",
+            ),
+        )
+
+    def inject_attempted_revision(call: object, **kwargs: object) -> object:
+        result = real_process(call, **kwargs)
+        amendment_id = getattr(call, "amendment_id", None)
+        if amendment_id != case.source_work_id:
+            return result
+        assert len(result.source_compilation_history_accounts) == 1
+        state = ImmutableIRStateSnapshot(exclusively_owned_root=result.output.ir)
+        empty = _empty_zero_output_process_evidence(
+            state=state,
+            revision=0,
+            amendment_id=case.source_work_id,
+        )
+        # before=0, attempted=1, returned=0 with empty event / rollback rails.
+        changed = dataclasses.replace(
+            empty,
+            before_apply_revision=0,
+            attempted_revision=1,
+            returned_revision=0,
+        )
+        object.__setattr__(result, "composition_process_evidence", (changed,))
+        injected.append(changed)
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_source_anchor,
+    )
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "process_muutoslaki_resolved",
+        inject_attempted_revision,
+    )
+    with _cache_only_corpus(monkeypatch) as corpus:
+        with pytest.raises(
+            replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
+        ) as caught:
+            _run_ordinary_replay(
+                monkeypatch=monkeypatch,
+                corpus=corpus,
+                case=case,
+                oracle_selector=selector,
+            )
+    assert injected
+    refusal = caught.value
+    retained = next(
+        terminal
+        for terminal in refusal.finland_disagreement.candidate.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert retained.process_evidence is not None
+    assert retained.process_evidence.attempted_revision == 1
+    assert retained.process_evidence.before_apply_revision == 0
+    assert retained.process_evidence.returned_revision == 0
+    assert retained.process_evidence.rollback is None
+    assert not retained.process_evidence.attempted_mutation_events
+    core_terminal = next(
+        terminal
+        for terminal in refusal.parent_receiving_input.source_terminals
+        if terminal.source_work_id == case.source_work_id
+    )
+    assert core_terminal.process_evidence_present is True
+    assert core_terminal.process_attempted_revision == 1
+    assert core_terminal.process_before_apply_revision == 0
+    assert core_terminal.process_returned_revision == 0
+    finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in finding_codes
