@@ -2604,8 +2604,65 @@ def test_process_retains_eligible_pre_occurrence_construction_refusals_as_unreso
     )
 
 
+@pytest.mark.parametrize(
+    (
+        "selected_operation_count",
+        "member_effect_inputs_present",
+        "source_compilation_history_account_count",
+        "draft_sink_requested",
+        "expect_custody_loss",
+        "expect_strip",
+    ),
+    [
+        (1, False, 0, False, True, None),
+        (1, False, 0, True, True, None),
+        (1, True, 0, False, False, True),
+        (1, True, 0, True, False, False),
+        (1, False, 1, False, False, True),
+        (1, False, 1, True, False, False),
+        (1, True, 1, False, False, True),
+        (0, False, 0, False, False, False),
+    ],
+)
+def test_selected_partition_ordinary_routing_establishes_custody_first(
+    selected_operation_count: int,
+    member_effect_inputs_present: bool,
+    source_compilation_history_account_count: int,
+    draft_sink_requested: bool,
+    expect_custody_loss: bool,
+    expect_strip: bool | None,
+) -> None:
+    """Missing selected custody refuses before any ordinary-stream choice."""
+
+    if expect_custody_loss:
+        with pytest.raises(
+            RuntimeError,
+            match="FI_SELECTED_PARTITION_CUSTODY_LOSS",
+        ):
+            process_pipeline.route_selected_partition_ordinary_ops(
+                selected_operation_count=selected_operation_count,
+                member_effect_inputs_present=member_effect_inputs_present,
+                source_compilation_history_account_count=(
+                    source_compilation_history_account_count
+                ),
+                draft_sink_requested=draft_sink_requested,
+            )
+        return
+    routing = process_pipeline.route_selected_partition_ordinary_ops(
+        selected_operation_count=selected_operation_count,
+        member_effect_inputs_present=member_effect_inputs_present,
+        source_compilation_history_account_count=(
+            source_compilation_history_account_count
+        ),
+        draft_sink_requested=draft_sink_requested,
+    )
+    assert routing.strip_selected_from_ordinary is expect_strip
+
+
+@pytest.mark.parametrize("request_present", [True, False])
 def test_process_refuses_selected_partition_agreement_without_checked_spine_or_history(
     monkeypatch: pytest.MonkeyPatch,
+    request_present: bool,
 ) -> None:
     """Agreement+failed VERIFIED must not strip selected without checked custody."""
 
@@ -2666,7 +2723,7 @@ def test_process_refuses_selected_partition_agreement_without_checked_spine_or_h
         RuntimeError,
         match="FI_SELECTED_PARTITION_CUSTODY_LOSS",
     ):
-        _run_process("2026/87", "2023/127", request_present=True)
+        _run_process("2026/87", "2023/127", request_present=request_present)
     assert retained_calls["count"] >= 1
     assert partition_selected_seen["count"] == 1
     # Control: honest retention still succeeds on the same refusal.
@@ -2675,7 +2732,7 @@ def test_process_refuses_selected_partition_agreement_without_checked_spine_or_h
         "_retain_source_compilation_history_account",
         real_retain,
     )
-    control = _run_process("2026/87", "2023/127", request_present=True)
+    control = _run_process("2026/87", "2023/127", request_present=request_present)
     assert type(control.result) is FinlandProcessPhaseResult
     assert len(control.result.source_compilation_history_accounts) == 1
     assert control.result.checked_transition_history_evidence == ()

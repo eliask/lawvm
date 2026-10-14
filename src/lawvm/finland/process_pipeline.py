@@ -2037,6 +2037,59 @@ def _accepted_route_should_use_vts_side_repeal_only(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class SelectedPartitionOrdinaryRouting:
+    """Custody-first routing for selected-family partition Agreement rows."""
+
+    strip_selected_from_ordinary: bool
+
+
+def route_selected_partition_ordinary_ops(
+    *,
+    selected_operation_count: int,
+    member_effect_inputs_present: bool,
+    source_compilation_history_account_count: int,
+    draft_sink_requested: bool,
+) -> SelectedPartitionOrdinaryRouting:
+    """Choose ordinary-stream routing after selected-family partition Agreement.
+
+    Required checked custody is established before any strip-or-retain choice.
+    Missing custody raises rather than retaining selected operations in the
+    ordinary list. An optional draft observer sink may keep selected operations
+    in the ordinary list only after that custody already exists.
+    """
+
+    if type(selected_operation_count) is not int or selected_operation_count < 0:
+        raise TypeError("selected_operation_count must be a non-negative int")
+    if type(member_effect_inputs_present) is not bool:
+        raise TypeError("member_effect_inputs_present must be bool")
+    if (
+        type(source_compilation_history_account_count) is not int
+        or source_compilation_history_account_count < 0
+    ):
+        raise TypeError(
+            "source_compilation_history_account_count must be a non-negative int"
+        )
+    if type(draft_sink_requested) is not bool:
+        raise TypeError("draft_sink_requested must be bool")
+    has_selected_checked_custody = (
+        member_effect_inputs_present
+        or source_compilation_history_account_count > 0
+    )
+    if selected_operation_count > 0 and not has_selected_checked_custody:
+        raise RuntimeError(
+            "FI_SELECTED_PARTITION_CUSTODY_LOSS: "
+            "partition Agreement selected occurrences without a "
+            "checked member-effect spine or retained "
+            "source-compilation history account"
+        )
+    return SelectedPartitionOrdinaryRouting(
+        strip_selected_from_ordinary=(
+            not draft_sink_requested and has_selected_checked_custody
+        )
+    )
+
+
 def process_muutoslaki(
     request: ProcessAmendmentRequest,
     sinks: ProcessAmendmentSinks | None = None,
@@ -4210,27 +4263,6 @@ def process_muutoslaki_resolved(
             ordinary_partition_ops = (
                 parser_operation_partition_result.ordinary_operations
             )
-            strip_selected_from_ordinary = (
-                not draft_sink_requested
-                and (
-                    member_effect_inputs is not None
-                    or (
-                        selected_partition_ops
-                        and result_builder.source_compilation_history_accounts
-                    )
-                )
-            )
-            # Selected-family occurrences leave the ordinary apply stream only
-            # when they enter the checked member-effect spine or retained
-            # source-compilation history custody.
-            if strip_selected_from_ordinary and selected_partition_ops and member_effect_inputs is None:
-                if not result_builder.source_compilation_history_accounts:
-                    raise RuntimeError(
-                        "FI_SELECTED_PARTITION_CUSTODY_LOSS: "
-                        "partition Agreement selected occurrences without a "
-                        "checked member-effect spine or retained "
-                        "source-compilation history account"
-                    )
             if selected_partition_ops and any(
                 any(selected is ordinary for ordinary in ordinary_partition_ops)
                 for selected in selected_partition_ops
@@ -4240,7 +4272,15 @@ def process_muutoslaki_resolved(
                     "selected-family partition occurrences also appear in "
                     "ordinary_operations"
                 )
-            if strip_selected_from_ordinary:
+            selected_ordinary_routing = route_selected_partition_ordinary_ops(
+                selected_operation_count=len(selected_partition_ops),
+                member_effect_inputs_present=member_effect_inputs is not None,
+                source_compilation_history_account_count=len(
+                    result_builder.source_compilation_history_accounts
+                ),
+                draft_sink_requested=draft_sink_requested,
+            )
+            if selected_ordinary_routing.strip_selected_from_ordinary:
                 ops = list(ordinary_partition_ops)
             else:
                 ops = list(phase2_result.ops)
