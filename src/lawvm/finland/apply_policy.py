@@ -179,6 +179,10 @@ class FiSectionResolverAttemptRecorder(Protocol):
         attempt: FiSectionResolverAttempt,
     ) -> None: ...
 
+    def record_prefetched_observation(self, observation: object) -> None:
+        """Append a detached capture observation without re-projecting."""
+        ...
+
     def record_terminal(self, result: "ApplyResolvedOpResult") -> None:
         """Observe the typed terminal after apply has made every audit."""
         ...
