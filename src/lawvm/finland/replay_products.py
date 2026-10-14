@@ -3111,6 +3111,16 @@ class _ParentSiblingSourceNegativeBesideWavesRefusal(ValueError):
         )
 
 
+class _ParentZeroWaveInfluenceRefusal(ValueError):
+    """Typed refusal when zero-wave retained influence cannot be composed."""
+
+    __slots__ = ("path",)
+
+    def __init__(self, *, path: str, detail: str) -> None:
+        self.path = path
+        super().__init__(detail)
+
+
 def _build_parent_zero_wave_influence_composition(
     *,
     parent_input: TimelineParentCompositionReceivingInput,
@@ -3140,19 +3150,30 @@ def _build_parent_zero_wave_influence_composition(
         if terminal.source_compilation_history_account is not None
     )
     if len(history_accounts) != 1:
-        raise ValueError(
-            "parent checked composition has zero original checked waves; "
-            "zero-wave influence-only composition requires exactly one retained "
-            "source-compilation history account"
+        raise _ParentZeroWaveInfluenceRefusal(
+            path=(
+                "source_terminals.source_compilation_history_account"
+                ".zero_wave_retained_account_count"
+            ),
+            detail=(
+                "parent checked composition has zero original checked waves; "
+                "zero-wave influence-only composition requires exactly one "
+                "retained source-compilation history account"
+            ),
         )
     retained_account = history_accounts[0]
     if retained_account.influence_count < 1:
-        raise ValueError(
-            "zero-wave influence-only composition requires positive retained unresolved influence"
+        raise _ParentZeroWaveInfluenceRefusal(
+            path="source_terminals.source_compilation_history_account.influence_count",
+            detail=(
+                "zero-wave influence-only composition requires positive "
+                "retained unresolved influence"
+            ),
         )
     if retained_account.affected_work_id != parent_input.expected_population.parent_id:
-        raise ValueError(
-            "zero-wave retained influence must join the parent affected work"
+        raise _ParentZeroWaveInfluenceRefusal(
+            path="source_terminals.source_compilation_history_account.affected_work_id",
+            detail="zero-wave retained influence must join the parent affected work",
         )
 
     compiler_account = _build_timeline_compilation_input_account(
@@ -4078,6 +4099,17 @@ def _parent_receiving_disagreement_blocks_ordinary_pit(
         for finding in findings
     ):
         return False
+    if len(findings) == 1:
+        finding = findings[0]
+        if (
+            finding.code is FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE
+            and finding.path
+            == (
+                "source_terminals.source_compilation_history_account"
+                ".zero_wave_retained_account_count"
+            )
+        ):
+            return False
     return True
 
 
@@ -4450,6 +4482,7 @@ def build_replay_products(
                 except (
                     _ParentOrdinaryOccurrenceRefusal,
                     _ParentSiblingSourceNegativeBesideWavesRefusal,
+                    _ParentZeroWaveInfluenceRefusal,
                 ) as refused:
                     if type(parent_receiving_check_result) is not FinlandParentCompositionReceivingAgreement:
                         raise TypeError(

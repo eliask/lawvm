@@ -9,6 +9,7 @@ from lawvm.finland.frontend_compile import _LegalOperationProduct
 from lawvm.finland.johtolause import ClauseParseResult
 from lawvm.finland.johtolause.source_expression_denominator import (
     SourceExpressionDenominatorAccount,
+    SourceExpressionOverflowCategory,
     SourceExpressionUnit,
 )
 from lawvm.finland.ops import AmendmentOp
@@ -18,6 +19,21 @@ def is_source_expression_denominator_account(
     value: object,
 ) -> TypeGuard[SourceExpressionDenominatorAccount]:
     return type(value) is SourceExpressionDenominatorAccount
+
+
+def is_source_expression_overflow_category(
+    value: object,
+) -> TypeGuard[SourceExpressionOverflowCategory]:
+    return type(value) is SourceExpressionOverflowCategory
+
+
+SOURCE_EXPRESSION_OVERFLOW_CATEGORY_ACTIONS = SourceExpressionOverflowCategory.ACTIONS
+SOURCE_EXPRESSION_OVERFLOW_CATEGORY_EXPRESSIONS = (
+    SourceExpressionOverflowCategory.EXPRESSIONS
+)
+SOURCE_EXPRESSION_OVERFLOW_CATEGORY_RESIDUALS = (
+    SourceExpressionOverflowCategory.RESIDUALS
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)

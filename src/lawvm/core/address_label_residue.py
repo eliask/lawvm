@@ -109,7 +109,7 @@ def structural_label_residue(kind: str, label: str) -> tuple[str, ...]:
     return tuple(codes)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AddressLabelResidue:
     """One observed label form retained at its complete canonical address."""
 

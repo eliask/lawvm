@@ -139,7 +139,7 @@ if TYPE_CHECKING:
         ParserOperationPartitionResult,
     )
     from lawvm.core.observed_write_audit import ObservedWriteAudit
-    from lawvm.finland.johtolause.source_expression_denominator import (
+    from lawvm.finland.parser_operation_partition import (
         SourceExpressionDenominatorAccount,
         SourceExpressionOverflowCategory,
     )
@@ -1141,11 +1141,11 @@ def _source_compilation_counted_overflow_from_denominator(
     denominator: "SourceExpressionDenominatorAccount",
     category: "SourceExpressionOverflowCategory",
 ) -> TimelineSourceCompilationCountedOverflow:
-    from lawvm.finland.johtolause.source_expression_denominator import (
-        SourceExpressionOverflowCategory,
+    from lawvm.finland.parser_operation_partition import (
+        is_source_expression_overflow_category,
     )
 
-    if type(category) is not SourceExpressionOverflowCategory:
+    if not is_source_expression_overflow_category(category):
         raise TypeError("source-compilation overflow category must be exactly typed")
     selected = None
     for overflow in denominator.overflows:
@@ -1222,8 +1222,8 @@ def _require_source_compilation_join(
     acquired_source_bytes: bytes,
     denominator: "SourceExpressionDenominatorAccount",
 ) -> str:
-    from lawvm.finland.johtolause.source_expression_denominator import (
-        SourceExpressionDenominatorAccount,
+    from lawvm.finland.parser_operation_partition import (
+        is_source_expression_denominator_account,
     )
     from lawvm.finland.parser_denominator_eligibility import (
         FinlandExactWholeSectionReplaceEligibilityAccount,
@@ -1238,7 +1238,7 @@ def _require_source_compilation_join(
         raise TypeError("source-compilation adaptation requires the exact receiving relation")
     if type(acquired_source_bytes) is not bytes:
         raise TypeError("source-compilation adaptation requires exact acquired source bytes")
-    if type(denominator) is not SourceExpressionDenominatorAccount:
+    if not is_source_expression_denominator_account(denominator):
         raise TypeError("source-compilation adaptation requires the exact denominator account")
     if (
         eligibility_account.denominator_account_root != denominator.account_root
@@ -1344,8 +1344,10 @@ def rebuild_finland_source_compilation_history_input(
     against it; Core grammar alone cannot establish the upstream join.
     """
 
-    from lawvm.finland.johtolause.source_expression_denominator import (
-        SourceExpressionOverflowCategory,
+    from lawvm.finland.parser_operation_partition import (
+        SOURCE_EXPRESSION_OVERFLOW_CATEGORY_ACTIONS,
+        SOURCE_EXPRESSION_OVERFLOW_CATEGORY_EXPRESSIONS,
+        SOURCE_EXPRESSION_OVERFLOW_CATEGORY_RESIDUALS,
     )
 
     acquired_revision_root = _require_source_compilation_join(
@@ -1396,7 +1398,7 @@ def rebuild_finland_source_compilation_history_input(
         (
             overflow
             for overflow in eligibility_account.source_action_overflows
-            if overflow.category is SourceExpressionOverflowCategory.ACTIONS
+            if overflow.category is SOURCE_EXPRESSION_OVERFLOW_CATEGORY_ACTIONS
         ),
         None,
     )
@@ -1410,11 +1412,11 @@ def rebuild_finland_source_compilation_history_input(
         unit_rows=tuple(unit_rows),
         expression_overflow=_source_compilation_counted_overflow_from_denominator(
             denominator=denominator,
-            category=SourceExpressionOverflowCategory.EXPRESSIONS,
+            category=SOURCE_EXPRESSION_OVERFLOW_CATEGORY_EXPRESSIONS,
         ),
         residual_overflow=_source_compilation_counted_overflow_from_denominator(
             denominator=denominator,
-            category=SourceExpressionOverflowCategory.RESIDUALS,
+            category=SOURCE_EXPRESSION_OVERFLOW_CATEGORY_RESIDUALS,
         ),
         action_overflow=TimelineSourceCompilationActionOverflowMetadata(
             action_overflow_root=None if action_overflow is None else action_overflow.root
