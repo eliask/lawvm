@@ -22436,7 +22436,8 @@ def test_same_source_selected_occurrence_order_conserved_or_strip_refuses(
     )
 
     test_process_refuses_selected_partition_agreement_without_checked_spine_or_history(
-        monkeypatch
+        monkeypatch,
+        request_present=True,
     )
 
 

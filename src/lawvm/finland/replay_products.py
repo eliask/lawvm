@@ -4072,12 +4072,13 @@ def _select_pit_lineage_inputs(
 def _parent_receiving_disagreement_blocks_ordinary_pit(
     disagreement: FinlandParentCompositionReceivingDisagreement,
 ) -> bool:
-    """Whether parent disagreement must refuse non-legal_pit ordinary replay.
+    """Whether parent disagreement must refuse ordinary replay continuation.
 
     Multi-source parents may retain unresolved influence-only zero-output sources
     beside completed ordinary terminals without blocking PIT materialization.
     Single-source checked-history witnesses and any non-unresolved-only finding
-    remain fail-closed on oracle-anchored official consolidation replay.
+    remain fail-closed for both legal_pit and official_consolidation ordinary
+    replay. Explicit checked-transition-history input refuses earlier.
     """
 
     from lawvm.finland.checked_transition_history_ingress import (
@@ -4119,16 +4120,17 @@ def _parent_receiving_disagreement_refuses_replay(
     checked_transition_history_input: TimelineCheckedTransitionHistoryInputAccount | None,
     disagreement: FinlandParentCompositionReceivingDisagreement,
 ) -> bool:
-    """Ordinary legal_pit records disagreement without outcome refusal.
+    """Whether parent receiving disagreement must refuse the replay outcome.
 
-    Explicit checked-transition-history input and oracle-anchored official
-    consolidation replay remain fail-closed on parent receiving disagreement.
+    Explicit checked-transition-history input always refuses. Ordinary legal_pit
+    and official_consolidation share the finding-based gate: clearing Core
+    composition inputs is allowed only for the named multi-source exemptions,
+    never as a mode-wide bypass of every disagreement.
     """
 
+    _ = materialization_mode
     if checked_transition_history_input is not None:
         return True
-    if materialization_mode == "legal_pit":
-        return False
     return _parent_receiving_disagreement_blocks_ordinary_pit(disagreement)
 
 

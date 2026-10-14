@@ -9838,17 +9838,39 @@ def test_2014_527_legal_pit_does_not_leave_reinstated_section_family_at_root() -
     assert replay.materialized_state.find_section("211b", "20") is not None
 
 
-def test_2004_1287_legal_pit_allows_source_authored_final_commencement_section() -> None:
-    replay = pinned_replay("2004/1287", mode="legal_pit", quiet=True)
+def test_2004_1287_legal_pit_refuses_unresolved_parent_with_prepared_membership() -> None:
+    """Ordinary legal_pit must not blank-bypass parent receiving disagreement.
 
-    violations = validate_replay_products(
-        replay.ctx,
-        replay.products,
-        statute_id="2004/1287",
-        deep_materialization_check=False,
+    2004/1287 retains unresolved source terminals beside ordinary ones, and
+    preparation changes recovery expiry/payload so the finite compiler-input
+    identity crosswalk stays empty. Clearing composition and continuing would
+    hide that unrepresentable parent account; OutcomeRefusal conserves it.
+    """
+
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingOutcomeRefusal,
     )
 
-    assert not any("direct section:23 alongside chapter:4" in violation for violation in violations)
+    with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as refused:
+        pinned_replay("2004/1287", mode="legal_pit", quiet=True)
+    findings = refused.value.finland_disagreement.findings
+    codes = {finding.code for finding in findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in codes
+    assert FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP in codes
+    assert any(
+        finding.path.startswith("source_terminals[")
+        and finding.path.endswith(".terminal_kind")
+        for finding in findings
+        if finding.code is FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED
+    )
+    assert any(
+        finding.path.startswith("prepared_input_relation.")
+        for finding in findings
+        if finding.code is FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP
+    )
 
 
 @pytest.mark.slow
