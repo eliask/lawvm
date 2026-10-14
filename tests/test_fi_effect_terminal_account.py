@@ -1635,18 +1635,33 @@ def test_fi_sv_effect_terminal_account_keeps_duplicate_unscoped_containers_ambig
     assert rows[0].payload_binding_join_mode is PayloadBindingJoinMode.AMBIGUOUS
 
 
-def test_sv_replay_terminal_account_prefers_exact_section_binding() -> None:
-    """Real FI/SV replay witness for the ancestor-shadowing regression."""
+def test_sv_2010_76_legal_pit_refuses_unresolved_parent_with_prepared_membership() -> None:
+    """2010/76 legal_pit must not blank-bypass parent receiving disagreement.
+
+    The multi-source Swedish witness that previously finished under a legal_pit
+    outcome bypass retains unresolved terminals beside ordinary ones, and
+    repeal-expires preparation leaves an empty compiler-input identity
+    crosswalk. OutcomeRefusal conserves that account. Synthetic IDENTICAL_ADDRESS
+    pins elsewhere in this module still cover the ancestor-shadowing binding
+    rule; restoring the full SV payload account requires a named supported
+    preparation disposition in the parent compiler-input relation.
+    """
 
     from pathlib import Path
 
     from farchive import Farchive
 
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
     from lawvm.finland.expression_lane import (
         ExpressionLaneSourceMissing,
         FinlandExpressionLane,
     )
-    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingOutcomeRefusal,
+        replay_xml,
+    )
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
@@ -1663,33 +1678,20 @@ def test_sv_replay_terminal_account_prefers_exact_section_binding() -> None:
     except ExpressionLaneSourceMissing:
         pytest.skip("the local archive lacks the 2017/411 FI/SV expression pair")
 
-    replay = replay_xml(
-        request=ReplayXmlRequest(
-            parent_id="2010/76",
-            mode="legal_pit",
-            corpus=store,
-            quiet=True,
-            build_full_products=True,
-            expression_lane=lane,
+    with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as refused:
+        replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2010/76",
+                mode="legal_pit",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
         )
-    )
-    rows = {
-        row.op_id: row
-        for row in replay.products.fi_sv_effect_terminal_account
-        if row.source_statute == "2017/411"
-    }
-    coverage = replay.products.fi_sv_effect_terminal_coverage
-    assert coverage is not None
-    assert coverage.complete
-    assert coverage.terminal_row_count == coverage.expected_occurrence_count
-
-    for op_id in ("op_14", "op_15", "op_17"):
-        row = rows[op_id]
-        assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
-        assert row.payload_binding_status is not None
-        assert row.payload_binding_status.value == "PROVED"
-        assert row.payload_binding_relation is not None
-        assert row.payload_binding_relation.value == "IDENTICAL_ADDRESS"
+    codes = {finding.code for finding in refused.value.finland_disagreement.findings}
+    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in codes
+    assert FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP in codes
 
 
 def test_sv_replay_terminal_account_prefers_nearest_section_binding_for_nested_ops() -> None:
