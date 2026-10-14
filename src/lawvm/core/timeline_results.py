@@ -8395,6 +8395,16 @@ class TimelineParentInputOccurrenceDisposition(Enum):
     FORWARDED_UNCHANGED = "forwarded_unchanged"
     REJECTED_CITED_SNAPSHOT = "rejected_cited_snapshot"
     UNSUPPORTED_TRANSFORMATION = "unsupported_transformation"
+    PREPARED_BY_NAMED_RULE = "prepared_by_named_rule"
+
+
+# Closed Core allowlist: FI owns rule soundness; Core only admits these ids on
+# PREPARED_BY_NAMED_RULE rows that still conserve the prepared compiler tuple.
+PARENT_COMPILER_SUPPORTED_PREPARATION_RULE_IDS: frozenset[str] = frozenset(
+    {
+        "fi.replay.parent_compiler.repeal_expires_clear.v1",
+    }
+)
 
 
 @final
@@ -8441,6 +8451,15 @@ class TimelineParentOperationInputOccurrence:
         elif self.disposition is TimelineParentInputOccurrenceDisposition.UNSUPPORTED_TRANSFORMATION:
             if self.prepared_occurrence_index is None:
                 raise ValueError("unsupported operation transform must retain its actual output row")
+        elif self.disposition is TimelineParentInputOccurrenceDisposition.PREPARED_BY_NAMED_RULE:
+            if self.prepared_occurrence_index is None or self.prepared_operation is None:
+                raise ValueError("named preparation must retain its actual prepared occurrence")
+            if not self.rule_id:
+                raise ValueError("named preparation requires its exact rule id")
+            if self.rule_id not in PARENT_COMPILER_SUPPORTED_PREPARATION_RULE_IDS:
+                raise ValueError("named preparation rule id is not in the Core allowlist")
+            if self.prepared_operation == self.source_operation:
+                raise ValueError("named preparation must change the operation value")
 
 
 @final
@@ -11618,6 +11637,30 @@ def check_timeline_parent_composition_receiving(
                         f"prepared_input_relation.operation_occurrences[{row_index}]",
                         "this input was filtered and has no independently checked neutral rejection receipt",
                     )
+                elif row.disposition is TimelineParentInputOccurrenceDisposition.PREPARED_BY_NAMED_RULE:
+                    if (
+                        row.prepared_occurrence_index is None
+                        or row.prepared_operation is None
+                        or row.rule_id not in PARENT_COMPILER_SUPPORTED_PREPARATION_RULE_IDS
+                    ):
+                        refuse(
+                            TimelineParentCompositionRefusalCode.COMPILER_INPUT_PREPARATION,
+                            f"prepared_input_relation.operation_occurrences[{row_index}]",
+                            "named preparation row lost its prepared occurrence or allowlisted rule id",
+                        )
+                    else:
+                        accepted_operation_coordinates.append(row.prepared_occurrence_index)
+                        if (
+                            row.prepared_occurrence_index >= len(actual_ops)
+                            or actual_ops[row.prepared_occurrence_index]
+                            != row.prepared_operation
+                            or row.prepared_operation == row.source_operation
+                        ):
+                            refuse(
+                                TimelineParentCompositionRefusalCode.COMPILER_INPUT_PREPARATION,
+                                f"prepared_input_relation.operation_occurrences[{row_index}]",
+                                "named preparation row does not match its actual compiler occurrence",
+                            )
                 else:
                     refuse(
                         TimelineParentCompositionRefusalCode.COMPILER_INPUT_PREPARATION,

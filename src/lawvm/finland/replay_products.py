@@ -76,6 +76,7 @@ from lawvm.core.timeline_results import (
     TimelineHistoryCompositionOrdinaryInterval,
     TimelineParentCompositionReceivingInput,
     TimelineParentCompilerInputRelation,
+    PARENT_COMPILER_SUPPORTED_PREPARATION_RULE_IDS,
     TimelineParentInputOccurrenceDisposition,
     TimelineParentOperationInputOccurrence,
     TimelineParentTemporalEventInputOccurrence,
@@ -174,6 +175,16 @@ FI_ITEM_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID = (
 FI_MIGRATION_STORAGE_PROJECTION_RULE_ID = (
     "fi.replay.migration.semantic_to_ir_storage.v1"
 )
+FI_PARENT_REPEAL_EXPIRES_CLEAR_PREPARATION_RULE_ID = (
+    "fi.replay.parent_compiler.repeal_expires_clear.v1"
+)
+if (
+    FI_PARENT_REPEAL_EXPIRES_CLEAR_PREPARATION_RULE_ID
+    not in PARENT_COMPILER_SUPPORTED_PREPARATION_RULE_IDS
+):
+    raise RuntimeError(
+        "FI repeal-expires preparation rule must stay in the Core allowlist"
+    )
 
 @dataclass(frozen=True, slots=True)
 class FiSourceCompilationStage:
@@ -2452,6 +2463,43 @@ def _base_enacted_date_for_products(
     return base_enacted_date
 
 
+def _normalize_one_repeal_op_source(op: LegalOperation) -> LegalOperation:
+    """Apply the narrow repeal-expires clear to one operation, or return it unchanged."""
+
+    payload = getattr(op, "payload", None)
+    is_repeal_placeholder = bool(
+        payload is not None
+        and getattr(payload, "attrs", {}).get("lawvm_repeal_placeholder") == "1"
+    )
+    if not (
+        op.source is not None
+        and op.source.expires
+        and (op.action is StructuralAction.REPEAL or is_repeal_placeholder)
+    ):
+        return op
+    normalized_payload = op.payload
+    if (
+        normalized_payload is not None
+        and is_repeal_placeholder
+        and op.source.expires == op.source.effective
+    ):
+        normalized_payload = IRNode(
+            kind=normalized_payload.kind,
+            label=normalized_payload.label,
+            text=normalized_payload.text,
+            attrs={
+                **dict(normalized_payload.attrs),
+                _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR: "1",
+            },
+            children=normalized_payload.children,
+        )
+    return dc_replace(
+        op,
+        payload=normalized_payload,
+        source=dc_replace(op.source, expires=""),
+    )
+
+
 def _normalize_repeal_op_sources(lo_ops: list[LegalOperation]) -> list[LegalOperation]:
     """Keep repeal placeholders/tombstones from inheriting a temporary expiry.
 
@@ -2464,43 +2512,19 @@ def _normalize_repeal_op_sources(lo_ops: list[LegalOperation]) -> list[LegalOper
     ops that already carry a repeal placeholder payload lose their source
     expiry. Other temporary amendments still keep their sunset behavior.
     """
-    normalized: list[LegalOperation] = []
-    for op in lo_ops:
-        payload = getattr(op, "payload", None)
-        is_repeal_placeholder = bool(
-            payload is not None and getattr(payload, "attrs", {}).get("lawvm_repeal_placeholder") == "1"
-        )
-        if (
-            op.source is not None
-            and op.source.expires
-            and (op.action is StructuralAction.REPEAL or is_repeal_placeholder)
-        ):
-            normalized_payload = op.payload
-            if (
-                normalized_payload is not None
-                and is_repeal_placeholder
-                and op.source.expires == op.source.effective
-            ):
-                normalized_payload = IRNode(
-                    kind=normalized_payload.kind,
-                    label=normalized_payload.label,
-                    text=normalized_payload.text,
-                    attrs={
-                        **dict(normalized_payload.attrs),
-                        _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR: "1",
-                    },
-                    children=normalized_payload.children,
-                )
-            normalized.append(
-                dc_replace(
-                    op,
-                    payload=normalized_payload,
-                    source=dc_replace(op.source, expires=""),
-                )
-            )
-            continue
-        normalized.append(op)
-    return normalized
+    return [_normalize_one_repeal_op_source(op) for op in lo_ops]
+
+
+def _parent_operation_is_repeal_expires_clear_preparation(
+    *,
+    source_operation: LegalOperation,
+    prepared_operation: LegalOperation,
+) -> bool:
+    """Whether prepared is exactly the named repeal-expires clear of source."""
+
+    if prepared_operation == source_operation:
+        return False
+    return _normalize_one_repeal_op_source(source_operation) == prepared_operation
 
 
 def _mark_detached_horizon_future_repeals(
@@ -2977,21 +3001,48 @@ def _build_parent_compiler_input_relation(
     if (
         source_operations == tuple(row[2] for row in process_operation_rows)
         and operations_before_preparation == source_operations
-        and prepared_operations == source_operations
+        and len(prepared_operations) == len(source_operations)
     ):
-        operation_rows = tuple(
-            TimelineParentOperationInputOccurrence(
-                source_terminal_index=terminal_index,
-                source_occurrence_index=occurrence_index,
-                prepared_occurrence_index=prepared_index,
-                source_operation=operation,
-                prepared_operation=operation,
-                disposition=TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED,
-                rule_id="",
-            )
-            for prepared_index, (terminal_index, occurrence_index, operation)
-            in enumerate(process_operation_rows)
-        )
+        built_rows: list[TimelineParentOperationInputOccurrence] = []
+        for prepared_index, (
+            (terminal_index, occurrence_index, source_operation),
+            prepared_operation,
+        ) in enumerate(zip(process_operation_rows, prepared_operations, strict=True)):
+            if prepared_operation == source_operation:
+                built_rows.append(
+                    TimelineParentOperationInputOccurrence(
+                        source_terminal_index=terminal_index,
+                        source_occurrence_index=occurrence_index,
+                        prepared_occurrence_index=prepared_index,
+                        source_operation=source_operation,
+                        prepared_operation=prepared_operation,
+                        disposition=(
+                            TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED
+                        ),
+                        rule_id="",
+                    )
+                )
+            elif _parent_operation_is_repeal_expires_clear_preparation(
+                source_operation=source_operation,
+                prepared_operation=prepared_operation,
+            ):
+                built_rows.append(
+                    TimelineParentOperationInputOccurrence(
+                        source_terminal_index=terminal_index,
+                        source_occurrence_index=occurrence_index,
+                        prepared_occurrence_index=prepared_index,
+                        source_operation=source_operation,
+                        prepared_operation=prepared_operation,
+                        disposition=(
+                            TimelineParentInputOccurrenceDisposition.PREPARED_BY_NAMED_RULE
+                        ),
+                        rule_id=FI_PARENT_REPEAL_EXPIRES_CLEAR_PREPARATION_RULE_ID,
+                    )
+                )
+            else:
+                built_rows = []
+                break
+        operation_rows = tuple(built_rows)
 
     def identity_event_rows(
         *,
@@ -4075,15 +4126,18 @@ def _parent_receiving_disagreement_blocks_ordinary_pit(
     """Whether parent disagreement must refuse ordinary replay continuation.
 
     Multi-source parents may retain unresolved influence-only zero-output sources
-    beside completed ordinary terminals without blocking PIT materialization.
-    Single-source checked-history witnesses and any non-unresolved-only finding
-    remain fail-closed for both legal_pit and official_consolidation ordinary
-    replay. Explicit checked-transition-history input refuses earlier.
+    beside completed ordinary or checked terminals without blocking PIT
+    materialization. An all-unresolved population is not that case and stays
+    fail-closed. Single-source checked-history witnesses and any
+    non-unresolved-only finding remain fail-closed for both legal_pit and
+    official_consolidation ordinary replay. Explicit checked-transition-history
+    input refuses earlier.
     """
 
     from lawvm.finland.checked_transition_history_ingress import (
         FinlandParentCompositionReceivingDisagreement,
         FinlandParentReceivingFindingCode,
+        FinlandParentSourceTerminalKind,
     )
 
     if type(disagreement) is not FinlandParentCompositionReceivingDisagreement:
@@ -4094,10 +4148,21 @@ def _parent_receiving_disagreement_blocks_ordinary_pit(
     terminals = disagreement.candidate.source_terminals
     if len(terminals) == 1:
         return True
-    if all(
-        finding.code is FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED
-        and finding.path.endswith(".terminal_kind")
-        for finding in findings
+    has_completed_companion = any(
+        terminal.terminal_kind
+        in {
+            FinlandParentSourceTerminalKind.ORDINARY,
+            FinlandParentSourceTerminalKind.CHECKED,
+        }
+        for terminal in terminals
+    )
+    if (
+        has_completed_companion
+        and all(
+            finding.code is FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED
+            and finding.path.endswith(".terminal_kind")
+            for finding in findings
+        )
     ):
         return False
     if len(findings) == 1:
