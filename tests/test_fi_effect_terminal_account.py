@@ -1755,18 +1755,30 @@ def test_sv_2000_1259_legal_pit_refuses_all_unresolved_parent_population() -> No
         store.close()
 
 
-def test_sv_replay_terminal_account_prefers_scoped_proof_over_bare_conflict() -> None:
-    """Real 2025/572 witness for scoped proof precedence."""
+def test_sv_2011_587_official_refuses_unresolved_parent_with_prepared_membership() -> None:
+    """2011/587 official_consolidation must not blank-bypass parent disagreement.
+
+    The 2025/572 scoped-proof SV binding remains covered by synthetic fixtures
+    using FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID. Full parent replay
+    currently retains unresolved companions with a prepared-membership
+    crosswalk gap; OutcomeRefusal conserves that account.
+    """
 
     from pathlib import Path
 
     from farchive import Farchive
 
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
     from lawvm.finland.expression_lane import (
         ExpressionLaneSourceMissing,
         FinlandExpressionLane,
     )
-    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingOutcomeRefusal,
+        replay_xml,
+    )
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
@@ -1783,34 +1795,22 @@ def test_sv_replay_terminal_account_prefers_scoped_proof_over_bare_conflict() ->
             lane.source_pair(store, "2025/572")
         except ExpressionLaneSourceMissing:
             pytest.skip("the local archive lacks the 2025/572 FI/SV expression pair")
-        replay = replay_xml(
-            request=ReplayXmlRequest(
-                parent_id="2011/587",
-                mode="official_consolidation",
-                corpus=store,
-                quiet=True,
-                build_full_products=True,
-                expression_lane=lane,
+        with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as refused:
+            replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id="2011/587",
+                    mode="official_consolidation",
+                    corpus=store,
+                    quiet=True,
+                    build_full_products=True,
+                    expression_lane=lane,
+                )
             )
-        )
-        row = next(
-            row
-            for row in replay.products.fi_sv_effect_terminal_account
-            if row.source_statute == "2025/572" and row.op_id == "op_11"
-        )
-        assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
-        assert str(row.target_address) == "chapter:2/section:15/subsection:2"
-        assert row.payload_binding_ref.endswith(
-            ":chapter:2/section:15:section:2/15"
-        )
-        assert (
-            row.payload_binding_join_mode
-            is PayloadBindingJoinMode.SCOPED_SOURCE_CONTAINER
-        )
-        assert (
-            row.payload_binding_join_rule_id
-            == FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID
-        )
+        codes = {
+            finding.code for finding in refused.value.finland_disagreement.findings
+        }
+        assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in codes
+        assert FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP in codes
     finally:
         store.close()
 
