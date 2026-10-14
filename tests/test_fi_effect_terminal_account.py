@@ -1694,20 +1694,28 @@ def test_sv_2010_76_legal_pit_refuses_unresolved_parent_with_prepared_membership
     assert FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP in codes
 
 
-def test_sv_replay_terminal_account_prefers_nearest_section_binding_for_nested_ops() -> None:
-    """Real 2004/1317 child operations use their section source witness.
+def test_sv_2000_1259_legal_pit_refuses_unresolved_parent_with_prepared_membership() -> None:
+    """2000/1259 legal_pit must not blank-bypass unresolved parent receiving.
 
-    The source model emits both a chapter-5 and section-26/27 binding.  A
-    subsection operation is witnessed by the nearest section container; the
-    broader chapter binding must not make the terminal account ambiguous.
+    Nested 2004/1317 SV binding preference remains covered by synthetic
+    IDENTICAL_ADDRESS / nearest-section fixtures in this module. Full replay of
+    this parent currently retains only unresolved terminals with an empty
+    prepared-membership crosswalk; OutcomeRefusal conserves that account until
+    named preparation transforms are supported.
     """
 
     from pathlib import Path
 
     from farchive import Farchive
 
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentReceivingFindingCode,
+    )
     from lawvm.finland.expression_lane import FinlandExpressionLane
-    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingOutcomeRefusal,
+        replay_xml,
+    )
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
@@ -1719,30 +1727,22 @@ def test_sv_replay_terminal_account_prefers_nearest_section_binding_for_nested_o
         Farchive(str(archive_path), readonly=True), cache_only=True
     )
     try:
-        replay = replay_xml(
-            request=ReplayXmlRequest(
-                parent_id="2000/1259",
-                mode="legal_pit",
-                corpus=store,
-                quiet=True,
-                build_full_products=True,
-                expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+        with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as refused:
+            replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id="2000/1259",
+                    mode="legal_pit",
+                    corpus=store,
+                    quiet=True,
+                    build_full_products=True,
+                    expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+                )
             )
-        )
-        rows = {
-            row.op_id: row
-            for row in replay.products.fi_sv_effect_terminal_account
-            if row.source_statute == "2004/1317"
+        codes = {
+            finding.code for finding in refused.value.finland_disagreement.findings
         }
-        for op_id, section in (
-            ("op_89", "26"),
-            ("op_91", "27"),
-            ("op_92", "27"),
-            ("op_93", "27"),
-        ):
-            row = rows[op_id]
-            assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
-            assert row.payload_binding_ref.endswith(f":section:5/{section}")
+        assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in codes
+        assert FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP in codes
     finally:
         store.close()
 
