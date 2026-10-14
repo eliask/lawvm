@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from lawvm.core.ir import LegalOperation
     from lawvm.core.provenance import MigrationEvent
     from lawvm.finland.apply_resolved_op import ApplyResolvedOpResult
+    from lawvm.finland.fi_section_apply_capture import FiSectionApplyObservation
     from lawvm.finland.statute import ReplayState
     from lawvm.core.canonical_intent import CanonicalIntent
     from lawvm.finland.standalone_targets import StandaloneSectionTarget
@@ -179,7 +180,9 @@ class FiSectionResolverAttemptRecorder(Protocol):
         attempt: FiSectionResolverAttempt,
     ) -> None: ...
 
-    def record_prefetched_observation(self, observation: object) -> None:
+    def record_prefetched_observation(
+        self, observation: "FiSectionApplyObservation"
+    ) -> None:
         """Append a detached capture observation without re-projecting."""
         ...
 
