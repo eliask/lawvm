@@ -285,6 +285,22 @@ class FiSectionApplyRecorder:
             )
         )
 
+    def record_prefetched_observation(
+        self,
+        observation: FiSectionApplyObservation,
+    ) -> None:
+        """Append an already-detached capture result without re-projecting."""
+
+        if type(observation) not in (
+            FiSectionApplyExecutionInput,
+            FiSectionApplyCaptureRejected,
+        ):
+            raise TypeError(
+                "observation must be exactly FiSectionApplyExecutionInput "
+                "or FiSectionApplyCaptureRejected"
+            )
+        self._out.append(observation)
+
     def record_terminal(self, result: ApplyResolvedOpResult) -> None:
         """Attach the exact typed apply terminal without influencing apply."""
         if type(result) is not ApplyResolvedOpResult:

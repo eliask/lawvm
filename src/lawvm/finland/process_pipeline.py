@@ -5280,6 +5280,28 @@ def process_muutoslaki_resolved(
                     ),
                 )
             )
+            observed_apply = draft_section_apply_observations[0]
+        if (
+            type(observed_apply) is FiSectionApplyCaptureRejected
+            and observed_apply.code
+            is FiSectionApplyCaptureRejectionCode.CLOSED_OPERATION_REJECTED
+        ):
+            if ImmutableIRStateSnapshot(
+                exclusively_owned_root=before_apply_ir
+            ) != ImmutableIRStateSnapshot(
+                exclusively_owned_root=final_state.ir
+            ):
+                final_state = replace(
+                    final_state,
+                    ir=before_apply_ir,
+                    revision=before_apply_revision,
+                    _index=None,
+                    _provision_index=None,
+                    _duplicate_section_labels=None,
+                    _section_path_cache=None,
+                    _resolve_cache=None,
+                    _indexed_snapshot=None,
+                )
     if (
         draft_candidate_apply_join_sink
         is draft_qualification_output_sink

@@ -698,6 +698,7 @@ def _apply_ops_to_tree_typed(
     resolved = list(_atomic_subsection_wave_plan.ordered_ops)
     draft_prewrite_commit = None
     draft_publication_authorization = None
+    section_attempt_recorder = sinks.section_attempt_recorder
     if request.draft_prewrite_required:
         from lawvm.core.promotion_chain_carriers.evidence import (
             AuthorizationAssessment,
@@ -715,6 +716,7 @@ def _apply_ops_to_tree_typed(
             prepare_section_resolution,
         )
         from lawvm.finland.fi_section_apply_capture import (
+            FiSectionApplyCaptureRejected,
             FiSectionApplyExecutionInput,
             capture_fi_draft_section_apply_input,
         )
@@ -843,6 +845,26 @@ def _apply_ops_to_tree_typed(
             migration_history_seed=migration_history_seed,
             replay_history_seed=replay_history_seed,
         )
+        if section_attempt_recorder is not None:
+            section_attempt_recorder.record_environment(
+                path_hint=None,
+                standalone_section_targets=_standalone_section_targets,
+                atomic_subsection_wave_authorization_present=False,
+                atomic_subsection_wave_block_present=False,
+                migration_history_seed=migration_history_seed,
+                replay_history_seed=replay_history_seed,
+            )
+            if type(observed_input) is FiSectionApplyCaptureRejected:
+                section_attempt_recorder.record_prefetched_observation(
+                    observed_input
+                )
+                section_attempt_recorder = None
+            else:
+                section_attempt_recorder.record(
+                    state,
+                    rop,
+                    preparation.attempt,
+                )
         if type(observed_input) is not FiSectionApplyExecutionInput:
             prewrite_results.append(
                 FiLocalAdmissionRejected(
@@ -855,82 +877,136 @@ def _apply_ops_to_tree_typed(
                     ),
                 )
             )
-            return request.state
-        if sinks.section_attempt_recorder is not None:
-            sinks.section_attempt_recorder.record_environment(
-                path_hint=None,
-                standalone_section_targets=_standalone_section_targets,
-                atomic_subsection_wave_authorization_present=False,
-                atomic_subsection_wave_block_present=False,
-                migration_history_seed=migration_history_seed,
-                replay_history_seed=replay_history_seed,
+        else:
+            joined = build_fi_draft_candidate_apply_join(
+                qualification,
+                observed_input.capture,
             )
-            sinks.section_attempt_recorder.record(
-                state,
-                rop,
-                preparation.attempt,
-            )
-        joined = build_fi_draft_candidate_apply_join(
-            qualification,
-            observed_input.capture,
-        )
-        if type(joined) is not FiCandidateApplyJoin:
-            prewrite_results.append(
-                FiLocalAdmissionRejected(
-                    code=(
-                        FiLocalAdmissionRejectionCode
-                        .UPSTREAM_VERIFICATION_REJECTED
-                    ),
-                    diagnostic=(
-                        "FI pilot pre-write candidate/apply join was rejected"
-                    ),
+            if type(joined) is not FiCandidateApplyJoin:
+                prewrite_results.append(
+                    FiLocalAdmissionRejected(
+                        code=(
+                            FiLocalAdmissionRejectionCode
+                            .UPSTREAM_VERIFICATION_REJECTED
+                        ),
+                        diagnostic=(
+                            "FI pilot pre-write candidate/apply join was rejected"
+                        ),
+                    )
                 )
+                return request.state
+            verification = verify_fi_draft_dry_run_transition(
+                observed_input=observed_input,
+                join=joined,
+                authorization_assessment=authorization_assessment,
+                assessment_policy=assessment_policy,
+                context=ctx,
+                amendment_id=amendment_id,
+                replay_mode=replay_mode,
+                strict_profile=strict_profile,
+                transition_context=transition_context,
+                selection=transition_selection,
             )
-            return request.state
-        verification = verify_fi_draft_dry_run_transition(
-            observed_input=observed_input,
-            join=joined,
-            authorization_assessment=authorization_assessment,
-            assessment_policy=assessment_policy,
-            context=ctx,
-            amendment_id=amendment_id,
-            replay_mode=replay_mode,
-            strict_profile=strict_profile,
-            transition_context=transition_context,
-            selection=transition_selection,
-        )
-        if type(verification) is not FiDryRunTransitionVerified:
-            prewrite_results.append(
-                FiLocalAdmissionRejected(
-                    code=(
-                        FiLocalAdmissionRejectionCode
-                        .UPSTREAM_VERIFICATION_REJECTED
-                    ),
-                    diagnostic=(
-                        "FI pilot pre-write dry-run verification was rejected"
-                    ),
+            if type(verification) is not FiDryRunTransitionVerified:
+                prewrite_results.append(
+                    FiLocalAdmissionRejected(
+                        code=(
+                            FiLocalAdmissionRejectionCode
+                            .UPSTREAM_VERIFICATION_REJECTED
+                        ),
+                        diagnostic=(
+                            "FI pilot pre-write dry-run verification was rejected"
+                        ),
+                    )
                 )
+                return request.state
+            commit_result = try_admit_and_commit_fi_draft_transition(
+                owner=namespace_owner,
+                verification=verification,
+                context=ctx,
+                strict_profile=strict_profile,
             )
-            return request.state
-        commit_result = try_admit_and_commit_fi_draft_transition(
-            owner=namespace_owner,
-            verification=verification,
-            context=ctx,
-            strict_profile=strict_profile,
+            prewrite_results.append(commit_result)
+            if type(commit_result) is not FiLocalNamespaceHeadSwapReceipt:
+                if type(commit_result) is FiLocalAdmissionRejected:
+                    publication_results.append(commit_result)
+                elif type(commit_result) is FiLocalCommitRejected:
+                    publication_results.append(commit_result)
+                else:
+                    raise TypeError(
+                        "FI_DRAFT_PREWRITE_RESULT_UNKNOWN: admission returned an "
+                        "unregistered terminal type"
+                    )
+                return request.state
+            draft_prewrite_commit = commit_result
+
+    if (
+        section_attempt_recorder is not None
+        and draft_prewrite_commit is None
+        and len(resolved) == 1
+    ):
+        from lawvm.finland.apply_typed_dispatch import (
+            prepare_section_resolution,
         )
-        prewrite_results.append(commit_result)
-        if type(commit_result) is not FiLocalNamespaceHeadSwapReceipt:
-            if type(commit_result) is FiLocalAdmissionRejected:
-                publication_results.append(commit_result)
-            elif type(commit_result) is FiLocalCommitRejected:
-                publication_results.append(commit_result)
-            else:
-                raise TypeError(
-                    "FI_DRAFT_PREWRITE_RESULT_UNKNOWN: admission returned an "
-                    "unregistered terminal type"
+        from lawvm.finland.fi_section_apply_capture import (
+            FiSectionApplyCaptureRejected,
+            capture_fi_draft_section_apply_input,
+        )
+        from lawvm.finland.fi_substitutions_occurrence import (
+            FI_DRAFT_AMENDING_WORK_ID,
+        )
+
+        if amendment_id == FI_DRAFT_AMENDING_WORK_ID:
+            rop = resolved[0]
+            atomic_authorization = (
+                _atomic_subsection_wave_plan.authorization_for(rop.op_id or "")
+            )
+            atomic_block = _atomic_subsection_wave_plan.block_for(rop.op_id or "")
+            if (
+                rop.intent is not None
+                and atomic_authorization is None
+                and atomic_block is None
+            ):
+                ctx_label = f"[{rop.resolved_source_statute}] {rop.description()}"
+                preparation = prepare_section_resolution(
+                    state,
+                    rop,
+                    rop.intent,
+                    path_hint=None,
+                    ctx_label=ctx_label,
+                    migration_ledger=migration_ledger,
                 )
-            return request.state
-        draft_prewrite_commit = commit_result
+                if preparation.attempt is not None:
+                    migration_history_seed = (
+                        tuple(migration_ledger.events)
+                        if migration_ledger is not None
+                        else ()
+                    )
+                    replay_history_seed = tuple(replay_history_ops or ())
+                    observed_input = capture_fi_draft_section_apply_input(
+                        state=state,
+                        rop=rop,
+                        attempt=preparation.attempt,
+                        path_hint=None,
+                        standalone_section_targets=_standalone_section_targets,
+                        atomic_subsection_wave_authorization_present=False,
+                        atomic_subsection_wave_block_present=False,
+                        migration_history_seed=migration_history_seed,
+                        replay_history_seed=replay_history_seed,
+                    )
+                    section_attempt_recorder.record_environment(
+                        path_hint=None,
+                        standalone_section_targets=_standalone_section_targets,
+                        atomic_subsection_wave_authorization_present=False,
+                        atomic_subsection_wave_block_present=False,
+                        migration_history_seed=migration_history_seed,
+                        replay_history_seed=replay_history_seed,
+                    )
+                    if type(observed_input) is FiSectionApplyCaptureRejected:
+                        section_attempt_recorder.record_prefetched_observation(
+                            observed_input
+                        )
+                        section_attempt_recorder = None
 
     # Snapshot chapter-to-part mapping before the main apply loop.
     # Used after the loop to detect chapters that moved to a genuinely NEW part,
@@ -1084,7 +1160,7 @@ def _apply_ops_to_tree_typed(
                     mutation_events_out=mutation_events_out,
                     findings_out=findings_out,
                     observed_touch_results_out=observed_touch_results_out,
-                    section_attempt_recorder=sinks.section_attempt_recorder,
+                    section_attempt_recorder=section_attempt_recorder,
                     section_attempts_out=[],
                     promotion_preapply_occupancy_assessments_out=[],
                     promotion_apply_occurrences_out=(
@@ -1182,8 +1258,8 @@ def _apply_ops_to_tree_typed(
                 )
             write_receipts_out.extend(artifacts.write_receipts)
             write_audits_out.extend(artifacts.write_audits)
-            if sinks.section_attempt_recorder is not None:
-                sinks.section_attempt_recorder.record_terminal(_apply_result)
+            if section_attempt_recorder is not None:
+                section_attempt_recorder.record_terminal(_apply_result)
         _new_receipts = write_receipts_out[_receipt_cursor:]
         _new_write_audits = write_audits_out[_audit_cursor:]
         _landed_evidence = _apply_result.landed_evidence
