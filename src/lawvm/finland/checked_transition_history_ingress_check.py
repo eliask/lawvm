@@ -1879,7 +1879,42 @@ def parent_candidate_outside_ordinary_composition_eligible(
         return False
     if influence_only_unresolved > 1:
         return False
-    return True
+    return _parent_outside_ordinary_per_source_outside_proofs_hold(
+        expected_population=expected_population,
+        candidate=candidate,
+    )
+
+
+def _parent_outside_ordinary_per_source_outside_proofs_hold(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+) -> bool:
+    """Require Outside-family partition proof for each ordinary source terminal."""
+
+    findings: list[FinlandParentReceivingFinding] = []
+    slots = expected_population.source_slots
+    terminals = candidate.source_terminals
+    for index, (slot, terminal) in enumerate(zip(slots, terminals, strict=False)):
+        if terminal.terminal_kind in {
+            FinlandParentSourceTerminalKind.ORDINARY,
+            FinlandParentSourceTerminalKind.ZERO_OUTPUT,
+        }:
+            _check_parent_outside_source_proofs(
+                index=index,
+                slot=slot,
+                terminal=terminal,
+                expected_population=expected_population,
+                findings=findings,
+            )
+        elif terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED:
+            if not _finland_parent_influence_only_source_negative_is_proven(
+                terminal,
+                parent_id=expected_population.parent_id,
+                parent_slot=slot,
+            ):
+                return False
+    return not findings
 
 
 def _check_parent_outside_ordinary_retained_accounts(
@@ -2019,6 +2054,17 @@ def check_finland_parent_outside_ordinary_composition_receiving(
             previous_revision=previous_revision,
             findings=findings,
         )
+        if terminal.terminal_kind in {
+            FinlandParentSourceTerminalKind.ORDINARY,
+            FinlandParentSourceTerminalKind.ZERO_OUTPUT,
+        }:
+            _check_parent_outside_source_proofs(
+                index=index,
+                slot=slot,
+                terminal=terminal,
+                expected_population=expected_population,
+                findings=findings,
+            )
         _check_parent_source_return_and_process_body(
             index=index,
             terminal=terminal,
