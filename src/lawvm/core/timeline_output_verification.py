@@ -8058,6 +8058,32 @@ def _zero_wave_activation_wire(
     return {"kind": _ZERO_WAVE_ACTIVATION_UNKNOWN, "value": None}
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _DerivedUnresolvedTerminalRow:
+    terminal_root: str
+    influence_root: str
+    source_terminal_kind: str
+    unknown_order: int
+    order_value: int
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _ReconstructedInfluenceAccount:
+    influence_account_root: str
+    terminal_roots: tuple[str, ...]
+    derived_rows: list[_DerivedUnresolvedTerminalRow]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _ReconstructedHistoryInputCarriers:
+    history_input_account_root: str
+    influence_account_root: str
+    influence_count: int
+
+
 def _reconstruct_influence_account_root_from_unresolved_terminal_rows(
     terminal_rows: list[Primitive],
     *,
@@ -8068,7 +8094,7 @@ def _reconstruct_influence_account_root_from_unresolved_terminal_rows(
     carried_influence_account_root: str,
     carried_influence_count: int | None,
     code: TimelineOutputVerificationDisagreementCode,
-) -> tuple[str, tuple[str, ...], list[tuple[str, str, str, int, int]]]:
+) -> _ReconstructedInfluenceAccount:
     """Reconstruct influence custody from frozen unresolved-terminal bodies."""
 
     if not terminal_rows:
@@ -8077,7 +8103,7 @@ def _reconstruct_influence_account_root_from_unresolved_terminal_rows(
             f"{path}.unresolved_terminals",
             "nonempty unresolved influence requires reconstructible terminal bodies",
         )
-    derived_pairs: list[tuple[str, str, str, int, int]] = []
+    derived_rows: list[_DerivedUnresolvedTerminalRow] = []
     seen_terminal_roots: set[str] = set()
     seen_input_unit_keys: set[tuple[str, str, str | None]] = set()
     for index, raw_terminal in enumerate(terminal_rows):
@@ -8307,25 +8333,25 @@ def _reconstruct_influence_account_root_from_unresolved_terminal_rows(
         )
         unknown_order = 1 if source_member_order is None else 0
         order_value = 0 if source_member_order is None else source_member_order
-        derived_pairs.append(
-            (
-                terminal_root,
-                influence_root,
-                source_terminal_kind,
-                unknown_order,
-                order_value,
+        derived_rows.append(
+            _DerivedUnresolvedTerminalRow(
+                terminal_root=terminal_root,
+                influence_root=influence_root,
+                source_terminal_kind=source_terminal_kind,
+                unknown_order=unknown_order,
+                order_value=order_value,
             )
         )
-    influence_ordered_pairs = sorted(derived_pairs, key=lambda pair: pair[0])
-    if [pair[0] for pair in derived_pairs] != [
-        pair[0] for pair in influence_ordered_pairs
+    influence_ordered_rows = sorted(derived_rows, key=lambda row: row.terminal_root)
+    if [row.terminal_root for row in derived_rows] != [
+        row.terminal_root for row in influence_ordered_rows
     ]:
         _fail(
             code,
             f"{path}.unresolved_terminals",
             "retained unresolved terminals must be in ascending terminal-root order",
         )
-    if carried_influence_count is not None and len(influence_ordered_pairs) != (
+    if carried_influence_count is not None and len(influence_ordered_rows) != (
         carried_influence_count
     ):
         _fail(
@@ -8337,8 +8363,8 @@ def _reconstruct_influence_account_root_from_unresolved_terminal_rows(
         {
             "schema": _INFLUENCE_ACCOUNT_SCHEMA,
             "affected_work_id": affected_work_id,
-            "influence_count": len(influence_ordered_pairs),
-            "influence_roots": [pair[1] for pair in influence_ordered_pairs],
+            "influence_count": len(influence_ordered_rows),
+            "influence_roots": [row.influence_root for row in influence_ordered_rows],
         }
     )
     if carried_influence_account_root != expected_influence_account_root:
@@ -8347,10 +8373,10 @@ def _reconstruct_influence_account_root_from_unresolved_terminal_rows(
             f"{path}.influence_account_root",
             "retained influence account root does not reconstruct from unresolved terminals",
         )
-    return (
-        expected_influence_account_root,
-        tuple(pair[0] for pair in influence_ordered_pairs),
-        derived_pairs,
+    return _ReconstructedInfluenceAccount(
+        influence_account_root=expected_influence_account_root,
+        terminal_roots=tuple(row.terminal_root for row in influence_ordered_rows),
+        derived_rows=derived_rows,
     )
 
 
@@ -8449,7 +8475,7 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
             has_compilation_stage = True
         else:
             has_checked_stage = True
-    expected_influence_account_root, influence_terminal_roots, derived_pairs = (
+    reconstructed_influence = (
         _reconstruct_influence_account_root_from_unresolved_terminal_rows(
             terminal_rows,
             path=path,
@@ -8461,6 +8487,8 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
             code=code,
         )
     )
+    expected_influence_account_root = reconstructed_influence.influence_account_root
+    influence_terminal_roots = reconstructed_influence.terminal_roots
     if has_compilation_stage and source_compilation_provenance_root is None:
         _fail(
             code,
@@ -8489,19 +8517,24 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
             f"{path}.unresolved_terminals",
             "zero-wave retained influence requires reconstructible unresolved terminals",
         )
-    encoding_ordered_pairs = sorted(
-        derived_pairs,
-        key=lambda pair: (pair[3], pair[4], pair[2], pair[0]),
+    encoding_ordered_rows = sorted(
+        reconstructed_influence.derived_rows,
+        key=lambda row: (
+            row.unknown_order,
+            row.order_value,
+            row.source_terminal_kind,
+            row.terminal_root,
+        ),
     )
     member_terminal_roots = [
-        pair[0]
-        for pair in encoding_ordered_pairs
-        if pair[2] not in _ZERO_WAVE_ACCOUNT_RESIDUAL_KINDS
+        row.terminal_root
+        for row in encoding_ordered_rows
+        if row.source_terminal_kind not in _ZERO_WAVE_ACCOUNT_RESIDUAL_KINDS
     ]
     residual_terminal_roots = [
-        pair[0]
-        for pair in encoding_ordered_pairs
-        if pair[2] in _ZERO_WAVE_ACCOUNT_RESIDUAL_KINDS
+        row.terminal_root
+        for row in encoding_ordered_rows
+        if row.source_terminal_kind in _ZERO_WAVE_ACCOUNT_RESIDUAL_KINDS
     ]
     account_schema = (
         _HISTORY_INPUT_ACCOUNT_SCHEMA_V2
@@ -8691,7 +8724,7 @@ def _reconstruct_embedded_v4_history_input_carriers(
     produced_outputs: Primitive,
     unresolved_terminal_bodies: list[Primitive] | None,
     code: TimelineOutputVerificationDisagreementCode,
-) -> tuple[str, str, int]:
+) -> _ReconstructedHistoryInputCarriers:
     """Recompute history-input and influence roots from embedded frozen history.
 
     The generic frozen history grammar carries no unresolved terminal bodies;
@@ -8965,7 +8998,7 @@ def _reconstruct_embedded_v4_history_input_carriers(
                 "embedded history with unresolved influence requires ordinary original-custody terminal bodies",
             )
         terminal_rows = unresolved_terminal_bodies
-        influence_account_root, reconstructed_unresolved_roots, _ = (
+        reconstructed_unresolved = (
             _reconstruct_influence_account_root_from_unresolved_terminal_rows(
                 terminal_rows,
                 path=history_path,
@@ -8977,6 +9010,8 @@ def _reconstruct_embedded_v4_history_input_carriers(
                 code=code,
             )
         )
+        influence_account_root = reconstructed_unresolved.influence_account_root
+        reconstructed_unresolved_roots = reconstructed_unresolved.terminal_roots
         zero_output_rows = _list(
             history["zero_output_terminals"],
             path=f"{history_path}.zero_output_terminals",
@@ -9052,7 +9087,11 @@ def _reconstruct_embedded_v4_history_input_carriers(
             f"{history_path}.history_input_account_root",
             "embedded history-input account root does not independently recompute",
         )
-    return carried_account_root, influence_account_root, influence_total
+    return _ReconstructedHistoryInputCarriers(
+        history_input_account_root=carried_account_root,
+        influence_account_root=influence_account_root,
+        influence_count=influence_total,
+    )
 
 
 @final
@@ -9354,7 +9393,7 @@ def _reconstruct_ordinary_history_original_custody(
             != affected_work_id
         ):
             _fail(code, history_path, "original custody account does not join its source slot")
-        reconstructed_account, reconstructed_influence, reconstructed_count = (
+        reconstructed_carriers = (
             _reconstruct_embedded_v4_history_input_carriers(
                 history,
                 history_path=history_path,
@@ -9365,9 +9404,9 @@ def _reconstruct_ordinary_history_original_custody(
             )
         )
         if (
-            reconstructed_account != account_root
-            or reconstructed_influence != influence_root
-            or reconstructed_count != influence_count
+            reconstructed_carriers.history_input_account_root != account_root
+            or reconstructed_carriers.influence_account_root != influence_root
+            or reconstructed_carriers.influence_count != influence_count
         ):
             _fail(
                 TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
@@ -9856,7 +9895,7 @@ def _ordinary_history_composition_relations(
                 "embedded history affected work does not join the composition parent",
             )
         custody_account = custody_retained_by_position.get(source_index)
-        reconstructed_account_root, reconstructed_influence_root, reconstructed_influence_count = (
+        reconstructed_carriers = (
             _reconstruct_embedded_v4_history_input_carriers(
                 history,
                 history_path=history_path,
@@ -9873,7 +9912,7 @@ def _ordinary_history_composition_relations(
             path=f"{row_path}.history_input_account_root",
             code=code,
         )
-        if row_account_root != reconstructed_account_root:
+        if row_account_root != reconstructed_carriers.history_input_account_root:
             _fail(
                 TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
                 f"{row_path}.history_input_account_root",
@@ -9884,7 +9923,7 @@ def _ordinary_history_composition_relations(
             path=f"{row_path}.influence_account_root",
             code=code,
         )
-        if row_influence_root != reconstructed_influence_root:
+        if row_influence_root != reconstructed_carriers.influence_account_root:
             _fail(
                 TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
                 f"{row_path}.influence_account_root",
@@ -9893,7 +9932,7 @@ def _ordinary_history_composition_relations(
         influence_count = _integer(
             row["influence_count"], path=f"{row_path}.influence_count", code=code
         )
-        if influence_count != reconstructed_influence_count:
+        if influence_count != reconstructed_carriers.influence_count:
             _fail(
                 code,
                 f"{row_path}.influence_count",
