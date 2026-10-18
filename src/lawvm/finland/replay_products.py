@@ -3231,17 +3231,16 @@ class _ParentOutsideOrdinaryCompositionRefusal(ValueError):
         super().__init__(detail)
 
 
-def _parent_ordinary_history_source_subject_root(
-    account: TimelineCheckedTransitionHistoryInputAccount,
+def _parent_ordinary_migration_event_occurrence_root(
+    event: MigrationEvent,
 ) -> str:
+    from lawvm.core.timeline import _timeline_input_migration_projection
     from lawvm.core.timeline_identity import timeline_identity_hash
 
     return timeline_identity_hash(
         {
-            "schema": "timeline.ordinary_history_composition_source_subject.v1",
-            "affecting_work_id": account.affecting_work_id,
-            "affected_work_id": account.affected_work_id,
-            "history_input_account_root": account.history_input_account_root,
+            "schema": "timeline.migration_event_occurrence.internal.v1",
+            "event": _timeline_input_migration_projection(event),
         }
     )
 
@@ -3264,7 +3263,11 @@ def _build_parent_outside_ordinary_composition(
     from lawvm.core.timeline import _build_timeline_compilation_input_account
     from lawvm.core.timeline_identity import timeline_identity_hash
     from lawvm.core.timeline_occurrence import timeline_temporal_event_occurrence_root
-    from lawvm.core.timeline_results import _parent_influence_only_source_negative_is_proven
+    from lawvm.core.timeline_results import (
+        _parent_influence_only_source_negative_is_proven,
+        _reconstruct_ordinary_history_expected_retained_accounts_from_receiving,
+        _reconstruct_ordinary_history_selected_subjects_from_receiving,
+    )
 
     relation = parent_input.prepared_input_relation
     if relation is None:
@@ -3289,25 +3292,28 @@ def _build_parent_outside_ordinary_composition(
             detail="Outside-ordinary composition refuses checked-wave terminals",
         )
 
-    retained_rows: list[TimelineOrdinaryHistoryCompositionRetainedSourceAccount] = []
-    subject_roots: list[str] = []
-    influence_only_subject: str | None = None
-    for _slot, terminal in zip(slots, terminals, strict=False):
-        account = terminal.source_compilation_history_account
-        if account is None or account.influence_count < 1:
-            raise _ParentOutsideOrdinaryCompositionRefusal(
-                path="source_terminals.source_compilation_history_account",
-                detail="every selected source must retain a positive history account",
-            )
-        subject = _parent_ordinary_history_source_subject_root(account)
-        subject_roots.append(subject)
-        retained_rows.append(
-            TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
-                source_work_id=terminal.source_work_id,
-                source_subject_root=subject,
-                account=account,
-            )
+    try:
+        subject_roots = list(
+            _reconstruct_ordinary_history_selected_subjects_from_receiving(parent_input)
         )
+    except (TypeError, ValueError) as error:
+        raise _ParentOutsideOrdinaryCompositionRefusal(
+            path="source_terminals",
+            detail=str(error),
+        ) from error
+    retained_rows: list[TimelineOrdinaryHistoryCompositionRetainedSourceAccount] = []
+    influence_only_subject: str | None = None
+    for slot_index, (_slot, terminal) in enumerate(zip(slots, terminals, strict=False)):
+        subject = subject_roots[slot_index]
+        account = terminal.source_compilation_history_account
+        if account is not None and account.influence_count >= 1:
+            retained_rows.append(
+                TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
+                    source_work_id=terminal.source_work_id,
+                    source_subject_root=subject,
+                    account=account,
+                )
+            )
         if _parent_influence_only_source_negative_is_proven(
             terminal,
             parent_id=parent_input.expected_population.parent_id,
@@ -3318,6 +3324,11 @@ def _build_parent_outside_ordinary_composition(
                     detail="Outside-ordinary composition admits at most one influence-only unresolved source",
                 )
             influence_only_subject = subject
+    if len(retained_rows) < 2:
+        raise _ParentOutsideOrdinaryCompositionRefusal(
+            path="source_terminals.source_compilation_history_account",
+            detail="Outside-ordinary composition requires at least two retained history accounts",
+        )
 
     compiler_account = _build_timeline_compilation_input_account(
         base,
@@ -3348,19 +3359,53 @@ def _build_parent_outside_ordinary_composition(
             raise ValueError(
                 f"Outside-ordinary composition operation has foreign source subject {source_id!r}"
             )
-        interval_operation_roots[slot_index + 1].append(
+        interval_operation_roots[slot_index].append(
             operation_identity_rows[coordinate].producer_identity.producer_occurrence_root
         )
 
     interval_event_roots: list[list[str]] = [[] for _ in range(len(slots) + 1)]
     for row in relation.temporal_event_occurrences:
-        if row.source_terminal_index is None:
-            raise ValueError("Outside-ordinary composition event lacks a source terminal join")
-        interval_event_roots[row.source_terminal_index + 1].append(
-            timeline_temporal_event_occurrence_root(row.prepared_event)
+        event = row.prepared_event
+        if row.source_terminal_index is not None:
+            interval_index = row.source_terminal_index
+        elif event.source is not None:
+            slot_index = slot_indexes.get(event.source.statute_id)
+            if slot_index is None:
+                raise _ParentOutsideOrdinaryCompositionRefusal(
+                    path="prepared_input_relation.temporal_event_occurrences",
+                    detail="temporal event has no terminal join and names a foreign source subject",
+                )
+            interval_index = slot_index
+        else:
+            raise _ParentOutsideOrdinaryCompositionRefusal(
+                path="prepared_input_relation.temporal_event_occurrences",
+                detail="temporal event lacks a source terminal join",
+            )
+        interval_event_roots[interval_index].append(
+            timeline_temporal_event_occurrence_root(event)
         )
 
     interval_migration_roots: list[list[str]] = [[] for _ in range(len(slots) + 1)]
+    for row in relation.migration_occurrences:
+        event = row.prepared_event
+        if row.source_terminal_index is not None:
+            interval_index = row.source_terminal_index
+        elif event.source_statute:
+            slot_index = slot_indexes.get(event.source_statute)
+            if slot_index is None:
+                raise _ParentOutsideOrdinaryCompositionRefusal(
+                    path="prepared_input_relation.migration_occurrences",
+                    detail="migration event has no terminal join and names a foreign source statute",
+                )
+            interval_index = slot_index
+        else:
+            raise _ParentOutsideOrdinaryCompositionRefusal(
+                path="prepared_input_relation.migration_occurrences",
+                detail="migration event lacks a source terminal join",
+            )
+        interval_migration_roots[interval_index].append(
+            _parent_ordinary_migration_event_occurrence_root(event)
+        )
 
     initial = parent_input.expected_population.initial_state
     finalization = parent_input.finalization
@@ -3418,15 +3463,9 @@ def _build_parent_outside_ordinary_composition(
             "source_subject_roots": subject_roots,
         }
     )
-    expected_accounts = tuple(
-        TimelineOrdinaryHistoryCompositionExpectedRetainedAccount(
-            source_work_id=row.source_work_id,
-            source_subject_root=row.source_subject_root,
-            history_input_account_root=row.account.history_input_account_root,
-            influence_account_root=row.account.influence_account.influence_account_root,
-            influence_count=row.account.influence_count,
-        )
-        for row in retained_rows
+    expected_accounts = _reconstruct_ordinary_history_expected_retained_accounts_from_receiving(
+        parent_input,
+        selected_source_subject_roots=tuple(subject_roots),
     )
     expected_population = TimelineOrdinaryHistoryCompositionExpectedPopulation(
         affected_work_id=parent_input.expected_population.parent_id,
@@ -4740,12 +4779,9 @@ def build_replay_products(
             parent_checked_history_expected_population = None
             parent_ordinary_history_composition = None
             parent_ordinary_history_expected_population = None
-        elif (
-            parent_candidate_outside_ordinary_composition_eligible(
-                expected_population=finland_parent_expected_population,
-                candidate=finland_parent_candidate,
-            )
-            and len(finland_parent_expected_population.source_slots) >= 3
+        elif parent_candidate_outside_ordinary_composition_eligible(
+            expected_population=finland_parent_expected_population,
+            candidate=finland_parent_candidate,
         ):
             outside_ordinary_result = (
                 check_finland_parent_outside_ordinary_composition_receiving(

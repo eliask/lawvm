@@ -1833,6 +1833,8 @@ def parent_candidate_outside_ordinary_composition_eligible(
         candidate=candidate,
     ):
         return False
+    if expected_population.selection_residuals:
+        return False
     if type(expected_population) is not FinlandParentSourcePopulation:
         raise TypeError("Outside-ordinary eligibility requires the exact frozen population")
     if type(candidate) is not FinlandParentCompositionReceivingCandidate:
@@ -1842,7 +1844,7 @@ def parent_candidate_outside_ordinary_composition_eligible(
     if len(slots) < 2 or len(slots) != len(terminals):
         return False
     influence_only_unresolved = 0
-    retained_accounts = 0
+    positive_retained_accounts = 0
     for slot, terminal in zip(slots, terminals, strict=False):
         if (
             terminal.checked_wave_evidence is not None
@@ -1851,24 +1853,29 @@ def parent_candidate_outside_ordinary_composition_eligible(
         ):
             return False
         account = terminal.source_compilation_history_account
-        if (
-            account is None
-            or type(account) is not TimelineCheckedTransitionHistoryInputAccount
-            or account.influence_count < 1
-            or account.affected_work_id != expected_population.parent_id
-            or account.affecting_work_id != terminal.source_work_id
-        ):
-            return False
-        retained_accounts += 1
-        if _finland_parent_influence_only_source_negative_is_proven(
-            terminal,
-            parent_id=expected_population.parent_id,
-            parent_slot=slot,
-        ):
+        has_positive_account = (
+            account is not None
+            and type(account) is TimelineCheckedTransitionHistoryInputAccount
+            and account.influence_count >= 1
+            and account.affected_work_id == expected_population.parent_id
+            and account.affecting_work_id == terminal.source_work_id
+        )
+        if terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED:
+            if not _finland_parent_influence_only_source_negative_is_proven(
+                terminal,
+                parent_id=expected_population.parent_id,
+                parent_slot=slot,
+            ):
+                return False
+            if not has_positive_account:
+                return False
             influence_only_unresolved += 1
-        elif terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED:
+            positive_retained_accounts += 1
+        elif has_positive_account:
+            positive_retained_accounts += 1
+        elif account is not None:
             return False
-    if retained_accounts < 2:
+    if positive_retained_accounts < 2:
         return False
     if influence_only_unresolved > 1:
         return False
@@ -1886,12 +1893,34 @@ def _check_parent_outside_ordinary_retained_accounts(
     for index, (slot, terminal) in enumerate(zip(slots, terminals, strict=False)):
         path = f"source_terminals[{index}].source_compilation_history_account"
         account = terminal.source_compilation_history_account
-        if account is None or type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+        if terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED:
+            if not _finland_parent_influence_only_source_negative_is_proven(
+                terminal,
+                parent_id=expected_population.parent_id,
+                parent_slot=slot,
+            ):
+                _append_parent_receiving_finding(
+                    findings,
+                    FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
+                    f"source_terminals[{index}].terminal_kind",
+                    "Outside-ordinary arm requires a separately proved influence-only unresolved source",
+                )
+                continue
+        if account is None:
+            if terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED:
+                _append_parent_receiving_finding(
+                    findings,
+                    FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+                    path,
+                    "influence-only unresolved source must retain a positive history account",
+                )
+            continue
+        if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
             _append_parent_receiving_finding(
                 findings,
                 FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
                 path,
-                "Outside-ordinary arm requires a retained source-compilation history account",
+                "retained account must be an exact checked-transition history input account",
             )
             continue
         if account.influence_count < 1:
@@ -1899,7 +1928,7 @@ def _check_parent_outside_ordinary_retained_accounts(
                 findings,
                 FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
                 path,
-                "Outside-ordinary arm requires positive retained influence per source",
+                "retained account requires positive influence when present",
             )
         if account.affected_work_id != expected_population.parent_id:
             _append_parent_receiving_finding(
@@ -1947,6 +1976,13 @@ def check_finland_parent_outside_ordinary_composition_receiving(
     ) is not TimelineParentCompilerInputRelation:
         raise TypeError("Outside-ordinary receiver requires exact prepared-input proposal")
     findings: list[FinlandParentReceivingFinding] = []
+    if expected_population.selection_residuals:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
+            "source_slots.selection_residuals",
+            "Outside-ordinary arm refuses parent populations with unresolved source-selection residuals",
+        )
     if not parent_candidate_outside_ordinary_composition_eligible(
         expected_population=expected_population,
         candidate=candidate,
