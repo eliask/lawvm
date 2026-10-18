@@ -1438,12 +1438,24 @@ def compile_timelines(
     authorizations = authorization_population
     migration_events = migration_event_population
     emit_warnings = False
-    if (
-        checked_history_composition is not None
-        and checked_history_composition.parent_receiving_input is not None
-        and parent_composition_receiving_input is None
-    ):
-        bound_parent_input = checked_history_composition.parent_receiving_input
+    missing_subject_input: TimelineParentCompositionReceivingInput | None = None
+    missing_subject_code = TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION
+    missing_subject_family = "checked"
+    if parent_composition_receiving_input is None:
+        if (
+            checked_history_composition is not None
+            and checked_history_composition.parent_receiving_input is not None
+        ):
+            missing_subject_input = checked_history_composition.parent_receiving_input
+        elif (
+            ordinary_history_composition is not None
+            and ordinary_history_composition.parent_receiving_input is not None
+        ):
+            missing_subject_input = ordinary_history_composition.parent_receiving_input
+            missing_subject_code = TimelineParentCompositionRefusalCode.ORDINARY_PROOF_ABSENT
+            missing_subject_family = "ordinary"
+    if missing_subject_input is not None:
+        bound_parent_input = missing_subject_input
         input_account_for_refusal = _build_input_account(
             base,
             operation_population,
@@ -1457,9 +1469,12 @@ def compile_timelines(
             migration_events=migration_event_population,
         )
         finding = TimelineParentCompositionRefusalFinding(
-            code=TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+            code=missing_subject_code,
             path="parent_composition_receiving_input",
-            detail="lower Core entry is missing the separate exact original parent receiving subject",
+            detail=(
+                f"lower Core entry is missing the separate exact original parent "
+                f"receiving subject for its {missing_subject_family} composition"
+            ),
         )
         disagreement = TimelineParentCompositionDisagreement(
             code=finding.code,
@@ -6052,16 +6067,31 @@ def compile_timelines_ex(
         migration_events=migration_event_population,
     )
     parent_composition_agreement: TimelineParentCompositionAgreement | None = None
-    if (
-        checked_history_composition is not None
-        and checked_history_composition.parent_receiving_input is not None
-        and parent_composition_receiving_input is None
-    ):
-        bound_parent_input = checked_history_composition.parent_receiving_input
+    missing_subject_input: TimelineParentCompositionReceivingInput | None = None
+    missing_subject_code = TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION
+    missing_subject_family = "checked"
+    if parent_composition_receiving_input is None:
+        if (
+            checked_history_composition is not None
+            and checked_history_composition.parent_receiving_input is not None
+        ):
+            missing_subject_input = checked_history_composition.parent_receiving_input
+        elif (
+            ordinary_history_composition is not None
+            and ordinary_history_composition.parent_receiving_input is not None
+        ):
+            missing_subject_input = ordinary_history_composition.parent_receiving_input
+            missing_subject_code = TimelineParentCompositionRefusalCode.ORDINARY_PROOF_ABSENT
+            missing_subject_family = "ordinary"
+    if missing_subject_input is not None:
+        bound_parent_input = missing_subject_input
         finding = TimelineParentCompositionRefusalFinding(
-            code=TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+            code=missing_subject_code,
             path="parent_composition_receiving_input",
-            detail="lower Core entry is missing the separate exact original parent receiving subject",
+            detail=(
+                f"lower Core entry is missing the separate exact original parent "
+                f"receiving subject for its {missing_subject_family} composition"
+            ),
         )
         disagreement = TimelineParentCompositionDisagreement(
             code=finding.code,
@@ -6185,11 +6215,13 @@ def compile_timelines_ex(
         )
     resolved_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None
     if ordinary_history_composition is not None:
-        receiving_custody = ordinary_history_composition.parent_receiving_input
-        if receiving_custody is not None:
+        # Custody is derived only from the separately supplied exact parent
+        # subject; the composition's embedded subject is the candidate's claim
+        # and is never an independent anchor.
+        if parent_composition_receiving_input is not None:
             resolved_original_custody = (
                 timeline_ordinary_history_original_custody_from_receiving(
-                    receiving_custody
+                    parent_composition_receiving_input
                 )
             )
             if (

@@ -9876,9 +9876,7 @@ def _freeze_timeline_output_product(
                 "zero_output_terminals",
             }
         )
-        carried_history_fields = frozenset(contribution_history_input_projection)
-        has_unresolved_bodies = "unresolved_terminals" in carried_history_fields
-        if carried_history_fields - {"unresolved_terminals"} != history_fields:
+        if frozenset(contribution_history_input_projection) != history_fields:
             raise ValueError(
                 "contribution history-input projection fields are not exact"
             )
@@ -9899,11 +9897,6 @@ def _freeze_timeline_output_product(
         history_zero_output = contribution_history_input_projection[
             "zero_output_terminals"
         ]
-        history_unresolved = (
-            contribution_history_input_projection["unresolved_terminals"]
-            if has_unresolved_bodies
-            else None
-        )
         history_member_roots = contribution_history_input_projection[
             "member_terminal_roots"
         ]
@@ -9932,10 +9925,6 @@ def _freeze_timeline_output_product(
         if type(history_zero_output) is not list:
             raise TypeError(
                 "contribution history-input zero-output terminals must be an exact list"
-            )
-        if has_unresolved_bodies and type(history_unresolved) is not list:
-            raise TypeError(
-                "contribution history-input unresolved terminals must be an exact list"
             )
         if type(history_member_roots) is not list:
             raise TypeError(
@@ -9977,10 +9966,6 @@ def _freeze_timeline_output_product(
             "exclusion_terminals": list(history_exclusion),
             "zero_output_terminals": list(history_zero_output),
         }
-        if has_unresolved_bodies and type(history_unresolved) is list:
-            account_preimage["checked_transition_history_input"][
-                "unresolved_terminals"
-            ] = list(history_unresolved)
         if zero_only_history_profile:
             history_expectation_bytes = _canonical_bytes(
                 contribution_history_input_projection

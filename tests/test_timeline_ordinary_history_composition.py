@@ -3,6 +3,8 @@
 import copy
 import dataclasses
 import json
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -172,6 +174,9 @@ def _custody_for(
                     subject == expected.influence_only_unresolved_source_subject_root
                 ),
                 history_account=accounts_by_work.get(work_id),
+                terminal_root=timeline_identity_hash(
+                    {"schema": "timeline.test_receiving_terminal.v1", "work_id": work_id}
+                ),
             )
         )
     return TimelineOrdinaryHistoryOriginalCustody(
@@ -193,7 +198,14 @@ def _custody_for(
             replay_mode="ordinary",
             normalize_replay_text=False,
             invocation_count=1,
+            finalization_root=timeline_identity_hash(
+                {"schema": "timeline.test_receiving_finalization.v1"}
+            ),
         ),
+        population_root=timeline_identity_hash(
+            {"schema": "timeline.test_receiving_population.v1"}
+        ),
+        prepared_input_root=None,
     )
 
 
@@ -1105,7 +1117,12 @@ def test_ordinary_v12_refuses_coherent_influence_terminal_substitution() -> None
         forged, forged_expected, forged_custody, original
     )
     verify = _verify_ordinary_v12_projection(fixed)
-    assert "frozen original custody" in _verify_detail(verify)
+    detail = _verify_detail(verify)
+    # The candidate's substituted roots are checked against the original
+    # custody's own terminal bodies, so they fail before any later join.
+    assert "does not reconstruct from unresolved terminals" in detail or (
+        "frozen original custody" in detail
+    )
     checked = check_timeline_ordinary_history_composition(
         forged,
         expected_population=forged_expected,
@@ -1351,3 +1368,161 @@ def test_ordinary_profile_rejects_checked_v11_mislabel() -> None:
     mislabeled = _product_with_zero_wave_influence_profile(product, projection)
     verify = verify_timeline_frozen_output(mislabeled)
     assert type(verify).__name__ == "TimelineOutputVerificationDisagreement"
+
+
+def _custody_section(projection: dict[str, object]) -> dict[str, Any]:
+    custody: Any = projection["original_custody"]
+    assert type(custody) is dict
+    return custody
+
+
+def _projection_with_custody_edit(
+    projection: dict[str, object],
+    edit: Callable[[dict[str, Any]], None],
+) -> dict[str, object]:
+    """Edit the frozen custody section and coherently re-root only that section."""
+
+    edited = copy.deepcopy(projection)
+    custody = _custody_section(edited)
+    edit(custody)
+    custody["custody_root"] = timeline_identity_hash(
+        {key: value for key, value in custody.items() if key != "custody_root"}
+    )
+    return edited
+
+
+def _honest_sparse_projection() -> dict[str, object]:
+    composition, expected, custody = _sparse_candidate()
+    return timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+        original_custody=custody,
+    )
+
+
+def _first_account_row(custody: dict[str, Any]) -> dict[str, Any]:
+    for slot in custody["source_slots"]:
+        if slot["history_account"] is not None:
+            return slot["history_account"]
+    raise AssertionError("fixture custody retains no account")
+
+
+def test_ordinary_v12_custody_carries_complete_unresolved_bodies() -> None:
+    """Each positive account's custody row reconstructs every carried body."""
+
+    projection = _honest_sparse_projection()
+    assert type(_verify_ordinary_v12_projection(projection)) is (
+        TimelineOutputVerificationAgreement
+    )
+    custody = _custody_section(projection)
+    rows = [
+        slot["history_account"]
+        for slot in custody["source_slots"]
+        if slot["history_account"] is not None
+    ]
+    assert rows
+    for row in rows:
+        assert len(row["unresolved_terminals"]) == row["influence_count"] >= 1
+        # The generic frozen v4 history input carries no terminal bodies.
+        assert "unresolved_terminals" not in row["history_input"]
+
+
+@pytest.mark.parametrize("tamper", ("drop_all", "forge_body", "duplicate_body"))
+def test_ordinary_v12_custody_refuses_tampered_unresolved_bodies(tamper: str) -> None:
+    def edit(custody: dict[str, Any]) -> None:
+        row = _first_account_row(custody)
+        bodies = row["unresolved_terminals"]
+        if tamper == "drop_all":
+            row["unresolved_terminals"] = []
+        elif tamper == "forge_body":
+            bodies[0] = {**bodies[0], "reason_codes": ["forged_reason"]}
+        else:
+            row["unresolved_terminals"] = [*bodies, copy.deepcopy(bodies[0])]
+
+    verify = _verify_ordinary_v12_projection(
+        _projection_with_custody_edit(_honest_sparse_projection(), edit)
+    )
+    assert type(verify) is TimelineOutputVerificationDisagreement
+
+
+def test_ordinary_v12_custody_refuses_bodies_for_zero_unresolved_population() -> None:
+    projection = _honest_sparse_projection()
+    custody = _custody_section(projection)
+    donor = _first_account_row(custody)
+    body = copy.deepcopy(donor["unresolved_terminals"][0])
+    accountless = next(
+        index
+        for index, slot in enumerate(custody["source_slots"])
+        if slot["history_account"] is None
+    )
+
+    def zero_row(bodies: list[object]) -> Callable[[dict[str, Any]], None]:
+        def edit(edited: dict[str, Any]) -> None:
+            row = copy.deepcopy(donor)
+            row["influence_count"] = 0
+            row["history_input"] = None
+            row["unresolved_terminals"] = bodies
+            edited["source_slots"][accountless]["history_account"] = row
+
+        return edit
+
+    control = _verify_ordinary_v12_projection(
+        _projection_with_custody_edit(projection, zero_row([]))
+    )
+    assert type(control) is TimelineOutputVerificationAgreement
+    refused = _verify_ordinary_v12_projection(
+        _projection_with_custody_edit(projection, zero_row([body]))
+    )
+    assert "carries no terminal bodies" in _verify_detail(refused)
+
+
+def test_ordinary_v12_embedded_history_refuses_generic_v4_unresolved_payload() -> None:
+    """The generic v4 history grammar admits no unresolved-terminal payload."""
+
+    projection = copy.deepcopy(_honest_sparse_projection())
+    rows: Any = projection["retained_source_accounts"]
+    history = rows[0]["history_input"]
+    custody = _custody_section(projection)
+    history["unresolved_terminals"] = _first_account_row(custody)["unresolved_terminals"]
+    verify = _verify_ordinary_v12_projection(projection)
+    assert "unsupported fields" in _verify_detail(verify)
+
+
+def test_ordinary_v12_custody_refuses_forged_receiving_input_root() -> None:
+    def edit(custody: dict[str, Any]) -> None:
+        custody["receiving_input_root"] = timeline_identity_hash({"forged": True})
+
+    verify = _verify_ordinary_v12_projection(
+        _projection_with_custody_edit(_honest_sparse_projection(), edit)
+    )
+    assert "receiving input root does not reconstruct" in _verify_detail(verify)
+
+
+@pytest.mark.parametrize(
+    "component",
+    ("terminal_root", "finalization_root", "population_root", "prepared_input_root"),
+)
+def test_ordinary_v12_custody_root_commits_each_receiving_component(
+    component: str,
+) -> None:
+    """Mutating a component commits to a different custody and input root."""
+
+    _composition, expected, custody = _sparse_candidate()
+    swapped = timeline_identity_hash({"swapped": component})
+    if component == "terminal_root":
+        slots = (
+            dataclasses.replace(custody.source_slots[0], terminal_root=swapped),
+            *custody.source_slots[1:],
+        )
+        mutated = dataclasses.replace(custody, source_slots=slots)
+    elif component == "finalization_root":
+        mutated = dataclasses.replace(
+            custody,
+            finalization=dataclasses.replace(
+                custody.finalization, finalization_root=swapped
+            ),
+        )
+    else:
+        mutated = dataclasses.replace(custody, **{component: swapped})
+    assert mutated.receiving_input_root != custody.receiving_input_root
+    assert mutated.custody_root != custody.custody_root

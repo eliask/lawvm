@@ -7075,10 +7075,8 @@ _HISTORY_INPUT_FROZEN_FIELDS = frozenset(
         "zero_output_terminals",
     }
 )
-_HISTORY_INPUT_UNRESOLVED_BODIES_FIELD = "unresolved_terminals"
 _ORDINARY_EMBEDDED_HISTORY_INPUT_FROZEN_FIELDS = _HISTORY_INPUT_FROZEN_FIELDS | {
     "source_compilation_provenance",
-    _HISTORY_INPUT_UNRESOLVED_BODIES_FIELD,
 }
 _ORDINARY_EMBEDDED_HISTORY_OPTIONAL_FIELDS = frozenset(
     {"source_account_roots", "source_compilation_provenance"}
@@ -7086,14 +7084,6 @@ _ORDINARY_EMBEDDED_HISTORY_OPTIONAL_FIELDS = frozenset(
 _SOURCE_COMPILATION_PROVENANCE_FROZEN_SCHEMA = (
     "timeline.source_compilation_provenance_roots.internal.v2"
 )
-
-
-def _history_input_frozen_fields(value: Primitive) -> frozenset[str]:
-    """Closed history-input fields; unresolved bodies appear only when carried."""
-
-    if _is_exact_mapping(value) and _HISTORY_INPUT_UNRESOLVED_BODIES_FIELD in value:
-        return _HISTORY_INPUT_FROZEN_FIELDS | {_HISTORY_INPUT_UNRESOLVED_BODIES_FIELD}
-    return _HISTORY_INPUT_FROZEN_FIELDS
 
 
 def _ordinary_embedded_history_mapping(
@@ -8699,9 +8689,16 @@ def _reconstruct_embedded_v4_history_input_carriers(
     history_path: str,
     producers: tuple[_ProducerFact, ...],
     produced_outputs: Primitive,
+    unresolved_terminal_bodies: list[Primitive] | None,
     code: TimelineOutputVerificationDisagreementCode,
 ) -> tuple[str, str, int]:
-    """Recompute history-input and influence roots from embedded frozen history."""
+    """Recompute history-input and influence roots from embedded frozen history.
+
+    The generic frozen history grammar carries no unresolved terminal bodies;
+    the ordinary original-custody grammar supplies them separately and this
+    function reconstructs each one when the unresolved population is positive
+    and rejects any when it is zero.
+    """
 
     if history["schema"] != _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA:
         _fail(
@@ -8938,6 +8935,12 @@ def _reconstruct_embedded_v4_history_input_carriers(
     exclusion_count = zero_output_species.count("exclusion")
     unresolved_count = zero_output_species.count("unresolved")
     if unresolved_count == 0:
+        if unresolved_terminal_bodies:
+            _fail(
+                code,
+                f"{history_path}.unresolved_terminals",
+                "terminal bodies are carried for a zero unresolved population",
+            )
         expected_influence_account_root = _identity_hash(
             {
                 "schema": _INFLUENCE_ACCOUNT_SCHEMA,
@@ -8955,17 +8958,13 @@ def _reconstruct_embedded_v4_history_input_carriers(
         influence_account_root = expected_influence_account_root
     else:
         unresolved_path = f"{history_path}.unresolved_terminals"
-        if "unresolved_terminals" not in history:
+        if unresolved_terminal_bodies is None:
             _fail(
                 code,
                 unresolved_path,
-                "embedded history with unresolved influence requires frozen terminal bodies",
+                "embedded history with unresolved influence requires ordinary original-custody terminal bodies",
             )
-        terminal_rows = _list(
-            history["unresolved_terminals"],
-            path=unresolved_path,
-            code=code,
-        )
+        terminal_rows = unresolved_terminal_bodies
         influence_account_root, reconstructed_unresolved_roots, _ = (
             _reconstruct_influence_account_root_from_unresolved_terminal_rows(
                 terminal_rows,
@@ -9077,6 +9076,7 @@ class _OrdinaryOriginalRetainedAccount:
     influence_account_root: str
     influence_count: int
     history_input: dict[str, Primitive]
+    unresolved_terminals: list[Primitive]
 
 
 @final
@@ -9096,12 +9096,13 @@ class _OrdinaryOriginalCustody:
     retained: tuple[_OrdinaryOriginalRetainedAccount, ...]
 
 
-_ORDINARY_ORIGINAL_CUSTODY_SCHEMA = "timeline.ordinary_history_original_custody.v1"
-_ORDINARY_ORIGINAL_SLOT_SCHEMA = "timeline.ordinary_history_original_source_slot.v1"
-_ORDINARY_ORIGINAL_FINALIZATION_SCHEMA = "timeline.ordinary_history_original_finalization.v1"
+_ORDINARY_ORIGINAL_CUSTODY_SCHEMA = "timeline.ordinary_history_original_custody.v2"
+_ORDINARY_ORIGINAL_SLOT_SCHEMA = "timeline.ordinary_history_original_source_slot.v2"
+_ORDINARY_ORIGINAL_FINALIZATION_SCHEMA = "timeline.ordinary_history_original_finalization.v2"
 _ORDINARY_ORIGINAL_HISTORY_ACCOUNT_SCHEMA = (
-    "timeline.ordinary_history_original_history_account.v1"
+    "timeline.ordinary_history_original_history_account.v2"
 )
+_ORDINARY_RECEIVING_INPUT_SCHEMA = "timeline.ordinary_history_receiving_input.v1"
 _ORDINARY_ORIGINAL_CUSTODY_FIELDS = frozenset(
     {
         "schema",
@@ -9110,8 +9111,11 @@ _ORDINARY_ORIGINAL_CUSTODY_FIELDS = frozenset(
         "initial_revision",
         "process_pre_state_root",
         "process_pre_revision",
+        "population_root",
         "source_slots",
+        "prepared_input_root",
         "finalization",
+        "receiving_input_root",
     }
 )
 _ORDINARY_ORIGINAL_SLOT_FIELDS = frozenset(
@@ -9137,6 +9141,7 @@ _ORDINARY_ORIGINAL_SLOT_FIELDS = frozenset(
         "forwarded_migration_event_count",
         "influence_only_unresolved_proven",
         "history_account",
+        "terminal_root",
     }
 )
 _ORDINARY_ORIGINAL_FINALIZATION_FIELDS = frozenset(
@@ -9153,6 +9158,7 @@ _ORDINARY_ORIGINAL_FINALIZATION_FIELDS = frozenset(
         "replay_mode",
         "normalize_replay_text",
         "invocation_count",
+        "finalization_root",
     }
 )
 _ORDINARY_ORIGINAL_HISTORY_ACCOUNT_FIELDS = frozenset(
@@ -9162,6 +9168,7 @@ _ORDINARY_ORIGINAL_HISTORY_ACCOUNT_FIELDS = frozenset(
         "influence_account_root",
         "influence_count",
         "history_input",
+        "unresolved_terminals",
     }
 )
 
@@ -9222,10 +9229,19 @@ def _reconstruct_ordinary_history_original_custody(
     initial_revision = _integer(
         custody["initial_revision"], path=f"{path}.initial_revision", code=code
     )
-    _root(
+    pre_process_state_root = _root(
         custody["process_pre_state_root"], path=f"{path}.process_pre_state_root", code=code
     )
-    _integer(custody["process_pre_revision"], path=f"{path}.process_pre_revision", code=code)
+    pre_process_revision = _integer(
+        custody["process_pre_revision"], path=f"{path}.process_pre_revision", code=code
+    )
+    population_root = _root(
+        custody["population_root"], path=f"{path}.population_root", code=code
+    )
+    prepared_input_root = _optional_root(
+        custody["prepared_input_root"], path=f"{path}.prepared_input_root", code=code
+    )
+    terminal_roots: list[str] = []
     slot_rows = _list(custody["source_slots"], path=f"{path}.source_slots", code=code)
     if len(slot_rows) < 2:
         _fail(code, f"{path}.source_slots", "original custody requires at least two source slots")
@@ -9251,6 +9267,9 @@ def _reconstruct_ordinary_history_original_custody(
             "rollback_present",
         ):
             _ordinary_original_bool(slot[name], path=f"{slot_path}.{name}", code=code)
+        terminal_roots.append(
+            _root(slot["terminal_root"], path=f"{slot_path}.terminal_root", code=code)
+        )
         _root(slot["input_state_root"], path=f"{slot_path}.input_state_root", code=code)
         _integer(slot["input_revision"], path=f"{slot_path}.input_revision", code=code)
         returned_state = _optional_root(
@@ -9311,8 +9330,13 @@ def _reconstruct_ordinary_history_original_custody(
         influence_count = _integer(
             account["influence_count"], path=f"{account_path}.influence_count", code=code
         )
+        unresolved_bodies = _list(
+            account["unresolved_terminals"],
+            path=f"{account_path}.unresolved_terminals",
+            code=code,
+        )
         if influence_count < 1:
-            if account["history_input"] is not None:
+            if account["history_input"] is not None or unresolved_bodies:
                 _fail(
                     code,
                     f"{account_path}.history_input",
@@ -9336,6 +9360,7 @@ def _reconstruct_ordinary_history_original_custody(
                 history_path=history_path,
                 producers=producers,
                 produced_outputs=produced_outputs,
+                unresolved_terminal_bodies=unresolved_bodies,
                 code=code,
             )
         )
@@ -9357,6 +9382,7 @@ def _reconstruct_ordinary_history_original_custody(
                 influence_account_root=influence_root,
                 influence_count=influence_count,
                 history_input=history,
+                unresolved_terminals=unresolved_bodies,
             )
         )
     if len(work_ids) != len(set(work_ids)):
@@ -9386,12 +9412,35 @@ def _reconstruct_ordinary_history_original_custody(
         "invocation_count",
     ):
         _integer(finalization[name], path=f"{path}.finalization.{name}", code=code)
+    finalization_root = _root(
+        finalization["finalization_root"],
+        path=f"{path}.finalization.finalization_root",
+        code=code,
+    )
     _text(finalization["replay_mode"], path=f"{path}.finalization.replay_mode", code=code)
     _ordinary_original_bool(
         finalization["normalize_replay_text"],
         path=f"{path}.finalization.normalize_replay_text",
         code=code,
     )
+    if _root(
+        custody["receiving_input_root"], path=f"{path}.receiving_input_root", code=code
+    ) != _identity_hash(
+        {
+            "schema": _ORDINARY_RECEIVING_INPUT_SCHEMA,
+            "population_root": population_root,
+            "pre_process_state_root": pre_process_state_root,
+            "pre_process_revision": pre_process_revision,
+            "terminal_roots": list(terminal_roots),
+            "prepared_input_root": prepared_input_root,
+            "finalization_root": finalization_root,
+        }
+    ):
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.receiving_input_root",
+            "receiving input root does not reconstruct from its component roots",
+        )
     preimage = {key: item for key, item in custody.items() if key != "custody_root"}
     if _root(custody["custody_root"], path=f"{path}.custody_root", code=code) != _identity_hash(
         preimage
@@ -9757,6 +9806,10 @@ def _ordinary_history_composition_relations(
     }
     previous_selected_index = -1
     candidate_retained: list[_OrdinaryCandidateRetainedRow] = []
+    custody_retained_by_position = {
+        retained_account.position: retained_account
+        for retained_account in original_custody.retained
+    }
     for index, row_value in enumerate(account_rows):
         row_path = f"{path}.retained_source_accounts[{index}]"
         row = _mapping(row_value, path=row_path, fields=account_fields, code=code)
@@ -9802,12 +9855,16 @@ def _ordinary_history_composition_relations(
                 f"{history_path}.affected_work_id",
                 "embedded history affected work does not join the composition parent",
             )
+        custody_account = custody_retained_by_position.get(source_index)
         reconstructed_account_root, reconstructed_influence_root, reconstructed_influence_count = (
             _reconstruct_embedded_v4_history_input_carriers(
                 history,
                 history_path=history_path,
                 producers=producers,
                 produced_outputs=produced_outputs,
+                unresolved_terminal_bodies=(
+                    None if custody_account is None else custody_account.unresolved_terminals
+                ),
                 code=code,
             )
         )
@@ -10411,7 +10468,7 @@ def _composition_history_relations(
         history = _mapping(
             history_value,
             path=f"{wave_path}.history_input",
-            fields=_history_input_frozen_fields(history_value),
+            fields=_HISTORY_INPUT_FROZEN_FIELDS,
             code=code,
         )
         if (
@@ -11004,12 +11061,7 @@ def _contribution_zero_output_receipt_relations(
                 path="account.checked_history_input_expectation",
             ),
             path="account.checked_history_input_expectation",
-            fields=_history_input_frozen_fields(
-                _decode(
-                    checked_history_input_expectation,
-                    path="account.checked_history_input_expectation",
-                )
-            ),
+            fields=_HISTORY_INPUT_FROZEN_FIELDS,
             code=code,
         )
         if expected_history["schema"] != _CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA:
@@ -11074,7 +11126,7 @@ def _contribution_zero_output_receipt_relations(
     history = _mapping(
         account["checked_transition_history_input"],
         path=history_path,
-        fields=_history_input_frozen_fields(account["checked_transition_history_input"]),
+        fields=_HISTORY_INPUT_FROZEN_FIELDS,
         code=code,
     )
     if history["schema"] != expected_history_schema:
@@ -11719,59 +11771,7 @@ def _contribution_zero_output_receipt_relations(
             )
         influence_account_root = expected_influence_account_root
     else:
-        unresolved_path = f"{history_path}.unresolved_terminals"
-        if "unresolved_terminals" not in history:
-            _fail(
-                code,
-                unresolved_path,
-                "history input with unresolved influence requires frozen terminal bodies",
-            )
-        terminal_rows = _list(
-            history["unresolved_terminals"],
-            path=unresolved_path,
-            code=code,
-        )
-        influence_account_root, reconstructed_unresolved_roots, _ = (
-            _reconstruct_influence_account_root_from_unresolved_terminal_rows(
-                terminal_rows,
-                path=history_path,
-                affected_work_id=affected_work_id,
-                account_profile_id=profile_id,
-                account_affecting_work_id=affecting_work_id,
-                carried_influence_account_root=carried_influence_account_root,
-                carried_influence_count=unresolved_count,
-                code=code,
-            )
-        )
-        zero_output_rows = _list(
-            history["zero_output_terminals"],
-            path=f"{history_path}.zero_output_terminals",
-            code=code,
-        )
-        stub_unresolved_roots: list[str] = []
-        for stub_index, terminal_value in enumerate(zero_output_rows):
-            stub_path = f"{history_path}.zero_output_terminals[{stub_index}]"
-            terminal = _mapping(
-                terminal_value,
-                path=stub_path,
-                fields=frozenset(
-                    {"terminal_root", "source_terminal_kind", "species"}
-                ),
-                code=code,
-            )
-            if _text(terminal["species"], path=f"{stub_path}.species", code=code) != (
-                "unresolved"
-            ):
-                continue
-            stub_unresolved_roots.append(
-                _root(terminal["terminal_root"], path=f"{stub_path}.terminal_root", code=code)
-            )
-        if tuple(stub_unresolved_roots) != reconstructed_unresolved_roots:
-            _fail(
-                code,
-                f"{history_path}.zero_output_terminals",
-                "zero-output unresolved stubs do not join reconstructed terminal bodies",
-            )
+        influence_account_root = carried_influence_account_root
     expected_account_root = _identity_hash(
         {
             "schema": _HISTORY_INPUT_ACCOUNT_SCHEMA,

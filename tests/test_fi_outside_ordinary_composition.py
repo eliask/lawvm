@@ -2,6 +2,7 @@
 
 import dataclasses
 import datetime as dt
+import json
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -9,18 +10,28 @@ import pytest
 from farchive import Farchive
 
 from lawvm.core import timeline as timeline_module
+from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
 from lawvm.core.timeline_occurrence import (
     TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE,
     TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE,
 )
-from lawvm.core.timeline_output_verification import verify_timeline_frozen_output
+from lawvm.core.timeline_output_verification import (
+    TimelineOrdinaryHistoryOutputBindingAgreement,
+    TimelineOrdinaryHistoryOutputBindingDisagreement,
+    bind_ordinary_history_composition_to_frozen_output,
+    verify_timeline_frozen_output,
+)
 from lawvm.core.timeline_results import (
     TimelineCompilationResult,
+    TimelineParentCompositionReceivingInput,
+    TimelineParentCompositionRefusalCode,
+    timeline_ordinary_history_original_custody_from_receiving,
     TimelineParentCompilerInputRelation,
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineOutputVerificationAgreement,
     TimelineParentCompositionOutputBindingAgreement,
 )
+from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.finland import checked_transition_history_ingress_check as ingress_check
 from lawvm.finland.checked_transition_history_ingress_check import (
     FinlandParentCompositionReceivingAgreement,
@@ -406,6 +417,7 @@ class _ProductionRun(NamedTuple):
     outside_ordinary_results: list[FinlandParentOutsideOrdinaryCompositionCheckResult]
     outside_results: list[object]
     compile_kwargs: list[dict[str, object]]
+    compile_args: list[tuple[Any, ...]]
     compilation_results: list[TimelineCompilationResult]
 
 
@@ -460,6 +472,7 @@ def _run_production_with_retained_accounts(
     outside_ordinary_results: list[FinlandParentOutsideOrdinaryCompositionCheckResult] = []
     outside_results: list[object] = []
     compile_kwargs: list[dict[str, object]] = []
+    compile_args: list[tuple[Any, ...]] = []
     compilation_results: list[TimelineCompilationResult] = []
     real_outside_ordinary = (
         ingress_check.check_finland_parent_outside_ordinary_composition_receiving
@@ -511,6 +524,7 @@ def _run_production_with_retained_accounts(
 
     def observing_compile(*args: Any, **kwargs: Any) -> TimelineCompilationResult:
         compile_kwargs.append(dict(kwargs))
+        compile_args.append(args)
         compiled = real_compile(*args, **kwargs)
         compilation_results.append(compiled)
         return compiled
@@ -563,6 +577,7 @@ def _run_production_with_retained_accounts(
         outside_ordinary_results=outside_ordinary_results,
         outside_results=outside_results,
         compile_kwargs=compile_kwargs,
+        compile_args=compile_args,
         compilation_results=compilation_results,
     )
 
@@ -790,3 +805,218 @@ def test_account_free_all_outside_dispatch_control_still_clears_inputs(
         assert kwargs.get("parent_composition_receiving_input") is None
         assert kwargs.get("checked_history_composition") is None
         assert kwargs.get("ordinary_history_composition") is None
+
+
+def _honest_ordinary_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[_ProductionRun, dict[str, Any], tuple[Any, ...], TimelineParentCompositionReceivingInput]:
+    selected = ("2098/125", "2098/126")
+    run = _run_production_with_retained_accounts(
+        monkeypatch,
+        selected_work_ids=selected,
+        account_work_ids=frozenset(selected),
+        selection_basis="test_outside_ordinary_custody_adversary",
+    )
+    assert run.compile_kwargs and run.compilation_results
+    kwargs = dict(run.compile_kwargs[0])
+    separate = kwargs["parent_composition_receiving_input"]
+    assert type(separate) is TimelineParentCompositionReceivingInput
+    return run, kwargs, run.compile_args[0], separate
+
+
+def _replace_first(rows: tuple[Any, ...], **changes: Any) -> tuple[Any, ...]:
+    return (dataclasses.replace(rows[0], **changes), *rows[1:])
+
+
+def _mutated_receiving_inputs(
+    honest: TimelineParentCompositionReceivingInput,
+) -> dict[str, TimelineParentCompositionReceivingInput]:
+    """One coherent single-component mutation of each original custody part."""
+
+    first, second = honest.source_terminals[0], honest.source_terminals[1]
+
+    def with_first(**changes: Any) -> TimelineParentCompositionReceivingInput:
+        return dataclasses.replace(
+            honest,
+            source_terminals=(dataclasses.replace(first, **changes), second),
+        )
+
+    operation = first.operations[0]
+    event = first.temporal_events[0]
+    assert first.process_before_apply_state is not None
+    relation = honest.prepared_input_relation
+    assert relation is not None
+    finalization = honest.finalization
+    return {
+        "exact_op": with_first(
+            operations=_replace_first(first.operations, op_id=operation.op_id + "-x"),
+        ),
+        "event": with_first(
+            temporal_events=_replace_first(first.temporal_events, event_id=event.event_id + "-x"),
+        ),
+        "process_state_body": with_first(process_before_apply_state=second.input_state),
+        "write_receipt": with_first(
+            write_receipts=_replace_first(
+                first.write_receipts, helper=first.write_receipts[0].helper + "-x"
+            ),
+        ),
+        "write_audit": with_first(
+            write_audits=_replace_first(
+                first.write_audits, op_id=first.write_audits[0].op_id + "-x"
+            ),
+        ),
+        "prepared_occurrence": dataclasses.replace(
+            honest,
+            prepared_input_relation=dataclasses.replace(
+                relation,
+                prepared_operations=_replace_first(
+                    relation.prepared_operations,
+                    op_id=relation.prepared_operations[0].op_id + "-x",
+                ),
+            ),
+        ),
+        "finalization_tuple": dataclasses.replace(
+            honest,
+            finalization=dataclasses.replace(
+                finalization,
+                operations_after=_replace_first(
+                    finalization.operations_after,
+                    op_id=finalization.operations_after[0].op_id + "-x",
+                ),
+            ),
+        ),
+    }
+
+
+def test_outside_ordinary_production_custody_derives_from_separate_parent_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The frozen custody is the separate subject's, and parent binding agrees."""
+
+    run, kwargs, _args, separate = _honest_ordinary_run(monkeypatch)
+    composition = kwargs["ordinary_history_composition"]
+    assert composition.parent_receiving_input is separate
+    compiled = run.compilation_results[0]
+    assert type(compiled.parent_composition_output_binding_agreement) is (
+        TimelineParentCompositionOutputBindingAgreement
+    )
+    custody = timeline_ordinary_history_original_custody_from_receiving(separate)
+    product = compiled.frozen_output_product
+    assert product is not None
+    preimage = json.loads(product.output_account.canonical_preimage)
+    frozen_custody = preimage["ordinary_history_composition"]["original_custody"]
+    assert frozen_custody["custody_root"] == custody.custody_root
+    assert frozen_custody["receiving_input_root"] == custody.receiving_input_root
+
+
+@pytest.mark.parametrize(
+    "component",
+    (
+        "exact_op",
+        "event",
+        "process_state_body",
+        "write_receipt",
+        "write_audit",
+        "prepared_occurrence",
+        "finalization_tuple",
+    ),
+)
+def test_outside_ordinary_original_mutation_disagrees_with_fixed_custody(
+    monkeypatch: pytest.MonkeyPatch,
+    component: str,
+) -> None:
+    """A coherently rebuilt mutated original never matches the honest custody."""
+
+    run, kwargs, args, separate = _honest_ordinary_run(monkeypatch)
+    honest_custody = timeline_ordinary_history_original_custody_from_receiving(separate)
+    mutated = _mutated_receiving_inputs(separate)[component]
+    mutated_custody = timeline_ordinary_history_original_custody_from_receiving(mutated)
+    # The custody commits to the mutated component itself.
+    assert mutated_custody.custody_root != honest_custody.custody_root
+    assert mutated_custody.receiving_input_root != honest_custody.receiving_input_root
+
+    # Production path: the Core receiver refuses a coherently rebuilt mutated
+    # original before any product exists.
+    composition = dataclasses.replace(
+        kwargs["ordinary_history_composition"], parent_receiving_input=mutated
+    )
+    adversary_kwargs: dict[str, Any] = {
+        **kwargs,
+        "parent_composition_receiving_input": mutated,
+        "ordinary_history_composition": composition,
+    }
+    with pytest.raises(TimelineCheckedHistoryCompositionRefusal):
+        timeline_module.compile_timelines_ex(*args, **adversary_kwargs)
+
+    # Binder relation: the honest verified product never binds to the root of a
+    # mutated original, so a candidate whose custody followed the mutation could
+    # not satisfy the fixed honest expectation either.
+    product = run.compilation_results[0].frozen_output_product
+    assert product is not None
+    preimage = json.loads(product.output_account.canonical_preimage)
+    expectation = canonical_json_bytes(preimage["ordinary_history_composition"])
+    honest_composition = kwargs["ordinary_history_composition"]
+    verification = verify_timeline_frozen_output(product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+    honest_bound = bind_ordinary_history_composition_to_frozen_output(
+        composition_expectation=expectation,
+        expected_composition_root=honest_composition.composition_root,
+        expected_original_custody_root=honest_custody.custody_root,
+        product=product,
+        output_verification=verification,
+    )
+    assert type(honest_bound) is TimelineOrdinaryHistoryOutputBindingAgreement
+    mutated_bound = bind_ordinary_history_composition_to_frozen_output(
+        composition_expectation=expectation,
+        expected_composition_root=honest_composition.composition_root,
+        expected_original_custody_root=mutated_custody.custody_root,
+        product=product,
+        output_verification=verification,
+    )
+    assert type(mutated_bound) is TimelineOrdinaryHistoryOutputBindingDisagreement
+
+
+def test_outside_ordinary_omitted_separate_parent_input_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The embedded subject alone never anchors custody."""
+
+    _run, kwargs, args, _separate = _honest_ordinary_run(monkeypatch)
+    omitted = {
+        key: value
+        for key, value in kwargs.items()
+        if key != "parent_composition_receiving_input"
+    }
+    with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as refused:
+        timeline_module.compile_timelines_ex(*args, **omitted)
+    disagreement = refused.value.evidence.disagreement
+    assert disagreement.code is TimelineParentCompositionRefusalCode.ORDINARY_PROOF_ABSENT
+    assert disagreement.path == "parent_composition_receiving_input"
+
+
+def test_outside_ordinary_mutated_embedded_subject_with_honest_separate_input_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Embedded-subject mutation with the honest separate subject is refused."""
+
+    _run, kwargs, args, separate = _honest_ordinary_run(monkeypatch)
+    first = separate.source_terminals[0]
+    mutated_embedded = dataclasses.replace(
+        separate,
+        source_terminals=(
+            dataclasses.replace(
+                first,
+                operations=_replace_first(
+                    first.operations, op_id=first.operations[0].op_id + "-x"
+                ),
+            ),
+            separate.source_terminals[1],
+        ),
+    )
+    composition = dataclasses.replace(
+        kwargs["ordinary_history_composition"], parent_receiving_input=mutated_embedded
+    )
+    with pytest.raises(ValueError, match="exact parent receiving subject"):
+        timeline_module.compile_timelines_ex(
+            *args, **{**kwargs, "ordinary_history_composition": composition}
+        )

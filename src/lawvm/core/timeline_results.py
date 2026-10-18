@@ -8199,6 +8199,7 @@ class TimelineOrdinaryHistoryOriginalSourceCustody:
     forwarded_migration_event_count: int
     influence_only_unresolved_proven: bool
     history_account: TimelineCheckedTransitionHistoryInputAccount | None
+    terminal_root: str
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -8212,6 +8213,7 @@ class TimelineOrdinaryHistoryOriginalSourceCustody:
         _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
     ) -> None:
         name = "TimelineOrdinaryHistoryOriginalSourceCustody"
+        _require_root(self.terminal_root, f"{name}.terminal_root")
         _require_text(self.source_work_id, f"{name}.source_work_id")
         _require_text(self.source_parent_id, f"{name}.source_parent_id")
         _require_text(self.edge_kind, f"{name}.edge_kind")
@@ -8269,6 +8271,7 @@ class TimelineOrdinaryHistoryOriginalFinalizationCustody:
     replay_mode: str
     normalize_replay_text: bool
     invocation_count: int
+    finalization_root: str
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -8282,6 +8285,7 @@ class TimelineOrdinaryHistoryOriginalFinalizationCustody:
         _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
     ) -> None:
         name = "TimelineOrdinaryHistoryOriginalFinalizationCustody"
+        _require_root(self.finalization_root, f"{name}.finalization_root")
         for root_name, root in (
             ("before_state_root", self.before_state_root),
             ("returned_state_root", self.returned_state_root),
@@ -8320,10 +8324,13 @@ class TimelineOrdinaryHistoryOriginalCustody:
     process_pre_revision: int
     source_slots: tuple[TimelineOrdinaryHistoryOriginalSourceCustody, ...]
     finalization: TimelineOrdinaryHistoryOriginalFinalizationCustody
+    population_root: str
+    prepared_input_root: str | None
     selected_source_work_ids: tuple[str, ...] = field(init=False)
     selected_source_subject_roots: tuple[str, ...] = field(init=False)
     source_run_root: str = field(init=False)
     influence_only_unresolved_source_subject_root: str | None = field(init=False)
+    receiving_input_root: str = field(init=False)
     custody_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -8343,6 +8350,9 @@ class TimelineOrdinaryHistoryOriginalCustody:
         _require_root(self.process_pre_state_root, f"{name}.process_pre_state_root")
         _require_int(self.initial_revision, f"{name}.initial_revision")
         _require_int(self.process_pre_revision, f"{name}.process_pre_revision")
+        _require_root(self.population_root, f"{name}.population_root")
+        if self.prepared_input_root is not None:
+            _require_root(self.prepared_input_root, f"{name}.prepared_input_root")
         if (
             type(self.source_slots) is not tuple
             or len(self.source_slots) < 2
@@ -8391,6 +8401,18 @@ class TimelineOrdinaryHistoryOriginalCustody:
             self,
             "influence_only_unresolved_source_subject_root",
             subjects[proven[0]] if proven else None,
+        )
+        object.__setattr__(
+            self,
+            "receiving_input_root",
+            _ordinary_history_receiving_input_root(
+                population_root=self.population_root,
+                pre_process_state_root=self.process_pre_state_root,
+                pre_process_revision=self.process_pre_revision,
+                terminal_roots=tuple(slot.terminal_root for slot in self.source_slots),
+                prepared_input_root=self.prepared_input_root,
+                finalization_root=self.finalization.finalization_root,
+            ),
         )
         object.__setattr__(
             self,
@@ -14052,14 +14074,667 @@ def _reconstruct_ordinary_history_expected_retained_accounts_from_receiving(
     return tuple(retained)
 
 
-_ORDINARY_HISTORY_ORIGINAL_CUSTODY_SCHEMA = "timeline.ordinary_history_original_custody.v1"
-_ORDINARY_HISTORY_ORIGINAL_SLOT_SCHEMA = "timeline.ordinary_history_original_source_slot.v1"
+_ORDINARY_HISTORY_ORIGINAL_CUSTODY_SCHEMA = "timeline.ordinary_history_original_custody.v2"
+_ORDINARY_HISTORY_ORIGINAL_SLOT_SCHEMA = "timeline.ordinary_history_original_source_slot.v2"
 _ORDINARY_HISTORY_ORIGINAL_FINALIZATION_SCHEMA = (
-    "timeline.ordinary_history_original_finalization.v1"
+    "timeline.ordinary_history_original_finalization.v2"
 )
 _ORDINARY_HISTORY_ORIGINAL_HISTORY_ACCOUNT_SCHEMA = (
-    "timeline.ordinary_history_original_history_account.v1"
+    "timeline.ordinary_history_original_history_account.v2"
 )
+_ORDINARY_HISTORY_RECEIVING_INPUT_SCHEMA = "timeline.ordinary_history_receiving_input.v1"
+_ORDINARY_HISTORY_RECEIVING_POPULATION_SCHEMA = (
+    "timeline.ordinary_history_receiving_population.v1"
+)
+_ORDINARY_HISTORY_RECEIVING_TERMINAL_SCHEMA = (
+    "timeline.ordinary_history_receiving_terminal.v1"
+)
+_ORDINARY_HISTORY_RECEIVING_PREPARED_SCHEMA = (
+    "timeline.ordinary_history_receiving_prepared_input.v1"
+)
+_ORDINARY_HISTORY_RECEIVING_FINALIZATION_SCHEMA = (
+    "timeline.ordinary_history_receiving_finalization.v1"
+)
+
+
+def _ordinary_history_receiving_input_root(
+    *,
+    population_root: str,
+    pre_process_state_root: str,
+    pre_process_revision: int,
+    terminal_roots: tuple[str, ...],
+    prepared_input_root: str | None,
+    finalization_root: str,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    """Full receiving-input root recomputable from its component roots."""
+
+    return _identity_hash(
+        {
+            "schema": _ORDINARY_HISTORY_RECEIVING_INPUT_SCHEMA,
+            "population_root": population_root,
+            "pre_process_state_root": pre_process_state_root,
+            "pre_process_revision": pre_process_revision,
+            "terminal_roots": list(terminal_roots),
+            "prepared_input_root": prepared_input_root,
+            "finalization_root": finalization_root,
+        }
+    )
+
+
+def _commit_paths(paths: tuple[TreePath, ...]) -> list[JsonValue]:
+    return [[[kind, label] for kind, label in path] for path in paths]
+
+
+def _commit_optional_path(path: TreePath | None) -> JsonValue:
+    if path is None:
+        return None
+    return [[kind, label] for kind, label in path]
+
+
+def _commit_snapshot(snapshot: ImmutableIRStateSnapshot | None) -> JsonValue:
+    if snapshot is None:
+        return None
+    if type(snapshot) is not ImmutableIRStateSnapshot:
+        raise TypeError("receiving commitment requires an exact full-state snapshot")
+    return snapshot.snapshot_root
+
+
+def _commit_operation(operation: LegalOperation) -> dict[str, JsonValue]:
+    """Full operation value; the frontend-private rider is committed as presence."""
+
+    if type(operation) is not LegalOperation:
+        raise TypeError("receiving commitment requires an exact LegalOperation")
+    return {
+        "operation": closed_legal_operation_projection(
+            build_legal_operation_without_scope_confidence(operation)
+        ),
+        "frontend_private_scope_rider_present": operation.scope_confidence is not None,
+    }
+
+
+def _commit_optional_operation(operation: LegalOperation | None) -> JsonValue:
+    return None if operation is None else _commit_operation(operation)
+
+
+def _commit_temporal_event(event: TemporalEvent) -> JsonValue:
+    from lawvm.core.timeline_occurrence import _timeline_input_temporal_event_projection
+
+    return _timeline_input_temporal_event_projection(event)
+
+
+def _commit_migration_event(event: MigrationEvent) -> JsonValue:
+    from lawvm.core.timeline import _timeline_input_migration_projection
+
+    return _timeline_input_migration_projection(event)
+
+
+def _commit_write_receipt(receipt: WriteReceipt) -> dict[str, JsonValue]:
+    if type(receipt) is not WriteReceipt:
+        raise TypeError("receiving commitment requires an exact WriteReceipt")
+    divergence = receipt.divergence_kind
+    anchor = receipt.source_anchor
+    return {
+        "op_id": receipt.op_id,
+        "helper": receipt.helper,
+        "action": receipt.action,
+        "bound_target_path": _commit_optional_path(receipt.bound_target_path),
+        "landed_primary_path": _commit_optional_path(receipt.landed_primary_path),
+        "created_paths": _commit_paths(receipt.created_paths),
+        "replaced_paths": _commit_paths(receipt.replaced_paths),
+        "removed_paths": _commit_paths(receipt.removed_paths),
+        "consumed_paths": _commit_paths(receipt.consumed_paths),
+        "renumbered_paths": [
+            [
+                [[kind, label] for kind, label in before],
+                [[kind, label] for kind, label in after],
+            ]
+            for before, after in receipt.renumbered_paths
+        ],
+        "placeholder_created_paths": _commit_paths(receipt.placeholder_created_paths),
+        "placeholder_consumed_paths": _commit_paths(receipt.placeholder_consumed_paths),
+        "recovery_rule_ids": list(receipt.recovery_rule_ids),
+        "migration_rule_ids": list(receipt.migration_rule_ids),
+        "fallback_rule_ids": list(receipt.fallback_rule_ids),
+        "pre_hashes": {key: receipt.pre_hashes[key] for key in sorted(receipt.pre_hashes)},
+        "post_hashes": {key: receipt.post_hashes[key] for key in sorted(receipt.post_hashes)},
+        "divergence_kind": None if divergence is None else divergence.value,
+        "source_anchor": (
+            None if anchor is None else closed_source_anchor_projection(anchor)
+        ),
+    }
+
+
+def _commit_optional_write_receipt(receipt: WriteReceipt | None) -> JsonValue:
+    return None if receipt is None else _commit_write_receipt(receipt)
+
+
+def _commit_write_audit(audit: ObservedWriteAudit) -> dict[str, JsonValue]:
+    if type(audit) is not ObservedWriteAudit:
+        raise TypeError("receiving commitment requires an exact ObservedWriteAudit")
+    return {
+        "op_id": audit.op_id,
+        "observed_changed_paths": _commit_paths(audit.observed_changed_paths),
+        "receipt_declared_paths": _commit_paths(audit.receipt_declared_paths),
+        "undeclared_paths": _commit_paths(audit.undeclared_paths),
+        "unobserved_declared_paths": _commit_paths(audit.unobserved_declared_paths),
+        "audit_status": audit.audit_status,
+        "matched_rule_ids": list(audit.matched_rule_ids),
+    }
+
+
+def _commit_optional_write_audit(audit: ObservedWriteAudit | None) -> JsonValue:
+    return None if audit is None else _commit_write_audit(audit)
+
+
+def _commit_mutation_event(event: MutationEvent) -> dict[str, JsonValue]:
+    from lawvm.core.frozen_values import _jsonable_value
+
+    if type(event) is not MutationEvent:
+        raise TypeError("receiving commitment requires an exact MutationEvent")
+    witness = event.operation_parse_witness
+    witness_row: JsonValue = None
+    if witness is not None:
+        resolution = witness.resolution
+        resolution_row: JsonValue = None
+        if resolution is not None:
+            resolution_row = {
+                "resolver_rule_id": resolution.resolver_rule_id,
+                "antecedent_span": (
+                    None
+                    if resolution.antecedent_span is None
+                    else [resolution.antecedent_span[0], resolution.antecedent_span[1]]
+                ),
+                "context": _jsonable_value(
+                    resolution.context,
+                    path="MutationEvent.operation_parse_witness.resolution.context",
+                ),
+            }
+        witness_row = {
+            "rule_id": witness.rule_id,
+            "source_span": (
+                None
+                if witness.source_span is None
+                else [witness.source_span[0], witness.source_span[1]]
+            ),
+            "resolution": resolution_row,
+        }
+    return {
+        "op_id": event.op_id,
+        "source_statute": event.source_statute,
+        "action": event.action,
+        "helper": event.helper,
+        "outcome": event.outcome,
+        "source_effective": event.source_effective,
+        "resolved_target_ordinals": [
+            [index, ordinal] for index, ordinal in event.resolved_target_ordinals
+        ],
+        "resolved_destination_ordinals": [
+            [index, ordinal] for index, ordinal in event.resolved_destination_ordinals
+        ],
+        "intrinsic_operation_id": event.intrinsic_operation_id,
+        "operation_parse_witness": witness_row,
+        "resolved_target_path": _commit_optional_path(event.resolved_target_path),
+        "parent_path": _commit_optional_path(event.parent_path),
+        "declared_allowances": [
+            {
+                "kind": allowance.kind,
+                "paths": _commit_paths(allowance.paths),
+                "rule_id": allowance.rule_id,
+                "note": allowance.note,
+            }
+            for allowance in event.declared_allowances
+        ],
+        "consumed_paths": _commit_paths(event.consumed_paths),
+        "created_paths": _commit_paths(event.created_paths),
+        "removed_paths": _commit_paths(event.removed_paths),
+        "replaced_paths": _commit_paths(event.replaced_paths),
+        "replaced_coordinates": [
+            {
+                "root": coordinate.root,
+                "path": [[kind, label] for kind, label in coordinate.path],
+                "ordinals": [[index, ordinal] for index, ordinal in coordinate.ordinals],
+            }
+            for coordinate in event.replaced_coordinates
+        ],
+        "renumbered_paths": [
+            [
+                [[kind, label] for kind, label in before],
+                [[kind, label] for kind, label in after],
+            ]
+            for before, after in event.renumbered_paths
+        ],
+        "placeholder_created_paths": _commit_paths(event.placeholder_created_paths),
+        "placeholder_consumed_paths": _commit_paths(event.placeholder_consumed_paths),
+        "used_fallback_tags": list(event.used_fallback_tags),
+        "failure_reason": event.failure_reason,
+        "reason_code": event.reason_code,
+    }
+
+
+def _commit_path_state(state: TimelineParentAppliedPathState | None) -> JsonValue:
+    if state is None:
+        return None
+    return {
+        "path": [[kind, label] for kind, label in state.path],
+        "before_node": closed_ir_projection(state.before_node),
+        "after_node": closed_ir_projection(state.after_node),
+    }
+
+
+def _commit_audit_refinement(
+    refinement: ObservedCompleteSectionReplaceAuditRefinement | None,
+) -> JsonValue:
+    if refinement is None:
+        return None
+    return {
+        "profile_id": refinement.profile_id,
+        "original_operation": _commit_operation(refinement.original_operation),
+        "pre_refinement_receipt": _commit_write_receipt(refinement.pre_refinement_receipt),
+        "complete_physical_audit": _commit_write_audit(refinement.complete_physical_audit),
+        "producer_observed_paths": _commit_paths(refinement.producer_observed_paths),
+        "canonicalized_observed_paths": _commit_paths(
+            refinement.canonicalized_observed_paths
+        ),
+        "refinement_selected_paths": _commit_paths(refinement.refinement_selected_paths),
+    }
+
+
+def _commit_applied_member(
+    member: TimelineParentAppliedMemberEvidence,
+) -> dict[str, JsonValue]:
+    return {
+        "source_operation": _commit_optional_operation(member.source_operation),
+        "normalized_operation": _commit_optional_operation(member.normalized_operation),
+        "disposition": member.disposition,
+        "write_receipt": _commit_optional_write_receipt(member.write_receipt),
+        "write_audit": _commit_optional_write_audit(member.write_audit),
+        "boundary_disposition": member.boundary_disposition,
+        "boundary_diagnostic_code": member.boundary_diagnostic_code,
+        "out_of_scope_paths": _commit_paths(member.out_of_scope_paths),
+        "path_states": [_commit_path_state(row) for row in member.path_states],
+        "exact_target_state": _commit_path_state(member.exact_target_state),
+        "migration_events": [
+            _commit_migration_event(event) for event in member.migration_events
+        ],
+        "apply_sequence": member.apply_sequence,
+        "process_before_revision": member.process_before_revision,
+        "process_after_revision": member.process_after_revision,
+        "full_tree_before": _commit_snapshot(member.full_tree_before),
+        "full_tree_after": _commit_snapshot(member.full_tree_after),
+        "complete_section_replace_audit_refinement": _commit_audit_refinement(
+            member.complete_section_replace_audit_refinement
+        ),
+    }
+
+
+def _commit_execution_evidence(
+    evidence: TimelineParentProcessExecutionEvidence | None,
+) -> JsonValue:
+    if evidence is None:
+        return None
+    relations: list[JsonValue] = []
+    for relation in evidence.member_emission_relations:
+        correspondence = relation.payload_correspondence
+        correspondence_row: dict[str, JsonValue] = {
+            "kind": type(correspondence).__name__,
+            "payload_completeness": dict(
+                to_wire_jsonable(correspondence.payload_completeness.to_dict())
+            ),
+        }
+        if type(correspondence) is CarriedSectionHeadingCorrespondence:
+            correspondence_row["heading_position"] = correspondence.heading_position
+        relations.append(
+            {
+                "member": _commit_applied_member(relation.member),
+                "emitted_operation": _commit_operation(relation.emitted_operation),
+                "payload_correspondence": correspondence_row,
+                "storage_root_prefix": _commit_optional_path(relation.storage_root_prefix),
+            }
+        )
+    unresolved = evidence.unresolved_member_emission_population
+    unresolved_row: JsonValue = None
+    if unresolved is not None:
+        unresolved_row = {
+            "applied_members": [
+                _commit_applied_member(member) for member in unresolved.applied_members
+            ],
+            "coalescence_input_operations": [
+                _commit_operation(row) for row in unresolved.coalescence_input_operations
+            ],
+            "emitted_operations": [
+                _commit_operation(row) for row in unresolved.emitted_operations
+            ],
+            "reason": unresolved.reason.value,
+            "detail": unresolved.detail,
+        }
+    return {
+        "resolved_source_operations": [
+            _commit_optional_operation(row) for row in evidence.resolved_source_operations
+        ],
+        "applied_members": [
+            _commit_applied_member(member) for member in evidence.applied_members
+        ],
+        "coalescence_input_operations": [
+            _commit_operation(row) for row in evidence.coalescence_input_operations
+        ],
+        "coalesced_candidate_operations": [
+            _commit_operation(row) for row in evidence.coalesced_candidate_operations
+        ],
+        "admission_input_operations": [
+            _commit_operation(row) for row in evidence.admission_input_operations
+        ],
+        "admission_accepted_operations": [
+            _commit_operation(row) for row in evidence.admission_accepted_operations
+        ],
+        "admission_rejections": [
+            {
+                "candidate_position": row.candidate_position,
+                "reason_code": row.reason_code,
+                "operation": _commit_operation(row.operation),
+            }
+            for row in evidence.admission_rejections
+        ],
+        "emitted_operations": [
+            _commit_operation(row) for row in evidence.emitted_operations
+        ],
+        "member_emission_relations": relations,
+        "unresolved_member_emission_population": unresolved_row,
+    }
+
+
+def ordinary_history_unresolved_terminal_bodies(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+) -> list[JsonValue]:
+    """Complete unresolved terminal bodies, in terminal-root order.
+
+    These bodies live only in the ordinary original-custody grammar; the
+    generic frozen history-input projection never carries them.
+    """
+
+    if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+        raise TypeError("unresolved terminal bodies require an exact history account")
+    rows: list[tuple[str, dict[str, JsonValue]]] = []
+    for terminal in (*account.member_terminals, *account.account_residual_terminals):
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput:
+            rows.append(
+                (
+                    terminal.terminal_root,
+                    _frozen_required_effect_unresolved_terminal_wire(terminal),
+                )
+            )
+    rows.sort(key=lambda item: item[0])
+    return [wire for _, wire in rows]
+
+
+def _commit_history_account(
+    account: TimelineCheckedTransitionHistoryInputAccount | None,
+) -> JsonValue:
+    if account is None:
+        return None
+    return {
+        "schema": _ORDINARY_HISTORY_ORIGINAL_HISTORY_ACCOUNT_SCHEMA,
+        "history_input_account_root": account.history_input_account_root,
+        "influence_account_root": account.influence_account.influence_account_root,
+        "influence_count": account.influence_count,
+        "history_input": (
+            contribution_checked_transition_history_input_projection(account)
+            if account.influence_count >= 1
+            else None
+        ),
+        "unresolved_terminals": (
+            ordinary_history_unresolved_terminal_bodies(account)
+            if account.influence_count >= 1
+            else []
+        ),
+    }
+
+
+def _ordinary_receiving_population_root(
+    population: TimelineParentCompositionSourcePopulation,
+    *,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    return _identity_hash(
+        {
+            "schema": _ORDINARY_HISTORY_RECEIVING_POPULATION_SCHEMA,
+            "parent_id": population.parent_id,
+            "replay_mode": population.replay_mode,
+            "cutoff_date": population.cutoff_date,
+            "synthesize_repeal_placeholders": population.synthesize_repeal_placeholders,
+            "replace_same_numbered_section_insert": (
+                population.replace_same_numbered_section_insert
+            ),
+            "replace_same_numbered_container_insert": (
+                population.replace_same_numbered_container_insert
+            ),
+            "normalize_replay_text": population.normalize_replay_text,
+            "allows_context_dependent_anchor_resolution": (
+                population.allows_context_dependent_anchor_resolution
+            ),
+            "source_slots": [
+                {
+                    "source_work_id": slot.source_work_id,
+                    "order_index": slot.order_index,
+                    "source_parent_id": slot.source_parent_id,
+                    "effective_date": slot.effective_date,
+                    "edge_kind": slot.edge_kind,
+                    "checked_source_formula_requested": (
+                        slot.checked_source_formula_requested
+                    ),
+                }
+                for slot in population.source_slots
+            ],
+            "selection_residuals": [
+                {
+                    "source_work_id": row.source_work_id,
+                    "rule_id": row.rule_id,
+                    "blocking": row.blocking,
+                }
+                for row in population.selection_residuals
+            ],
+            "initial_state_root": _commit_snapshot(population.initial_state),
+            "initial_revision": population.initial_revision,
+        }
+    )
+
+
+def _ordinary_receiving_terminal_root(
+    terminal: TimelineParentCompositionProcessTerminal,
+    *,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    if (
+        terminal.checked_wave_evidence is not None
+        or terminal.expected_source_wave is not None
+    ):
+        raise ValueError("ordinary receiving custody refuses checked-wave terminals")
+    return _identity_hash(
+        {
+            "schema": _ORDINARY_HISTORY_RECEIVING_TERMINAL_SCHEMA,
+            "source_work_id": terminal.source_work_id,
+            "order_index": terminal.order_index,
+            "terminal_kind": terminal.terminal_kind.value,
+            "source_formula_request_present": terminal.source_formula_request_present,
+            "input_state_root": _commit_snapshot(terminal.input_state),
+            "input_revision": terminal.input_revision,
+            "returned_state_root": _commit_snapshot(terminal.returned_state),
+            "returned_revision": terminal.returned_revision,
+            "process_evidence_present": terminal.process_evidence_present,
+            "process_initial_state_root": _commit_snapshot(terminal.process_initial_state),
+            "process_before_apply_state_root": _commit_snapshot(
+                terminal.process_before_apply_state
+            ),
+            "process_before_apply_revision": terminal.process_before_apply_revision,
+            "process_attempted_state_root": _commit_snapshot(
+                terminal.process_attempted_state
+            ),
+            "process_attempted_revision": terminal.process_attempted_revision,
+            "process_returned_state_root": _commit_snapshot(
+                terminal.process_returned_state
+            ),
+            "process_returned_revision": terminal.process_returned_revision,
+            "operations": [_commit_operation(row) for row in terminal.operations],
+            "write_receipts": [_commit_write_receipt(row) for row in terminal.write_receipts],
+            "temporal_events": [_commit_temporal_event(row) for row in terminal.temporal_events],
+            "migration_events": [
+                _commit_migration_event(row) for row in terminal.migration_events
+            ],
+            "rollback_present": terminal.rollback_present,
+            "unresolved_detail": terminal.unresolved_detail,
+            "attempted_write_receipts": [
+                _commit_write_receipt(row) for row in terminal.attempted_write_receipts
+            ],
+            "attempted_temporal_events": [
+                _commit_temporal_event(row) for row in terminal.attempted_temporal_events
+            ],
+            "attempted_migration_events": [
+                _commit_migration_event(row) for row in terminal.attempted_migration_events
+            ],
+            "mutation_events": [
+                _commit_mutation_event(row) for row in terminal.mutation_events
+            ],
+            "attempted_mutation_events": [
+                _commit_mutation_event(row) for row in terminal.attempted_mutation_events
+            ],
+            "write_audits": [_commit_write_audit(row) for row in terminal.write_audits],
+            "attempted_write_audits": [
+                _commit_write_audit(row) for row in terminal.attempted_write_audits
+            ],
+            "execution_evidence": _commit_execution_evidence(terminal.execution_evidence),
+            "history_account": _commit_history_account(
+                terminal.source_compilation_history_account
+            ),
+        }
+    )
+
+
+def _ordinary_receiving_prepared_input_root(
+    relation: TimelineParentCompilerInputRelation | None,
+    *,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str | None:
+    if relation is None:
+        return None
+    return _identity_hash(
+        {
+            "schema": _ORDINARY_HISTORY_RECEIVING_PREPARED_SCHEMA,
+            "source_operations": [_commit_operation(row) for row in relation.source_operations],
+            "operations_before_preparation": [
+                _commit_operation(row) for row in relation.operations_before_preparation
+            ],
+            "prepared_operations": [
+                _commit_operation(row) for row in relation.prepared_operations
+            ],
+            "operation_occurrences": [
+                {
+                    "source_terminal_index": row.source_terminal_index,
+                    "source_occurrence_index": row.source_occurrence_index,
+                    "prepared_occurrence_index": row.prepared_occurrence_index,
+                    "source_operation": _commit_operation(row.source_operation),
+                    "prepared_operation": _commit_optional_operation(row.prepared_operation),
+                    "disposition": row.disposition.value,
+                    "rule_id": row.rule_id,
+                }
+                for row in relation.operation_occurrences
+            ],
+            "temporal_events_before_preparation": [
+                _commit_temporal_event(row)
+                for row in relation.temporal_events_before_preparation
+            ],
+            "prepared_temporal_events": [
+                _commit_temporal_event(row) for row in relation.prepared_temporal_events
+            ],
+            "temporal_event_occurrences": [
+                {
+                    "source_terminal_index": row.source_terminal_index,
+                    "source_occurrence_index": row.source_occurrence_index,
+                    "prepared_occurrence_index": row.prepared_occurrence_index,
+                    "source_event": _commit_temporal_event(row.source_event),
+                    "prepared_event": _commit_temporal_event(row.prepared_event),
+                    "disposition": row.disposition.value,
+                }
+                for row in relation.temporal_event_occurrences
+            ],
+            "migrations_before_preparation": [
+                _commit_migration_event(row) for row in relation.migrations_before_preparation
+            ],
+            "prepared_migrations": [
+                _commit_migration_event(row) for row in relation.prepared_migrations
+            ],
+            "migration_occurrences": [
+                {
+                    "source_terminal_index": row.source_terminal_index,
+                    "source_occurrence_index": row.source_occurrence_index,
+                    "prepared_occurrence_index": row.prepared_occurrence_index,
+                    "source_event": _commit_migration_event(row.source_event),
+                    "prepared_event": _commit_migration_event(row.prepared_event),
+                    "disposition": row.disposition.value,
+                }
+                for row in relation.migration_occurrences
+            ],
+            "base_state_root": _commit_snapshot(relation.base_state),
+            "base_date": relation.base_date,
+            "base_enacted_date": relation.base_enacted_date,
+            "authority_context": {
+                "authority_layer": relation.authority_context.authority_layer,
+                "legal_status": relation.authority_context.legal_status,
+                "branch_id": relation.authority_context.branch_id,
+                "scenario_id": relation.authority_context.scenario_id,
+            },
+            "authorizations": [
+                to_wire_jsonable(row.to_dict()) for row in relation.authorizations
+            ],
+            "label_normalization_policy_id": relation.label_normalization_policy_id,
+        }
+    )
+
+
+def _ordinary_receiving_finalization_root(
+    finalization: TimelineParentFinalizationCustody,
+    *,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    return _identity_hash(
+        {
+            "schema": _ORDINARY_HISTORY_RECEIVING_FINALIZATION_SCHEMA,
+            "before_state_root": _commit_snapshot(finalization.before_state),
+            "before_revision": finalization.before_revision,
+            "returned_state_root": _commit_snapshot(finalization.returned_state),
+            "returned_revision": finalization.returned_revision,
+            "installed_state_root": _commit_snapshot(finalization.installed_state),
+            "installed_revision": finalization.installed_revision,
+            "raw_parent_return_root": _commit_snapshot(finalization.raw_parent_return),
+            "raw_parent_return_revision": finalization.raw_parent_return_revision,
+            "replay_mode": finalization.replay_mode,
+            "normalize_replay_text": finalization.normalize_replay_text,
+            "invocation_count": finalization.invocation_count,
+            "operations_before": [
+                _commit_operation(row) for row in finalization.operations_before
+            ],
+            "operations_after": [
+                _commit_operation(row) for row in finalization.operations_after
+            ],
+            "temporal_events_before": [
+                _commit_temporal_event(row) for row in finalization.temporal_events_before
+            ],
+            "temporal_events_after": [
+                _commit_temporal_event(row) for row in finalization.temporal_events_after
+            ],
+            "migration_events_before": [
+                _commit_migration_event(row) for row in finalization.migration_events_before
+            ],
+            "migration_events_after": [
+                _commit_migration_event(row) for row in finalization.migration_events_after
+            ],
+            "write_receipts_before": [
+                _commit_write_receipt(row) for row in finalization.write_receipts_before
+            ],
+            "write_receipts_after": [
+                _commit_write_receipt(row) for row in finalization.write_receipts_after
+            ],
+        }
+    )
 
 
 def _ordinary_history_original_custody_preimage(
@@ -14069,20 +14744,6 @@ def _ordinary_history_original_custody_preimage(
 
     slot_rows: list[JsonValue] = []
     for slot in custody.source_slots:
-        account = slot.history_account
-        history_row: JsonValue = None
-        if account is not None:
-            history_row = {
-                "schema": _ORDINARY_HISTORY_ORIGINAL_HISTORY_ACCOUNT_SCHEMA,
-                "history_input_account_root": account.history_input_account_root,
-                "influence_account_root": account.influence_account.influence_account_root,
-                "influence_count": account.influence_count,
-                "history_input": (
-                    contribution_checked_transition_history_input_projection(account)
-                    if account.influence_count >= 1
-                    else None
-                ),
-            }
         slot_rows.append(
             {
                 "schema": _ORDINARY_HISTORY_ORIGINAL_SLOT_SCHEMA,
@@ -14105,7 +14766,8 @@ def _ordinary_history_original_custody_preimage(
                 "forwarded_temporal_event_count": slot.forwarded_temporal_event_count,
                 "forwarded_migration_event_count": slot.forwarded_migration_event_count,
                 "influence_only_unresolved_proven": slot.influence_only_unresolved_proven,
-                "history_account": history_row,
+                "history_account": _commit_history_account(slot.history_account),
+                "terminal_root": slot.terminal_root,
             }
         )
     finalization = custody.finalization
@@ -14116,7 +14778,9 @@ def _ordinary_history_original_custody_preimage(
         "initial_revision": custody.initial_revision,
         "process_pre_state_root": custody.process_pre_state_root,
         "process_pre_revision": custody.process_pre_revision,
+        "population_root": custody.population_root,
         "source_slots": slot_rows,
+        "prepared_input_root": custody.prepared_input_root,
         "finalization": {
             "schema": _ORDINARY_HISTORY_ORIGINAL_FINALIZATION_SCHEMA,
             "before_state_root": finalization.before_state_root,
@@ -14130,7 +14794,9 @@ def _ordinary_history_original_custody_preimage(
             "replay_mode": finalization.replay_mode,
             "normalize_replay_text": finalization.normalize_replay_text,
             "invocation_count": finalization.invocation_count,
+            "finalization_root": finalization.finalization_root,
         },
+        "receiving_input_root": custody.receiving_input_root,
     }
 
 
@@ -14195,6 +14861,7 @@ def timeline_ordinary_history_original_custody_from_receiving(
                     )
                 ),
                 history_account=terminal.source_compilation_history_account,
+                terminal_root=_ordinary_receiving_terminal_root(terminal),
             )
         )
     finalization = receiving_input.finalization
@@ -14217,6 +14884,11 @@ def timeline_ordinary_history_original_custody_from_receiving(
             replay_mode=finalization.replay_mode,
             normalize_replay_text=finalization.normalize_replay_text,
             invocation_count=finalization.invocation_count,
+            finalization_root=_ordinary_receiving_finalization_root(finalization),
+        ),
+        population_root=_ordinary_receiving_population_root(population),
+        prepared_input_root=_ordinary_receiving_prepared_input_root(
+            receiving_input.prepared_input_relation
         ),
     )
 
@@ -14336,6 +15008,13 @@ def _ordinary_history_original_custody_mismatch(
             return (
                 f"{path}.account",
                 "retained influence terminal bodies differ from original custody",
+            )
+        if ordinary_history_unresolved_terminal_bodies(
+            retained.account
+        ) != ordinary_history_unresolved_terminal_bodies(original):
+            return (
+                f"{path}.account.unresolved_terminals",
+                "retained unresolved terminal bodies differ from original custody",
             )
     return None
 
@@ -17852,7 +18531,6 @@ def contribution_checked_transition_history_input_projection(
         )
     benign_terminals: list[dict[str, JsonValue]] = []
     exclusion_terminals: list[dict[str, JsonValue]] = []
-    unresolved_terminal_rows: list[tuple[str, dict[str, JsonValue]]] = []
     for terminal in (*account.member_terminals, *account.account_residual_terminals):
         if type(terminal) is TimelineBenignNoWriteInput:
             benign_terminals.append(
@@ -17893,14 +18571,6 @@ def contribution_checked_transition_history_input_projection(
                     "source_member_order": terminal.source_member_order,
                 }
             )
-            continue
-        if type(terminal) is TimelineRequiredEffectUnresolvedInput:
-            unresolved_terminal_rows.append(
-                (
-                    terminal.terminal_root,
-                    _frozen_required_effect_unresolved_terminal_wire(terminal),
-                )
-            )
     roots = account.source_account_roots
     compilation = account.source_compilation_provenance
     projection: dict[str, WireValue] = {
@@ -17929,14 +18599,6 @@ def contribution_checked_transition_history_input_projection(
             for receipt in receipts
         ],
     }
-    if unresolved_terminal_rows:
-        projection["unresolved_terminals"] = [
-            wire
-            for _, wire in sorted(
-                unresolved_terminal_rows,
-                key=lambda item: item[0],
-            )
-        ]
     if roots is not None:
         projection["source_account_roots"] = {
             "checked_input_account_root": roots.checked_input_account_root,
