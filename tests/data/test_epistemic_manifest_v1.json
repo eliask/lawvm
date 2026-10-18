@@ -17519,14 +17519,14 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelBaselineShape::test_remaining_parse_shadow_is_recorded_without_pit_kernel",
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelBaselineShape::test_recorded_debts_are_se_parse_shadow_and_ee_pit_rebind",
       "phase": "timeline",
       "categories": ["static_implementation_pin"],
-      "basis": "the reviewed Sweden parse-time shadow is recorded as one benign signal after PIT-kernel removal",
-      "source_or_reviewer": "Python-audit XJUR-02 architecture review inspected by complexity-reduction/test-evidence",
-      "proposition": "the honest residual frontier preserves the parse-builder witness without claiming a frontend PIT implementation",
+      "basis": "the reviewed Sweden parse-time shadow and the Estonia post-materialization statute rebind are the two recorded XJUR-02 signals",
+      "source_or_reviewer": "current hidden-kernel baseline inspected for the FI test-evidence manifest",
+      "proposition": "the honest residual frontier keeps the Sweden parse-builder witness and names the Estonia PIT rebind instead of claiming that no frontend PIT signal remains",
       "independence": "the exact baseline witness is static architecture evidence and does not use replay or oracle output",
-      "reviewed_on": "2026-08-14"
+      "reviewed_on": "2026-10-18"
     },
     {
       "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelGuardLiveness::test_mutable_ir_shadow_is_a_kernel_signal",

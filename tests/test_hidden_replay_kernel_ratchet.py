@@ -26,11 +26,13 @@ signals per frontend file:
     (constructs ``IRNode``/``IRStatute`` in its own body) AND does not delegate to
     a core PIT/timeline entry or ``tree_ops`` mutator.
 
-The current baseline records one remaining signal across one frontend:
-``sweden/grafter.py`` — ``_SEMutableNode`` is a benign parse-time scratch
-builder. The former Sweden PIT materializer now delegates to the shared core
-restriction-materialization waist, so the genuine frontend replay-kernel debt
-has been removed and the baseline is ratcheted down.
+The current baseline records two signals. ``sweden/grafter.py`` —
+``_SEMutableNode`` is a benign parse-time scratch builder; the former Sweden
+PIT materializer delegates to the shared core restriction-materialization
+waist. ``estonia/replay.py`` — ``replay_ee_to_pit`` rebinds the replayed
+statute to an ``IRStatute`` whose body is the already-materialized PIT, while
+the core compile and materialize calls live in a sibling, so the same-function
+scan records that rebind as debt.
 The proposed finding-kind ``XJUR.HIDDEN_REPLAY_KERNEL_IN_FRONTEND`` is carried
 in the failure message; like the other static ratchets it registers no
 ``observation_registry`` kind — there is no production sink, the gate IS the
@@ -149,12 +151,18 @@ class TestHiddenReplayKernelBaselineShape:
                 "parse builder)."
             )
 
-    def test_remaining_parse_shadow_is_recorded_without_pit_kernel(self) -> None:
-        """The benign SE parse shadow remains visible after PIT debt removal."""
+    def test_recorded_debts_are_se_parse_shadow_and_ee_pit_rebind(self) -> None:
+        """SE parse shadow and the EE post-materialization rebind stay visible."""
         baseline = _load_baseline()
         counts = baseline["signal_counts"]
-        assert counts == {"src/lawvm/sweden/grafter.py": 1}
-        assert baseline["kind_counts"] == {"parallel_mutable_ir_shadow": 1}
+        assert counts == {
+            "src/lawvm/estonia/replay.py": 1,
+            "src/lawvm/sweden/grafter.py": 1,
+        }
+        assert baseline["kind_counts"] == {
+            "frontend_pit_materialization": 1,
+            "parallel_mutable_ir_shadow": 1,
+        }
 
 
 # ---------------------------------------------------------------------------

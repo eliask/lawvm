@@ -849,8 +849,9 @@ def witness_liveness_baseline_snapshot(repo_root: Path | None = None) -> dict[st
 #       routes the real work through a core/products builder helper (FI/UK
 #       transition-graph render, NZ/US dry-run oracle document materialization,
 #       NO ``replay_no_to_pit`` which routes op-effects through core ``tree_ops``
-#       via ``apply_no_ops``, EE ``replay_ee_to_pit`` which calls core
-#       ``materialize_pit``) — none of those construct IR in their own body.
+#       via ``apply_no_ops``). EE ``replay_ee_to_pit`` does construct an
+#       ``IRStatute`` after materialization; that rebind is recorded debt because
+#       the core calls live in a sibling function.
 #
 # A function/method that is itself the DEFINITION of a core mutator (i.e. it lives
 # under ``src/lawvm/core``) is never scanned — only the frontend roots are.
