@@ -14,11 +14,17 @@ from lawvm.core.timeline_occurrence import (
 )
 from lawvm.core.timeline_output_verification import verify_timeline_frozen_output
 from lawvm.core.timeline_results import (
+    TimelineCompilationResult,
+    TimelineParentCompilerInputRelation,
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineOutputVerificationAgreement,
     TimelineParentCompositionOutputBindingAgreement,
 )
 from lawvm.finland import checked_transition_history_ingress_check as ingress_check
+from lawvm.finland.checked_transition_history_ingress_check import (
+    FinlandParentCompositionReceivingAgreement,
+    FinlandParentOutsideOrdinaryCompositionCheckResult,
+)
 from lawvm.finland import process_pipeline as process_pipeline_module
 from lawvm.finland import replay_entrypoint as replay_entrypoint_module
 from lawvm.finland.checked_transition_history_ingress import (
@@ -53,7 +59,7 @@ from tests.test_fi_checked_transition_history_ingress_check import (
 
 class _SyntheticOutsideOrdinaryWitness(NamedTuple):
     witness: _ParentReceivingPositiveWitness
-    agreement: object
+    agreement: FinlandParentCompositionReceivingAgreement
 
 
 def _retained_influence_account(
@@ -430,9 +436,9 @@ def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
         ordinary_chapter_bridge=True,
     )
 
-    outside_ordinary_results: list[object] = []
+    outside_ordinary_results: list[FinlandParentOutsideOrdinaryCompositionCheckResult] = []
     compile_kwargs: list[dict[str, object]] = []
-    compilation_results: list[object] = []
+    compilation_results: list[TimelineCompilationResult] = []
     real_outside_ordinary = (
         ingress_check.check_finland_parent_outside_ordinary_composition_receiving
     )
@@ -462,12 +468,21 @@ def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
             )
         return real_build(self, output_state)
 
-    def capture_outside_ordinary(**kwargs: object) -> object:
-        captured = real_outside_ordinary(**kwargs)
+    def capture_outside_ordinary(
+        *,
+        expected_population: FinlandParentSourcePopulation,
+        candidate: FinlandParentCompositionReceivingCandidate,
+        prepared_input_relation: TimelineParentCompilerInputRelation | None = None,
+    ) -> FinlandParentOutsideOrdinaryCompositionCheckResult:
+        captured = real_outside_ordinary(
+            expected_population=expected_population,
+            candidate=candidate,
+            prepared_input_relation=prepared_input_relation,
+        )
         outside_ordinary_results.append(captured)
         return captured
 
-    def observing_compile(*args: Any, **kwargs: Any) -> object:
+    def observing_compile(*args: Any, **kwargs: Any) -> TimelineCompilationResult:
         compile_kwargs.append(dict(kwargs))
         compiled = real_compile(*args, **kwargs)
         compilation_results.append(compiled)

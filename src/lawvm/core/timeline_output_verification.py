@@ -8913,21 +8913,21 @@ def _reconstruct_embedded_v4_history_input_carriers(
         path=f"{history_path}.zero_output_terminals",
         code=code,
     )
-    benign_count = sum(
-        1
-        for terminal in zero_output_relation["terminals"]
-        if terminal["species"] == "benign"
+    zero_output_species = tuple(
+        _text(
+            _mapping(terminal, path=f"{history_path}.zero_output_terminals", code=code)["species"],
+            path=f"{history_path}.zero_output_terminals.species",
+            code=code,
+        )
+        for terminal in _list(
+            zero_output_relation["terminals"],
+            path=f"{history_path}.zero_output_terminals",
+            code=code,
+        )
     )
-    exclusion_count = sum(
-        1
-        for terminal in zero_output_relation["terminals"]
-        if terminal["species"] == "exclusion"
-    )
-    unresolved_count = sum(
-        1
-        for terminal in zero_output_relation["terminals"]
-        if terminal["species"] == "unresolved"
-    )
+    benign_count = zero_output_species.count("benign")
+    exclusion_count = zero_output_species.count("exclusion")
+    unresolved_count = zero_output_species.count("unresolved")
     if unresolved_count == 0:
         expected_influence_account_root = _identity_hash(
             {

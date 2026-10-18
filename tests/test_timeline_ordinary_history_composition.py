@@ -629,7 +629,7 @@ def test_compile_timelines_ex_refuses_omitted_actual_operation_occurrences() -> 
     with pytest.raises(ValueError, match="operation_occurrence_roots"):
         compile_timelines_ex(
             _statute(statute_id=_AFFECTED),
-            ops,
+            list(ops),
             ordinary_history_composition=composition,
             ordinary_history_composition_expected_population=expected,
         )
@@ -693,7 +693,7 @@ def test_compile_timelines_ex_refuses_reordered_actual_operation_occurrences() -
     with pytest.raises(ValueError, match="operation_occurrence_roots"):
         compile_timelines_ex(
             _statute(statute_id=_AFFECTED),
-            ops,
+            list(ops),
             ordinary_history_composition=bad_composition,
             ordinary_history_composition_expected_population=bad_expected,
         )
