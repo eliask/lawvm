@@ -7072,12 +7072,13 @@ _HISTORY_INPUT_FROZEN_FIELDS = frozenset(
         "committed_terminals",
         "benign_terminals",
         "exclusion_terminals",
-        "unresolved_terminals",
         "zero_output_terminals",
     }
 )
+_HISTORY_INPUT_UNRESOLVED_BODIES_FIELD = "unresolved_terminals"
 _ORDINARY_EMBEDDED_HISTORY_INPUT_FROZEN_FIELDS = _HISTORY_INPUT_FROZEN_FIELDS | {
     "source_compilation_provenance",
+    _HISTORY_INPUT_UNRESOLVED_BODIES_FIELD,
 }
 _ORDINARY_EMBEDDED_HISTORY_OPTIONAL_FIELDS = frozenset(
     {"source_account_roots", "source_compilation_provenance"}
@@ -7085,6 +7086,14 @@ _ORDINARY_EMBEDDED_HISTORY_OPTIONAL_FIELDS = frozenset(
 _SOURCE_COMPILATION_PROVENANCE_FROZEN_SCHEMA = (
     "timeline.source_compilation_provenance_roots.internal.v2"
 )
+
+
+def _history_input_frozen_fields(value: Primitive) -> frozenset[str]:
+    """Closed history-input fields; unresolved bodies appear only when carried."""
+
+    if _is_exact_mapping(value) and _HISTORY_INPUT_UNRESOLVED_BODIES_FIELD in value:
+        return _HISTORY_INPUT_FROZEN_FIELDS | {_HISTORY_INPUT_UNRESOLVED_BODIES_FIELD}
+    return _HISTORY_INPUT_FROZEN_FIELDS
 
 
 def _ordinary_embedded_history_mapping(
@@ -8549,7 +8558,7 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
 
 
 _ORDINARY_HISTORY_PROCESS_SOURCE_SUBJECT_SCHEMA = (
-    "timeline.ordinary_history_composition_process_source_subject.v1"
+    "timeline.ordinary_history_composition_process_source_subject.v2"
 )
 _ORDINARY_HISTORY_EXPECTED_POPULATION_SCHEMA = (
     "timeline.ordinary_history_composition_expected_population.v1"
@@ -8566,14 +8575,14 @@ def _ordinary_history_process_source_subject_root(
     *,
     source_work_id: str,
     affected_work_id: str,
-    order_index: int,
 ) -> str:
+    """Source subject is the work pair; sequence order is evidence elsewhere."""
+
     return _identity_hash(
         {
             "schema": _ORDINARY_HISTORY_PROCESS_SOURCE_SUBJECT_SCHEMA,
             "source_work_id": source_work_id,
             "affected_work_id": affected_work_id,
-            "order_index": order_index,
         }
     )
 
@@ -9047,6 +9056,487 @@ def _reconstruct_embedded_v4_history_input_carriers(
     return carried_account_root, influence_account_root, influence_total
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _OrdinaryCandidateRetainedRow:
+    position: int
+    source_work_id: str
+    source_subject_root: str
+    history_input_account_root: str
+    influence_account_root: str
+    influence_count: int
+    history_input: dict[str, Primitive]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _OrdinaryOriginalRetainedAccount:
+    position: int
+    source_work_id: str
+    history_input_account_root: str
+    influence_account_root: str
+    influence_count: int
+    history_input: dict[str, Primitive]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _OrdinaryOriginalCustody:
+    affected_work_id: str
+    initial_state_root: str
+    initial_revision: int
+    final_state_root: str
+    final_revision: int
+    selected_source_work_ids: tuple[str, ...]
+    selected_source_subject_roots: tuple[str, ...]
+    source_run_root: str
+    influence_only_subject: str | None
+    returned_states: tuple[str, ...]
+    returned_revisions: tuple[int, ...]
+    retained: tuple[_OrdinaryOriginalRetainedAccount, ...]
+
+
+_ORDINARY_ORIGINAL_CUSTODY_SCHEMA = "timeline.ordinary_history_original_custody.v1"
+_ORDINARY_ORIGINAL_SLOT_SCHEMA = "timeline.ordinary_history_original_source_slot.v1"
+_ORDINARY_ORIGINAL_FINALIZATION_SCHEMA = "timeline.ordinary_history_original_finalization.v1"
+_ORDINARY_ORIGINAL_HISTORY_ACCOUNT_SCHEMA = (
+    "timeline.ordinary_history_original_history_account.v1"
+)
+_ORDINARY_ORIGINAL_CUSTODY_FIELDS = frozenset(
+    {
+        "schema",
+        "affected_work_id",
+        "initial_state_root",
+        "initial_revision",
+        "process_pre_state_root",
+        "process_pre_revision",
+        "source_slots",
+        "finalization",
+    }
+)
+_ORDINARY_ORIGINAL_SLOT_FIELDS = frozenset(
+    {
+        "schema",
+        "source_work_id",
+        "source_parent_id",
+        "effective_date",
+        "edge_kind",
+        "checked_source_formula_requested",
+        "terminal_kind",
+        "source_formula_request_present",
+        "input_state_root",
+        "input_revision",
+        "returned_state_root",
+        "returned_revision",
+        "process_before_apply_revision",
+        "process_attempted_revision",
+        "process_returned_revision",
+        "rollback_present",
+        "forwarded_operation_count",
+        "forwarded_temporal_event_count",
+        "forwarded_migration_event_count",
+        "influence_only_unresolved_proven",
+        "history_account",
+    }
+)
+_ORDINARY_ORIGINAL_FINALIZATION_FIELDS = frozenset(
+    {
+        "schema",
+        "before_state_root",
+        "before_revision",
+        "returned_state_root",
+        "returned_revision",
+        "installed_state_root",
+        "installed_revision",
+        "raw_parent_return_root",
+        "raw_parent_return_revision",
+        "replay_mode",
+        "normalize_replay_text",
+        "invocation_count",
+    }
+)
+_ORDINARY_ORIGINAL_HISTORY_ACCOUNT_FIELDS = frozenset(
+    {
+        "schema",
+        "history_input_account_root",
+        "influence_account_root",
+        "influence_count",
+        "history_input",
+    }
+)
+
+
+def _ordinary_original_bool(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> bool:
+    if type(value) is not bool:
+        _fail(code, path, "value must be an exact boolean")
+    result: bool = value
+    return result
+
+
+def _ordinary_original_optional_integer(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> int | None:
+    if value is None:
+        return None
+    return _integer(value, path=path, code=code)
+
+
+def _reconstruct_ordinary_history_original_custody(
+    value: Primitive,
+    *,
+    path: str,
+    producers: tuple[_ProducerFact, ...],
+    produced_outputs: Primitive | None,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> _OrdinaryOriginalCustody:
+    """Recompute the separately frozen original custody from its own bytes.
+
+    Nothing here reads the returned candidate; the candidate is joined to the
+    result by ``_join_ordinary_candidate_to_original_custody``.
+    """
+
+    if produced_outputs is None:
+        _fail(code, "account.produced_outputs", "original custody requires produced outputs")
+    custody = _mapping(
+        value,
+        path=path,
+        fields=_ORDINARY_ORIGINAL_CUSTODY_FIELDS | {"custody_root"},
+        code=code,
+    )
+    if custody["schema"] != _ORDINARY_ORIGINAL_CUSTODY_SCHEMA:
+        _fail(code, f"{path}.schema", "original custody schema is unsupported")
+    affected_work_id = _text(
+        custody["affected_work_id"], path=f"{path}.affected_work_id", code=code
+    )
+    initial_state_root = _root(
+        custody["initial_state_root"], path=f"{path}.initial_state_root", code=code
+    )
+    initial_revision = _integer(
+        custody["initial_revision"], path=f"{path}.initial_revision", code=code
+    )
+    _root(
+        custody["process_pre_state_root"], path=f"{path}.process_pre_state_root", code=code
+    )
+    _integer(custody["process_pre_revision"], path=f"{path}.process_pre_revision", code=code)
+    slot_rows = _list(custody["source_slots"], path=f"{path}.source_slots", code=code)
+    if len(slot_rows) < 2:
+        _fail(code, f"{path}.source_slots", "original custody requires at least two source slots")
+    work_ids: list[str] = []
+    returned_states: list[str] = []
+    returned_revisions: list[int] = []
+    influence_only_positions: list[int] = []
+    retained: list[_OrdinaryOriginalRetainedAccount] = []
+    for position, slot_value in enumerate(slot_rows):
+        slot_path = f"{path}.source_slots[{position}]"
+        slot = _mapping(
+            slot_value, path=slot_path, fields=_ORDINARY_ORIGINAL_SLOT_FIELDS, code=code
+        )
+        if slot["schema"] != _ORDINARY_ORIGINAL_SLOT_SCHEMA:
+            _fail(code, f"{slot_path}.schema", "original custody slot schema is unsupported")
+        work_id = _text(slot["source_work_id"], path=f"{slot_path}.source_work_id", code=code)
+        work_ids.append(work_id)
+        for name in ("source_parent_id", "effective_date", "edge_kind", "terminal_kind"):
+            _text(slot[name], path=f"{slot_path}.{name}", code=code)
+        for name in (
+            "checked_source_formula_requested",
+            "source_formula_request_present",
+            "rollback_present",
+        ):
+            _ordinary_original_bool(slot[name], path=f"{slot_path}.{name}", code=code)
+        _root(slot["input_state_root"], path=f"{slot_path}.input_state_root", code=code)
+        _integer(slot["input_revision"], path=f"{slot_path}.input_revision", code=code)
+        returned_state = _optional_root(
+            slot["returned_state_root"], path=f"{slot_path}.returned_state_root", code=code
+        )
+        returned_revision = _ordinary_original_optional_integer(
+            slot["returned_revision"], path=f"{slot_path}.returned_revision", code=code
+        )
+        if returned_state is None or returned_revision is None:
+            _fail(
+                code,
+                slot_path,
+                "original custody slot lacks a returned state for its selected source",
+            )
+        returned_states.append(returned_state)
+        returned_revisions.append(returned_revision)
+        for name in (
+            "process_before_apply_revision",
+            "process_attempted_revision",
+            "process_returned_revision",
+        ):
+            _ordinary_original_optional_integer(
+                slot[name], path=f"{slot_path}.{name}", code=code
+            )
+        for name in (
+            "forwarded_operation_count",
+            "forwarded_temporal_event_count",
+            "forwarded_migration_event_count",
+        ):
+            _integer(slot[name], path=f"{slot_path}.{name}", code=code)
+        if _ordinary_original_bool(
+            slot["influence_only_unresolved_proven"],
+            path=f"{slot_path}.influence_only_unresolved_proven",
+            code=code,
+        ):
+            influence_only_positions.append(position)
+        if slot["history_account"] is None:
+            continue
+        account_path = f"{slot_path}.history_account"
+        account = _mapping(
+            slot["history_account"],
+            path=account_path,
+            fields=_ORDINARY_ORIGINAL_HISTORY_ACCOUNT_FIELDS,
+            code=code,
+        )
+        if account["schema"] != _ORDINARY_ORIGINAL_HISTORY_ACCOUNT_SCHEMA:
+            _fail(code, f"{account_path}.schema", "original custody account schema is unsupported")
+        account_root = _root(
+            account["history_input_account_root"],
+            path=f"{account_path}.history_input_account_root",
+            code=code,
+        )
+        influence_root = _root(
+            account["influence_account_root"],
+            path=f"{account_path}.influence_account_root",
+            code=code,
+        )
+        influence_count = _integer(
+            account["influence_count"], path=f"{account_path}.influence_count", code=code
+        )
+        if influence_count < 1:
+            if account["history_input"] is not None:
+                _fail(
+                    code,
+                    f"{account_path}.history_input",
+                    "original custody account without influence carries no terminal bodies",
+                )
+            continue
+        history_path = f"{account_path}.history_input"
+        history = _ordinary_embedded_history_mapping(
+            account["history_input"], path=history_path, code=code
+        )
+        if (
+            _text(history["affecting_work_id"], path=f"{history_path}.affecting_work_id", code=code)
+            != work_id
+            or _text(history["affected_work_id"], path=f"{history_path}.affected_work_id", code=code)
+            != affected_work_id
+        ):
+            _fail(code, history_path, "original custody account does not join its source slot")
+        reconstructed_account, reconstructed_influence, reconstructed_count = (
+            _reconstruct_embedded_v4_history_input_carriers(
+                history,
+                history_path=history_path,
+                producers=producers,
+                produced_outputs=produced_outputs,
+                code=code,
+            )
+        )
+        if (
+            reconstructed_account != account_root
+            or reconstructed_influence != influence_root
+            or reconstructed_count != influence_count
+        ):
+            _fail(
+                TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                account_path,
+                "original custody account roots do not reconstruct from its terminal bodies",
+            )
+        retained.append(
+            _OrdinaryOriginalRetainedAccount(
+                position=position,
+                source_work_id=work_id,
+                history_input_account_root=account_root,
+                influence_account_root=influence_root,
+                influence_count=influence_count,
+                history_input=history,
+            )
+        )
+    if len(work_ids) != len(set(work_ids)):
+        _fail(code, f"{path}.source_slots", "original custody source works must be unique")
+    if len(influence_only_positions) > 1:
+        _fail(code, f"{path}.source_slots", "original custody admits one influence-only source")
+    finalization = _mapping(
+        custody["finalization"],
+        path=f"{path}.finalization",
+        fields=_ORDINARY_ORIGINAL_FINALIZATION_FIELDS,
+        code=code,
+    )
+    if finalization["schema"] != _ORDINARY_ORIGINAL_FINALIZATION_SCHEMA:
+        _fail(code, f"{path}.finalization.schema", "original finalization schema is unsupported")
+    for name in (
+        "before_state_root",
+        "returned_state_root",
+        "installed_state_root",
+        "raw_parent_return_root",
+    ):
+        _root(finalization[name], path=f"{path}.finalization.{name}", code=code)
+    for name in (
+        "before_revision",
+        "returned_revision",
+        "installed_revision",
+        "raw_parent_return_revision",
+        "invocation_count",
+    ):
+        _integer(finalization[name], path=f"{path}.finalization.{name}", code=code)
+    _text(finalization["replay_mode"], path=f"{path}.finalization.replay_mode", code=code)
+    _ordinary_original_bool(
+        finalization["normalize_replay_text"],
+        path=f"{path}.finalization.normalize_replay_text",
+        code=code,
+    )
+    preimage = {key: item for key, item in custody.items() if key != "custody_root"}
+    if _root(custody["custody_root"], path=f"{path}.custody_root", code=code) != _identity_hash(
+        preimage
+    ):
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.custody_root",
+            "original custody root does not reconstruct",
+        )
+    subject_roots = tuple(
+        _ordinary_history_process_source_subject_root(
+            source_work_id=work_id, affected_work_id=affected_work_id
+        )
+        for work_id in work_ids
+    )
+    return _OrdinaryOriginalCustody(
+        affected_work_id=affected_work_id,
+        initial_state_root=initial_state_root,
+        initial_revision=initial_revision,
+        final_state_root=_root(
+            finalization["before_state_root"],
+            path=f"{path}.finalization.before_state_root",
+            code=code,
+        ),
+        final_revision=_integer(
+            finalization["before_revision"],
+            path=f"{path}.finalization.before_revision",
+            code=code,
+        ),
+        selected_source_work_ids=tuple(work_ids),
+        selected_source_subject_roots=subject_roots,
+        source_run_root=_reconstruct_ordinary_history_source_run_root(
+            selected_source_work_ids=list(work_ids),
+            source_subject_roots=list(subject_roots),
+        ),
+        influence_only_subject=(
+            subject_roots[influence_only_positions[0]] if influence_only_positions else None
+        ),
+        returned_states=tuple(returned_states),
+        returned_revisions=tuple(returned_revisions),
+        retained=tuple(retained),
+    )
+
+
+def _join_ordinary_candidate_to_original_custody(
+    *,
+    path: str,
+    custody: _OrdinaryOriginalCustody,
+    affected_work_id: str,
+    selected_work_ids: list[str],
+    subject_roots: list[str],
+    source_run_root: str,
+    base_snapshot_root: str,
+    base_revision: int,
+    final_snapshot_root: str,
+    final_revision: int,
+    influence_only_subject: str | None,
+    chain: tuple[tuple[str, str, int, int], ...],
+    retained: tuple[_OrdinaryCandidateRetainedRow, ...],
+    code: TimelineOutputVerificationDisagreementCode,
+) -> None:
+    """Every candidate claim must equal the frozen original custody."""
+
+    if affected_work_id != custody.affected_work_id:
+        _fail(code, f"{path}.affected_work_id", "affected parent differs from frozen original custody")
+    if tuple(selected_work_ids) != custody.selected_source_work_ids:
+        _fail(
+            code,
+            f"{path}.selected_source_work_ids",
+            "selected source population differs from frozen original custody",
+        )
+    if tuple(subject_roots) != custody.selected_source_subject_roots:
+        _fail(
+            code,
+            f"{path}.selected_source_subject_roots",
+            "selected source subjects differ from frozen original custody",
+        )
+    if source_run_root != custody.source_run_root:
+        _fail(code, f"{path}.source_run_root", "source run root differs from frozen original custody")
+    if base_snapshot_root != custody.initial_state_root or base_revision != custody.initial_revision:
+        _fail(code, f"{path}.base_snapshot_root", "base footing differs from frozen original custody")
+    if final_snapshot_root != custody.final_state_root or final_revision != custody.final_revision:
+        _fail(
+            code,
+            f"{path}.final_snapshot_root",
+            "final footing differs from frozen original custody",
+        )
+    if influence_only_subject != custody.influence_only_subject:
+        _fail(
+            code,
+            f"{path}.influence_only_unresolved_source_subject_root",
+            "influence-only unresolved source differs from frozen original custody",
+        )
+    state_chain = (custody.initial_state_root, *custody.returned_states, custody.final_state_root)
+    revision_chain = (
+        custody.initial_revision,
+        *custody.returned_revisions,
+        custody.final_revision,
+    )
+    if len(chain) != len(state_chain) - 1:
+        _fail(
+            code,
+            f"{path}.ordinary_intervals",
+            "ordinary interval count differs from frozen original process custody",
+        )
+    for index, (before_state, after_state, before_revision, after_revision) in enumerate(chain):
+        if (
+            before_state != state_chain[index]
+            or after_state != state_chain[index + 1]
+            or before_revision != revision_chain[index]
+            or after_revision != revision_chain[index + 1]
+        ):
+            _fail(
+                code,
+                f"{path}.ordinary_intervals[{index}]",
+                "ordinary interval state chain differs from frozen original process custody",
+            )
+    if len(retained) != len(custody.retained):
+        _fail(
+            code,
+            f"{path}.retained_source_accounts",
+            "retained account population differs from frozen original custody",
+        )
+    for index, (row, original) in enumerate(zip(retained, custody.retained, strict=True)):
+        row_path = f"{path}.retained_source_accounts[{index}]"
+        if (
+            row.position != original.position
+            or row.source_work_id != original.source_work_id
+            or row.source_subject_root != custody.selected_source_subject_roots[original.position]
+        ):
+            _fail(code, row_path, "retained account source differs from frozen original custody")
+        if (
+            row.history_input_account_root != original.history_input_account_root
+            or row.influence_account_root != original.influence_account_root
+            or row.influence_count != original.influence_count
+        ):
+            _fail(code, row_path, "retained account roots differ from frozen original custody")
+        if row.history_input != original.history_input:
+            _fail(
+                code,
+                f"{row_path}.history_input",
+                "retained influence terminal bodies differ from frozen original custody",
+            )
+
+
 def _ordinary_history_composition_relations(
     account: dict[str, Primitive],
     *,
@@ -9094,6 +9584,7 @@ def _ordinary_history_composition_relations(
             "retained_source_accounts",
             "ordinary_intervals",
             "influence_only_unresolved_source_subject_root",
+            "original_custody",
         }
     )
     expected_value = _decode(
@@ -9130,6 +9621,13 @@ def _ordinary_history_composition_relations(
         )
     affected_work_id = _text(
         expected["affected_work_id"], path=f"{path}.affected_work_id", code=code
+    )
+    original_custody = _reconstruct_ordinary_history_original_custody(
+        expected["original_custody"],
+        path=f"{path}.original_custody",
+        producers=producers,
+        produced_outputs=produced_outputs,
+        code=code,
     )
     compiler_input_root = _root(
         expected["compiler_input_account_root"],
@@ -9185,7 +9683,6 @@ def _ordinary_history_composition_relations(
         reconstructed = _ordinary_history_process_source_subject_root(
             source_work_id=work_id_text,
             affected_work_id=affected_work_id,
-            order_index=index,
         )
         carried_subject = _root(
             selected_subject_roots[index],
@@ -9259,6 +9756,7 @@ def _ordinary_history_composition_relations(
         for index, work_id in enumerate(selected_work_ids)
     }
     previous_selected_index = -1
+    candidate_retained: list[_OrdinaryCandidateRetainedRow] = []
     for index, row_value in enumerate(account_rows):
         row_path = f"{path}.retained_source_accounts[{index}]"
         row = _mapping(row_value, path=row_path, fields=account_fields, code=code)
@@ -9349,6 +9847,17 @@ def _ordinary_history_composition_relations(
         if row_account_root in seen_roots:
             _fail(code, f"{row_path}.history_input_account_root", "duplicate retained account root")
         seen_roots.add(row_account_root)
+        candidate_retained.append(
+            _OrdinaryCandidateRetainedRow(
+                position=source_index,
+                source_work_id=source_work_id,
+                source_subject_root=expected_subject,
+                history_input_account_root=row_account_root,
+                influence_account_root=row_influence_root,
+                influence_count=influence_count,
+                history_input=history,
+            )
+        )
         influence_total += influence_count
         retained_account_roots.append(row_account_root)
     interval_rows = _list(
@@ -9396,6 +9905,7 @@ def _ordinary_history_composition_relations(
     carried_event_roots: list[str] = []
     carried_migration_roots: list[str] = []
     interval_roots: list[str] = []
+    candidate_chain: list[tuple[str, str, int, int]] = []
     for interval_index, raw_interval in enumerate(interval_rows):
         interval_path = f"{path}.ordinary_intervals[{interval_index}]"
         interval = _mapping(
@@ -9529,9 +10039,26 @@ def _ordinary_history_composition_relations(
                 _fail(code, interval_path, "ordinary suffix does not join the final snapshot")
         previous_state = after_state
         previous_revision = after_revision
+        candidate_chain.append((before_state, after_state, before_revision, after_revision))
     influence_only_subject = _optional_root(
         expected["influence_only_unresolved_source_subject_root"],
         path=f"{path}.influence_only_unresolved_source_subject_root",
+        code=code,
+    )
+    _join_ordinary_candidate_to_original_custody(
+        path=path,
+        custody=original_custody,
+        affected_work_id=affected_work_id,
+        selected_work_ids=selected_work_id_texts,
+        subject_roots=reconstructed_subject_roots,
+        source_run_root=source_run_root,
+        base_snapshot_root=base_snapshot_root,
+        base_revision=base_revision,
+        final_snapshot_root=final_snapshot_root,
+        final_revision=final_revision,
+        influence_only_subject=influence_only_subject,
+        chain=tuple(candidate_chain),
+        retained=tuple(candidate_retained),
         code=code,
     )
     expected_population_preimage: dict[str, Primitive] = {
@@ -9884,7 +10411,7 @@ def _composition_history_relations(
         history = _mapping(
             history_value,
             path=f"{wave_path}.history_input",
-            fields=_HISTORY_INPUT_FROZEN_FIELDS,
+            fields=_history_input_frozen_fields(history_value),
             code=code,
         )
         if (
@@ -10477,7 +11004,12 @@ def _contribution_zero_output_receipt_relations(
                 path="account.checked_history_input_expectation",
             ),
             path="account.checked_history_input_expectation",
-            fields=_HISTORY_INPUT_FROZEN_FIELDS,
+            fields=_history_input_frozen_fields(
+                _decode(
+                    checked_history_input_expectation,
+                    path="account.checked_history_input_expectation",
+                )
+            ),
             code=code,
         )
         if expected_history["schema"] != _CHECKED_TRANSITION_HISTORY_INPUT_ZERO_ONLY_FROZEN_SCHEMA:
@@ -10542,7 +11074,7 @@ def _contribution_zero_output_receipt_relations(
     history = _mapping(
         account["checked_transition_history_input"],
         path=history_path,
-        fields=_HISTORY_INPUT_FROZEN_FIELDS,
+        fields=_history_input_frozen_fields(account["checked_transition_history_input"]),
         code=code,
     )
     if history["schema"] != expected_history_schema:
@@ -11653,6 +12185,7 @@ def bind_ordinary_history_composition_to_frozen_output(
     *,
     composition_expectation: bytes,
     expected_composition_root: str,
+    expected_original_custody_root: str,
     product: TimelineFrozenOutputProductPrimitiveSource,
     output_verification: TimelineOutputVerificationAgreement,
 ) -> (
@@ -11679,6 +12212,9 @@ def bind_ordinary_history_composition_to_frozen_output(
     if type(expected_composition_root) is not str:
         raise TypeError('ordinary composition binding requires exact composition root')
     _require_binding_root(expected_composition_root, 'expected_composition_root')
+    if type(expected_original_custody_root) is not str:
+        raise TypeError('ordinary composition binding requires exact original custody root')
+    _require_binding_root(expected_original_custody_root, 'expected_original_custody_root')
     if type(output_verification) is not TimelineOutputVerificationAgreement:
         raise TypeError('ordinary composition binding requires exact verification agreement')
     try:
@@ -11709,6 +12245,15 @@ def bind_ordinary_history_composition_to_frozen_output(
         return disagree(
             'composition_root',
             'ordinary composition root differs from compiler input',
+        )
+    carried_custody = expected_projection.get('original_custody')
+    if (
+        not _is_exact_mapping(carried_custody)
+        or carried_custody.get('custody_root') != expected_original_custody_root
+    ):
+        return disagree(
+            'original_custody',
+            'ordinary composition original custody differs from the compiler-retained custody root',
         )
     retained = extracted.ordinary_history_composition_expectation
     if type(retained) is not bytes or retained != composition_expectation:

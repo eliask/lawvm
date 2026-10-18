@@ -8167,6 +8167,236 @@ class TimelineOrdinaryHistoryCompositionDisagreementCode(Enum):
     ORDINARY_INTERVAL = "ordinary_interval"
     COMPILER_INPUT = "compiler_input"
     UNRESOLVED = "unresolved"
+    ORIGINAL_CUSTODY = "original_custody"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryOriginalSourceCustody:
+    """Original custody of one selected source slot, fixed before any candidate.
+
+    The slot's position in the owning custody is its sequence evidence; the
+    carrier has no order field and no account-derived identity.
+    """
+
+    source_work_id: str
+    source_parent_id: str
+    effective_date: str
+    edge_kind: str
+    checked_source_formula_requested: bool
+    terminal_kind: str
+    source_formula_request_present: bool
+    input_state_root: str
+    input_revision: int
+    returned_state_root: str | None
+    returned_revision: int | None
+    process_before_apply_revision: int | None
+    process_attempted_revision: int | None
+    process_returned_revision: int | None
+    rollback_present: bool
+    forwarded_operation_count: int
+    forwarded_temporal_event_count: int
+    forwarded_migration_event_count: int
+    influence_only_unresolved_proven: bool
+    history_account: TimelineCheckedTransitionHistoryInputAccount | None
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+    ) -> None:
+        name = "TimelineOrdinaryHistoryOriginalSourceCustody"
+        _require_text(self.source_work_id, f"{name}.source_work_id")
+        _require_text(self.source_parent_id, f"{name}.source_parent_id")
+        _require_text(self.edge_kind, f"{name}.edge_kind")
+        _require_text(self.terminal_kind, f"{name}.terminal_kind")
+        if type(self.effective_date) is not str:
+            raise TypeError(f"{name}.effective_date must be exact text")
+        for flag_name, flag in (
+            ("checked_source_formula_requested", self.checked_source_formula_requested),
+            ("source_formula_request_present", self.source_formula_request_present),
+            ("rollback_present", self.rollback_present),
+            ("influence_only_unresolved_proven", self.influence_only_unresolved_proven),
+        ):
+            if type(flag) is not bool:
+                raise TypeError(f"{name}.{flag_name} must be an exact bool")
+        _require_root(self.input_state_root, f"{name}.input_state_root")
+        _require_int(self.input_revision, f"{name}.input_revision")
+        if (self.returned_state_root is None) != (self.returned_revision is None):
+            raise ValueError(f"{name} returned state and revision must join")
+        if self.returned_state_root is not None:
+            _require_root(self.returned_state_root, f"{name}.returned_state_root")
+        for revision_name, revision in (
+            ("returned_revision", self.returned_revision),
+            ("process_before_apply_revision", self.process_before_apply_revision),
+            ("process_attempted_revision", self.process_attempted_revision),
+            ("process_returned_revision", self.process_returned_revision),
+        ):
+            if revision is not None:
+                _require_int(revision, f"{name}.{revision_name}")
+        for count_name, count in (
+            ("forwarded_operation_count", self.forwarded_operation_count),
+            ("forwarded_temporal_event_count", self.forwarded_temporal_event_count),
+            ("forwarded_migration_event_count", self.forwarded_migration_event_count),
+        ):
+            _require_int(count, f"{name}.{count_name}")
+        if self.history_account is not None:
+            if type(self.history_account) is not TimelineCheckedTransitionHistoryInputAccount:
+                raise TypeError(f"{name}.history_account must be exact")
+            if self.history_account.affecting_work_id != self.source_work_id:
+                raise ValueError(f"{name}.history_account must join its source work id")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryOriginalFinalizationCustody:
+    """Original finalization custody retained beside the selected sources."""
+
+    before_state_root: str
+    before_revision: int
+    returned_state_root: str
+    returned_revision: int
+    installed_state_root: str
+    installed_revision: int
+    raw_parent_return_root: str
+    raw_parent_return_revision: int
+    replay_mode: str
+    normalize_replay_text: bool
+    invocation_count: int
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+    ) -> None:
+        name = "TimelineOrdinaryHistoryOriginalFinalizationCustody"
+        for root_name, root in (
+            ("before_state_root", self.before_state_root),
+            ("returned_state_root", self.returned_state_root),
+            ("installed_state_root", self.installed_state_root),
+            ("raw_parent_return_root", self.raw_parent_return_root),
+        ):
+            _require_root(root, f"{name}.{root_name}")
+        for revision_name, revision in (
+            ("before_revision", self.before_revision),
+            ("returned_revision", self.returned_revision),
+            ("installed_revision", self.installed_revision),
+            ("raw_parent_return_revision", self.raw_parent_return_revision),
+            ("invocation_count", self.invocation_count),
+        ):
+            _require_int(revision, f"{name}.{revision_name}")
+        _require_text(self.replay_mode, f"{name}.replay_mode")
+        if type(self.normalize_replay_text) is not bool:
+            raise TypeError(f"{name}.normalize_replay_text must be an exact bool")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryOriginalCustody:
+    """Complete original selected-source and process custody for one parent.
+
+    Built from the original receiving custody (never from a returned
+    composition candidate) and frozen into the ordinary output beside, not
+    inside, the candidate relation. Selected-sequence order is the tuple
+    position of ``source_slots``.
+    """
+
+    affected_work_id: str
+    initial_state_root: str
+    initial_revision: int
+    process_pre_state_root: str
+    process_pre_revision: int
+    source_slots: tuple[TimelineOrdinaryHistoryOriginalSourceCustody, ...]
+    finalization: TimelineOrdinaryHistoryOriginalFinalizationCustody
+    selected_source_work_ids: tuple[str, ...] = field(init=False)
+    selected_source_subject_roots: tuple[str, ...] = field(init=False)
+    source_run_root: str = field(init=False)
+    influence_only_unresolved_source_subject_root: str | None = field(init=False)
+    custody_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+    ) -> None:
+        name = "TimelineOrdinaryHistoryOriginalCustody"
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        _require_root(self.initial_state_root, f"{name}.initial_state_root")
+        _require_root(self.process_pre_state_root, f"{name}.process_pre_state_root")
+        _require_int(self.initial_revision, f"{name}.initial_revision")
+        _require_int(self.process_pre_revision, f"{name}.process_pre_revision")
+        if (
+            type(self.source_slots) is not tuple
+            or len(self.source_slots) < 2
+            or not all(
+                type(slot) is TimelineOrdinaryHistoryOriginalSourceCustody
+                for slot in self.source_slots
+            )
+        ):
+            raise ValueError(f"{name}.source_slots requires at least two exact slots")
+        if type(self.finalization) is not TimelineOrdinaryHistoryOriginalFinalizationCustody:
+            raise TypeError(f"{name}.finalization must be exact")
+        work_ids = tuple(slot.source_work_id for slot in self.source_slots)
+        if len(work_ids) != len(set(work_ids)):
+            raise ValueError(f"{name}.source_slots must name unique source works")
+        for slot in self.source_slots:
+            account = slot.history_account
+            if account is not None and account.affected_work_id != self.affected_work_id:
+                raise ValueError(f"{name} history account must join the affected work")
+        proven = tuple(
+            index
+            for index, slot in enumerate(self.source_slots)
+            if slot.influence_only_unresolved_proven
+        )
+        if len(proven) > 1:
+            raise ValueError(
+                f"{name} admits at most one influence-only unresolved source"
+            )
+        subjects = tuple(
+            _timeline_ordinary_history_source_subject_root(
+                source_work_id=work_id,
+                affected_work_id=self.affected_work_id,
+            )
+            for work_id in work_ids
+        )
+        object.__setattr__(self, "selected_source_work_ids", work_ids)
+        object.__setattr__(self, "selected_source_subject_roots", subjects)
+        object.__setattr__(
+            self,
+            "source_run_root",
+            _timeline_ordinary_history_source_run_root(
+                selected_source_work_ids=work_ids,
+                selected_source_subject_roots=subjects,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "influence_only_unresolved_source_subject_root",
+            subjects[proven[0]] if proven else None,
+        )
+        object.__setattr__(
+            self,
+            "custody_root",
+            timeline_identity_hash(_ordinary_history_original_custody_preimage(self)),
+        )
 
 
 @final
@@ -13584,11 +13814,14 @@ def _timeline_ordinary_history_source_subject_root(
     *,
     source_work_id: str,
     affected_work_id: str,
-    order_index: int,
     history_input_account_root: str | None = None,
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
 ) -> str:
-    """Account-independent selected/process subject for one ordinary source."""
+    """Account-independent source subject: the work pair, never its position.
+
+    Selected-sequence order is evidence carried by the ordered selected
+    population and the original custody; it is not part of source identity.
+    """
 
     if history_input_account_root is not None:
         raise ValueError(
@@ -13596,10 +13829,9 @@ def _timeline_ordinary_history_source_subject_root(
         )
     return _identity_hash(
         {
-            "schema": "timeline.ordinary_history_composition_process_source_subject.v1",
+            "schema": "timeline.ordinary_history_composition_process_source_subject.v2",
             "source_work_id": source_work_id,
             "affected_work_id": affected_work_id,
-            "order_index": order_index,
         }
     )
 
@@ -13787,7 +14019,6 @@ def _reconstruct_ordinary_history_selected_subjects_from_receiving(
             _timeline_ordinary_history_source_subject_root(
                 source_work_id=terminal.source_work_id,
                 affected_work_id=affected_work_id,
-                order_index=terminal.order_index,
             )
         )
     return tuple(subjects)
@@ -13821,6 +14052,294 @@ def _reconstruct_ordinary_history_expected_retained_accounts_from_receiving(
     return tuple(retained)
 
 
+_ORDINARY_HISTORY_ORIGINAL_CUSTODY_SCHEMA = "timeline.ordinary_history_original_custody.v1"
+_ORDINARY_HISTORY_ORIGINAL_SLOT_SCHEMA = "timeline.ordinary_history_original_source_slot.v1"
+_ORDINARY_HISTORY_ORIGINAL_FINALIZATION_SCHEMA = (
+    "timeline.ordinary_history_original_finalization.v1"
+)
+_ORDINARY_HISTORY_ORIGINAL_HISTORY_ACCOUNT_SCHEMA = (
+    "timeline.ordinary_history_original_history_account.v1"
+)
+
+
+def _ordinary_history_original_custody_preimage(
+    custody: TimelineOrdinaryHistoryOriginalCustody,
+) -> dict[str, JsonValue]:
+    """Canonical preimage of the original custody, excluding its own root."""
+
+    slot_rows: list[JsonValue] = []
+    for slot in custody.source_slots:
+        account = slot.history_account
+        history_row: JsonValue = None
+        if account is not None:
+            history_row = {
+                "schema": _ORDINARY_HISTORY_ORIGINAL_HISTORY_ACCOUNT_SCHEMA,
+                "history_input_account_root": account.history_input_account_root,
+                "influence_account_root": account.influence_account.influence_account_root,
+                "influence_count": account.influence_count,
+                "history_input": (
+                    contribution_checked_transition_history_input_projection(account)
+                    if account.influence_count >= 1
+                    else None
+                ),
+            }
+        slot_rows.append(
+            {
+                "schema": _ORDINARY_HISTORY_ORIGINAL_SLOT_SCHEMA,
+                "source_work_id": slot.source_work_id,
+                "source_parent_id": slot.source_parent_id,
+                "effective_date": slot.effective_date,
+                "edge_kind": slot.edge_kind,
+                "checked_source_formula_requested": slot.checked_source_formula_requested,
+                "terminal_kind": slot.terminal_kind,
+                "source_formula_request_present": slot.source_formula_request_present,
+                "input_state_root": slot.input_state_root,
+                "input_revision": slot.input_revision,
+                "returned_state_root": slot.returned_state_root,
+                "returned_revision": slot.returned_revision,
+                "process_before_apply_revision": slot.process_before_apply_revision,
+                "process_attempted_revision": slot.process_attempted_revision,
+                "process_returned_revision": slot.process_returned_revision,
+                "rollback_present": slot.rollback_present,
+                "forwarded_operation_count": slot.forwarded_operation_count,
+                "forwarded_temporal_event_count": slot.forwarded_temporal_event_count,
+                "forwarded_migration_event_count": slot.forwarded_migration_event_count,
+                "influence_only_unresolved_proven": slot.influence_only_unresolved_proven,
+                "history_account": history_row,
+            }
+        )
+    finalization = custody.finalization
+    return {
+        "schema": _ORDINARY_HISTORY_ORIGINAL_CUSTODY_SCHEMA,
+        "affected_work_id": custody.affected_work_id,
+        "initial_state_root": custody.initial_state_root,
+        "initial_revision": custody.initial_revision,
+        "process_pre_state_root": custody.process_pre_state_root,
+        "process_pre_revision": custody.process_pre_revision,
+        "source_slots": slot_rows,
+        "finalization": {
+            "schema": _ORDINARY_HISTORY_ORIGINAL_FINALIZATION_SCHEMA,
+            "before_state_root": finalization.before_state_root,
+            "before_revision": finalization.before_revision,
+            "returned_state_root": finalization.returned_state_root,
+            "returned_revision": finalization.returned_revision,
+            "installed_state_root": finalization.installed_state_root,
+            "installed_revision": finalization.installed_revision,
+            "raw_parent_return_root": finalization.raw_parent_return_root,
+            "raw_parent_return_revision": finalization.raw_parent_return_revision,
+            "replay_mode": finalization.replay_mode,
+            "normalize_replay_text": finalization.normalize_replay_text,
+            "invocation_count": finalization.invocation_count,
+        },
+    }
+
+
+def timeline_ordinary_history_original_custody_projection(
+    custody: TimelineOrdinaryHistoryOriginalCustody,
+) -> dict[str, JsonValue]:
+    """Frozen original-custody section: its preimage plus its own root."""
+
+    if type(custody) is not TimelineOrdinaryHistoryOriginalCustody:
+        raise TypeError("original custody projection requires an exact custody")
+    projection = _ordinary_history_original_custody_preimage(custody)
+    projection["custody_root"] = custody.custody_root
+    return projection
+
+
+def timeline_ordinary_history_original_custody_from_receiving(
+    receiving_input: TimelineParentCompositionReceivingInput,
+) -> TimelineOrdinaryHistoryOriginalCustody:
+    """Freeze original selected-source/process custody from receiving custody.
+
+    Reads only the FI-retained receiving input; never a returned composition.
+    """
+
+    if type(receiving_input) is not TimelineParentCompositionReceivingInput:
+        raise TypeError("original custody requires exact receiving input")
+    population = receiving_input.expected_population
+    slots = population.source_slots
+    terminals = receiving_input.source_terminals
+    if len(slots) != len(terminals):
+        raise ValueError("receiving source slots and terminals are not aligned")
+    sources: list[TimelineOrdinaryHistoryOriginalSourceCustody] = []
+    for position, (slot, terminal) in enumerate(zip(slots, terminals, strict=True)):
+        if slot.source_work_id != terminal.source_work_id:
+            raise ValueError("receiving terminal order differs from selected slots")
+        if slot.order_index != position or terminal.order_index != position:
+            raise ValueError("receiving source order evidence is not the selected sequence")
+        returned = terminal.returned_state
+        sources.append(
+            TimelineOrdinaryHistoryOriginalSourceCustody(
+                source_work_id=slot.source_work_id,
+                source_parent_id=slot.source_parent_id,
+                effective_date=slot.effective_date,
+                edge_kind=slot.edge_kind,
+                checked_source_formula_requested=slot.checked_source_formula_requested,
+                terminal_kind=terminal.terminal_kind.value,
+                source_formula_request_present=terminal.source_formula_request_present,
+                input_state_root=terminal.input_state.snapshot_root,
+                input_revision=terminal.input_revision,
+                returned_state_root=None if returned is None else returned.snapshot_root,
+                returned_revision=terminal.returned_revision,
+                process_before_apply_revision=terminal.process_before_apply_revision,
+                process_attempted_revision=terminal.process_attempted_revision,
+                process_returned_revision=terminal.process_returned_revision,
+                rollback_present=terminal.rollback_present,
+                forwarded_operation_count=len(terminal.operations),
+                forwarded_temporal_event_count=len(terminal.temporal_events),
+                forwarded_migration_event_count=len(terminal.migration_events),
+                influence_only_unresolved_proven=(
+                    _parent_influence_only_source_negative_is_proven(
+                        terminal,
+                        parent_id=population.parent_id,
+                    )
+                ),
+                history_account=terminal.source_compilation_history_account,
+            )
+        )
+    finalization = receiving_input.finalization
+    return TimelineOrdinaryHistoryOriginalCustody(
+        affected_work_id=population.parent_id,
+        initial_state_root=population.initial_state.snapshot_root,
+        initial_revision=population.initial_revision,
+        process_pre_state_root=receiving_input.pre_process_state.snapshot_root,
+        process_pre_revision=receiving_input.pre_process_revision,
+        source_slots=tuple(sources),
+        finalization=TimelineOrdinaryHistoryOriginalFinalizationCustody(
+            before_state_root=finalization.before_state.snapshot_root,
+            before_revision=finalization.before_revision,
+            returned_state_root=finalization.returned_state.snapshot_root,
+            returned_revision=finalization.returned_revision,
+            installed_state_root=finalization.installed_state.snapshot_root,
+            installed_revision=finalization.installed_revision,
+            raw_parent_return_root=finalization.raw_parent_return.snapshot_root,
+            raw_parent_return_revision=finalization.raw_parent_return_revision,
+            replay_mode=finalization.replay_mode,
+            normalize_replay_text=finalization.normalize_replay_text,
+            invocation_count=finalization.invocation_count,
+        ),
+    )
+
+
+def _ordinary_history_original_custody_mismatch(
+    composition: TimelineOrdinaryHistoryComposition,
+    expected: TimelineOrdinaryHistoryCompositionExpectedPopulation,
+    custody: TimelineOrdinaryHistoryOriginalCustody,
+) -> tuple[str, str] | None:
+    """Join a returned candidate to the separately frozen original custody.
+
+    Every candidate claim is compared against ``custody``; nothing about the
+    custody is read back out of the candidate.
+    """
+
+    if expected.affected_work_id != custody.affected_work_id:
+        return ("expected_population.affected_work_id", "affected parent differs from original custody")
+    if expected.selected_source_work_ids != custody.selected_source_work_ids:
+        return (
+            "expected_population.selected_source_work_ids",
+            "selected source population differs from original custody",
+        )
+    if expected.selected_source_subject_roots != custody.selected_source_subject_roots:
+        return (
+            "expected_population.selected_source_subject_roots",
+            "selected source subjects differ from original custody",
+        )
+    if expected.source_run_root != custody.source_run_root:
+        return ("expected_population.source_run_root", "source run root differs from original custody")
+    if (
+        expected.base_snapshot_root != custody.initial_state_root
+        or expected.base_revision != custody.initial_revision
+    ):
+        return ("expected_population.base_snapshot_root", "base footing differs from original custody")
+    if (
+        expected.final_snapshot_root != custody.finalization.before_state_root
+        or expected.final_revision != custody.finalization.before_revision
+    ):
+        return ("expected_population.final_snapshot_root", "final footing differs from original finalization custody")
+    if (
+        expected.influence_only_unresolved_source_subject_root
+        != custody.influence_only_unresolved_source_subject_root
+    ):
+        return (
+            "expected_population.influence_only_unresolved_source_subject_root",
+            "influence-only unresolved source differs from original custody",
+        )
+    state_chain: list[str] = [custody.initial_state_root]
+    revision_chain: list[int] = [custody.initial_revision]
+    for slot in custody.source_slots:
+        if slot.returned_state_root is None or slot.returned_revision is None:
+            return (
+                "original_custody.source_slots",
+                "original custody lacks a returned state for a selected source",
+            )
+        state_chain.append(slot.returned_state_root)
+        revision_chain.append(slot.returned_revision)
+    state_chain.append(custody.finalization.before_state_root)
+    revision_chain.append(custody.finalization.before_revision)
+    for index, interval in enumerate(composition.ordinary_intervals):
+        if (
+            interval.before_state_root != state_chain[index]
+            or interval.after_state_root != state_chain[index + 1]
+            or interval.before_revision != revision_chain[index]
+            or interval.after_revision != revision_chain[index + 1]
+        ):
+            return (
+                f"ordinary_intervals[{index}]",
+                "ordinary interval state/revision chain differs from original process custody",
+            )
+    custody_retained = tuple(
+        (position, slot)
+        for position, slot in enumerate(custody.source_slots)
+        if slot.history_account is not None and slot.history_account.influence_count >= 1
+    )
+    if (
+        len(composition.retained_source_accounts) != len(custody_retained)
+        or len(expected.retained_accounts) != len(custody_retained)
+    ):
+        return (
+            "retained_source_accounts",
+            "retained account population differs from original custody",
+        )
+    for index, ((position, slot), retained, expected_row) in enumerate(
+        zip(
+            custody_retained,
+            composition.retained_source_accounts,
+            expected.retained_accounts,
+            strict=True,
+        )
+    ):
+        original = slot.history_account
+        if original is None:
+            raise RuntimeError("original custody retained row lost its account")
+        path = f"retained_source_accounts[{index}]"
+        if (
+            retained.source_work_id != slot.source_work_id
+            or expected_row.source_work_id != slot.source_work_id
+            or retained.source_subject_root != custody.selected_source_subject_roots[position]
+            or expected_row.source_subject_root != custody.selected_source_subject_roots[position]
+        ):
+            return (path, "retained account source differs from original custody")
+        if (
+            retained.account.history_input_account_root != original.history_input_account_root
+            or expected_row.history_input_account_root != original.history_input_account_root
+            or retained.account.influence_account.influence_account_root
+            != original.influence_account.influence_account_root
+            or expected_row.influence_account_root
+            != original.influence_account.influence_account_root
+            or retained.account.influence_count != original.influence_count
+            or expected_row.influence_count != original.influence_count
+        ):
+            return (path, "retained account roots differ from original custody")
+        if contribution_checked_transition_history_input_projection(
+            retained.account
+        ) != contribution_checked_transition_history_input_projection(original):
+            return (
+                f"{path}.account",
+                "retained influence terminal bodies differ from original custody",
+            )
+    return None
+
+
 def check_timeline_ordinary_history_composition(
     composition: TimelineOrdinaryHistoryComposition,
     *,
@@ -13828,6 +14347,7 @@ def check_timeline_ordinary_history_composition(
     actual_operations: tuple[LegalOperation, ...] | None = None,
     actual_temporal_events: tuple[TemporalEvent, ...] | None = None,
     actual_migration_events: tuple[MigrationEvent, ...] | None = None,
+    original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None,
 ) -> TimelineOrdinaryHistoryCompositionCheckResult:
     """Reconstruct multi-source ordinary history without checked waves."""
 
@@ -13869,6 +14389,18 @@ def check_timeline_ordinary_history_composition(
             "ordinary_intervals",
             "ordinary bridge population differs from the independently retained intervals",
         )
+    if original_custody is not None:
+        if type(original_custody) is not TimelineOrdinaryHistoryOriginalCustody:
+            raise TypeError("ordinary composition requires exact original custody")
+        custody_mismatch = _ordinary_history_original_custody_mismatch(
+            composition, expected, original_custody
+        )
+        if custody_mismatch is not None:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.ORIGINAL_CUSTODY,
+                custody_mismatch[0],
+                custody_mismatch[1],
+            )
     receiving_input = composition.parent_receiving_input
     if receiving_input is not None:
         receiving_selected = tuple(
@@ -14071,18 +14603,27 @@ def timeline_ordinary_history_composition_output_projection(
     composition: TimelineOrdinaryHistoryComposition,
     *,
     expected_population: TimelineOrdinaryHistoryCompositionExpectedPopulation,
+    original_custody: TimelineOrdinaryHistoryOriginalCustody,
 ) -> dict[str, JsonValue]:
-    """Capture multi-source ordinary history before Core writes."""
+    """Capture multi-source ordinary history before Core writes.
+
+    The returned candidate is projected beside its separately frozen
+    ``original_custody`` section; the candidate is joined to that custody
+    before it is projected.
+    """
 
     if type(composition) is not TimelineOrdinaryHistoryComposition:
         raise TypeError("ordinary composition output projection requires an exact composition")
     if type(expected_population) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
         raise TypeError("ordinary composition output projection requires exact expectations")
+    if type(original_custody) is not TimelineOrdinaryHistoryOriginalCustody:
+        raise TypeError("ordinary composition output projection requires exact original custody")
     if composition.expected_population != expected_population:
         raise ValueError("ordinary composition does not join the separately retained expectation")
     checked = check_timeline_ordinary_history_composition(
         composition,
         expected_population=expected_population,
+        original_custody=original_custody,
     )
     if type(checked) is not TimelineOrdinaryHistoryCompositionAgreement:
         raise ValueError(
@@ -14149,6 +14690,9 @@ def timeline_ordinary_history_composition_output_projection(
         "ordinary_intervals": interval_rows,
         "influence_only_unresolved_source_subject_root": (
             expected_population.influence_only_unresolved_source_subject_root
+        ),
+        "original_custody": timeline_ordinary_history_original_custody_projection(
+            original_custody
         ),
     }
 
@@ -17376,13 +17920,6 @@ def contribution_checked_transition_history_input_projection(
         "committed_terminals": committed_terminals,
         "benign_terminals": benign_terminals,
         "exclusion_terminals": exclusion_terminals,
-        "unresolved_terminals": [
-            wire
-            for _, wire in sorted(
-                unresolved_terminal_rows,
-                key=lambda item: item[0],
-            )
-        ],
         "zero_output_terminals": [
             {
                 "terminal_root": receipt.terminal_root,
@@ -17392,6 +17929,14 @@ def contribution_checked_transition_history_input_projection(
             for receipt in receipts
         ],
     }
+    if unresolved_terminal_rows:
+        projection["unresolved_terminals"] = [
+            wire
+            for _, wire in sorted(
+                unresolved_terminal_rows,
+                key=lambda item: item[0],
+            )
+        ]
     if roots is not None:
         projection["source_account_roots"] = {
             "checked_input_account_root": roots.checked_input_account_root,

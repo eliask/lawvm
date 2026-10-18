@@ -18,6 +18,7 @@ from lawvm.core.timeline_occurrence import (
 )
 from lawvm.core.timeline_output_verification import (
     TimelineOrdinaryHistoryOutputBindingAgreement,
+    TimelineOrdinaryHistoryOutputBindingDisagreement,
     TimelineOutputVerificationAgreement,
     TimelineOutputVerificationDisagreement,
     bind_ordinary_history_composition_to_frozen_output,
@@ -32,9 +33,13 @@ from lawvm.core.timeline_results import (
     TimelineOrdinaryHistoryCompositionExpectedPopulation,
     TimelineOrdinaryHistoryCompositionExpectedRetainedAccount,
     TimelineOrdinaryHistoryCompositionRetainedSourceAccount,
+    TimelineOrdinaryHistoryOriginalCustody,
+    TimelineOrdinaryHistoryOriginalFinalizationCustody,
+    TimelineOrdinaryHistoryOriginalSourceCustody,
     TimelineRequiredEffectInfluenceAccount,
     check_timeline_ordinary_history_composition,
     timeline_ordinary_history_composition_output_projection,
+    timeline_ordinary_history_original_custody_projection,
     _timeline_ordinary_history_source_run_root,
     _timeline_ordinary_history_source_subject_root,
 )
@@ -99,11 +104,12 @@ def _source_account(
     work_id: str,
     *,
     unresolved_count: int = 1,
+    tag_suffix: str = "",
 ) -> TimelineCheckedTransitionHistoryInputAccount:
     terminals = tuple(
         _unresolved(
             _K.SOURCE_COMPILATION_UNIT_UNRESOLVED,
-            tag=f"{work_id}-{index}",
+            tag=f"{work_id}-{index}{tag_suffix}",
             overrides={"affecting_work_id": work_id, "affected_work_id": _AFFECTED},
         )
         for index in range(unresolved_count)
@@ -132,59 +138,123 @@ def _compiler_footing() -> tuple[str, str, str]:
     return input_account.account_root, input_account.base_root, base_snapshot
 
 
-def _build_two_source_fixture(
+def _custody_for(
+    expected: TimelineOrdinaryHistoryCompositionExpectedPopulation,
+    accounts_by_work: dict[str, TimelineCheckedTransitionHistoryInputAccount],
+) -> TimelineOrdinaryHistoryOriginalCustody:
+    """Original custody frozen from original footing, never from a candidate."""
+
+    intervals = expected.ordinary_intervals
+    slots = []
+    for position, work_id in enumerate(expected.selected_source_work_ids):
+        subject = expected.selected_source_subject_roots[position]
+        slots.append(
+            TimelineOrdinaryHistoryOriginalSourceCustody(
+                source_work_id=work_id,
+                source_parent_id=_AFFECTED,
+                effective_date="2020-01-01",
+                edge_kind="amends",
+                checked_source_formula_requested=False,
+                terminal_kind="ordinary",
+                source_formula_request_present=False,
+                input_state_root=intervals[position].before_state_root,
+                input_revision=intervals[position].before_revision,
+                returned_state_root=intervals[position].after_state_root,
+                returned_revision=intervals[position].after_revision,
+                process_before_apply_revision=None,
+                process_attempted_revision=None,
+                process_returned_revision=None,
+                rollback_present=False,
+                forwarded_operation_count=0,
+                forwarded_temporal_event_count=0,
+                forwarded_migration_event_count=0,
+                influence_only_unresolved_proven=(
+                    subject == expected.influence_only_unresolved_source_subject_root
+                ),
+                history_account=accounts_by_work.get(work_id),
+            )
+        )
+    return TimelineOrdinaryHistoryOriginalCustody(
+        affected_work_id=expected.affected_work_id,
+        initial_state_root=expected.base_snapshot_root,
+        initial_revision=expected.base_revision,
+        process_pre_state_root=expected.base_snapshot_root,
+        process_pre_revision=expected.base_revision,
+        source_slots=tuple(slots),
+        finalization=TimelineOrdinaryHistoryOriginalFinalizationCustody(
+            before_state_root=expected.final_snapshot_root,
+            before_revision=expected.final_revision,
+            returned_state_root=expected.final_snapshot_root,
+            returned_revision=expected.final_revision,
+            installed_state_root=expected.final_snapshot_root,
+            installed_revision=expected.final_revision,
+            raw_parent_return_root=expected.final_snapshot_root,
+            raw_parent_return_revision=expected.final_revision,
+            replay_mode="ordinary",
+            normalize_replay_text=False,
+            invocation_count=1,
+        ),
+    )
+
+
+def _assemble_population(
+    selected: tuple[str, ...],
+    accounts_by_work: dict[str, TimelineCheckedTransitionHistoryInputAccount],
     *,
-    with_unresolved_companion: bool = False,
-    compiler_root: str | None = None,
-    base_value_root: str | None = None,
-    base_snapshot: str | None = None,
+    compiler_root: str,
+    base_value_root: str,
+    base_snapshot: str,
+    influence_only_work: str | None = None,
+    state_roots: tuple[str, ...] | None = None,
 ) -> tuple[
     TimelineOrdinaryHistoryComposition,
     TimelineOrdinaryHistoryCompositionExpectedPopulation,
 ]:
-    if compiler_root is None or base_value_root is None or base_snapshot is None:
-        compiler_root, base_value_root, base_snapshot = _compiler_footing()
-    work_a = "2020/100"
-    work_b = "2021/200"
-    work_c = "2025/827" if with_unresolved_companion else "2022/300"
-    selected = (work_a, work_b, work_c)
+    """Regenerate a whole candidate (subjects, run root, intervals, rows, roots)."""
+
     subjects = tuple(
         _timeline_ordinary_history_source_subject_root(
             source_work_id=work_id,
             affected_work_id=_AFFECTED,
-            order_index=index,
         )
-        for index, work_id in enumerate(selected)
+        for work_id in selected
     )
     source_run_root = _timeline_ordinary_history_source_run_root(
         selected_source_work_ids=selected,
         selected_source_subject_roots=subjects,
     )
-    account_a = _source_account(work_a)
-    account_b = _source_account(work_b)
-    account_c = _source_account(work_c)
-    retained = (
+    retained = tuple(
         TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
-            source_work_id=work_a,
-            source_subject_root=subjects[0],
-            account=account_a,
-        ),
-        TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
-            source_work_id=work_b,
-            source_subject_root=subjects[1],
-            account=account_b,
-        ),
-        TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
-            source_work_id=work_c,
-            source_subject_root=subjects[2],
-            account=account_c,
-        ),
+            source_work_id=work_id,
+            source_subject_root=subjects[index],
+            account=accounts_by_work[work_id],
+        )
+        for index, work_id in enumerate(selected)
+        if work_id in accounts_by_work
     )
-    intervals = (
-        _interval(before=None, after=subjects[0], base_snapshot=base_snapshot),
-        _interval(before=subjects[0], after=subjects[1], base_snapshot=base_snapshot),
-        _interval(before=subjects[1], after=subjects[2], base_snapshot=base_snapshot),
-        _interval(before=subjects[2], after=None, base_snapshot=base_snapshot),
+    if state_roots is None:
+        state_roots = (base_snapshot,) * (len(selected) + 2)
+    intervals = tuple(
+        TimelineHistoryCompositionOrdinaryInterval(
+            before_source_subject_root=subjects[index - 1] if index > 0 else None,
+            after_source_subject_root=subjects[index] if index < len(subjects) else None,
+            before_state_root=state_roots[index],
+            after_state_root=state_roots[index + 1],
+            before_revision=0,
+            after_revision=0,
+            operation_occurrence_roots=(),
+            temporal_event_occurrence_roots=(
+                ()
+                if state_roots[index] == state_roots[index + 1]
+                else (
+                    timeline_identity_hash(
+                        {"schema": "timeline.test_state_change_probe.v1", "index": index}
+                    ),
+                )
+            ),
+            migration_event_occurrence_roots=(),
+        )
+        for index in range(len(subjects) + 1)
     )
     expected_accounts = tuple(
         TimelineOrdinaryHistoryCompositionExpectedRetainedAccount(
@@ -203,14 +273,16 @@ def _build_two_source_fixture(
         source_run_root=source_run_root,
         compiler_input_account_root=compiler_root,
         base_value_root=base_value_root,
-        base_snapshot_root=base_snapshot,
+        base_snapshot_root=state_roots[0],
         base_revision=0,
-        final_snapshot_root=base_snapshot,
+        final_snapshot_root=state_roots[-1],
         final_revision=0,
         ordinary_intervals=intervals,
         retained_accounts=expected_accounts,
         influence_only_unresolved_source_subject_root=(
-            subjects[2] if with_unresolved_companion else None
+            None
+            if influence_only_work is None
+            else subjects[selected.index(influence_only_work)]
         ),
     )
     composition = TimelineOrdinaryHistoryComposition(
@@ -219,6 +291,42 @@ def _build_two_source_fixture(
         retained_source_accounts=retained,
     )
     return composition, expected
+
+
+def _build_two_source_fixture(
+    *,
+    with_unresolved_companion: bool = False,
+    compiler_root: str | None = None,
+    base_value_root: str | None = None,
+    base_snapshot: str | None = None,
+) -> tuple[
+    TimelineOrdinaryHistoryComposition,
+    TimelineOrdinaryHistoryCompositionExpectedPopulation,
+]:
+    if compiler_root is None or base_value_root is None or base_snapshot is None:
+        compiler_root, base_value_root, base_snapshot = _compiler_footing()
+    work_a = "2020/100"
+    work_b = "2021/200"
+    work_c = "2025/827" if with_unresolved_companion else "2022/300"
+    selected = (work_a, work_b, work_c)
+    return _assemble_population(
+        selected,
+        {work_id: _source_account(work_id) for work_id in selected},
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+        influence_only_work=work_c if with_unresolved_companion else None,
+    )
+
+
+def _fixture_custody(
+    composition: TimelineOrdinaryHistoryComposition,
+    expected: TimelineOrdinaryHistoryCompositionExpectedPopulation,
+) -> TimelineOrdinaryHistoryOriginalCustody:
+    return _custody_for(
+        expected,
+        {row.source_work_id: row.account for row in composition.retained_source_accounts},
+    )
 
 
 def _product_with_ordinary_profile(
@@ -322,7 +430,6 @@ def test_ordinary_history_sparse_selected_denominator_allows_missing_accounts() 
         _timeline_ordinary_history_source_subject_root(
             source_work_id=work_id,
             affected_work_id=_AFFECTED,
-            order_index=index,
         )
         for index, work_id in enumerate(selected)
     )
@@ -436,6 +543,7 @@ def test_compile_timelines_ex_ordinary_composition_end_to_end() -> None:
         [],
         ordinary_history_composition=composition,
         ordinary_history_composition_expected_population=expected,
+        ordinary_history_original_custody=_fixture_custody(composition, expected),
     )
     assert compiled.ordinary_history_composition is composition
     assert compiled.frozen_output_product is not None
@@ -457,6 +565,7 @@ def test_materialize_compiled_pit_ex_rechecks_ordinary_influence() -> None:
         [],
         ordinary_history_composition=composition,
         ordinary_history_composition_expected_population=expected,
+        ordinary_history_original_custody=_fixture_custody(composition, expected),
     )
     result = materialize_compiled_pit_ex(
         compiled,
@@ -478,6 +587,7 @@ def test_materialize_compiled_pit_ex_refuses_truncated_ordinary_influence() -> N
         [],
         ordinary_history_composition=composition,
         ordinary_history_composition_expected_population=expected,
+        ordinary_history_original_custody=_fixture_custody(composition, expected),
     )
     assert compiled.required_effect_influence_account is not None
     influence_account = compiled.required_effect_influence_account
@@ -502,6 +612,7 @@ def test_ordinary_v12_profile_verifies_and_binds() -> None:
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=_fixture_custody(composition, expected),
     )
     compiled = compile_timelines_ex(_statute(statute_id=_AFFECTED), [])
     product = _frozen_product(compiled)
@@ -511,6 +622,7 @@ def test_ordinary_v12_profile_verifies_and_binds() -> None:
     bind = bind_ordinary_history_composition_to_frozen_output(
         composition_expectation=canonical_json_bytes(projection),
         expected_composition_root=composition.composition_root,
+        expected_original_custody_root=_fixture_custody(composition, expected).custody_root,
         product=ordinary_product,
         output_verification=verify,
     )
@@ -527,7 +639,6 @@ def test_ordinary_history_sparse_21_7_selected_denominator() -> None:
         _timeline_ordinary_history_source_subject_root(
             source_work_id=work_id,
             affected_work_id=_AFFECTED,
-            order_index=index,
         )
         for index, work_id in enumerate(selected)
     )
@@ -632,6 +743,7 @@ def test_compile_timelines_ex_refuses_omitted_actual_operation_occurrences() -> 
             list(ops),
             ordinary_history_composition=composition,
             ordinary_history_composition_expected_population=expected,
+            ordinary_history_original_custody=_fixture_custody(composition, expected),
         )
 
 
@@ -696,6 +808,7 @@ def test_compile_timelines_ex_refuses_reordered_actual_operation_occurrences() -
             list(ops),
             ordinary_history_composition=bad_composition,
             ordinary_history_composition_expected_population=bad_expected,
+            ordinary_history_original_custody=_fixture_custody(composition, expected),
         )
 
 
@@ -711,6 +824,7 @@ def test_materialize_compiled_pit_ex_refuses_absent_ordinary_influence() -> None
         [],
         ordinary_history_composition=composition,
         ordinary_history_composition_expected_population=expected,
+        ordinary_history_original_custody=_fixture_custody(composition, expected),
     )
     absent = dataclasses.replace(compiled, required_effect_influence_account=None)
     with pytest.raises(ValueError, match="TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED"):
@@ -735,6 +849,7 @@ def test_ordinary_v12_honest_projection_agrees() -> None:
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=_fixture_custody(composition, expected),
     )
     verify = _verify_ordinary_v12_projection(projection)
     assert type(verify) is TimelineOutputVerificationAgreement
@@ -745,6 +860,7 @@ def test_ordinary_v12_refuses_reordered_retained_accounts() -> None:
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=_fixture_custody(composition, expected),
     )
     accounts = list(projection["retained_source_accounts"])
     projection["retained_source_accounts"] = [accounts[1], accounts[0], accounts[2]]
@@ -757,6 +873,7 @@ def test_ordinary_v12_refuses_exchanged_source_rows() -> None:
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=_fixture_custody(composition, expected),
     )
     row_a = copy.deepcopy(projection["retained_source_accounts"][0])
     row_b = copy.deepcopy(projection["retained_source_accounts"][1])
@@ -773,6 +890,7 @@ def test_ordinary_v12_refuses_rerooted_history_input_account() -> None:
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=_fixture_custody(composition, expected),
     )
     row = copy.deepcopy(projection["retained_source_accounts"][0])
     row["history_input_account_root"] = "sha256:" + ("11" * 32)
@@ -786,6 +904,7 @@ def test_ordinary_v12_refuses_changed_selected_work_ids() -> None:
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=_fixture_custody(composition, expected),
     )
     work_ids = list(projection["selected_source_work_ids"])
     work_ids[0] = "2099/999"
@@ -799,6 +918,7 @@ def test_ordinary_v12_refuses_reordered_selected_work_ids() -> None:
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=_fixture_custody(composition, expected),
     )
     work_ids = list(projection["selected_source_work_ids"])
     work_ids[0], work_ids[1] = work_ids[1], work_ids[0]
@@ -853,96 +973,340 @@ def _composition_with_migration_intervals(
     return composition, expected
 
 
-def test_ordinary_v12_refuses_stale_source_run_root_after_coherent_reroot() -> None:
-    """Coherent candidate regen must not keep an opaque stale source_run_root."""
-    base_snapshot = "sha256:" + ("aa" * 32)
-    compiler_root = "sha256:" + ("cc" * 32)
-    base_value_root = "sha256:" + ("dd" * 32)
-    selected = tuple(f"202{i}/10" for i in range(5))
-    subjects = tuple(
-        _timeline_ordinary_history_source_subject_root(
-            source_work_id=work_id,
-            affected_work_id=_AFFECTED,
-            order_index=index,
-        )
-        for index, work_id in enumerate(selected)
+_SPARSE_BASE = "sha256:" + ("aa" * 32)
+_SPARSE_COMPILER = "sha256:" + ("cc" * 32)
+_SPARSE_VALUE = "sha256:" + ("dd" * 32)
+_SPARSE_SELECTED = tuple(f"202{i}/10" for i in range(5))
+
+
+def _sparse_candidate(
+    *,
+    selected: tuple[str, ...] = _SPARSE_SELECTED,
+    accounts: dict[str, TimelineCheckedTransitionHistoryInputAccount] | None = None,
+    state_roots: tuple[str, ...] | None = None,
+) -> tuple[
+    TimelineOrdinaryHistoryComposition,
+    TimelineOrdinaryHistoryCompositionExpectedPopulation,
+    TimelineOrdinaryHistoryOriginalCustody,
+]:
+    """Five selected sources, accounts on two; every candidate root regenerated."""
+
+    if accounts is None:
+        accounts = {
+            _SPARSE_SELECTED[0]: _source_account(_SPARSE_SELECTED[0]),
+            _SPARSE_SELECTED[2]: _source_account(_SPARSE_SELECTED[2]),
+        }
+    composition, expected = _assemble_population(
+        selected,
+        accounts,
+        compiler_root=_SPARSE_COMPILER,
+        base_value_root=_SPARSE_VALUE,
+        base_snapshot=_SPARSE_BASE,
+        state_roots=state_roots,
     )
-    honest_source_run_root = _timeline_ordinary_history_source_run_root(
-        selected_source_work_ids=selected,
-        selected_source_subject_roots=subjects,
-    )
-    retained_rows = []
-    for index in (0, 2):
-        work_id = selected[index]
-        account = _source_account(work_id)
-        retained_rows.append(
-            TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
-                source_work_id=work_id,
-                source_subject_root=subjects[index],
-                account=account,
-            )
-        )
-    intervals = (
-        _interval(before=None, after=subjects[0], base_snapshot=base_snapshot),
-        _interval(before=subjects[0], after=subjects[1], base_snapshot=base_snapshot),
-        _interval(before=subjects[1], after=subjects[2], base_snapshot=base_snapshot),
-        _interval(before=subjects[2], after=subjects[3], base_snapshot=base_snapshot),
-        _interval(before=subjects[3], after=subjects[4], base_snapshot=base_snapshot),
-        _interval(before=subjects[4], after=None, base_snapshot=base_snapshot),
-    )
-    expected_accounts = tuple(
-        TimelineOrdinaryHistoryCompositionExpectedRetainedAccount(
-            source_work_id=row.source_work_id,
-            source_subject_root=row.source_subject_root,
-            history_input_account_root=row.account.history_input_account_root,
-            influence_account_root=row.account.influence_account.influence_account_root,
-            influence_count=row.account.influence_count,
-        )
-        for row in retained_rows
-    )
-    expected = TimelineOrdinaryHistoryCompositionExpectedPopulation(
-        affected_work_id=_AFFECTED,
-        selected_source_work_ids=selected,
-        selected_source_subject_roots=subjects,
-        source_run_root=honest_source_run_root,
-        compiler_input_account_root=compiler_root,
-        base_value_root=base_value_root,
-        base_snapshot_root=base_snapshot,
-        base_revision=0,
-        final_snapshot_root=base_snapshot,
-        final_revision=0,
-        ordinary_intervals=intervals,
-        retained_accounts=expected_accounts,
-    )
-    composition = TimelineOrdinaryHistoryComposition(
-        expected_population=expected,
-        ordinary_intervals=intervals,
-        retained_source_accounts=tuple(retained_rows),
-    )
+    return composition, expected, _custody_for(expected, accounts)
+
+
+def _coherent_projection_with_original_custody_fixed(
+    composition: TimelineOrdinaryHistoryComposition,
+    expected: TimelineOrdinaryHistoryCompositionExpectedPopulation,
+    candidate_custody: TimelineOrdinaryHistoryOriginalCustody,
+    original_custody: TimelineOrdinaryHistoryOriginalCustody,
+) -> dict[str, object]:
+    """Fully regenerated candidate; only the frozen original custody is kept."""
+
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=candidate_custody,
     )
-    changed_selected = list(selected)
-    changed_selected[3] = "2099/999"
-    changed_subjects = list(subjects)
-    changed_subjects[3] = _timeline_ordinary_history_source_subject_root(
-        source_work_id=changed_selected[3],
-        affected_work_id=_AFFECTED,
-        order_index=3,
+    projection["original_custody"] = timeline_ordinary_history_original_custody_projection(
+        original_custody
     )
-    projection["selected_source_work_ids"] = changed_selected
-    projection["selected_source_subject_roots"] = changed_subjects
-    projection["source_run_root"] = honest_source_run_root
-    verify = _verify_ordinary_v12_projection(projection)
+    return projection
+
+
+def _verify_detail(
+    verify: TimelineOutputVerificationAgreement | TimelineOutputVerificationDisagreement,
+) -> str:
     assert type(verify) is TimelineOutputVerificationDisagreement
+    return f"{verify.path}: {verify.detail}"
 
 
-def test_ordinary_v12_refuses_substituted_influence_without_terminal_bodies() -> None:
+def test_ordinary_v12_refuses_coherent_accountless_source_substitution() -> None:
+    """HIGH-2: rebuild every candidate root; the original custody stays fixed."""
+
+    honest, honest_expected, original = _sparse_candidate()
+    honest_projection = timeline_ordinary_history_composition_output_projection(
+        honest,
+        expected_population=honest_expected,
+        original_custody=original,
+    )
+    assert type(_verify_ordinary_v12_projection(honest_projection)) is (
+        TimelineOutputVerificationAgreement
+    )
+    substituted_selected = list(_SPARSE_SELECTED)
+    substituted_selected[3] = "2099/999"  # an accountless slot
+    forged, forged_expected, forged_custody = _sparse_candidate(
+        selected=tuple(substituted_selected)
+    )
+    # Fully coherent: new subject, run root, intervals, population, composition.
+    assert forged_expected.source_run_root != honest_expected.source_run_root
+    assert forged.composition_root != honest.composition_root
+    own_projection = timeline_ordinary_history_composition_output_projection(
+        forged,
+        expected_population=forged_expected,
+        original_custody=forged_custody,
+    )
+    assert type(_verify_ordinary_v12_projection(own_projection)) is (
+        TimelineOutputVerificationAgreement
+    )
+    fixed = _coherent_projection_with_original_custody_fixed(
+        forged, forged_expected, forged_custody, original
+    )
+    verify = _verify_ordinary_v12_projection(fixed)
+    assert "frozen original custody" in _verify_detail(verify)
+    checked = check_timeline_ordinary_history_composition(
+        forged,
+        expected_population=forged_expected,
+        original_custody=original,
+    )
+    assert type(checked) is TimelineOrdinaryHistoryCompositionDisagreement
+    assert checked.code.value == "original_custody"
+
+
+def test_ordinary_v12_refuses_coherent_influence_terminal_substitution() -> None:
+    """HIGH-2: substitute a valid terminal, regenerate every root, keep original."""
+
+    honest, honest_expected, original = _sparse_candidate()
+    replaced_work = _SPARSE_SELECTED[0]
+    substitute = _source_account(replaced_work, tag_suffix="-substituted")
+    honest_account = honest.retained_source_accounts[0].account
+    assert (
+        substitute.influence_account.influence_account_root
+        != honest_account.influence_account.influence_account_root
+    )
+    assert substitute.history_input_account_root != honest_account.history_input_account_root
+    forged, forged_expected, forged_custody = _sparse_candidate(
+        accounts={
+            replaced_work: substitute,
+            _SPARSE_SELECTED[2]: _source_account(_SPARSE_SELECTED[2]),
+        }
+    )
+    own_projection = timeline_ordinary_history_composition_output_projection(
+        forged,
+        expected_population=forged_expected,
+        original_custody=forged_custody,
+    )
+    assert type(_verify_ordinary_v12_projection(own_projection)) is (
+        TimelineOutputVerificationAgreement
+    )
+    fixed = _coherent_projection_with_original_custody_fixed(
+        forged, forged_expected, forged_custody, original
+    )
+    verify = _verify_ordinary_v12_projection(fixed)
+    assert "frozen original custody" in _verify_detail(verify)
+    checked = check_timeline_ordinary_history_composition(
+        forged,
+        expected_population=forged_expected,
+        original_custody=original,
+    )
+    assert type(checked) is TimelineOrdinaryHistoryCompositionDisagreement
+    assert checked.code.value == "original_custody"
+    assert "terminal bodies" in checked.detail or "roots" in checked.detail
+
+
+def test_ordinary_v12_refuses_coherent_dropped_positive_account() -> None:
+    """A regenerated candidate that forgets one retained account still disagrees."""
+
+    three = {
+        work_id: _source_account(work_id)
+        for work_id in (_SPARSE_SELECTED[0], _SPARSE_SELECTED[2], _SPARSE_SELECTED[4])
+    }
+    _honest, _expected, original = _sparse_candidate(accounts=three)
+    two = {
+        work_id: _source_account(work_id)
+        for work_id in (_SPARSE_SELECTED[0], _SPARSE_SELECTED[2])
+    }
+    forged, forged_expected, forged_custody = _sparse_candidate(accounts=two)
+    assert len(forged.retained_source_accounts) == 2
+    fixed = _coherent_projection_with_original_custody_fixed(
+        forged, forged_expected, forged_custody, original
+    )
+    assert "frozen original custody" in _verify_detail(
+        _verify_ordinary_v12_projection(fixed)
+    )
+
+
+def test_ordinary_v12_refuses_coherent_process_state_chain_substitution() -> None:
+    honest, honest_expected, original = _sparse_candidate()
+    forged_states = list((_SPARSE_BASE,) * (len(_SPARSE_SELECTED) + 2))
+    forged_states[3] = "sha256:" + ("ee" * 32)  # a returned parent state
+    forged_states[4] = "sha256:" + ("ee" * 32)
+    forged, forged_expected, forged_custody = _sparse_candidate(
+        state_roots=tuple(forged_states)
+    )
+    assert forged.composition_root != honest.composition_root
+    assert honest_expected.base_snapshot_root == forged_expected.base_snapshot_root
+    fixed = _coherent_projection_with_original_custody_fixed(
+        forged, forged_expected, forged_custody, original
+    )
+    verify = _verify_ordinary_v12_projection(fixed)
+    assert "frozen original process custody" in _verify_detail(verify) or (
+        "frozen original custody" in _verify_detail(verify)
+    )
+    checked = check_timeline_ordinary_history_composition(
+        forged,
+        expected_population=forged_expected,
+        original_custody=original,
+    )
+    assert type(checked) is TimelineOrdinaryHistoryCompositionDisagreement
+    assert checked.code.value == "original_custody"
+
+
+def test_ordinary_v12_refuses_coherent_footing_substitution() -> None:
+    honest, honest_expected, original = _sparse_candidate()
+    forged_states = list((_SPARSE_BASE,) * (len(_SPARSE_SELECTED) + 2))
+    forged_states[0] = "sha256:" + ("ee" * 32)
+    forged_states[1] = "sha256:" + ("ee" * 32)
+    forged, forged_expected, forged_custody = _sparse_candidate(
+        state_roots=tuple(forged_states)
+    )
+    fixed = _coherent_projection_with_original_custody_fixed(
+        forged, forged_expected, forged_custody, original
+    )
+    assert "frozen original custody" in _verify_detail(
+        _verify_ordinary_v12_projection(fixed)
+    )
+
+
+def test_ordinary_v12_original_custody_tamper_without_terminal_bodies_refuses() -> None:
+    composition, expected = _build_two_source_fixture()
+    custody = _fixture_custody(composition, expected)
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+        original_custody=custody,
+    )
+    tampered = copy.deepcopy(projection)
+    slot = tampered["original_custody"]["source_slots"][0]
+    slot["history_account"]["history_input"]["unresolved_terminals"] = []
+    assert "original_custody.source_slots[0]" in _verify_detail(
+        _verify_ordinary_v12_projection(tampered)
+    )
+
+
+def test_ordinary_v12_binding_anchors_original_custody_outside_the_product() -> None:
+    """Verifier is product-only; the compiler-retained custody root is the anchor."""
+
+    honest, honest_expected, original = _sparse_candidate()
+    forged, forged_expected, forged_custody = _sparse_candidate(
+        accounts={
+            _SPARSE_SELECTED[0]: _source_account(_SPARSE_SELECTED[0], tag_suffix="-x"),
+            _SPARSE_SELECTED[2]: _source_account(_SPARSE_SELECTED[2]),
+        }
+    )
+    forged_projection = timeline_ordinary_history_composition_output_projection(
+        forged,
+        expected_population=forged_expected,
+        original_custody=forged_custody,
+    )
+    compiled = compile_timelines_ex(_statute(statute_id=_AFFECTED), [])
+    forged_product = _product_with_ordinary_profile(
+        _frozen_product(compiled), forged_projection
+    )
+    verify = verify_timeline_frozen_output(forged_product)
+    assert type(verify) is TimelineOutputVerificationAgreement  # self-consistent product
+    honest_projection = timeline_ordinary_history_composition_output_projection(
+        honest,
+        expected_population=honest_expected,
+        original_custody=original,
+    )
+    refused = bind_ordinary_history_composition_to_frozen_output(
+        composition_expectation=canonical_json_bytes(forged_projection),
+        expected_composition_root=forged.composition_root,
+        expected_original_custody_root=original.custody_root,
+        product=forged_product,
+        output_verification=verify,
+    )
+    assert type(refused) is TimelineOrdinaryHistoryOutputBindingDisagreement
+    assert refused.path == "original_custody"
+    honest_product = _product_with_ordinary_profile(
+        _frozen_product(compiled), honest_projection
+    )
+    honest_verify = verify_timeline_frozen_output(honest_product)
+    assert type(honest_verify) is TimelineOutputVerificationAgreement
+    accepted = bind_ordinary_history_composition_to_frozen_output(
+        composition_expectation=canonical_json_bytes(honest_projection),
+        expected_composition_root=honest.composition_root,
+        expected_original_custody_root=original.custody_root,
+        product=honest_product,
+        output_verification=honest_verify,
+    )
+    assert type(accepted) is TimelineOrdinaryHistoryOutputBindingAgreement
+
+
+def test_compile_timelines_ex_requires_and_enforces_original_custody() -> None:
+    compiler_root, base_value_root, base_snapshot = _compiler_footing()
+    composition, expected = _build_two_source_fixture(
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+    )
+    with pytest.raises(ValueError, match="original selected-source and process custody"):
+        compile_timelines_ex(
+            _statute(statute_id=_AFFECTED),
+            [],
+            ordinary_history_composition=composition,
+            ordinary_history_composition_expected_population=expected,
+        )
+    work_a, work_b, work_c = expected.selected_source_work_ids
+    forged, forged_expected = _assemble_population(
+        (work_a, work_b, "2099/999"),
+        {
+            work_a: _source_account(work_a),
+            work_b: _source_account(work_b),
+            "2099/999": _source_account("2099/999"),
+        },
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+    )
+    with pytest.raises(ValueError, match="original_custody"):
+        compile_timelines_ex(
+            _statute(statute_id=_AFFECTED),
+            [],
+            ordinary_history_composition=forged,
+            ordinary_history_composition_expected_population=forged_expected,
+            ordinary_history_original_custody=_fixture_custody(composition, expected),
+        )
+
+
+def test_ordinary_source_subject_is_the_work_pair_not_its_position() -> None:
+    first = _timeline_ordinary_history_source_subject_root(
+        source_work_id="2020/100", affected_work_id=_AFFECTED
+    )
+    assert first == _timeline_ordinary_history_source_subject_root(
+        source_work_id="2020/100", affected_work_id=_AFFECTED
+    )
+    composition, expected = _build_two_source_fixture()
+    custody = _fixture_custody(composition, expected)
+    reordered = dataclasses.replace(
+        custody,
+        source_slots=(custody.source_slots[1], custody.source_slots[0], custody.source_slots[2]),
+    )
+    assert set(reordered.selected_source_subject_roots) == set(
+        custody.selected_source_subject_roots
+    )
+    assert reordered.source_run_root != custody.source_run_root
+
+
+def test_ordinary_v12_body_less_influence_edit_still_refuses() -> None:
     composition, expected = _build_two_source_fixture()
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=_fixture_custody(composition, expected),
     )
     donor = _source_account("2099/888")
     row = copy.deepcopy(projection["retained_source_accounts"][0])
@@ -969,6 +1333,7 @@ def test_ordinary_v12_refuses_carried_migrations_without_declared_producers() ->
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=_fixture_custody(composition, expected),
     )
     verify = _verify_ordinary_v12_projection(projection)
     assert type(verify) is TimelineOutputVerificationDisagreement
@@ -979,6 +1344,7 @@ def test_ordinary_profile_rejects_checked_v11_mislabel() -> None:
     projection = timeline_ordinary_history_composition_output_projection(
         composition,
         expected_population=expected,
+        original_custody=_fixture_custody(composition, expected),
     )
     compiled = compile_timelines_ex(_statute(statute_id=_AFFECTED), [])
     product = _frozen_product(compiled)

@@ -219,6 +219,8 @@ from lawvm.core.timeline_results import (
     TimelineOrdinaryHistoryComposition,
     TimelineOrdinaryHistoryCompositionAgreement,
     TimelineOrdinaryHistoryCompositionExpectedPopulation,
+    TimelineOrdinaryHistoryOriginalCustody,
+    timeline_ordinary_history_original_custody_from_receiving,
     derive_committed_contribution_write_origin,
     TimelineInfluenceActivation,
     TimelineInfluenceQuery,
@@ -1267,6 +1269,7 @@ def compile_timelines(
     ordinary_history_composition_expectation: bytes | None = None,
     label_normalization_policy_id: str | None = None,
     *,
+    ordinary_history_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None,
     standalone_event_planning_out: (
         list[StandaloneEventPlanningOutcome] | None
     ) = None,
@@ -1580,6 +1583,7 @@ def compile_timelines(
     if ordinary_history_composition is None and (
         ordinary_history_composition_projection is not None
         or ordinary_history_composition_expectation is not None
+        or ordinary_history_original_custody is not None
     ):
         raise ValueError(
             "ordinary-history composition projection requires its typed composition"
@@ -1757,12 +1761,15 @@ def compile_timelines(
             ordinary_history_composition_expected_population
         ) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
             raise TypeError("ordinary-history retained population must be exact")
+        if type(ordinary_history_original_custody) is not TimelineOrdinaryHistoryOriginalCustody:
+            raise TypeError("ordinary-history composition requires exact original custody")
         composition_check = check_timeline_ordinary_history_composition(
             ordinary_history_composition,
             expected_population=ordinary_history_composition_expected_population,
             actual_operations=operation_population,
             actual_temporal_events=temporal_event_population,
             actual_migration_events=migration_event_population,
+            original_custody=ordinary_history_original_custody,
         )
         if type(composition_check) is not TimelineOrdinaryHistoryCompositionAgreement:
             raise ValueError(
@@ -1773,6 +1780,7 @@ def compile_timelines(
         retained_projection = timeline_ordinary_history_composition_output_projection(
             ordinary_history_composition,
             expected_population=ordinary_history_composition_expected_population,
+            original_custody=ordinary_history_original_custody,
         )
         retained_projection_bytes = canonical_json_bytes(retained_projection)
         if (
@@ -5965,6 +5973,7 @@ def compile_timelines_ex(
         TimelineOrdinaryHistoryCompositionExpectedPopulation | None
     ) = None,
     *,
+    ordinary_history_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None,
     _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
         _build_timeline_compilation_input_account
     ),
@@ -6170,6 +6179,34 @@ def compile_timelines_ex(
         raise ValueError(
             "checked_history_composition_expected_population requires a composition"
         )
+    if ordinary_history_composition is None and ordinary_history_original_custody is not None:
+        raise ValueError(
+            "ordinary-history original custody requires its typed composition"
+        )
+    resolved_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None
+    if ordinary_history_composition is not None:
+        receiving_custody = ordinary_history_composition.parent_receiving_input
+        if receiving_custody is not None:
+            resolved_original_custody = (
+                timeline_ordinary_history_original_custody_from_receiving(
+                    receiving_custody
+                )
+            )
+            if (
+                ordinary_history_original_custody is not None
+                and ordinary_history_original_custody != resolved_original_custody
+            ):
+                raise ValueError(
+                    "ordinary-history original custody differs from the original "
+                    "parent receiving custody"
+                )
+        else:
+            resolved_original_custody = ordinary_history_original_custody
+        if resolved_original_custody is None:
+            raise ValueError(
+                "ordinary-history composition requires retained original selected-source "
+                "and process custody separate from the returned candidate"
+            )
     required_effect_influence_account: (
         TimelineRequiredEffectInfluenceAccount | None
     ) = None
@@ -6447,6 +6484,7 @@ def compile_timelines_ex(
             actual_operations=operation_population,
             actual_temporal_events=temporal_event_population,
             actual_migration_events=migration_event_population,
+            original_custody=resolved_original_custody,
         )
         if type(composition_check) is not TimelineOrdinaryHistoryCompositionAgreement:
             raise ValueError(
@@ -6477,9 +6515,12 @@ def compile_timelines_ex(
             raise ValueError(
                 "ordinary composition compiler input differs from retained expectation"
             )
+        if resolved_original_custody is None:
+            raise RuntimeError("ordinary composition lost its original custody")
         composition_projection = timeline_ordinary_history_composition_output_projection(
             ordinary_history_composition,
             expected_population=ordinary_history_composition_expected_population,
+            original_custody=resolved_original_custody,
         )
         composition_expectation = canonical_json_bytes(composition_projection)
         contribution_producers = ()
@@ -6560,6 +6601,7 @@ def compile_timelines_ex(
         ordinary_history_composition_expectation=(
             composition_expectation if ordinary_history_composition is not None else None
         ),
+        ordinary_history_original_custody=resolved_original_custody,
     )
     timeline_plan: TimelineCompilationPlan | None = plan_out[0] if plan_out else None
     if len(compile_context_root_out) != 1 or len(accepted_operations_out) != 1:
@@ -6683,11 +6725,12 @@ def compile_timelines_ex(
         raise RuntimeError("compile_timelines did not return its actual finish bundle")
     ordinary_output_binding: TimelineOrdinaryHistoryOutputBindingAgreement | None = None
     if ordinary_history_composition is not None:
-        if composition_expectation is None:
+        if composition_expectation is None or resolved_original_custody is None:
             raise RuntimeError('ordinary composition lost its prewrite expectation')
         ordinary_bind = bind_ordinary_history_composition_to_frozen_output(
             composition_expectation=composition_expectation,
             expected_composition_root=ordinary_history_composition.composition_root,
+            expected_original_custody_root=resolved_original_custody.custody_root,
             product=frozen_output_products[0],
             output_verification=output_verification_agreements[0],
         )

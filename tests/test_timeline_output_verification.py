@@ -1495,6 +1495,7 @@ def test_extraction_reads_each_byte_and_inventory_identity_exactly_once() -> Non
         "account.canonical_preimage",
         "account.checked_history_input_expectation",
         "account.checked_history_composition_expectation",
+        "account.ordinary_history_composition_expectation",
         "inventory.value_map",
         "inventory.occurrence_mapping",
         "inventory.output_account",

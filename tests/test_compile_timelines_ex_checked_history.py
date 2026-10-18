@@ -1576,7 +1576,11 @@ def test_zero_only_frozen_verifier_checks_product_self_consistency(mutation: str
 
 
 def test_default_positive_and_mixed_frozen_roots_remain_unchanged() -> None:
-    """The additive zero-only profile leaves all historical W1 roots intact."""
+    """Default-empty and positive roots stay intact.
+
+    The mixed account carries unresolved terminal bodies, so its output
+    account root changes while the value-map and occurrence roots do not.
+    """
 
     base = _statute(statute_id=_AFFECTED)
     cases = (
@@ -1599,10 +1603,10 @@ def test_default_positive_and_mixed_frozen_roots_remain_unchanged() -> None:
         (
             "mixed",
             _zero_output_account(),
-            "26a846d598ae2042590a602f881d82c7d2c8cb114b38ab331b6d0cd76b6e123c",
+            "982c1db6ec6919260579d3bbc819d483634224d6a378d003e4036a31e296a3ee",
             "sha256:00ed3aa443c9ff9ba169a68d3ec57c090184deb5e86eb027ce20bde554c72627",
             "sha256:382110bcfab5712ab15302d1ca06f44ad136b0c7b6acc30246729a7d54ba0d12",
-            "sha256:26a846d598ae2042590a602f881d82c7d2c8cb114b38ab331b6d0cd76b6e123c",
+            "sha256:982c1db6ec6919260579d3bbc819d483634224d6a378d003e4036a31e296a3ee",
         ),
     )
     for _label, checked_input, expected_bytes, value_root, occurrence_root, account_root in cases:
