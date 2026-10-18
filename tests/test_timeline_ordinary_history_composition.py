@@ -35,6 +35,7 @@ from lawvm.core.timeline_results import (
     TimelineRequiredEffectInfluenceAccount,
     check_timeline_ordinary_history_composition,
     timeline_ordinary_history_composition_output_projection,
+    _timeline_ordinary_history_source_run_root,
     _timeline_ordinary_history_source_subject_root,
 )
 from lawvm.substrate.canonical_json import canonical_json_bytes
@@ -143,7 +144,6 @@ def _build_two_source_fixture(
 ]:
     if compiler_root is None or base_value_root is None or base_snapshot is None:
         compiler_root, base_value_root, base_snapshot = _compiler_footing()
-    source_run_root = "sha256:" + ("bb" * 32)
     work_a = "2020/100"
     work_b = "2021/200"
     work_c = "2025/827" if with_unresolved_companion else "2022/300"
@@ -155,6 +155,10 @@ def _build_two_source_fixture(
             order_index=index,
         )
         for index, work_id in enumerate(selected)
+    )
+    source_run_root = _timeline_ordinary_history_source_run_root(
+        selected_source_work_ids=selected,
+        selected_source_subject_roots=subjects,
     )
     account_a = _source_account(work_a)
     account_b = _source_account(work_b)
@@ -311,7 +315,6 @@ def test_ordinary_history_omit_account_refuses_with_distinct_path() -> None:
 
 def test_ordinary_history_sparse_selected_denominator_allows_missing_accounts() -> None:
     base_snapshot = "sha256:" + ("aa" * 32)
-    source_run_root = "sha256:" + ("bb" * 32)
     compiler_root = "sha256:" + ("cc" * 32)
     base_value_root = "sha256:" + ("dd" * 32)
     selected = tuple(f"202{i}/10" for i in range(5))
@@ -322,6 +325,10 @@ def test_ordinary_history_sparse_selected_denominator_allows_missing_accounts() 
             order_index=index,
         )
         for index, work_id in enumerate(selected)
+    )
+    source_run_root = _timeline_ordinary_history_source_run_root(
+        selected_source_work_ids=selected,
+        selected_source_subject_roots=subjects,
     )
     retained_rows = []
     for index in (0, 2):
@@ -513,7 +520,6 @@ def test_ordinary_v12_profile_verifies_and_binds() -> None:
 def test_ordinary_history_sparse_21_7_selected_denominator() -> None:
     """Sol exact-count probe: 21 selected sources, seven retained accounts."""
     base_snapshot = "sha256:" + ("aa" * 32)
-    source_run_root = "sha256:" + ("bb" * 32)
     compiler_root = "sha256:" + ("cc" * 32)
     base_value_root = "sha256:" + ("dd" * 32)
     selected = tuple(f"202{i}/10" for i in range(21))
@@ -524,6 +530,10 @@ def test_ordinary_history_sparse_21_7_selected_denominator() -> None:
             order_index=index,
         )
         for index, work_id in enumerate(selected)
+    )
+    source_run_root = _timeline_ordinary_history_source_run_root(
+        selected_source_work_ids=selected,
+        selected_source_subject_roots=subjects,
     )
     retained_indices = (0, 3, 5, 8, 12, 15, 20)
     retained_rows = []
@@ -843,7 +853,110 @@ def _composition_with_migration_intervals(
     return composition, expected
 
 
+def test_ordinary_v12_refuses_stale_source_run_root_after_coherent_reroot() -> None:
+    """Coherent candidate regen must not keep an opaque stale source_run_root."""
+    base_snapshot = "sha256:" + ("aa" * 32)
+    compiler_root = "sha256:" + ("cc" * 32)
+    base_value_root = "sha256:" + ("dd" * 32)
+    selected = tuple(f"202{i}/10" for i in range(5))
+    subjects = tuple(
+        _timeline_ordinary_history_source_subject_root(
+            source_work_id=work_id,
+            affected_work_id=_AFFECTED,
+            order_index=index,
+        )
+        for index, work_id in enumerate(selected)
+    )
+    honest_source_run_root = _timeline_ordinary_history_source_run_root(
+        selected_source_work_ids=selected,
+        selected_source_subject_roots=subjects,
+    )
+    retained_rows = []
+    for index in (0, 2):
+        work_id = selected[index]
+        account = _source_account(work_id)
+        retained_rows.append(
+            TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
+                source_work_id=work_id,
+                source_subject_root=subjects[index],
+                account=account,
+            )
+        )
+    intervals = (
+        _interval(before=None, after=subjects[0], base_snapshot=base_snapshot),
+        _interval(before=subjects[0], after=subjects[1], base_snapshot=base_snapshot),
+        _interval(before=subjects[1], after=subjects[2], base_snapshot=base_snapshot),
+        _interval(before=subjects[2], after=subjects[3], base_snapshot=base_snapshot),
+        _interval(before=subjects[3], after=subjects[4], base_snapshot=base_snapshot),
+        _interval(before=subjects[4], after=None, base_snapshot=base_snapshot),
+    )
+    expected_accounts = tuple(
+        TimelineOrdinaryHistoryCompositionExpectedRetainedAccount(
+            source_work_id=row.source_work_id,
+            source_subject_root=row.source_subject_root,
+            history_input_account_root=row.account.history_input_account_root,
+            influence_account_root=row.account.influence_account.influence_account_root,
+            influence_count=row.account.influence_count,
+        )
+        for row in retained_rows
+    )
+    expected = TimelineOrdinaryHistoryCompositionExpectedPopulation(
+        affected_work_id=_AFFECTED,
+        selected_source_work_ids=selected,
+        selected_source_subject_roots=subjects,
+        source_run_root=honest_source_run_root,
+        compiler_input_account_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot_root=base_snapshot,
+        base_revision=0,
+        final_snapshot_root=base_snapshot,
+        final_revision=0,
+        ordinary_intervals=intervals,
+        retained_accounts=expected_accounts,
+    )
+    composition = TimelineOrdinaryHistoryComposition(
+        expected_population=expected,
+        ordinary_intervals=intervals,
+        retained_source_accounts=tuple(retained_rows),
+    )
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    changed_selected = list(selected)
+    changed_selected[3] = "2099/999"
+    changed_subjects = list(subjects)
+    changed_subjects[3] = _timeline_ordinary_history_source_subject_root(
+        source_work_id=changed_selected[3],
+        affected_work_id=_AFFECTED,
+        order_index=3,
+    )
+    projection["selected_source_work_ids"] = changed_selected
+    projection["selected_source_subject_roots"] = changed_subjects
+    projection["source_run_root"] = honest_source_run_root
+    verify = _verify_ordinary_v12_projection(projection)
+    assert type(verify) is TimelineOutputVerificationDisagreement
+
+
+def test_ordinary_v12_refuses_substituted_influence_without_terminal_bodies() -> None:
+    composition, expected = _build_two_source_fixture()
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    donor = _source_account("2099/888")
+    row = copy.deepcopy(projection["retained_source_accounts"][0])
+    history = copy.deepcopy(row["history_input"])
+    history["influence_account_root"] = donor.influence_account.influence_account_root
+    row["history_input"] = history
+    row["influence_account_root"] = donor.influence_account.influence_account_root
+    projection["retained_source_accounts"][0] = row
+    verify = _verify_ordinary_v12_projection(projection)
+    assert type(verify) is TimelineOutputVerificationDisagreement
+
+
 def test_ordinary_v12_refuses_carried_migrations_without_declared_producers() -> None:
+    """Ordinary v12 is refusal-only: nonempty declared migration producers are forbidden."""
     migration_a = MigrationEvent(
         event_id="mig:2020/100:section:1→section:2",
         kind="renumber",

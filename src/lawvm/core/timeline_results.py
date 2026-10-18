@@ -7912,6 +7912,14 @@ class TimelineOrdinaryHistoryCompositionExpectedPopulation:
             set(self.selected_source_subject_roots)
         ):
             raise ValueError(f"{name}.selected_source_subject_roots must be unique")
+        expected_source_run_root = _timeline_ordinary_history_source_run_root(
+            selected_source_work_ids=self.selected_source_work_ids,
+            selected_source_subject_roots=self.selected_source_subject_roots,
+        )
+        if self.source_run_root != expected_source_run_root:
+            raise ValueError(
+                f"{name}.source_run_root does not reconstruct from selected source custody"
+            )
         for field_name, root in (
             ("source_run_root", self.source_run_root),
             ("compiler_input_account_root", self.compiler_input_account_root),
@@ -13354,6 +13362,51 @@ def check_timeline_checked_history_composition(
     )
 
 
+def _frozen_required_effect_unresolved_terminal_wire(
+    terminal: TimelineRequiredEffectUnresolvedInput,
+) -> dict[str, JsonValue]:
+    """Freeze one unresolved terminal body for independent influence reconstruction."""
+
+    if type(terminal) is not TimelineRequiredEffectUnresolvedInput:
+        raise TypeError(
+            "frozen unresolved terminal wire requires TimelineRequiredEffectUnresolvedInput"
+        )
+    scope = terminal.scope
+    if type(scope) is ExactInfluenceScope:
+        scope_wire: dict[str, JsonValue] = {
+            "kind": "exact",
+            "write_region": [[kind, label] for kind, label in scope.write_region],
+            "dependency_paths": list(scope.dependency_paths),
+        }
+    else:
+        scope_wire = {"kind": "unknown", "write_region": None, "dependency_paths": None}
+    activation = terminal.activation
+    if type(activation) is KnownEffectiveInstant:
+        activation_wire: dict[str, JsonValue] = {
+            "kind": "known",
+            "value": activation.value,
+        }
+    else:
+        activation_wire = {"kind": "unknown", "value": None}
+    return {
+        "profile_id": terminal.profile_id,
+        "source_terminal_kind": terminal.source_terminal_kind.value,
+        "input_unit_ref": terminal.input_unit_ref,
+        "input_owner_ref": terminal.input_owner_ref,
+        "source_member_order": terminal.source_member_order,
+        "affected_work_id": terminal.affected_work_id,
+        "affecting_work_id": terminal.affecting_work_id,
+        "compiled_occurrence_root": terminal.compiled_occurrence_root,
+        "plan_member_ref": terminal.plan_member_ref,
+        "checked_transition_outcome_root": terminal.checked_transition_outcome_root,
+        "outer_result_reason": terminal.outer_result_reason,
+        "upstream_unresolved_root": terminal.upstream_unresolved_root,
+        "scope": scope_wire,
+        "activation": activation_wire,
+        "reason_codes": list(terminal.reason_codes),
+    }
+
+
 def _zero_wave_retained_unresolved_influence_projection(
     account: TimelineCheckedTransitionHistoryInputAccount,
 ) -> dict[str, JsonValue]:
@@ -13381,24 +13434,6 @@ def _zero_wave_retained_unresolved_influence_projection(
         )
     ordered = tuple(sorted(unresolved, key=lambda item: item.terminal_root))
 
-    def scope_wire(
-        scope: ExactInfluenceScope | UnknownInfluenceScope,
-    ) -> dict[str, JsonValue]:
-        if type(scope) is ExactInfluenceScope:
-            return {
-                "kind": "exact",
-                "write_region": [[kind, label] for kind, label in scope.write_region],
-                "dependency_paths": list(scope.dependency_paths),
-            }
-        return {"kind": "unknown", "write_region": None, "dependency_paths": None}
-
-    def activation_wire(
-        activation: KnownEffectiveInstant | UnknownEffectiveInstant,
-    ) -> dict[str, JsonValue]:
-        if type(activation) is KnownEffectiveInstant:
-            return {"kind": "known", "value": activation.value}
-        return {"kind": "unknown", "value": None}
-
     source_account_roots_root: str | None = None
     source_compilation_provenance_root: str | None = None
     if account.source_account_roots is not None:
@@ -13412,25 +13447,7 @@ def _zero_wave_retained_unresolved_influence_projection(
         "influence_account_root": account.influence_account.influence_account_root,
         "influence_count": account.influence_count,
         "unresolved_terminals": [
-            {
-                "profile_id": terminal.profile_id,
-                "source_terminal_kind": terminal.source_terminal_kind.value,
-                "input_unit_ref": terminal.input_unit_ref,
-                "input_owner_ref": terminal.input_owner_ref,
-                "source_member_order": terminal.source_member_order,
-                "affected_work_id": terminal.affected_work_id,
-                "affecting_work_id": terminal.affecting_work_id,
-                "compiled_occurrence_root": terminal.compiled_occurrence_root,
-                "plan_member_ref": terminal.plan_member_ref,
-                "checked_transition_outcome_root": (
-                    terminal.checked_transition_outcome_root
-                ),
-                "outer_result_reason": terminal.outer_result_reason,
-                "upstream_unresolved_root": terminal.upstream_unresolved_root,
-                "scope": scope_wire(terminal.scope),
-                "activation": activation_wire(terminal.activation),
-                "reason_codes": list(terminal.reason_codes),
-            }
+            _frozen_required_effect_unresolved_terminal_wire(terminal)
             for terminal in ordered
         ],
         "source_history_input_account_root": account.history_input_account_root,
@@ -13583,6 +13600,27 @@ def _timeline_ordinary_history_source_subject_root(
             "source_work_id": source_work_id,
             "affected_work_id": affected_work_id,
             "order_index": order_index,
+        }
+    )
+
+
+def _timeline_ordinary_history_source_run_root(
+    *,
+    selected_source_work_ids: tuple[str, ...],
+    selected_source_subject_roots: tuple[str, ...],
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    """Reconstruct the ordinary multi-source process run root from selected custody."""
+
+    if len(selected_source_work_ids) != len(selected_source_subject_roots):
+        raise ValueError(
+            "ordinary source run root requires parallel selected work ids and subject roots"
+        )
+    return _identity_hash(
+        {
+            "schema": "timeline.ordinary_history_composition_source_run.v1",
+            "selected_source_work_ids": list(selected_source_work_ids),
+            "source_subject_roots": list(selected_source_subject_roots),
         }
     )
 
@@ -17270,6 +17308,7 @@ def contribution_checked_transition_history_input_projection(
         )
     benign_terminals: list[dict[str, JsonValue]] = []
     exclusion_terminals: list[dict[str, JsonValue]] = []
+    unresolved_terminal_rows: list[tuple[str, dict[str, JsonValue]]] = []
     for terminal in (*account.member_terminals, *account.account_residual_terminals):
         if type(terminal) is TimelineBenignNoWriteInput:
             benign_terminals.append(
@@ -17310,6 +17349,14 @@ def contribution_checked_transition_history_input_projection(
                     "source_member_order": terminal.source_member_order,
                 }
             )
+            continue
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput:
+            unresolved_terminal_rows.append(
+                (
+                    terminal.terminal_root,
+                    _frozen_required_effect_unresolved_terminal_wire(terminal),
+                )
+            )
     roots = account.source_account_roots
     compilation = account.source_compilation_provenance
     projection: dict[str, WireValue] = {
@@ -17329,6 +17376,13 @@ def contribution_checked_transition_history_input_projection(
         "committed_terminals": committed_terminals,
         "benign_terminals": benign_terminals,
         "exclusion_terminals": exclusion_terminals,
+        "unresolved_terminals": [
+            wire
+            for _, wire in sorted(
+                unresolved_terminal_rows,
+                key=lambda item: item[0],
+            )
+        ],
         "zero_output_terminals": [
             {
                 "terminal_root": receipt.terminal_root,
