@@ -33644,30 +33644,30 @@
     "reviewed_on": "2026-08-15"
   },
     {
-    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_terminal_account_prefers_nearest_section_binding_for_nested_ops",
-    "phase": "apply",
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_2000_1259_legal_pit_receives_outside_post_process_temporal",
+    "phase": "timeline",
     "categories": [
       "historical_corpus_witness",
       "production_path_liveness"
     ],
-    "basis": "real FI/SV replay witness exercises terminal account prefers nearest section binding for nested ops",
-    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
-    "proposition": "the production FI/SV terminal account preserves terminal account prefers nearest section binding for nested ops with typed coverage and residual visibility",
-    "independence": "the production replay account is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
-    "reviewed_on": "2026-08-15"
+    "basis": "real 2000/1259 legal_pit replay captures the Outside composition agreement after post-process commence synthesis joins the retained original",
+    "source_or_reviewer": "current production witness inspected for the FI test-evidence manifest",
+    "proposition": "all-Outside 2000/1259 legal_pit receives with ordinary source terminals whose commence events match the retained original phase result; nearest-section SV binding stays on the synthetic terminal-account fixtures",
+    "independence": "the production receiving agreement is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-10-18"
   },
     {
-    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_terminal_account_prefers_scoped_proof_over_bare_conflict",
-    "phase": "apply",
+    "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_2011_587_official_refuses_unresolved_parent_with_prepared_membership",
+    "phase": "timeline",
     "categories": [
       "historical_corpus_witness",
       "production_path_liveness"
     ],
-    "basis": "real FI/SV replay witness exercises terminal account prefers scoped proof over bare conflict",
-    "source_or_reviewer": "E1 FI effect-terminal accounting review by complexity-reduction/test-evidence",
-    "proposition": "the production FI/SV terminal account preserves terminal account prefers scoped proof over bare conflict with typed coverage and residual visibility",
-    "independence": "the production replay account is inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
-    "reviewed_on": "2026-08-15"
+    "basis": "real 2011/587 official_consolidation replay expects parent-composition refusal when disagreement stays unresolved beside prepared membership",
+    "source_or_reviewer": "current production witness inspected for the FI test-evidence manifest",
+    "proposition": "2011/587 official consolidation refuses unresolved parent composition instead of blank-bypassing disagreement; scoped-proof SV binding stays on the synthetic terminal-account fixture",
+    "independence": "the production refusal and finding codes are inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-10-18"
   },
     {
     "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_terminal_account_proves_uncovered_body_payload",
