@@ -7362,7 +7362,8 @@ class TimelineCheckedHistoryCompositionRunInput:
             )
             if len(matches) != 1:
                 raise ValueError(f"{name}.expected_waves[{index}] does not join one selected source")
-            positions.append(matches[0])
+            (selected_position,) = matches
+            positions.append(selected_position)
         if positions != sorted(positions) or len(positions) != len(set(positions)):
             raise ValueError(f"{name}.expected_waves must preserve selected source-run order")
         _require_root(self.initial_state_root, f"{name}.initial_state_root")
@@ -10124,7 +10125,7 @@ def _parent_normalized_route_node(
             )
             if len(candidates) != 1:
                 return None
-            candidate = candidates[0]
+            (candidate,) = candidates
             if (candidate.kind.value, candidate.label or "") != (kind, label):
                 return None
             frontier = (candidate,)
@@ -11724,7 +11725,8 @@ def check_timeline_parent_composition_receiving(
                             if relation.member is member
                         )
                         if len(relation_matches) == 1:
-                            proposed_prefix = relation_matches[0].storage_root_prefix
+                            (relation,) = relation_matches
+                            proposed_prefix = relation.storage_root_prefix
                             storage_proved, _storage_detail = (
                                 _parent_member_emission_storage_prefix_proves(
                                     normalized=normalized,
