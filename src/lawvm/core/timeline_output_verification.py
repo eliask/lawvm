@@ -8450,7 +8450,7 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
             has_compilation_stage = True
         else:
             has_checked_stage = True
-    expected_influence_account_root, _, derived_pairs = (
+    expected_influence_account_root, influence_terminal_roots, derived_pairs = (
         _reconstruct_influence_account_root_from_unresolved_terminal_rows(
             terminal_rows,
             path=path,
@@ -8462,7 +8462,6 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
             code=code,
         )
     )
-    influence_ordered_pairs = sorted(derived_pairs, key=lambda pair: pair[0])
     if has_compilation_stage and source_compilation_provenance_root is None:
         _fail(
             code,
@@ -8520,7 +8519,7 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
         "committed_version_terminal_count": 0,
         "benign_no_write_terminal_count": 0,
         "proved_exclusion_terminal_count": 0,
-        "unresolved_required_effect_terminal_count": len(influence_ordered_pairs),
+        "unresolved_required_effect_terminal_count": len(influence_terminal_roots),
         "invalid_or_unreadable_terminal_count": 0,
         "member_terminal_population_root": _history_input_population_root(
             stage="member",

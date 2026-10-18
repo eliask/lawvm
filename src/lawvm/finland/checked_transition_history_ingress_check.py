@@ -1786,6 +1786,40 @@ def _same_typed_occurrence_refs[T](left: tuple[T, ...], right: tuple[T, ...]) ->
     )
 
 
+def _parent_history_account_joins_terminal_source(
+    *,
+    account: TimelineCheckedTransitionHistoryInputAccount,
+    terminal: FinlandParentSourceProcessTerminal,
+    parent_id: str,
+) -> bool:
+    return (
+        account.influence_count >= 1
+        and account.affected_work_id == parent_id
+        and account.affecting_work_id == terminal.source_work_id
+    )
+
+
+def _retained_positive_parent_history_account_count(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+) -> int:
+    """Count terminals carrying any positive parent-bound history account."""
+
+    parent_id = expected_population.parent_id
+    count = 0
+    for terminal in candidate.source_terminals:
+        account = terminal.source_compilation_history_account
+        if (
+            account is not None
+            and type(account) is TimelineCheckedTransitionHistoryInputAccount
+            and account.influence_count >= 1
+            and account.affected_work_id == parent_id
+        ):
+            count += 1
+    return count
+
+
 def _positive_retained_parent_history_account_count(
     *,
     expected_population: FinlandParentSourcePopulation,
@@ -1800,12 +1834,37 @@ def _positive_retained_parent_history_account_count(
         if (
             account is not None
             and type(account) is TimelineCheckedTransitionHistoryInputAccount
-            and account.influence_count >= 1
-            and account.affected_work_id == parent_id
-            and account.affecting_work_id == terminal.source_work_id
+            and _parent_history_account_joins_terminal_source(
+                account=account,
+                terminal=terminal,
+                parent_id=parent_id,
+            )
         ):
             count += 1
     return count
+
+
+def _parent_retained_history_account_custody_is_conservable(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+) -> bool:
+    """True when every retained history account joins its source terminal."""
+
+    parent_id = expected_population.parent_id
+    for terminal in candidate.source_terminals:
+        account = terminal.source_compilation_history_account
+        if account is None:
+            continue
+        if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+            return False
+        if not _parent_history_account_joins_terminal_source(
+            account=account,
+            terminal=terminal,
+            parent_id=parent_id,
+        ):
+            return False
+    return True
 
 
 def parent_candidate_complete_nonempty_all_outside(
@@ -1825,10 +1884,15 @@ def parent_candidate_complete_nonempty_all_outside(
     terminals = candidate.source_terminals
     if not slots or len(slots) != len(terminals):
         return False
-    if _positive_retained_parent_history_account_count(
+    if _retained_positive_parent_history_account_count(
         expected_population=expected_population,
         candidate=candidate,
     ) >= 2:
+        return False
+    if not _parent_retained_history_account_custody_is_conservable(
+        expected_population=expected_population,
+        candidate=candidate,
+    ):
         return False
     for terminal in terminals:
         rows = terminal.parser_operation_partition_results
@@ -3280,23 +3344,52 @@ def check_finland_parent_outside_composition_receiving(
             "source_slots",
             "zero-source base-only completion is outside this Outside arm",
         )
-    if _positive_retained_parent_history_account_count(
+    retained_positive_accounts = _retained_positive_parent_history_account_count(
         expected_population=expected_population,
         candidate=candidate,
-    ) >= 2:
+    )
+    if retained_positive_accounts >= 2:
         _append_parent_receiving_finding(
             findings,
             FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
             "source_terminals.positive_retained_history_account_count",
             "the all-Outside arm does not conserve multi-account populations",
         )
+    terminals = candidate.source_terminals
+    if not _parent_retained_history_account_custody_is_conservable(
+        expected_population=expected_population,
+        candidate=candidate,
+    ):
+        for index, terminal in enumerate(terminals):
+            account = terminal.source_compilation_history_account
+            if account is None:
+                continue
+            path = f"source_terminals[{index}].source_compilation_history_account"
+            if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+                _append_parent_receiving_finding(
+                    findings,
+                    FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                    path,
+                    "retained account must be an exact checked-transition history input account",
+                )
+                continue
+            if not _parent_history_account_joins_terminal_source(
+                account=account,
+                terminal=terminal,
+                parent_id=expected_population.parent_id,
+            ):
+                _append_parent_receiving_finding(
+                    findings,
+                    FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                    f"{path}.affecting_work_id",
+                    "retained account does not join its source terminal work id",
+                )
     _check_parent_population_and_initial_state(
         expected_population=expected_population,
         candidate=candidate,
         findings=findings,
     )
     slots = expected_population.source_slots
-    terminals = candidate.source_terminals
     previous_state = candidate.pre_process_state
     previous_revision = candidate.pre_process_revision
     for index, (slot, terminal) in enumerate(zip(slots, terminals, strict=False)):

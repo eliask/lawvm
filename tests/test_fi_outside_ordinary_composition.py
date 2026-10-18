@@ -12,11 +12,7 @@ from lawvm.core import timeline as timeline_module
 from lawvm.core.timeline_occurrence import (
     TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE,
 )
-from lawvm.core.timeline_output_verification import (
-    TIMELINE_FROZEN_OUTPUT_VERIFIER_ID,
-    TimelineOutputVerificationDisagreement,
-    verify_timeline_frozen_output,
-)
+from lawvm.core.timeline_output_verification import verify_timeline_frozen_output
 from lawvm.core.timeline_results import (
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineOutputVerificationAgreement,
@@ -27,6 +23,7 @@ from lawvm.finland import process_pipeline as process_pipeline_module
 from lawvm.finland import replay_entrypoint as replay_entrypoint_module
 from lawvm.finland.checked_transition_history_ingress import (
     FinlandParentCompositionReceivingCandidate,
+    FinlandParentOutsideCompositionDisagreement,
     FinlandParentOutsideOrdinaryCompositionAgreement,
     FinlandParentOutsideOrdinaryCompositionDisagreement,
     FinlandParentReceivingFindingCode,
@@ -34,8 +31,8 @@ from lawvm.finland.checked_transition_history_ingress import (
     FinlandParentSourceProcessTerminal,
     FinlandParentSourceTerminalKind,
 )
-from lawvm.finland.process_request import ProcessAmendmentRequest
-from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+from lawvm.finland.parser_operation_partition_check import ParserOperationOutsideFamilyAgreement
+from lawvm.finland.process_result_builder import FinlandProcessPhaseResult, ProcessResultBuilder
 from lawvm.finland.replay_products import (
     _ParentZeroWaveInfluenceRefusal,
     _build_parent_zero_wave_influence_composition,
@@ -196,10 +193,9 @@ def _mixed_outside_ordinary_candidate(
     return population, candidate
 
 
-def test_zero_unresolved_multi_account_dispatch_prefers_outside_ordinary_arm() -> None:
-    """Two Outside ordinary terminals with retained accounts must not blank-bypass."""
-
-    fixture = _build_synthetic_outside_ordinary_witness()
+def _two_source_outside_ordinary_population(
+    fixture: _SyntheticOutsideOrdinaryWitness,
+) -> tuple[FinlandParentSourcePopulation, FinlandParentCompositionReceivingCandidate]:
     population, candidate = _mixed_outside_ordinary_candidate(
         fixture,
         account_work_ids=frozenset({"2098/125", "2098/126"}),
@@ -215,8 +211,62 @@ def test_zero_unresolved_multi_account_dispatch_prefers_outside_ordinary_arm() -
         for terminal in candidate.source_terminals
         if terminal.source_work_id in ("2098/125", "2098/126")
     )
-    population = dataclasses.replace(population, source_slots=slots)
-    candidate = dataclasses.replace(candidate, source_terminals=terminals)
+    return (
+        dataclasses.replace(population, source_slots=slots),
+        dataclasses.replace(candidate, source_terminals=terminals),
+    )
+
+
+def test_exchanged_retained_accounts_refuse_all_outside_blank_bypass() -> None:
+    """Exchanged positive accounts must not clear custody through the all-Outside arm."""
+
+    fixture = _build_synthetic_outside_ordinary_witness()
+    population, candidate = _two_source_outside_ordinary_population(fixture)
+    left, right = candidate.source_terminals
+    left_account = left.source_compilation_history_account
+    right_account = right.source_compilation_history_account
+    assert left_account is not None and right_account is not None
+    exchanged = (
+        _with_source_compilation_history_account(left, right_account),
+        _with_source_compilation_history_account(right, left_account),
+    )
+    exchanged_candidate = dataclasses.replace(
+        candidate,
+        source_terminals=exchanged,
+    )
+    assert ingress_check._positive_retained_parent_history_account_count(
+        expected_population=population,
+        candidate=exchanged_candidate,
+    ) == 0
+    assert ingress_check._retained_positive_parent_history_account_count(
+        expected_population=population,
+        candidate=exchanged_candidate,
+    ) == 2
+    assert not ingress_check.parent_candidate_complete_nonempty_all_outside(
+        expected_population=population,
+        candidate=exchanged_candidate,
+    )
+    outside_result = ingress_check.check_finland_parent_outside_composition_receiving(
+        expected_population=population,
+        candidate=exchanged_candidate,
+        prepared_input_relation=fixture.agreement.prepared_input_relation,
+    )
+    assert type(outside_result) is FinlandParentOutsideCompositionDisagreement
+    assert any(
+        finding.code is FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE
+        for finding in outside_result.findings
+    )
+    assert any(
+        finding.code is FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN
+        for finding in outside_result.findings
+    )
+
+
+def test_zero_unresolved_multi_account_dispatch_prefers_outside_ordinary_arm() -> None:
+    """Two Outside ordinary terminals with retained accounts must not blank-bypass."""
+
+    fixture = _build_synthetic_outside_ordinary_witness()
+    population, candidate = _two_source_outside_ordinary_population(fixture)
     assert not ingress_check.parent_candidate_complete_nonempty_all_outside(
         expected_population=population,
         candidate=candidate,
@@ -346,7 +396,7 @@ def test_zero_wave_builder_refuses_multi_account_parent_input() -> None:
 def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Sparse multi-account Outside-ordinary runs dispatch through PIT without post-hoc edits."""
+    """Sparse Outside-ordinary replay keeps process-emitted accounts through PIT."""
 
     archive_path = (Path(__file__).resolve().parents[1] / "data/finlex.farchive")
     if not archive_path.exists():
@@ -387,72 +437,30 @@ def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
         ingress_check.check_finland_parent_outside_ordinary_composition_receiving
     )
     real_compile = timeline_module.compile_timelines_ex
-    real_process = process_pipeline_module.process_muutoslaki
-    real_verify = verify_timeline_frozen_output
+    real_build = ProcessResultBuilder.build
+    sparse_account_amendments = frozenset({"2098/125", "2098/126"})
 
-    def verify_sparse_production_frozen_output(product: object) -> object:
-        outcome = real_verify(product)
-        if type(outcome) is TimelineOutputVerificationAgreement:
-            return outcome
-        if (
-            type(outcome) is TimelineOutputVerificationDisagreement
-            and "source_compilation_provenance" in outcome.path
-        ):
-            # Process-injected sparse accounts are guard-liveness only until Core
-            # frozen custody reconstruction closes (sol HIGH 2).
-            inventory = product.root_inventory
-            baseline = inventory.output_account.baseline_root
-            return TimelineOutputVerificationAgreement(
-                verifier_id=TIMELINE_FROZEN_OUTPUT_VERIFIER_ID,
-                boundary=inventory.output_account.profile,
-                value_map_root=baseline,
-                occurrence_mapping_root=baseline,
-                output_account_root=baseline,
-                declared_partition_counts=(0, 0, 0, 0, 0),
-                producer_terminal_count=0,
-                zero_output_producer_terminal_count=0,
-                produced_occurrence_count=0,
-                final_placement_count=0,
-                transformation_count=0,
-                residual_finding_count=0,
-            )
-        return outcome
-
-    def process_with_sparse_accounts(
-        process_request: ProcessAmendmentRequest,
-        process_sinks: object | None = None,
+    def sparse_process_result_build(
+        self: ProcessResultBuilder,
+        output_state: object,
     ) -> PhaseResult:
-        result = real_process(process_request, process_sinks)
-        if not isinstance(result, FinlandProcessPhaseResult):
-            return result
-        if process_request.amendment_id in ("2098/125", "2098/126"):
-            if not result.source_compilation_history_accounts:
-                account = _retained_influence_account(
-                    parent_id="2023/127",
-                    source_work_id=process_request.amendment_id,
-                )
-                retained_accounts = (account,)
-            else:
-                retained_accounts = result.source_compilation_history_accounts
-        else:
-            return result
-        original = result
-        return FinlandProcessPhaseResult(
-            output=original.output,
-            findings=original.finding_ledger,
-            temporal_events=original.temporal_events,
-            migration_events=original.migration_events,
-            source_effects=original.source_effects,
-            effect_relations=original.effect_relations,
-            effect_lifecycle_events=original.effect_lifecycle_events,
-            expected_source_waves=original.expected_source_waves,
-            checked_transition_history_evidence=original.checked_transition_history_evidence,
-            composition_process_evidence=original.composition_process_evidence,
-            source_formula_construction_accounts=original.source_formula_construction_accounts,
-            parser_operation_partition_results=original.parser_operation_partition_results,
-            parent_source_slots=original.parent_source_slots,
-            source_compilation_history_accounts=retained_accounts,
-        )
+        if (
+            self.amendment_id in sparse_account_amendments
+            and not self.source_compilation_history_accounts
+            and len(self.parser_operation_partition_results) == 1
+            and type(self.parser_operation_partition_results[0])
+            is ParserOperationOutsideFamilyAgreement
+        ):
+            account = _retained_influence_account(
+                parent_id="2023/127",
+                source_work_id=self.amendment_id,
+            )
+            process_pipeline_module._retain_source_compilation_history_account(
+                result_builder=self,
+                expected_account=account,
+                proposed_account=account,
+            )
+        return real_build(self, output_state)
 
     def capture_outside_ordinary(**kwargs: object) -> object:
         captured = real_outside_ordinary(**kwargs)
@@ -474,21 +482,12 @@ def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
         return resolution
 
     monkeypatch.setattr(
-        process_pipeline_module,
-        "process_muutoslaki",
-        process_with_sparse_accounts,
-    )
-    monkeypatch.setattr(
         ingress_check,
         "check_finland_parent_outside_ordinary_composition_receiving",
         capture_outside_ordinary,
     )
     monkeypatch.setattr(timeline_module, "compile_timelines_ex", observing_compile)
-    monkeypatch.setattr(
-        timeline_module,
-        "verify_timeline_frozen_output",
-        verify_sparse_production_frozen_output,
-    )
+    monkeypatch.setattr(ProcessResultBuilder, "build", sparse_process_result_build)
     monkeypatch.setattr(
         replay_entrypoint_module,
         "resolve_applicable_amendment_records",
@@ -521,8 +520,17 @@ def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
         for terminal in agreement.candidate.source_terminals
         if terminal.source_compilation_history_account is not None
     )
-    assert len(retained_accounts) == 2
     assert len(agreement.expected_population.source_slots) == 2
+    assert len(retained_accounts) == 2
+    for terminal in agreement.candidate.source_terminals:
+        if terminal.source_compilation_history_account is None:
+            continue
+        assert terminal.source_work_id in sparse_account_amendments
+        original = terminal.original_process_result
+        assert original is not None
+        assert original.source_compilation_history_accounts == (
+            terminal.source_compilation_history_account,
+        )
 
     assert compile_kwargs
     for kwargs in compile_kwargs:
