@@ -1786,6 +1786,28 @@ def _same_typed_occurrence_refs[T](left: tuple[T, ...], right: tuple[T, ...]) ->
     )
 
 
+def _positive_retained_parent_history_account_count(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+) -> int:
+    """Count retained source-compilation history accounts with positive influence."""
+
+    parent_id = expected_population.parent_id
+    count = 0
+    for terminal in candidate.source_terminals:
+        account = terminal.source_compilation_history_account
+        if (
+            account is not None
+            and type(account) is TimelineCheckedTransitionHistoryInputAccount
+            and account.influence_count >= 1
+            and account.affected_work_id == parent_id
+            and account.affecting_work_id == terminal.source_work_id
+        ):
+            count += 1
+    return count
+
+
 def parent_candidate_complete_nonempty_all_outside(
     *,
     expected_population: FinlandParentSourcePopulation,
@@ -1802,6 +1824,11 @@ def parent_candidate_complete_nonempty_all_outside(
     slots = expected_population.source_slots
     terminals = candidate.source_terminals
     if not slots or len(slots) != len(terminals):
+        return False
+    if _positive_retained_parent_history_account_count(
+        expected_population=expected_population,
+        candidate=candidate,
+    ) >= 2:
         return False
     for terminal in terminals:
         rows = terminal.parser_operation_partition_results
@@ -1828,10 +1855,15 @@ def parent_candidate_outside_ordinary_composition_eligible(
 ) -> bool:
     """Structural eligibility for the Outside-ordinary multi-account arm."""
 
-    if parent_candidate_complete_nonempty_all_outside(
+    all_outside = parent_candidate_complete_nonempty_all_outside(
         expected_population=expected_population,
         candidate=candidate,
-    ):
+    )
+    positive_retained_accounts = _positive_retained_parent_history_account_count(
+        expected_population=expected_population,
+        candidate=candidate,
+    )
+    if all_outside and positive_retained_accounts < 2:
         return False
     if expected_population.selection_residuals:
         return False
@@ -1844,7 +1876,7 @@ def parent_candidate_outside_ordinary_composition_eligible(
     if len(slots) < 2 or len(slots) != len(terminals):
         return False
     influence_only_unresolved = 0
-    positive_retained_accounts = 0
+    retained_positive_accounts = 0
     for slot, terminal in zip(slots, terminals, strict=False):
         if (
             terminal.checked_wave_evidence is not None
@@ -1870,12 +1902,12 @@ def parent_candidate_outside_ordinary_composition_eligible(
             if not has_positive_account:
                 return False
             influence_only_unresolved += 1
-            positive_retained_accounts += 1
+            retained_positive_accounts += 1
         elif has_positive_account:
-            positive_retained_accounts += 1
+            retained_positive_accounts += 1
         elif account is not None:
             return False
-    if positive_retained_accounts < 2:
+    if retained_positive_accounts < 2:
         return False
     if influence_only_unresolved > 1:
         return False
@@ -3247,6 +3279,16 @@ def check_finland_parent_outside_composition_receiving(
             FinlandParentReceivingFindingCode.OUTSIDE_PROOF_ABSENT,
             "source_slots",
             "zero-source base-only completion is outside this Outside arm",
+        )
+    if _positive_retained_parent_history_account_count(
+        expected_population=expected_population,
+        candidate=candidate,
+    ) >= 2:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
+            "source_terminals.positive_retained_history_account_count",
+            "the all-Outside arm does not conserve multi-account populations",
         )
     _check_parent_population_and_initial_state(
         expected_population=expected_population,
