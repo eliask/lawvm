@@ -1562,6 +1562,19 @@ def compile_timelines(
         raise ValueError(
             "checked-history composition projection requires its typed composition"
         )
+    if (ordinary_history_composition is None) != (
+        ordinary_history_composition_expected_population is None
+    ):
+        raise ValueError(
+            "ordinary-history composition requires its independently retained population"
+        )
+    if ordinary_history_composition is None and (
+        ordinary_history_composition_projection is not None
+        or ordinary_history_composition_expectation is not None
+    ):
+        raise ValueError(
+            "ordinary-history composition projection requires its typed composition"
+        )
     composition_accounts: tuple[TimelineCheckedTransitionHistoryInputAccount, ...] = ()
     legacy_input_account_for_roots: TimelineCompilationInputAccount | None = None
     rebuilt_complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
@@ -1727,6 +1740,42 @@ def compile_timelines(
     elif checked_history_composition_expected_population is not None:
         raise ValueError(
             "checked-history retained population requires a typed composition"
+        )
+    elif ordinary_history_composition is not None:
+        if type(ordinary_history_composition) is not TimelineOrdinaryHistoryComposition:
+            raise TypeError("ordinary-history composition must be exact")
+        if type(
+            ordinary_history_composition_expected_population
+        ) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+            raise TypeError("ordinary-history retained population must be exact")
+        composition_check = check_timeline_ordinary_history_composition(
+            ordinary_history_composition,
+            expected_population=ordinary_history_composition_expected_population,
+        )
+        if type(composition_check) is not TimelineOrdinaryHistoryCompositionAgreement:
+            raise ValueError(
+                "ordinary-history composition check failed: "
+                f"{composition_check.code.value} at {composition_check.path}: "
+                f"{composition_check.detail}"
+            )
+        retained_projection = timeline_ordinary_history_composition_output_projection(
+            ordinary_history_composition,
+            expected_population=ordinary_history_composition_expected_population,
+        )
+        retained_projection_bytes = canonical_json_bytes(retained_projection)
+        if (
+            type(ordinary_history_composition_projection) is not dict
+            or type(ordinary_history_composition_expectation) is not bytes
+            or ordinary_history_composition_projection != retained_projection
+            or ordinary_history_composition_expectation != retained_projection_bytes
+        ):
+            raise ValueError(
+                "ordinary-history composition output projection differs from "
+                "its retained prewrite input"
+            )
+    elif ordinary_history_composition_expected_population is not None:
+        raise ValueError(
+            "ordinary-history retained population requires a typed composition"
         )
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     map_workspace = TimelineMapWorkspace(base_statute_id=base.statute_id)
@@ -3058,6 +3107,18 @@ def compile_timelines(
         map_workspace.bind_history_composition_projection(
             projection=checked_history_composition_projection,
             expectation=checked_history_composition_expectation,
+        )
+    elif ordinary_history_composition is not None:
+        if (
+            ordinary_history_composition_projection is None
+            or ordinary_history_composition_expectation is None
+        ):
+            raise RuntimeError(
+                "ordinary-history composition lost its prewrite output projection"
+            )
+        map_workspace.bind_ordinary_history_composition_projection(
+            projection=ordinary_history_composition_projection,
+            expectation=ordinary_history_composition_expectation,
         )
     for planned_address, planned_version, planned_producer in base_seed_plan:
         map_workspace.seed_base_structural_version(
@@ -5633,9 +5694,12 @@ def materialize_compiled_pit_ex(
     if base is not None and compile_work != base.statute_id:
         raise ValueError("compile result and materialization base name different works")
     influence = compiled.required_effect_influence_account
-    composition = compiled.checked_history_composition
-    if composition is not None:
-        retained_influence_account = composition.retained_unresolved_influence_account
+    checked_composition = compiled.checked_history_composition
+    ordinary_composition = compiled.ordinary_history_composition
+    if checked_composition is not None:
+        retained_influence_account = (
+            checked_composition.retained_unresolved_influence_account
+        )
         if retained_influence_account is not None:
             expected_influences = retained_influence_account.influence_account.influences
         else:
@@ -5643,7 +5707,7 @@ def materialize_compiled_pit_ex(
                 sorted(
                     (
                         row
-                        for wave in composition.waves
+                        for wave in checked_composition.waves
                         for row in wave.account.influence_account.influences
                     ),
                     key=lambda row: row.history_input_terminal_root,
@@ -5663,6 +5727,33 @@ def materialize_compiled_pit_ex(
                 "TIMELINE_CHECKED_HISTORY_INFLUENCE_REFUSED: "
                 "required_effect_influence_account differs from the complete "
                 "retained wave influence population"
+            )
+    elif ordinary_composition is not None:
+        expected_influences = tuple(
+            sorted(
+                (
+                    influence_row
+                    for retained in ordinary_composition.retained_source_accounts
+                    for influence_row in retained.account.influence_account.influences
+                ),
+                key=lambda row: row.history_input_terminal_root,
+            )
+        )
+        if influence is None:
+            raise ValueError(
+                "TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED: "
+                "required_effect_influence_account is absent for a retained "
+                "ordinary composition"
+            )
+        if (
+            influence.affected_work_id != compile_work
+            or influence.influences != expected_influences
+            or influence.influence_count != len(expected_influences)
+        ):
+            raise ValueError(
+                "TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED: "
+                "required_effect_influence_account differs from the complete "
+                "retained ordinary source influence population"
             )
     if influence is not None and influence.affected_work_id != compile_work:
         raise ValueError(
@@ -6429,11 +6520,21 @@ def compile_timelines_ex(
         ),
         label_normalization_policy_id=label_normalization_policy_id,
         _complete_history_builder=complete_history_builder,
-        checked_history_composition_projection=composition_projection,
-        checked_history_composition_expectation=composition_expectation,
+        checked_history_composition_projection=(
+            composition_projection if checked_history_composition is not None else None
+        ),
+        checked_history_composition_expectation=(
+            composition_expectation if checked_history_composition is not None else None
+        ),
         ordinary_history_composition=ordinary_history_composition,
         ordinary_history_composition_expected_population=(
             ordinary_history_composition_expected_population
+        ),
+        ordinary_history_composition_projection=(
+            composition_projection if ordinary_history_composition is not None else None
+        ),
+        ordinary_history_composition_expectation=(
+            composition_expectation if ordinary_history_composition is not None else None
         ),
     )
     timeline_plan: TimelineCompilationPlan | None = plan_out[0] if plan_out else None

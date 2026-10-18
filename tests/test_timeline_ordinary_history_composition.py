@@ -3,7 +3,9 @@
 import dataclasses
 import json
 
-from lawvm.core.timeline import compile_timelines_ex
+import pytest
+
+from lawvm.core.timeline import compile_timelines_ex, materialize_compiled_pit_ex
 from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.core.timeline_occurrence import (
     TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE,
@@ -26,8 +28,10 @@ from lawvm.core.timeline_results import (
     TimelineOrdinaryHistoryCompositionExpectedPopulation,
     TimelineOrdinaryHistoryCompositionExpectedRetainedAccount,
     TimelineOrdinaryHistoryCompositionRetainedSourceAccount,
+    TimelineRequiredEffectInfluenceAccount,
     check_timeline_ordinary_history_composition,
     timeline_ordinary_history_composition_output_projection,
+    _timeline_ordinary_history_source_subject_root,
 )
 from lawvm.substrate.canonical_json import canonical_json_bytes
 from tests.test_compile_timelines_ex_checked_history import (
@@ -115,17 +119,27 @@ def _source_account(
     )
 
 
+def _compiler_footing() -> tuple[str, str, str]:
+    baseline = compile_timelines_ex(_statute(statute_id=_AFFECTED), [])
+    input_account = baseline.input_account
+    assert input_account is not None
+    base_snapshot = input_account.base_root
+    return input_account.account_root, input_account.base_root, base_snapshot
+
+
 def _build_two_source_fixture(
     *,
     with_unresolved_companion: bool = False,
+    compiler_root: str | None = None,
+    base_value_root: str | None = None,
+    base_snapshot: str | None = None,
 ) -> tuple[
     TimelineOrdinaryHistoryComposition,
     TimelineOrdinaryHistoryCompositionExpectedPopulation,
 ]:
-    base_snapshot = "sha256:" + ("aa" * 32)
+    if compiler_root is None or base_value_root is None or base_snapshot is None:
+        compiler_root, base_value_root, base_snapshot = _compiler_footing()
     source_run_root = "sha256:" + ("bb" * 32)
-    compiler_root = "sha256:" + ("cc" * 32)
-    base_value_root = "sha256:" + ("dd" * 32)
     work_a = "2020/100"
     work_b = "2021/200"
     work_c = "2025/827" if with_unresolved_companion else "2022/300"
@@ -170,6 +184,7 @@ def _build_two_source_fixture(
     expected = TimelineOrdinaryHistoryCompositionExpectedPopulation(
         affected_work_id=_AFFECTED,
         selected_source_work_ids=selected,
+        selected_source_subject_roots=subjects,
         source_run_root=source_run_root,
         compiler_input_account_root=compiler_root,
         base_value_root=base_value_root,
@@ -246,6 +261,7 @@ def test_ordinary_history_composition_checker_agrees_on_three_source_fixture() -
         expected_population=expected,
     )
     assert type(result) is TimelineOrdinaryHistoryCompositionAgreement
+    assert result.retained_source_count == 3
     assert result.retained_account_count == 3
     assert result.influence_count == 3
 
@@ -282,6 +298,97 @@ def test_ordinary_history_omit_account_refuses_with_distinct_path() -> None:
     assert result.path == "expected_population"
 
 
+def test_ordinary_history_sparse_selected_denominator_allows_missing_accounts() -> None:
+    base_snapshot = "sha256:" + ("aa" * 32)
+    source_run_root = "sha256:" + ("bb" * 32)
+    compiler_root = "sha256:" + ("cc" * 32)
+    base_value_root = "sha256:" + ("dd" * 32)
+    selected = tuple(f"202{i}/10" for i in range(5))
+    subjects = tuple(
+        _timeline_ordinary_history_source_subject_root(
+            source_work_id=work_id,
+            affected_work_id=_AFFECTED,
+            order_index=index,
+            history_input_account_root=(
+                _source_account(work_id).history_input_account_root
+                if index in (0, 2)
+                else None
+            ),
+        )
+        for index, work_id in enumerate(selected)
+    )
+    retained_rows = []
+    for index in (0, 2):
+        work_id = selected[index]
+        account = _source_account(work_id)
+        retained_rows.append(
+            TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
+                source_work_id=work_id,
+                source_subject_root=subjects[index],
+                account=account,
+            )
+        )
+    retained = tuple(retained_rows)
+    intervals = tuple(
+        _interval(
+            before=subjects[index - 1] if index > 0 else None,
+            after=subjects[index] if index < len(subjects) else None,
+            base_snapshot=base_snapshot,
+        )
+        for index in range(len(subjects) + 1)
+    )
+    expected_accounts = tuple(
+        TimelineOrdinaryHistoryCompositionExpectedRetainedAccount(
+            source_work_id=row.source_work_id,
+            source_subject_root=row.source_subject_root,
+            history_input_account_root=row.account.history_input_account_root,
+            influence_account_root=row.account.influence_account.influence_account_root,
+            influence_count=row.account.influence_count,
+        )
+        for row in retained
+    )
+    expected = TimelineOrdinaryHistoryCompositionExpectedPopulation(
+        affected_work_id=_AFFECTED,
+        selected_source_work_ids=selected,
+        selected_source_subject_roots=subjects,
+        source_run_root=source_run_root,
+        compiler_input_account_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot_root=base_snapshot,
+        base_revision=0,
+        final_snapshot_root=base_snapshot,
+        final_revision=0,
+        ordinary_intervals=intervals,
+        retained_accounts=expected_accounts,
+    )
+    composition = TimelineOrdinaryHistoryComposition(
+        expected_population=expected,
+        ordinary_intervals=intervals,
+        retained_source_accounts=retained,
+    )
+    result = check_timeline_ordinary_history_composition(
+        composition,
+        expected_population=expected,
+    )
+    assert type(result) is TimelineOrdinaryHistoryCompositionAgreement
+    assert result.retained_source_count == 5
+    assert result.retained_account_count == 2
+
+
+def test_ordinary_composition_constructor_refuses_reordered_retained_accounts() -> None:
+    composition, expected = _build_two_source_fixture()
+    with pytest.raises(ValueError, match="order differs"):
+        TimelineOrdinaryHistoryComposition(
+            expected_population=expected,
+            ordinary_intervals=expected.ordinary_intervals,
+            retained_source_accounts=(
+                composition.retained_source_accounts[1],
+                composition.retained_source_accounts[0],
+                composition.retained_source_accounts[2],
+            ),
+        )
+
+
 def test_ordinary_history_duplicate_account_root_refuses() -> None:
     composition, expected = _build_two_source_fixture()
     dup_root = composition.retained_source_accounts[0].account.history_input_account_root
@@ -302,6 +409,79 @@ def test_ordinary_history_duplicate_account_root_refuses() -> None:
         expected_population=bad_expected,
     )
     assert type(result) is TimelineOrdinaryHistoryCompositionDisagreement
+
+
+def test_compile_timelines_ex_ordinary_composition_end_to_end() -> None:
+    compiler_root, base_value_root, base_snapshot = _compiler_footing()
+    composition, expected = _build_two_source_fixture(
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+    )
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        ordinary_history_composition=composition,
+        ordinary_history_composition_expected_population=expected,
+    )
+    assert compiled.ordinary_history_composition is composition
+    assert compiled.frozen_output_product is not None
+    assert type(compiled.output_verification_agreement) is TimelineOutputVerificationAgreement
+    assert compiled.required_effect_influence_account is not None
+    assert compiled.required_effect_influence_account.influence_count == 3
+    assert compiled.parent_composition_output_binding_agreement is None
+
+
+def test_materialize_compiled_pit_ex_rechecks_ordinary_influence() -> None:
+    compiler_root, base_value_root, base_snapshot = _compiler_footing()
+    composition, expected = _build_two_source_fixture(
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+    )
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        ordinary_history_composition=composition,
+        ordinary_history_composition_expected_population=expected,
+    )
+    result = materialize_compiled_pit_ex(
+        compiled,
+        "2020-01-01",
+        base=_statute(statute_id=_AFFECTED),
+    )
+    assert result.statute.statute_id == _AFFECTED
+
+
+def test_materialize_compiled_pit_ex_refuses_truncated_ordinary_influence() -> None:
+    compiler_root, base_value_root, base_snapshot = _compiler_footing()
+    composition, expected = _build_two_source_fixture(
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+    )
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        ordinary_history_composition=composition,
+        ordinary_history_composition_expected_population=expected,
+    )
+    assert compiled.required_effect_influence_account is not None
+    influence_account = compiled.required_effect_influence_account
+    assert influence_account is not None
+    truncated = dataclasses.replace(
+        compiled,
+        required_effect_influence_account=TimelineRequiredEffectInfluenceAccount(
+            affected_work_id=influence_account.affected_work_id,
+            influences=influence_account.influences[:1],
+        ),
+    )
+    with pytest.raises(ValueError, match="TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED"):
+        materialize_compiled_pit_ex(
+            truncated,
+            "2020-01-01",
+            base=_statute(statute_id=_AFFECTED),
+        )
 
 
 def test_ordinary_v12_profile_verifies_and_binds() -> None:

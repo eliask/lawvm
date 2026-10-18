@@ -3431,6 +3431,7 @@ def _build_parent_outside_ordinary_composition(
     expected_population = TimelineOrdinaryHistoryCompositionExpectedPopulation(
         affected_work_id=parent_input.expected_population.parent_id,
         selected_source_work_ids=selected_source_work_ids,
+        selected_source_subject_roots=tuple(subject_roots),
         source_run_root=source_run_root,
         compiler_input_account_root=compiler_account.account_root,
         base_value_root=compiler_account.base_root,

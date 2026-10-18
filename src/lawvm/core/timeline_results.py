@@ -4214,10 +4214,24 @@ class TimelineCompilationResult:
                     "the frozen output account root"
                 )
             if self.checked_history_composition is None:
-                if binding_agreement.expected_history_composition_root is not None:
+                if self.ordinary_history_composition is None:
+                    if binding_agreement.expected_history_composition_root is not None:
+                        raise ValueError(
+                            "TimelineCompilationResult composition binding has no typed composition"
+                        )
+                elif (
+                    binding_agreement.expected_history_input_account_root is not None
+                    or binding_agreement.expected_history_composition_root
+                    != self.ordinary_history_composition.composition_root
+                ):
                     raise ValueError(
-                        "TimelineCompilationResult composition binding has no typed composition"
+                        "TimelineCompilationResult ordinary composition binding "
+                        "does not join its exact typed input"
                     )
+            elif self.ordinary_history_composition is not None:
+                raise ValueError(
+                    "TimelineCompilationResult cannot join both checked and ordinary composition"
+                )
             elif (
                 binding_agreement.expected_history_input_account_root is not None
                 or binding_agreement.expected_history_composition_root
@@ -7850,6 +7864,7 @@ class TimelineOrdinaryHistoryCompositionExpectedPopulation:
 
     affected_work_id: str
     selected_source_work_ids: tuple[str, ...]
+    selected_source_subject_roots: tuple[str, ...]
     source_run_root: str
     compiler_input_account_root: str
     base_value_root: str
@@ -7883,6 +7898,20 @@ class TimelineOrdinaryHistoryCompositionExpectedPopulation:
             _require_text(work_id, f"{name}.selected_source_work_ids[{index}]")
         if len(self.selected_source_work_ids) != len(set(self.selected_source_work_ids)):
             raise ValueError(f"{name}.selected_source_work_ids must be unique")
+        if (
+            type(self.selected_source_subject_roots) is not tuple
+            or len(self.selected_source_subject_roots)
+            != len(self.selected_source_work_ids)
+        ):
+            raise ValueError(
+                f"{name}.selected_source_subject_roots must join every selected source"
+            )
+        for index, subject in enumerate(self.selected_source_subject_roots):
+            _require_root(subject, f"{name}.selected_source_subject_roots[{index}]")
+        if len(self.selected_source_subject_roots) != len(
+            set(self.selected_source_subject_roots)
+        ):
+            raise ValueError(f"{name}.selected_source_subject_roots must be unique")
         for field_name, root in (
             ("source_run_root", self.source_run_root),
             ("compiler_input_account_root", self.compiler_input_account_root),
@@ -7907,13 +7936,37 @@ class TimelineOrdinaryHistoryCompositionExpectedPopulation:
             for row in self.retained_accounts
         ):
             raise TypeError(f"{name}.retained_accounts must contain exact rows")
-        if {row.source_work_id for row in self.retained_accounts} != set(
-            self.selected_source_work_ids
-        ):
-            raise ValueError(f"{name}.retained_accounts must join every selected source")
-        subjects = tuple(row.source_subject_root for row in self.retained_accounts)
-        if len(subjects) != len(set(subjects)):
+        if len(self.retained_accounts) > len(self.selected_source_work_ids):
+            raise ValueError(
+                f"{name}.retained_accounts cannot exceed the selected source denominator"
+            )
+        selected_index = {
+            work_id: index for index, work_id in enumerate(self.selected_source_work_ids)
+        }
+        retained_subjects: list[str] = []
+        previous_selected_index = -1
+        for row_index, row in enumerate(self.retained_accounts):
+            source_index = selected_index.get(row.source_work_id)
+            if source_index is None:
+                raise ValueError(
+                    f"{name}.retained_accounts[{row_index}] names a source outside "
+                    "the selected population"
+                )
+            if source_index <= previous_selected_index:
+                raise ValueError(
+                    f"{name}.retained_accounts must preserve selected-source order"
+                )
+            previous_selected_index = source_index
+            expected_subject = self.selected_source_subject_roots[source_index]
+            if row.source_subject_root != expected_subject:
+                raise ValueError(
+                    f"{name}.retained_accounts[{row_index}] source subject "
+                    "differs from the selected-source relation"
+                )
+            retained_subjects.append(row.source_subject_root)
+        if len(retained_subjects) != len(set(retained_subjects)):
             raise ValueError(f"{name}.retained_accounts contains duplicate source subjects")
+        subjects = self.selected_source_subject_roots
         for index, interval in enumerate(self.ordinary_intervals):
             expected_before = subjects[index - 1] if index > 0 else None
             expected_after = subjects[index] if index < len(subjects) else None
@@ -7933,7 +7986,8 @@ class TimelineOrdinaryHistoryCompositionExpectedPopulation:
                 self.influence_only_unresolved_source_subject_root not in subjects
             ):
                 raise ValueError(
-                    f"{name}.influence_only_unresolved_source_subject_root must join a retained source"
+                    f"{name}.influence_only_unresolved_source_subject_root must join "
+                    "the selected source population"
                 )
         object.__setattr__(
             self,
@@ -7959,6 +8013,7 @@ class TimelineOrdinaryHistoryCompositionExpectedPopulation:
             "final_revision": self.final_revision,
             "selected_source_subject_root": self.selected_source_subject_root,
             "selected_source_work_ids": list(self.selected_source_work_ids),
+            "selected_source_subject_roots": list(self.selected_source_subject_roots),
             "ordinary_interval_roots": [
                 interval.interval_root for interval in self.ordinary_intervals
             ],
@@ -8037,13 +8092,24 @@ class TimelineOrdinaryHistoryComposition:
             for row in self.retained_source_accounts
         ):
             raise TypeError("ordinary composition retained_source_accounts must be exact")
-        expected_by_source = {
-            row.source_work_id: row for row in self.expected_population.retained_accounts
-        }
-        for row in self.retained_source_accounts:
-            expected = expected_by_source.get(row.source_work_id)
-            if expected is None:
-                raise ValueError("ordinary composition retained account is not in expected population")
+        if len(self.retained_source_accounts) != len(
+            self.expected_population.retained_accounts
+        ):
+            raise ValueError(
+                "ordinary composition retained account population differs from expectation"
+            )
+        for index, (row, expected) in enumerate(
+            zip(
+                self.retained_source_accounts,
+                self.expected_population.retained_accounts,
+                strict=True,
+            )
+        ):
+            if row.source_work_id != expected.source_work_id:
+                raise ValueError(
+                    f"ordinary composition retained_source_accounts[{index}] "
+                    "order differs from expected population"
+                )
             if (
                 row.source_subject_root != expected.source_subject_root
                 or row.account.history_input_account_root
@@ -8052,7 +8118,10 @@ class TimelineOrdinaryHistoryComposition:
                 != expected.influence_account_root
                 or row.account.influence_count != expected.influence_count
             ):
-                raise ValueError("ordinary composition retained account differs from expectation")
+                raise ValueError(
+                    f"ordinary composition retained_source_accounts[{index}] "
+                    "differs from expectation"
+                )
         if self.parent_receiving_input is not None:
             if type(self.parent_receiving_input) is not TimelineParentCompositionReceivingInput:
                 raise TypeError("ordinary composition parent subject must be exact")
@@ -13485,6 +13554,94 @@ def timeline_checked_history_composition_output_projection(
     return projection
 
 
+def _timeline_ordinary_history_source_subject_root(
+    *,
+    source_work_id: str,
+    affected_work_id: str,
+    order_index: int,
+    history_input_account_root: str | None,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    """Core-neutral selected/process subject for one ordinary composition source."""
+
+    if history_input_account_root is not None:
+        return _identity_hash(
+            {
+                "schema": "timeline.ordinary_history_composition_source_subject.v1",
+                "affecting_work_id": source_work_id,
+                "affected_work_id": affected_work_id,
+                "history_input_account_root": history_input_account_root,
+            }
+        )
+    return _identity_hash(
+        {
+            "schema": "timeline.ordinary_history_composition_process_source_subject.v1",
+            "source_work_id": source_work_id,
+            "affected_work_id": affected_work_id,
+            "order_index": order_index,
+        }
+    )
+
+
+def _reconstruct_ordinary_history_selected_subjects_from_receiving(
+    receiving_input: TimelineParentCompositionReceivingInput,
+) -> tuple[str, ...]:
+    """Rebuild the complete ordered selected-source subject relation."""
+
+    if type(receiving_input) is not TimelineParentCompositionReceivingInput:
+        raise TypeError("ordinary subject reconstruction requires exact receiving input")
+    affected_work_id = receiving_input.expected_population.parent_id
+    slots = receiving_input.expected_population.source_slots
+    terminals = receiving_input.source_terminals
+    if len(slots) != len(terminals):
+        raise ValueError("receiving source slots and terminals are not aligned")
+    subjects: list[str] = []
+    for slot, terminal in zip(slots, terminals, strict=True):
+        if slot.source_work_id != terminal.source_work_id:
+            raise ValueError("receiving terminal order differs from selected slots")
+        account = terminal.source_compilation_history_account
+        history_root = None
+        if account is not None and account.influence_count >= 1:
+            history_root = account.history_input_account_root
+        subjects.append(
+            _timeline_ordinary_history_source_subject_root(
+                source_work_id=terminal.source_work_id,
+                affected_work_id=affected_work_id,
+                order_index=terminal.order_index,
+                history_input_account_root=history_root,
+            )
+        )
+    return tuple(subjects)
+
+
+def _reconstruct_ordinary_history_expected_retained_accounts_from_receiving(
+    receiving_input: TimelineParentCompositionReceivingInput,
+    *,
+    selected_source_subject_roots: tuple[str, ...],
+) -> tuple[TimelineOrdinaryHistoryCompositionExpectedRetainedAccount, ...]:
+    """Rebuild the sparse retained-account subrelation from receiving custody."""
+
+    if len(selected_source_subject_roots) != len(
+        receiving_input.source_terminals
+    ):
+        raise ValueError("selected source subjects do not join receiving terminals")
+    retained: list[TimelineOrdinaryHistoryCompositionExpectedRetainedAccount] = []
+    for index, terminal in enumerate(receiving_input.source_terminals):
+        account = terminal.source_compilation_history_account
+        if account is None or account.influence_count < 1:
+            continue
+        retained.append(
+            TimelineOrdinaryHistoryCompositionExpectedRetainedAccount(
+                source_work_id=terminal.source_work_id,
+                source_subject_root=selected_source_subject_roots[index],
+                history_input_account_root=account.history_input_account_root,
+                influence_account_root=account.influence_account.influence_account_root,
+                influence_count=account.influence_count,
+            )
+        )
+    return tuple(retained)
+
+
 def check_timeline_ordinary_history_composition(
     composition: TimelineOrdinaryHistoryComposition,
     *,
@@ -13530,17 +13687,70 @@ def check_timeline_ordinary_history_composition(
             "ordinary_intervals",
             "ordinary bridge population differs from the independently retained intervals",
         )
-    expected_by_source = {row.source_work_id: row for row in expected.retained_accounts}
-    influence_count = 0
-    unresolved_influence_only = 0
-    for index, retained in enumerate(composition.retained_source_accounts):
-        path = f"retained_source_accounts[{index}]"
-        expected_row = expected_by_source.get(retained.source_work_id)
-        if expected_row is None:
+    receiving_input = composition.parent_receiving_input
+    if receiving_input is not None:
+        receiving_selected = tuple(
+            slot.source_work_id
+            for slot in receiving_input.expected_population.source_slots
+        )
+        if expected.selected_source_work_ids != receiving_selected:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.POPULATION,
+                "selected_source_work_ids",
+                "selected source denominator differs from frozen receiving custody",
+            )
+    if receiving_input is not None:
+        try:
+            reconstructed_subjects = (
+                _reconstruct_ordinary_history_selected_subjects_from_receiving(
+                    receiving_input
+                )
+            )
+            reconstructed_retained = (
+                _reconstruct_ordinary_history_expected_retained_accounts_from_receiving(
+                    receiving_input,
+                    selected_source_subject_roots=reconstructed_subjects,
+                )
+            )
+        except (TypeError, ValueError) as error:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.POPULATION,
+                "parent_receiving_input",
+                str(error)[:400],
+            )
+        if expected.selected_source_subject_roots != reconstructed_subjects:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.POPULATION,
+                "selected_source_subject_roots",
+                "selected source subjects differ from receiving custody reconstruction",
+            )
+        if expected.retained_accounts != reconstructed_retained:
             return disagreement(
                 TimelineOrdinaryHistoryCompositionDisagreementCode.ACCOUNT,
-                f"retained_history_accounts[{retained.source_work_id}]",
-                "returned account source is absent from expected population",
+                "retained_accounts",
+                "retained account subrelation differs from receiving custody reconstruction",
+            )
+    if len(composition.retained_source_accounts) != len(expected.retained_accounts):
+        return disagreement(
+            TimelineOrdinaryHistoryCompositionDisagreementCode.ACCOUNT,
+            "retained_source_accounts",
+            "returned retained account count differs from expectation",
+        )
+    influence_count = 0
+    unresolved_influence_only = 0
+    for index, (retained, expected_row) in enumerate(
+        zip(
+            composition.retained_source_accounts,
+            expected.retained_accounts,
+            strict=True,
+        )
+    ):
+        path = f"retained_source_accounts[{index}]"
+        if retained.source_work_id != expected_row.source_work_id:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.ACCOUNT,
+                path,
+                "retained account order or source identity differs from expectation",
             )
         if (
             retained.source_subject_root != expected_row.source_subject_root
@@ -13682,6 +13892,10 @@ def timeline_ordinary_history_composition_output_projection(
         "source_run_root": expected_population.source_run_root,
         "compiler_input_account_root": expected_population.compiler_input_account_root,
         "selected_source_subject_root": expected_population.selected_source_subject_root,
+        "selected_source_work_ids": list(expected_population.selected_source_work_ids),
+        "selected_source_subject_roots": list(
+            expected_population.selected_source_subject_roots
+        ),
         "base_value_root": expected_population.base_value_root,
         "base_snapshot_root": expected_population.base_snapshot_root,
         "base_revision": expected_population.base_revision,

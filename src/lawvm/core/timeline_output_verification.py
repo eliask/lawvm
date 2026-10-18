@@ -8336,6 +8336,8 @@ def _ordinary_history_composition_relations(
             "source_run_root",
             "compiler_input_account_root",
             "selected_source_subject_root",
+            "selected_source_work_ids",
+            "selected_source_subject_roots",
             "base_value_root",
             "base_snapshot_root",
             "base_revision",
@@ -8409,12 +8411,51 @@ def _ordinary_history_composition_relations(
         if influence_count < 1:
             _fail(code, f"{row_path}.influence_count", "retained account requires positive influence")
         influence_total += influence_count
+    selected_work_ids = _list(
+        expected["selected_source_work_ids"],
+        path=f"{path}.selected_source_work_ids",
+        code=code,
+    )
+    selected_subject_roots = _list(
+        expected["selected_source_subject_roots"],
+        path=f"{path}.selected_source_subject_roots",
+        code=code,
+    )
+    if len(selected_work_ids) != len(selected_subject_roots) or len(
+        selected_work_ids
+    ) < 2:
+        _fail(
+            code,
+            f"{path}.selected_source_work_ids",
+            "ordinary composition requires at least two selected sources",
+        )
+    reconstructed_selected_root = _identity_hash(
+        {
+            "schema": "timeline.history_composition_selected_source_population.v1",
+            "affected_work_id": _text(
+                expected["affected_work_id"], path=f"{path}.affected_work_id", code=code
+            ),
+            "source_run_root": _root(
+                expected["source_run_root"], path=f"{path}.source_run_root", code=code
+            ),
+            "source_subject_roots": [
+                _root(value, path=f"{path}.selected_source_subject_roots[{index}]", code=code)
+                for index, value in enumerate(selected_subject_roots)
+            ],
+        }
+    )
+    if expected["selected_source_subject_root"] != reconstructed_selected_root:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.selected_source_subject_root",
+            "selected source population root does not reconstruct",
+        )
     interval_rows = _list(
         expected["ordinary_intervals"],
         path=f"{path}.ordinary_intervals",
         code=code,
     )
-    if len(interval_rows) != len(account_rows) + 1:
+    if len(interval_rows) != len(selected_work_ids) + 1:
         _fail(
             code,
             f"{path}.ordinary_intervals",

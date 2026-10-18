@@ -9256,6 +9256,7 @@ def _freeze_timeline_output_product(
     single_wave_composition_history_profile = False
     zero_wave_influence_composition_history_profile = False
     ordinary_history_composition_history_profile = False
+    projection_waves: list[JsonValue] | None = None
     if composition_history_profile:
         if type(contribution_history_composition_projection) is not dict:
             raise TypeError("history composition projection must be an exact dict")
@@ -9265,10 +9266,11 @@ def _freeze_timeline_output_product(
         ):
             ordinary_history_composition_history_profile = True
             composition_history_profile = False
-        projection_waves = contribution_history_composition_projection.get("waves")
-        if type(projection_waves) is not list:
-            raise TypeError("composition output waves must be an exact list")
-        if not projection_waves:
+        elif contribution_history_composition_projection.get("waves") is not None:
+            projection_waves = contribution_history_composition_projection.get("waves")
+            if type(projection_waves) is not list:
+                raise TypeError("composition output waves must be an exact list")
+        if not ordinary_history_composition_history_profile and projection_waves is not None and not projection_waves:
             retained_influence = contribution_history_composition_projection.get(
                 "retained_unresolved_influence"
             )
@@ -9351,7 +9353,9 @@ def _freeze_timeline_output_product(
                     "zero-wave influence composition influence count does not match unresolved terminals"
                 )
             zero_wave_influence_composition_history_profile = True
-        else:
+        elif not ordinary_history_composition_history_profile:
+            if projection_waves is None or type(projection_waves) is not list:
+                raise TypeError("composition output waves must be an exact list")
             single_wave_composition_history_profile = len(projection_waves) == 1
     zero_only_history_profile = (
         not declared_population.committed_contribution
@@ -9755,7 +9759,27 @@ def _freeze_timeline_output_product(
     history_expectation_bytes: bytes | None = None
     history_composition_expectation_bytes: bytes | None = None
     ordinary_history_composition_expectation_bytes: bytes | None = None
-    if composition_history_profile:
+    if ordinary_history_composition_history_profile:
+        if type(contribution_history_composition_projection) is not dict:
+            raise TypeError("history composition projection must be an exact dict")
+        ordinary_history_composition_expectation_bytes = _canonical_bytes(
+            contribution_history_composition_projection
+        )
+        if (
+            ordinary_history_composition_expectation_bytes
+            != contribution_history_composition_expectation
+        ):
+            raise ValueError(
+                "finished ordinary composition projection differs from the "
+                "retained prewrite expectation"
+            )
+        account_preimage["ordinary_history_composition"] = (
+            contribution_history_composition_projection
+        )
+        account_preimage["ordinary_history_composition_expectation_root"] = (
+            _identity_hash(contribution_history_composition_projection)
+        )
+    elif composition_history_profile:
         if type(contribution_history_composition_projection) is not dict:
             raise TypeError("history composition projection must be an exact dict")
         if type(contribution_zero_output_receipts) is not tuple or contribution_zero_output_receipts:
@@ -9769,23 +9793,12 @@ def _freeze_timeline_output_product(
             raise ValueError(
                 "finished composition projection differs from the retained prewrite expectation"
             )
-        if ordinary_history_composition_history_profile:
-            ordinary_history_composition_expectation_bytes = (
-                history_composition_expectation_bytes
-            )
-            account_preimage['ordinary_history_composition'] = (
-                contribution_history_composition_projection
-            )
-            account_preimage['ordinary_history_composition_expectation_root'] = (
-                _identity_hash(contribution_history_composition_projection)
-            )
-        else:
-            account_preimage["checked_transition_history_composition"] = (
-                contribution_history_composition_projection
-            )
-            account_preimage["checked_history_composition_expectation_root"] = (
-                _identity_hash(contribution_history_composition_projection)
-            )
+        account_preimage["checked_transition_history_composition"] = (
+            contribution_history_composition_projection
+        )
+        account_preimage["checked_history_composition_expectation_root"] = (
+            _identity_hash(contribution_history_composition_projection)
+        )
     if declared_population.committed_contribution:
         from lawvm.core.timeline_results import contribution_index_items
 
@@ -11110,6 +11123,23 @@ class TimelineMapWorkspace:
         candidate.history_composition_projection = projection
         candidate.history_composition_expectation = expectation
         self._publish_candidate(expected_state=state, candidate=candidate)
+
+    def bind_ordinary_history_composition_projection(
+        self,
+        *,
+        projection: dict[str, JsonValue],
+        expectation: bytes,
+    ) -> None:
+        """Retain the v12 ordinary-history prewrite projection for the one finish."""
+
+        if projection.get("schema") != "timeline.ordinary_history_composition_output.v1":
+            raise ValueError(
+                "ordinary-history composition projection requires the v12 ordinary schema"
+            )
+        self.bind_history_composition_projection(
+            projection=projection,
+            expectation=expectation,
+        )
 
     def bind_standalone_event_input_population(
         self,
