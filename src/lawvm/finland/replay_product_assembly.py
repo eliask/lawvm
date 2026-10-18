@@ -46,6 +46,8 @@ from lawvm.finland.checked_transition_history_ingress import (
     FinlandParentCompositionReceivingDisagreement,
     FinlandParentOutsideCompositionAgreement,
     FinlandParentOutsideCompositionDisagreement,
+    FinlandParentOutsideOrdinaryCompositionAgreement,
+    FinlandParentOutsideOrdinaryCompositionDisagreement,
 )
 from lawvm.finland.checked_transition_history_ingress_check import (
     FinlandParentCompositionReceivingAgreement,
@@ -290,6 +292,22 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 if parent_receiving_inputs:
                     raise RuntimeError(
                         "Outside parent disagreement retained unexpected Core inputs"
+                    )
+                request.signals.parent_receiving_check_result = parent_result
+                request.signals.parent_receiving_disagreement = None
+                request.signals.parent_receiving_input = None
+            elif type(parent_result) is FinlandParentOutsideOrdinaryCompositionAgreement:
+                if len(parent_receiving_inputs) != 1:
+                    raise RuntimeError(
+                        "Outside-ordinary parent arm requires exactly one Core receiving input"
+                    )
+                request.signals.parent_receiving_check_result = parent_result
+                request.signals.parent_receiving_disagreement = None
+                request.signals.parent_receiving_input = parent_receiving_inputs[0]
+            elif type(parent_result) is FinlandParentOutsideOrdinaryCompositionDisagreement:
+                if parent_receiving_inputs:
+                    raise RuntimeError(
+                        "Outside-ordinary parent disagreement retained unexpected Core inputs"
                     )
                 request.signals.parent_receiving_check_result = parent_result
                 request.signals.parent_receiving_disagreement = None

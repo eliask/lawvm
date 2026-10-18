@@ -112,6 +112,8 @@ from lawvm.finland.checked_transition_history_ingress import (
     FinlandParentCompositionReceivingDisagreement,
     FinlandParentOutsideCompositionAgreement,
     FinlandParentOutsideCompositionDisagreement,
+    FinlandParentOutsideOrdinaryCompositionAgreement,
+    FinlandParentOutsideOrdinaryCompositionDisagreement,
     FinlandParentReceivingFinding,
     FinlandParentReceivingFindingCode,
     FinlandParentSourcePopulation,
@@ -1723,14 +1725,21 @@ class FinlandParentCompositionReceivingAgreement:
 FinlandParentCompositionReceivingCheckResult = (
     FinlandParentCompositionReceivingAgreement
     | FinlandParentOutsideCompositionAgreement
+    | FinlandParentOutsideOrdinaryCompositionAgreement
     | FinlandParentCompositionReceivingDisagreement
     | FinlandParentOutsideCompositionDisagreement
+    | FinlandParentOutsideOrdinaryCompositionDisagreement
 )
 
 
 FinlandParentOutsideCompositionCheckResult = (
     FinlandParentOutsideCompositionAgreement
     | FinlandParentOutsideCompositionDisagreement
+)
+
+FinlandParentOutsideOrdinaryCompositionCheckResult = (
+    FinlandParentOutsideOrdinaryCompositionAgreement
+    | FinlandParentOutsideOrdinaryCompositionDisagreement
 )
 
 
@@ -1748,6 +1757,24 @@ class FinlandParentOutsideCompositionOutcomeRefusal(ValueError):
             raise TypeError("Outside outcome refusal requires Outside disagreement")
         self.finland_disagreement = finland_disagreement
         super().__init__("Finland whole-parent Outside composition receiving refused")
+
+
+class FinlandParentOutsideOrdinaryCompositionOutcomeRefusal(ValueError):
+    """Retain Outside-ordinary disagreement without inventing Core custody."""
+
+    __slots__ = ("finland_disagreement",)
+
+    def __init__(
+        self,
+        *,
+        finland_disagreement: FinlandParentOutsideOrdinaryCompositionDisagreement,
+    ) -> None:
+        if type(finland_disagreement) is not FinlandParentOutsideOrdinaryCompositionDisagreement:
+            raise TypeError("Outside-ordinary outcome refusal requires exact disagreement")
+        self.finland_disagreement = finland_disagreement
+        super().__init__(
+            "Finland whole-parent Outside-ordinary composition receiving refused"
+        )
 
 
 def _same_typed_occurrence_refs[T](left: tuple[T, ...], right: tuple[T, ...]) -> bool:
@@ -1792,6 +1819,208 @@ def parent_candidate_complete_nonempty_all_outside(
         ):
             return False
     return True
+
+
+def parent_candidate_outside_ordinary_composition_eligible(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+) -> bool:
+    """Structural eligibility for the Outside-ordinary multi-account arm."""
+
+    if parent_candidate_complete_nonempty_all_outside(
+        expected_population=expected_population,
+        candidate=candidate,
+    ):
+        return False
+    if type(expected_population) is not FinlandParentSourcePopulation:
+        raise TypeError("Outside-ordinary eligibility requires the exact frozen population")
+    if type(candidate) is not FinlandParentCompositionReceivingCandidate:
+        raise TypeError("Outside-ordinary eligibility requires the exact process candidate")
+    slots = expected_population.source_slots
+    terminals = candidate.source_terminals
+    if len(slots) < 2 or len(slots) != len(terminals):
+        return False
+    influence_only_unresolved = 0
+    retained_accounts = 0
+    for slot, terminal in zip(slots, terminals, strict=False):
+        if (
+            terminal.checked_wave_evidence is not None
+            or terminal.expected_source_wave is not None
+            or terminal.terminal_kind is FinlandParentSourceTerminalKind.CHECKED
+        ):
+            return False
+        account = terminal.source_compilation_history_account
+        if (
+            account is None
+            or type(account) is not TimelineCheckedTransitionHistoryInputAccount
+            or account.influence_count < 1
+            or account.affected_work_id != expected_population.parent_id
+            or account.affecting_work_id != terminal.source_work_id
+        ):
+            return False
+        retained_accounts += 1
+        if _finland_parent_influence_only_source_negative_is_proven(
+            terminal,
+            parent_id=expected_population.parent_id,
+            parent_slot=slot,
+        ):
+            influence_only_unresolved += 1
+        elif terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED:
+            return False
+    if retained_accounts < 2:
+        return False
+    if influence_only_unresolved > 1:
+        return False
+    return True
+
+
+def _check_parent_outside_ordinary_retained_accounts(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    terminals: tuple[FinlandParentSourceProcessTerminal, ...],
+    findings: list[FinlandParentReceivingFinding],
+) -> None:
+    slots = expected_population.source_slots
+    influence_only_unresolved = 0
+    for index, (slot, terminal) in enumerate(zip(slots, terminals, strict=False)):
+        path = f"source_terminals[{index}].source_compilation_history_account"
+        account = terminal.source_compilation_history_account
+        if account is None or type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+                path,
+                "Outside-ordinary arm requires a retained source-compilation history account",
+            )
+            continue
+        if account.influence_count < 1:
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+                path,
+                "Outside-ordinary arm requires positive retained influence per source",
+            )
+        if account.affected_work_id != expected_population.parent_id:
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                f"{path}.affected_work_id",
+                "retained account does not join the parent affected work",
+            )
+        if account.affecting_work_id != terminal.source_work_id:
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+                f"{path}.affecting_work_id",
+                "retained account does not join its source terminal work id",
+            )
+        if _finland_parent_influence_only_source_negative_is_proven(
+            terminal,
+            parent_id=expected_population.parent_id,
+            parent_slot=slot,
+        ):
+            influence_only_unresolved += 1
+    if influence_only_unresolved > 1:
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
+            "source_terminals.influence_only_unresolved_source",
+            "Outside-ordinary arm admits at most one influence-only unresolved source",
+        )
+
+
+def check_finland_parent_outside_ordinary_composition_receiving(
+    *,
+    expected_population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+    prepared_input_relation: TimelineParentCompilerInputRelation | None = None,
+) -> FinlandParentOutsideOrdinaryCompositionCheckResult:
+    """Check multi-source Outside-ordinary intake with conserved history accounts."""
+
+    if type(expected_population) is not FinlandParentSourcePopulation:
+        raise TypeError("Outside-ordinary receiver requires the exact pre-outcome population")
+    if type(candidate) is not FinlandParentCompositionReceivingCandidate:
+        raise TypeError("Outside-ordinary receiver requires the exact returned candidate")
+    if prepared_input_relation is not None and type(
+        prepared_input_relation
+    ) is not TimelineParentCompilerInputRelation:
+        raise TypeError("Outside-ordinary receiver requires exact prepared-input proposal")
+    findings: list[FinlandParentReceivingFinding] = []
+    if not parent_candidate_outside_ordinary_composition_eligible(
+        expected_population=expected_population,
+        candidate=candidate,
+    ):
+        _append_parent_receiving_finding(
+            findings,
+            FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
+            "source_slots",
+            "candidate is outside the bounded Outside-ordinary population shape",
+        )
+    _check_parent_population_and_initial_state(
+        expected_population=expected_population,
+        candidate=candidate,
+        findings=findings,
+    )
+    slots = expected_population.source_slots
+    terminals = candidate.source_terminals
+    previous_state = candidate.pre_process_state
+    previous_revision = candidate.pre_process_revision
+    for index, (slot, terminal) in enumerate(zip(slots, terminals, strict=False)):
+        if terminal.checked_wave_evidence is not None or terminal.expected_source_wave is not None:
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.OUTSIDE_CHECKED_PARTICIPATION,
+                f"source_terminals[{index}].checked_wave_evidence",
+                "Outside-ordinary arm cannot retain checked-wave participation",
+            )
+        _check_parent_source_input_chain(
+            index=index,
+            slot=slot,
+            terminal=terminal,
+            expected_population=expected_population,
+            previous_state=previous_state,
+            previous_revision=previous_revision,
+            findings=findings,
+        )
+        _check_parent_source_return_and_process_body(
+            index=index,
+            terminal=terminal,
+            findings=findings,
+        )
+        if terminal.returned_state is not None and terminal.returned_revision is not None:
+            previous_state = terminal.returned_state
+            previous_revision = terminal.returned_revision
+    _check_parent_outside_ordinary_retained_accounts(
+        expected_population=expected_population,
+        terminals=terminals,
+        findings=findings,
+    )
+    _check_parent_compiler_input_relation(
+        expected_population=expected_population,
+        terminals=terminals,
+        prepared_input_relation=prepared_input_relation,
+        findings=findings,
+    )
+    _check_parent_finalization(
+        expected_population=expected_population,
+        candidate=candidate,
+        previous_state=previous_state,
+        previous_revision=previous_revision,
+        findings=findings,
+    )
+    if not findings and prepared_input_relation is not None:
+        return FinlandParentOutsideOrdinaryCompositionAgreement(
+            expected_population=expected_population,
+            candidate=candidate,
+            prepared_input_relation=prepared_input_relation,
+        )
+    return FinlandParentOutsideOrdinaryCompositionDisagreement(
+        expected_population=expected_population,
+        candidate=candidate,
+        findings=tuple(findings),
+        prepared_input_relation=prepared_input_relation,
+    )
 
 
 def _append_parent_receiving_finding(
@@ -3528,6 +3757,7 @@ def adapt_finland_parent_receiving_to_core_input(
     disagreement: (
         FinlandParentCompositionReceivingAgreement
         | FinlandParentCompositionReceivingDisagreement
+        | FinlandParentOutsideOrdinaryCompositionAgreement
     ),
 ) -> FiParentNeutralProjection:
     """Copy checked-parent originals into Core-neutral custody without admission."""
@@ -3535,6 +3765,7 @@ def adapt_finland_parent_receiving_to_core_input(
     if type(disagreement) not in {
         FinlandParentCompositionReceivingDisagreement,
         FinlandParentCompositionReceivingAgreement,
+        FinlandParentOutsideOrdinaryCompositionAgreement,
     }:
         raise TypeError("Core parent custody adapter requires an exact checked FI result")
     population = disagreement.expected_population
@@ -4244,6 +4475,7 @@ def check_finland_parent_neutral_original_copy(
     if type(receiver_result) not in (
         FinlandParentCompositionReceivingAgreement,
         FinlandParentCompositionReceivingDisagreement,
+        FinlandParentOutsideOrdinaryCompositionAgreement,
     ):
         refuse("receiver_result", "the exact FI receiver result is unavailable")
         return tuple(findings)
@@ -5831,15 +6063,19 @@ __all__ = [
     "FinlandParentCompositionReceivingCheckResult",
     "FinlandParentOutsideCompositionCheckResult",
     "FinlandParentOutsideCompositionOutcomeRefusal",
+    "FinlandParentOutsideOrdinaryCompositionCheckResult",
+    "FinlandParentOutsideOrdinaryCompositionOutcomeRefusal",
     "FiNeutralMemberEmissionBinding",
     "FiParentNeutralProjection",
     "check_finland_checked_transition_history_ingress",
     "check_finland_parent_composition_receiving",
     "check_finland_parent_outside_composition_receiving",
+    "check_finland_parent_outside_ordinary_composition_receiving",
     "check_finland_parent_neutral_original_copy",
     "FinlandSourceCompilationHistoryBindingAgreement",
     "check_finland_source_compilation_history_binding",
     "adapt_finland_parent_receiving_to_core_input",
     "finland_parent_original_member_emission_profile_supported",
     "parent_candidate_complete_nonempty_all_outside",
+    "parent_candidate_outside_ordinary_composition_eligible",
 ]

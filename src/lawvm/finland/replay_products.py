@@ -89,6 +89,10 @@ from lawvm.core.timeline_results import (
     TimelineCheckedHistoryCompositionExpectedPopulation,
     TimelineCheckedHistoryCompositionRunInput,
     TimelineHistoryCompositionOrdinaryInterval,
+    TimelineOrdinaryHistoryComposition,
+    TimelineOrdinaryHistoryCompositionExpectedPopulation,
+    TimelineOrdinaryHistoryCompositionExpectedRetainedAccount,
+    TimelineOrdinaryHistoryCompositionRetainedSourceAccount,
     TimelineParentCompositionReceivingInput,
     TimelineParentCompilerInputRelation,
     TimelineParentInputOccurrenceDisposition,
@@ -3217,6 +3221,236 @@ class _ParentZeroWaveInfluenceRefusal(ValueError):
         super().__init__(detail)
 
 
+class _ParentOutsideOrdinaryCompositionRefusal(ValueError):
+    """Typed refusal when Outside-ordinary composition cannot be built."""
+
+    __slots__ = ("path",)
+
+    def __init__(self, *, path: str, detail: str) -> None:
+        self.path = path
+        super().__init__(detail)
+
+
+def _parent_ordinary_history_source_subject_root(
+    account: TimelineCheckedTransitionHistoryInputAccount,
+) -> str:
+    from lawvm.core.timeline_identity import timeline_identity_hash
+
+    return timeline_identity_hash(
+        {
+            "schema": "timeline.ordinary_history_composition_source_subject.v1",
+            "affecting_work_id": account.affecting_work_id,
+            "affected_work_id": account.affected_work_id,
+            "history_input_account_root": account.history_input_account_root,
+        }
+    )
+
+
+def _build_parent_outside_ordinary_composition(
+    *,
+    parent_input: TimelineParentCompositionReceivingInput,
+    base: IRStatute,
+    operations: tuple[LegalOperation, ...],
+    temporal_events: tuple[TemporalEvent, ...],
+    migrations: tuple[MigrationEvent, ...],
+    base_enacted_date: str,
+) -> tuple[
+    TimelineOrdinaryHistoryComposition,
+    TimelineOrdinaryHistoryCompositionExpectedPopulation,
+]:
+    """Build multi-source ordinary history from retained parent receiving custody."""
+
+    from lawvm.core.operation_calculus import project_operation_identity_population
+    from lawvm.core.timeline import _build_timeline_compilation_input_account
+    from lawvm.core.timeline_identity import timeline_identity_hash
+    from lawvm.core.timeline_occurrence import timeline_temporal_event_occurrence_root
+    from lawvm.core.timeline_results import _parent_influence_only_source_negative_is_proven
+
+    relation = parent_input.prepared_input_relation
+    if relation is None:
+        raise ValueError("Outside-ordinary composition requires prepared-input custody")
+    slots = parent_input.expected_population.source_slots
+    terminals = parent_input.source_terminals
+    if len(slots) != len(terminals) or len(slots) < 2:
+        raise _ParentOutsideOrdinaryCompositionRefusal(
+            path="source_terminals",
+            detail="Outside-ordinary composition requires at least two aligned sources",
+        )
+    slot_indexes = {slot.source_work_id: slot.order_index for slot in slots}
+    if len(slot_indexes) != len(slots):
+        raise ValueError("Outside-ordinary composition source slots are not unique")
+    if any(
+        terminal.checked_wave_evidence is not None
+        or terminal.expected_source_wave is not None
+        for terminal in terminals
+    ):
+        raise _ParentOutsideOrdinaryCompositionRefusal(
+            path="source_terminals.checked_wave_evidence",
+            detail="Outside-ordinary composition refuses checked-wave terminals",
+        )
+
+    retained_rows: list[TimelineOrdinaryHistoryCompositionRetainedSourceAccount] = []
+    subject_roots: list[str] = []
+    influence_only_subject: str | None = None
+    for _slot, terminal in zip(slots, terminals, strict=False):
+        account = terminal.source_compilation_history_account
+        if account is None or account.influence_count < 1:
+            raise _ParentOutsideOrdinaryCompositionRefusal(
+                path="source_terminals.source_compilation_history_account",
+                detail="every selected source must retain a positive history account",
+            )
+        subject = _parent_ordinary_history_source_subject_root(account)
+        subject_roots.append(subject)
+        retained_rows.append(
+            TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
+                source_work_id=terminal.source_work_id,
+                source_subject_root=subject,
+                account=account,
+            )
+        )
+        if _parent_influence_only_source_negative_is_proven(
+            terminal,
+            parent_id=parent_input.expected_population.parent_id,
+        ):
+            if influence_only_subject is not None:
+                raise _ParentOutsideOrdinaryCompositionRefusal(
+                    path="source_terminals.influence_only_unresolved_source",
+                    detail="Outside-ordinary composition admits at most one influence-only unresolved source",
+                )
+            influence_only_subject = subject
+
+    compiler_account = _build_timeline_compilation_input_account(
+        base,
+        operations,
+        base_date=relation.base_date,
+        base_enacted_date=base_enacted_date,
+        label_norm=fi_label_norm,
+        label_normalization_policy_id=relation.label_normalization_policy_id,
+        temporal_events=temporal_events,
+        authority_context=relation.authority_context,
+        authorizations=relation.authorizations,
+        migration_events=migrations,
+    )
+
+    interval_operation_roots: list[list[str]] = [[] for _ in range(len(slots) + 1)]
+    core_operations = tuple(
+        build_legal_operation_without_scope_confidence(operation) for operation in operations
+    )
+    operation_identity_rows = project_operation_identity_population(core_operations).rows
+    if len(operation_identity_rows) != len(operations):
+        raise ValueError("Outside-ordinary composition operation identity rows are incomplete")
+    for coordinate, operation in enumerate(operations):
+        if operation.source is None:
+            raise ValueError("Outside-ordinary composition operation lost its source subject")
+        source_id = operation.source.statute_id
+        slot_index = slot_indexes.get(source_id)
+        if slot_index is None:
+            raise ValueError(
+                f"Outside-ordinary composition operation has foreign source subject {source_id!r}"
+            )
+        interval_operation_roots[slot_index + 1].append(
+            operation_identity_rows[coordinate].producer_identity.producer_occurrence_root
+        )
+
+    interval_event_roots: list[list[str]] = [[] for _ in range(len(slots) + 1)]
+    for row in relation.temporal_event_occurrences:
+        if row.source_terminal_index is None:
+            raise ValueError("Outside-ordinary composition event lacks a source terminal join")
+        interval_event_roots[row.source_terminal_index + 1].append(
+            timeline_temporal_event_occurrence_root(row.prepared_event)
+        )
+
+    interval_migration_roots: list[list[str]] = [[] for _ in range(len(slots) + 1)]
+
+    initial = parent_input.expected_population.initial_state
+    finalization = parent_input.finalization
+    state_roots = [initial.snapshot_root]
+    revisions = [parent_input.expected_population.initial_revision]
+    for terminal in terminals:
+        if terminal.returned_state is None or terminal.returned_revision is None:
+            raise _ParentOutsideOrdinaryCompositionRefusal(
+                path="source_terminals.returned_state",
+                detail="every source must retain an actual returned parent state",
+            )
+        state_roots.append(terminal.returned_state.snapshot_root)
+        revisions.append(terminal.returned_revision)
+    state_roots.append(finalization.before_state.snapshot_root)
+    revisions.append(finalization.before_revision)
+
+    intervals: list[TimelineHistoryCompositionOrdinaryInterval] = []
+    for index in range(len(slots) + 1):
+        operation_occurrence_roots = tuple(interval_operation_roots[index])
+        temporal_event_occurrence_roots = tuple(interval_event_roots[index])
+        migration_event_occurrence_roots = tuple(interval_migration_roots[index])
+        for field_name, roots in (
+            ("operation_occurrence_roots", operation_occurrence_roots),
+            ("temporal_event_occurrence_roots", temporal_event_occurrence_roots),
+            ("migration_event_occurrence_roots", migration_event_occurrence_roots),
+        ):
+            if len(roots) != len(set(roots)):
+                raise _ParentOrdinaryOccurrenceRefusal(
+                    interval_index=index,
+                    field_name=field_name,
+                )
+        intervals.append(
+            TimelineHistoryCompositionOrdinaryInterval(
+                before_source_subject_root=(
+                    None if index == 0 else subject_roots[index - 1]
+                ),
+                after_source_subject_root=(
+                    None if index == len(slots) else subject_roots[index]
+                ),
+                before_state_root=state_roots[index],
+                after_state_root=state_roots[index + 1],
+                before_revision=revisions[index],
+                after_revision=revisions[index + 1],
+                operation_occurrence_roots=operation_occurrence_roots,
+                temporal_event_occurrence_roots=temporal_event_occurrence_roots,
+                migration_event_occurrence_roots=migration_event_occurrence_roots,
+            )
+        )
+
+    selected_source_work_ids = tuple(slot.source_work_id for slot in slots)
+    source_run_root = timeline_identity_hash(
+        {
+            "schema": "timeline.ordinary_history_composition_source_run.v1",
+            "selected_source_work_ids": list(selected_source_work_ids),
+            "source_subject_roots": subject_roots,
+        }
+    )
+    expected_accounts = tuple(
+        TimelineOrdinaryHistoryCompositionExpectedRetainedAccount(
+            source_work_id=row.source_work_id,
+            source_subject_root=row.source_subject_root,
+            history_input_account_root=row.account.history_input_account_root,
+            influence_account_root=row.account.influence_account.influence_account_root,
+            influence_count=row.account.influence_count,
+        )
+        for row in retained_rows
+    )
+    expected_population = TimelineOrdinaryHistoryCompositionExpectedPopulation(
+        affected_work_id=parent_input.expected_population.parent_id,
+        selected_source_work_ids=selected_source_work_ids,
+        source_run_root=source_run_root,
+        compiler_input_account_root=compiler_account.account_root,
+        base_value_root=compiler_account.base_root,
+        base_snapshot_root=initial.snapshot_root,
+        base_revision=parent_input.expected_population.initial_revision,
+        final_snapshot_root=finalization.before_state.snapshot_root,
+        final_revision=finalization.before_revision,
+        ordinary_intervals=tuple(intervals),
+        retained_accounts=expected_accounts,
+        influence_only_unresolved_source_subject_root=influence_only_subject,
+    )
+    composition = TimelineOrdinaryHistoryComposition(
+        expected_population=expected_population,
+        ordinary_intervals=tuple(intervals),
+        retained_source_accounts=tuple(retained_rows),
+        parent_receiving_input=parent_input,
+    )
+    return composition, expected_population
+
+
 def _build_parent_zero_wave_influence_composition(
     *,
     parent_input: TimelineParentCompositionReceivingInput,
@@ -4282,6 +4516,10 @@ def build_replay_products(
     parent_checked_history_expected_population: (
         TimelineCheckedHistoryCompositionExpectedPopulation | None
     ) = None
+    parent_ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None
+    parent_ordinary_history_expected_population: (
+        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
+    ) = None
     resolved_temporal_events = _merge_temporal_events(
         direct_temporal_events,
         _lower_lifecycle_events_without_direct_temporal_duplicates(
@@ -4418,17 +4656,22 @@ def build_replay_products(
         from lawvm.finland.checked_transition_history_ingress_check import (
             FinlandParentCompositionReceivingAgreement,
             FinlandParentOutsideCompositionOutcomeRefusal,
+            FinlandParentOutsideOrdinaryCompositionOutcomeRefusal,
             adapt_finland_parent_receiving_to_core_input,
             check_finland_parent_composition_receiving,
             check_finland_parent_neutral_original_copy,
             check_finland_parent_outside_composition_receiving,
+            check_finland_parent_outside_ordinary_composition_receiving,
             parent_candidate_complete_nonempty_all_outside,
+            parent_candidate_outside_ordinary_composition_eligible,
         )
         from lawvm.finland.checked_transition_history_ingress import (
             FinlandParentCompositionReceivingCandidate,
             FinlandParentCompositionReceivingDisagreement,
             FinlandParentOutsideCompositionAgreement,
             FinlandParentOutsideCompositionDisagreement,
+            FinlandParentOutsideOrdinaryCompositionAgreement,
+            FinlandParentOutsideOrdinaryCompositionDisagreement,
             FinlandParentReceivingFinding,
             FinlandParentReceivingFindingCode,
             FinlandParentSourcePopulation,
@@ -4492,6 +4735,91 @@ def build_replay_products(
             parent_receiving_check_result_out.append(outside_result)
             # Outside retains its FI result and zero Core parent inputs.
             parent_composition_receiving_input = None
+            parent_checked_history_composition = None
+            parent_checked_history_expected_population = None
+            parent_ordinary_history_composition = None
+            parent_ordinary_history_expected_population = None
+        elif (
+            parent_candidate_outside_ordinary_composition_eligible(
+                expected_population=finland_parent_expected_population,
+                candidate=finland_parent_candidate,
+            )
+            and len(finland_parent_expected_population.source_slots) >= 3
+        ):
+            outside_ordinary_result = (
+                check_finland_parent_outside_ordinary_composition_receiving(
+                    expected_population=finland_parent_expected_population,
+                    candidate=finland_parent_candidate,
+                    prepared_input_relation=prepared_input_relation,
+                )
+            )
+            if type(outside_ordinary_result) is FinlandParentOutsideOrdinaryCompositionDisagreement:
+                parent_receiving_check_result_out.append(outside_ordinary_result)
+                raise FinlandParentOutsideOrdinaryCompositionOutcomeRefusal(
+                    finland_disagreement=outside_ordinary_result,
+                )
+            if type(outside_ordinary_result) is not FinlandParentOutsideOrdinaryCompositionAgreement:
+                raise TypeError(
+                    "Outside-ordinary parent receiver returned an unsupported exact result type"
+                )
+            parent_receiving_check_result_out.append(outside_ordinary_result)
+            parent_neutral_projection = adapt_finland_parent_receiving_to_core_input(
+                outside_ordinary_result
+            )
+            parent_composition_receiving_input = parent_neutral_projection.receiving_input
+            neutral_copy_findings = check_finland_parent_neutral_original_copy(
+                expected_population=finland_parent_expected_population,
+                candidate=finland_parent_candidate,
+                receiver_result=outside_ordinary_result,
+                prepared_input_relation=prepared_input_relation,
+                proposed_input=parent_composition_receiving_input,
+                emission_bindings=parent_neutral_projection.emission_bindings,
+                source_bindings=parent_neutral_projection.source_bindings,
+            )
+            if neutral_copy_findings:
+                finland_disagreement = FinlandParentOutsideOrdinaryCompositionDisagreement(
+                    expected_population=finland_parent_expected_population,
+                    candidate=finland_parent_candidate,
+                    findings=neutral_copy_findings,
+                    prepared_input_relation=prepared_input_relation,
+                )
+                parent_receiving_check_result_out[-1] = finland_disagreement
+                raise FinlandParentOutsideOrdinaryCompositionOutcomeRefusal(
+                    finland_disagreement=finland_disagreement,
+                )
+            parent_receiving_input_out.append(parent_composition_receiving_input)
+            try:
+                (
+                    parent_ordinary_history_composition,
+                    parent_ordinary_history_expected_population,
+                ) = _build_parent_outside_ordinary_composition(
+                    parent_input=parent_composition_receiving_input,
+                    base=base_ir,
+                    operations=tuple(lo_ops),
+                    temporal_events=resolved_temporal_events,
+                    migrations=storage_migration_events,
+                    base_enacted_date=_base_enacted_date,
+                )
+            except (
+                _ParentOrdinaryOccurrenceRefusal,
+                _ParentOutsideOrdinaryCompositionRefusal,
+            ) as refused:
+                finland_disagreement = FinlandParentOutsideOrdinaryCompositionDisagreement(
+                    expected_population=finland_parent_expected_population,
+                    candidate=finland_parent_candidate,
+                    findings=(
+                        FinlandParentReceivingFinding(
+                            code=FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
+                            path=refused.path,
+                            detail=str(refused),
+                        ),
+                    ),
+                    prepared_input_relation=prepared_input_relation,
+                )
+                parent_receiving_check_result_out[-1] = finland_disagreement
+                raise FinlandParentOutsideOrdinaryCompositionOutcomeRefusal(
+                    finland_disagreement=finland_disagreement,
+                ) from refused
             parent_checked_history_composition = None
             parent_checked_history_expected_population = None
         else:
@@ -4674,6 +5002,10 @@ def build_replay_products(
             checked_history_composition_expected_population=(
                 parent_checked_history_expected_population
             ),
+            ordinary_history_composition=parent_ordinary_history_composition,
+            ordinary_history_composition_expected_population=(
+                parent_ordinary_history_expected_population
+            ),
         )
         preview_raw_timelines = compiled_absence.timelines
         preview_timeline_issues = compiled_absence.issues
@@ -4696,6 +5028,10 @@ def build_replay_products(
                 checked_history_composition=parent_checked_history_composition,
                 checked_history_composition_expected_population=(
                     parent_checked_history_expected_population
+                ),
+                ordinary_history_composition=parent_ordinary_history_composition,
+                ordinary_history_composition_expected_population=(
+                    parent_ordinary_history_expected_population
                 ),
             )
         if compiled_absence.absence_admission_context is None:
@@ -4780,6 +5116,10 @@ def build_replay_products(
             checked_history_composition=parent_checked_history_composition,
             checked_history_composition_expected_population=(
                 parent_checked_history_expected_population
+            ),
+            ordinary_history_composition=parent_ordinary_history_composition,
+            ordinary_history_composition_expected_population=(
+                parent_ordinary_history_expected_population
             ),
         )
     if compiled_absence.absence_admission_context is None:

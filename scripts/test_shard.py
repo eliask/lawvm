@@ -1296,6 +1296,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_maintained_checked_history.py",
         "test_fi_parent_compiler_preparation.py",
         "test_fi_parent_outside_dispatch.py",
+        "test_fi_outside_ordinary_composition.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.

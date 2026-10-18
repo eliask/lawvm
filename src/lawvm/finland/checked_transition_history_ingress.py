@@ -2041,6 +2041,7 @@ class FinlandParentCompositionRouteKind(Enum):
 
     CHECKED = "checked"
     OUTSIDE = "outside"
+    OUTSIDE_ORDINARY = "outside_ordinary"
 
 
 @final
@@ -2104,6 +2105,71 @@ class FinlandParentOutsideCompositionDisagreement:
             raise TypeError("Outside refusal must retain exact prepared-input originals")
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentOutsideOrdinaryCompositionAgreement:
+    """Multi-source outside-ordinary parent intake with retained history accounts."""
+
+    expected_population: FinlandParentSourcePopulation
+    candidate: FinlandParentCompositionReceivingCandidate
+    prepared_input_relation: TimelineParentCompilerInputRelation
+    route_kind: ClassVar[FinlandParentCompositionRouteKind] = (
+        FinlandParentCompositionRouteKind.OUTSIDE_ORDINARY
+    )
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.expected_population) is not FinlandParentSourcePopulation:
+            raise TypeError(
+                "Outside-ordinary agreement requires the exact frozen population"
+            )
+        if type(self.candidate) is not FinlandParentCompositionReceivingCandidate:
+            raise TypeError("Outside-ordinary agreement requires the exact actual candidate")
+        if type(self.prepared_input_relation) is not TimelineParentCompilerInputRelation:
+            raise TypeError("Outside-ordinary agreement requires exact prepared-input custody")
+        if len(self.expected_population.source_slots) < 2:
+            raise ValueError(
+                "Outside-ordinary agreement requires at least two frozen source slots"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentOutsideOrdinaryCompositionDisagreement:
+    """FI Outside-ordinary refusal retaining frozen plan and returned candidate."""
+
+    expected_population: FinlandParentSourcePopulation
+    candidate: FinlandParentCompositionReceivingCandidate
+    findings: tuple[FinlandParentReceivingFinding, ...]
+    prepared_input_relation: TimelineParentCompilerInputRelation | None = None
+    route_kind: ClassVar[FinlandParentCompositionRouteKind] = (
+        FinlandParentCompositionRouteKind.OUTSIDE_ORDINARY
+    )
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.expected_population) is not FinlandParentSourcePopulation:
+            raise TypeError("Outside-ordinary refusal requires original source population")
+        if type(self.candidate) is not FinlandParentCompositionReceivingCandidate:
+            raise TypeError("Outside-ordinary refusal requires its submitted candidate")
+        if type(self.findings) is not tuple or not self.findings or not all(
+            type(finding) is FinlandParentReceivingFinding for finding in self.findings
+        ):
+            raise TypeError("Outside-ordinary refusal requires typed disagreements")
+        if self.prepared_input_relation is not None and type(
+            self.prepared_input_relation
+        ) is not TimelineParentCompilerInputRelation:
+            raise TypeError("Outside-ordinary refusal must retain exact prepared-input originals")
+
+
 __all__ = [
     "FINLAND_CHECKED_TRANSITION_HISTORY_INGRESS_PROFILE_ID",
     "FinlandCheckedTransitionHistoryIngressInput",
@@ -2121,6 +2187,8 @@ __all__ = [
     "FinlandParentCompositionRouteKind",
     "FinlandParentOutsideCompositionAgreement",
     "FinlandParentOutsideCompositionDisagreement",
+    "FinlandParentOutsideOrdinaryCompositionAgreement",
+    "FinlandParentOutsideOrdinaryCompositionDisagreement",
     "FinlandSourceCompilationNegativeUnitSpec",
     "FinlandSourceCompilationHistoryAccountPair",
     "adapt_finland_checked_transitions_to_history_input",
