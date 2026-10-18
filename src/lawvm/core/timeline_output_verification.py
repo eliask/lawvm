@@ -8073,7 +8073,7 @@ class _DerivedUnresolvedTerminalRow:
 class _ReconstructedInfluenceAccount:
     influence_account_root: str
     terminal_roots: tuple[str, ...]
-    derived_rows: list[_DerivedUnresolvedTerminalRow]
+    derived_rows: tuple[_DerivedUnresolvedTerminalRow, ...]
 
 
 @final
@@ -8085,7 +8085,7 @@ class _ReconstructedHistoryInputCarriers:
 
 
 def _reconstruct_influence_account_root_from_unresolved_terminal_rows(
-    terminal_rows: list[Primitive],
+    terminal_rows: Sequence[Primitive],
     *,
     path: str,
     affected_work_id: str,
@@ -8376,7 +8376,7 @@ def _reconstruct_influence_account_root_from_unresolved_terminal_rows(
     return _ReconstructedInfluenceAccount(
         influence_account_root=expected_influence_account_root,
         terminal_roots=tuple(row.terminal_root for row in influence_ordered_rows),
-        derived_rows=derived_rows,
+        derived_rows=tuple(derived_rows),
     )
 
 
@@ -8722,7 +8722,7 @@ def _reconstruct_embedded_v4_history_input_carriers(
     history_path: str,
     producers: tuple[_ProducerFact, ...],
     produced_outputs: Primitive,
-    unresolved_terminal_bodies: list[Primitive] | None,
+    unresolved_terminal_bodies: Sequence[Primitive] | None,
     code: TimelineOutputVerificationDisagreementCode,
 ) -> _ReconstructedHistoryInputCarriers:
     """Recompute history-input and influence roots from embedded frozen history.
@@ -9103,7 +9103,7 @@ class _OrdinaryCandidateRetainedRow:
     history_input_account_root: str
     influence_account_root: str
     influence_count: int
-    history_input: dict[str, Primitive]
+    history_input: Mapping[str, Primitive]
 
 
 @final
@@ -9114,8 +9114,8 @@ class _OrdinaryOriginalRetainedAccount:
     history_input_account_root: str
     influence_account_root: str
     influence_count: int
-    history_input: dict[str, Primitive]
-    unresolved_terminals: list[Primitive]
+    history_input: Mapping[str, Primitive]
+    unresolved_terminals: tuple[Primitive, ...]
 
 
 @final
@@ -9421,7 +9421,7 @@ def _reconstruct_ordinary_history_original_custody(
                 influence_account_root=influence_root,
                 influence_count=influence_count,
                 history_input=history,
-                unresolved_terminals=unresolved_bodies,
+                unresolved_terminals=tuple(unresolved_bodies),
             )
         )
     if len(work_ids) != len(set(work_ids)):
