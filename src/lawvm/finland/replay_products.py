@@ -3302,7 +3302,7 @@ def _build_parent_outside_ordinary_composition(
         ) from error
     retained_rows: list[TimelineOrdinaryHistoryCompositionRetainedSourceAccount] = []
     influence_only_subject: str | None = None
-    for slot_index, (_slot, terminal) in enumerate(zip(slots, terminals, strict=False)):
+    for slot_index, (_slot, terminal) in enumerate(zip(slots, terminals, strict=True)):
         subject = subject_roots[slot_index]
         account = terminal.source_compilation_history_account
         if account is not None and account.influence_count >= 1:
