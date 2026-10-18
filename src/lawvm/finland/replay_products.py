@@ -91,7 +91,6 @@ from lawvm.core.timeline_results import (
     TimelineHistoryCompositionOrdinaryInterval,
     TimelineOrdinaryHistoryComposition,
     TimelineOrdinaryHistoryCompositionExpectedPopulation,
-    TimelineOrdinaryHistoryCompositionExpectedRetainedAccount,
     TimelineOrdinaryHistoryCompositionRetainedSourceAccount,
     TimelineParentCompositionReceivingInput,
     TimelineParentCompilerInputRelation,
