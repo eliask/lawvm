@@ -52,6 +52,13 @@ _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
     "timeline.output_account.complete_declared_output_account."
     "checked_history_zero_wave_influence.v11"
 )
+_ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA = (
+    "timeline.output_account_root.internal.v12"
+)
+_ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account."
+    "ordinary_history_composition.v1"
+)
 _ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA = (
     "timeline.checked_history_zero_wave_retained_influence.internal.v1"
 )
@@ -330,6 +337,9 @@ class TimelineFrozenOutputAccountPrimitiveSource(Protocol):
     @property
     def checked_history_composition_expectation(self) -> bytes | None: ...
 
+    @property
+    def ordinary_history_composition_expectation(self) -> bytes | None: ...
+
 
 class TimelineFrozenOutputProductPrimitiveSource(Protocol):
     @property
@@ -566,6 +576,51 @@ class TimelineCheckedHistoryOutputBindingAgreement:
                 "output_account_root": self.output_account_root,
             }
         object.__setattr__(self, "binding_root", _identity_hash(binding_preimage))
+
+
+class TimelineOrdinaryHistoryOutputBindingDisagreementCode(StrEnum):
+    """Closed failures for ordinary composition input-to-product binding."""
+
+    INPUT_OUTPUT_MISMATCH = "input_output_mismatch"
+    OUTPUT_VERIFICATION_JOIN = "output_verification_join"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryOutputBindingDisagreement:
+    """One mismatch between ordinary composition facts and a verified product."""
+
+    code: TimelineOrdinaryHistoryOutputBindingDisagreementCode
+    path: str
+    detail: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryOutputBindingAgreement:
+    """Compiler-owned relation between ordinary composition and output."""
+
+    expected_history_composition_root: str
+    output_account_root: str
+    binding_root: str = dataclass_field(init=False)
+
+    def __post_init__(self) -> None:
+        _require_binding_root(
+            self.expected_history_composition_root,
+            'agreement.expected_history_composition_root',
+        )
+        _require_binding_root(self.output_account_root, 'agreement.output_account_root')
+        object.__setattr__(
+            self,
+            'binding_root',
+            _identity_hash(
+                {
+                    'schema': 'timeline.ordinary_history_composition_output_binding.internal.v1',
+                    'expected_history_composition_root': self.expected_history_composition_root,
+                    'output_account_root': self.output_account_root,
+                }
+            ),
+        )
 
 
 type TimelineCheckedHistoryOutputBindingResult = (
@@ -6545,6 +6600,7 @@ class _ExtractedProduct:
     account_preimage: bytes
     checked_history_input_expectation: bytes | None
     checked_history_composition_expectation: bytes | None
+    ordinary_history_composition_expectation: bytes | None
     value_domain: str
     value_schema: str
     value_profile: str
@@ -6584,6 +6640,9 @@ def _extract_product(
     checked_history_input_expectation = account.checked_history_input_expectation
     checked_history_composition_expectation = (
         account.checked_history_composition_expectation
+    )
+    ordinary_history_composition_expectation = (
+        account.ordinary_history_composition_expectation
     )
 
     value_entry = inventory.value_map
@@ -6652,6 +6711,14 @@ def _extract_product(
             "account.checked_history_composition_expectation",
             "retained checked-history composition must be exact bytes or None",
         )
+    if ordinary_history_composition_expectation is not None and type(
+        ordinary_history_composition_expectation
+    ) is not bytes:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+            "account.ordinary_history_composition_expectation",
+            "retained ordinary-history composition must be exact bytes or None",
+        )
     for path, value in (
         ("inventory.value_map.domain", value_domain),
         ("inventory.value_map.schema", value_schema),
@@ -6692,6 +6759,9 @@ def _extract_product(
         checked_history_input_expectation=checked_history_input_expectation,
         checked_history_composition_expectation=(
             checked_history_composition_expectation
+        ),
+        ordinary_history_composition_expectation=(
+            ordinary_history_composition_expectation
         ),
         value_domain=value_domain,
         value_schema=value_schema,
@@ -8227,6 +8297,129 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
             "source-history account root does not reconstruct from retained unresolved terminals",
         )
     return expected_influence_account_root
+
+
+
+
+def _ordinary_history_composition_relations(
+    account: dict[str, Primitive],
+    *,
+    expected_projection: bytes | None,
+) -> None:
+    """Independently reconstruct the frozen multi-source ordinary relation."""
+
+    code = TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
+    path = "account.ordinary_history_composition"
+    if expected_projection is None:
+        _fail(
+            code,
+            "account.ordinary_history_composition_expectation",
+            "ordinary composition output requires retained prewrite canonical bytes",
+        )
+    account_schema = _text(account.get("schema"), path="account.schema", code=code)
+    account_profile = _text(account.get("profile"), path="account.profile", code=code)
+    if (
+        account_schema != _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+        or account_profile != _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+    ):
+        _fail(
+            TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+            "root_inventory.output_account",
+            "ordinary composition relations require the ordinary-history profile",
+        )
+    composition_fields = frozenset(
+        {
+            "schema",
+            "composition_root",
+            "expected_population_root",
+            "affected_work_id",
+            "source_run_root",
+            "compiler_input_account_root",
+            "selected_source_subject_root",
+            "base_value_root",
+            "base_snapshot_root",
+            "base_revision",
+            "final_snapshot_root",
+            "final_revision",
+            "retained_source_accounts",
+            "ordinary_intervals",
+            "influence_only_unresolved_source_subject_root",
+        }
+    )
+    expected_value = _decode(
+        expected_projection,
+        path="account.ordinary_history_composition_expectation",
+    )
+    expected = _mapping(
+        expected_value,
+        path=path,
+        fields=composition_fields,
+        code=code,
+    )
+    if expected["schema"] != "timeline.ordinary_history_composition_output.v1":
+        _fail(code, f"{path}.schema", "ordinary composition output schema is unsupported")
+    if account.get("ordinary_history_composition") != expected:
+        _fail(
+            code,
+            path,
+            "finished ordinary composition differs from its retained prewrite projection",
+        )
+    if account.get("ordinary_history_composition_expectation_root") != _identity_hash(
+        expected
+    ):
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            "account.ordinary_history_composition_expectation_root",
+            "ordinary composition expectation root does not reconstruct",
+        )
+    account_rows = _list(
+        expected["retained_source_accounts"],
+        path=f"{path}.retained_source_accounts",
+        code=code,
+    )
+    if len(account_rows) < 2:
+        _fail(
+            code,
+            f"{path}.retained_source_accounts",
+            "ordinary composition requires at least two retained source accounts",
+        )
+    seen_roots: set[str] = set()
+    influence_total = 0
+    account_fields = frozenset(
+        {
+            "schema",
+            "source_work_id",
+            "source_subject_root",
+            "history_input_account_root",
+            "influence_account_root",
+            "influence_count",
+            "history_input",
+        }
+    )
+    for index, row_value in enumerate(account_rows):
+        row_path = f"{path}.retained_source_accounts[{index}]"
+        row = _mapping(row_value, path=row_path, fields=account_fields, code=code)
+        if row["schema"] != "timeline.ordinary_history_composition_output_account.v1":
+            _fail(code, f"{row_path}.schema", "retained account row schema is unsupported")
+        root = _root(row["history_input_account_root"], path=f"{row_path}.history_input_account_root", code=code)
+        if root in seen_roots:
+            _fail(code, f"{row_path}.history_input_account_root", "duplicate retained account root")
+        seen_roots.add(root)
+        influence_count = _integer(row["influence_count"], path=f"{row_path}.influence_count", code=code)
+        if influence_count < 1:
+            _fail(code, f"{row_path}.influence_count", "retained account requires positive influence")
+        influence_total += influence_count
+    interval_rows = _list(
+        expected["ordinary_intervals"],
+        path=f"{path}.ordinary_intervals",
+        code=code,
+    )
+    if len(interval_rows) != len(account_rows) + 1:
+        _fail(
+            code,
+            f"{path}.ordinary_intervals",
+            "ordinary composition requires prefix, between, and suffix intervals",
+        )
 
 
 def _composition_history_relations(
@@ -9887,6 +10080,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
+        (
+            _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
     }:
         _fail(
             TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
@@ -9984,6 +10181,17 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             if type(account_preimage) is dict
             and "checked_transition_history_composition" in account_preimage
             else frozenset()
+        )
+        | (
+            frozenset(
+                {
+                    "ordinary_history_composition",
+                    "ordinary_history_composition_expectation_root",
+                }
+            )
+            if type(account_preimage) is dict
+            and "ordinary_history_composition" in account_preimage
+            else frozenset()
         ),
     )
     if (
@@ -10016,6 +10224,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         (
             _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+        ),
+        (
+            _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+            _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
     }:
         _fail(
@@ -10087,7 +10299,12 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         placements=placements,
         produced_outputs=decoded_sections["produced_outputs"],
     )
-    if product.account_schema in {
+    if product.account_schema == _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA:
+        _ordinary_history_composition_relations(
+            account_mapping,
+            expected_projection=product.ordinary_history_composition_expectation,
+        )
+    elif product.account_schema in {
         _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
         _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
         _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
@@ -10186,6 +10403,79 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         final_placement_count=len(placements),
         transformation_count=len(transformations),
         residual_finding_count=residual_count,
+    )
+
+
+def bind_ordinary_history_composition_to_frozen_output(
+    *,
+    composition_expectation: bytes,
+    expected_composition_root: str,
+    product: TimelineFrozenOutputProductPrimitiveSource,
+    output_verification: TimelineOutputVerificationAgreement,
+) -> (
+    TimelineOrdinaryHistoryOutputBindingAgreement
+    | TimelineOrdinaryHistoryOutputBindingDisagreement
+):
+    """Bind one verified ordinary composition to the finished product."""
+
+    def disagree(
+        path: str,
+        detail: str,
+        code: TimelineOrdinaryHistoryOutputBindingDisagreementCode = (
+            TimelineOrdinaryHistoryOutputBindingDisagreementCode.INPUT_OUTPUT_MISMATCH
+        ),
+    ) -> TimelineOrdinaryHistoryOutputBindingDisagreement:
+        return TimelineOrdinaryHistoryOutputBindingDisagreement(
+            code=code,
+            path=path,
+            detail=detail,
+        )
+
+    if type(composition_expectation) is not bytes:
+        raise TypeError('ordinary composition binding requires exact bytes')
+    if type(expected_composition_root) is not str:
+        raise TypeError('ordinary composition binding requires exact composition root')
+    _require_binding_root(expected_composition_root, 'expected_composition_root')
+    if type(output_verification) is not TimelineOutputVerificationAgreement:
+        raise TypeError('ordinary composition binding requires exact verification agreement')
+    try:
+        extracted = _extract_product(product)
+    except _VerificationFailure as failure:
+        return disagree(failure.path, failure.detail)
+    if output_verification.output_account_root != extracted.account_root:
+        return disagree(
+            'output_verification.output_account_root',
+            'product-only verification agreement does not join the proposed product',
+            TimelineOrdinaryHistoryOutputBindingDisagreementCode.OUTPUT_VERIFICATION_JOIN,
+        )
+    if extracted.account_schema != _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA:
+        return disagree(
+            'root_inventory.output_account',
+            'ordinary composition binding requires the ordinary-history profile',
+        )
+    try:
+        expected_projection = _decode(composition_expectation, path='composition_expectation')
+    except _VerificationFailure as failure:
+        return disagree(failure.path, failure.detail)
+    if not _is_exact_mapping(expected_projection):
+        return disagree(
+            'composition_expectation',
+            'ordinary composition expectation must decode to an exact object',
+        )
+    if expected_projection.get('composition_root') != expected_composition_root:
+        return disagree(
+            'composition_root',
+            'ordinary composition root differs from compiler input',
+        )
+    retained = extracted.ordinary_history_composition_expectation
+    if type(retained) is not bytes or retained != composition_expectation:
+        return disagree(
+            'output_account.ordinary_history_composition_expectation',
+            'finished product does not retain exact ordinary composition bytes',
+        )
+    return TimelineOrdinaryHistoryOutputBindingAgreement(
+        expected_history_composition_root=expected_composition_root,
+        output_account_root=extracted.account_root,
     )
 
 

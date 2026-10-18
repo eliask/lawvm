@@ -52,6 +52,8 @@ from lawvm.core.timeline_results import (
     TimelineCheckedHistoryCompositionDisagreementCode,
     TimelineCheckedHistoryCompositionAgreement,
     TimelineCheckedHistoryCompositionExpectedPopulation,
+    TimelineOrdinaryHistoryComposition,
+    TimelineOrdinaryHistoryCompositionExpectedPopulation,
     TimelineCheckedHistoryCompositionRunInput,
     TimelineCompilationResult,
     TimelineCheckedTransitionHistoryInputAccount,
@@ -345,6 +347,10 @@ class _ObservedParentCoreReceivingCall:
     actual_checked_history_composition: TimelineCheckedHistoryComposition | None
     actual_checked_history_expected_population: (
         TimelineCheckedHistoryCompositionExpectedPopulation | None
+    )
+    actual_ordinary_history_composition: TimelineOrdinaryHistoryComposition | None
+    actual_ordinary_history_expected_population: (
+        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
     )
 
 
@@ -2067,6 +2073,12 @@ def _run_parent_receiving_replay(
             actual_checked_history_expected_population: (
                 TimelineCheckedHistoryCompositionExpectedPopulation | None
             ) = None,
+            actual_ordinary_history_composition: (
+                TimelineOrdinaryHistoryComposition | None
+            ) = None,
+            actual_ordinary_history_expected_population: (
+                TimelineOrdinaryHistoryCompositionExpectedPopulation | None
+            ) = None,
         ) -> TimelineParentCompositionAgreement | TimelineParentCompositionDisagreement:
             core_receiver_calls.append(receiving_input)
             core_actual_bases.append(actual_base)
@@ -2091,6 +2103,12 @@ def _run_parent_receiving_replay(
                     actual_checked_history_expected_population=(
                         actual_checked_history_expected_population
                     ),
+                    actual_ordinary_history_composition=(
+                        actual_ordinary_history_composition
+                    ),
+                    actual_ordinary_history_expected_population=(
+                        actual_ordinary_history_expected_population
+                    ),
                 )
             )
             check_result = real_core_receiver(
@@ -2112,6 +2130,12 @@ def _run_parent_receiving_replay(
                 ),
                 actual_checked_history_expected_population=(
                     actual_checked_history_expected_population
+                ),
+                actual_ordinary_history_composition=(
+                    actual_ordinary_history_composition
+                ),
+                actual_ordinary_history_expected_population=(
+                    actual_ordinary_history_expected_population
                 ),
             )
             core_receiver_results.append(check_result)

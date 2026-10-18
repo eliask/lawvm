@@ -2459,6 +2459,13 @@ TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE = (
     "timeline.output_account.complete_declared_output_account."
     "checked_history_zero_wave_influence.v11"
 )
+TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA = (
+    "timeline.output_account_root.internal.v12"
+)
+TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account."
+    "ordinary_history_composition.v1"
+)
 TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA = (
     "timeline.checked_history_zero_wave_retained_influence.internal.v1"
 )
@@ -6771,6 +6778,17 @@ def _timeline_output_account_single_wave_composition_root(
     )
 
 
+def _timeline_output_account_ordinary_history_composition_root(
+    preimage: bytes,
+    _resolve_root: Callable[..., str] = _timeline_root_from_canonical_preimage,
+    _schema: str = TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA,
+    _profile: str = TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE,
+) -> str:
+    """Recompute the multi-source ordinary-history composition account root."""
+
+    return _resolve_root(preimage=preimage, schema=_schema, profile=_profile)
+
+
 def _timeline_output_account_zero_wave_influence_composition_root(
     preimage: bytes,
     _resolve_root: Callable[..., str] = _timeline_root_from_canonical_preimage,
@@ -6832,6 +6850,9 @@ def _require_timeline_output_root_inventory(
     _zero_wave_influence_composition_history_account_root: Callable[[bytes], str] = (
         _timeline_output_account_zero_wave_influence_composition_root
     ),
+    _ordinary_history_composition_history_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_ordinary_history_composition_root
+    ),
     _decode: Callable[[bytes], JsonValue] = (
         _decode_timeline_canonical_preimage
     ),
@@ -6871,6 +6892,12 @@ def _require_timeline_output_root_inventory(
     ),
     _zero_wave_influence_composition_history_account_profile: str = (
         TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE
+    ),
+    _ordinary_history_composition_history_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA
+    ),
+    _ordinary_history_composition_history_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE
     ),
 ) -> None:
     """Require exact domains and roots for a three-entry internal inventory."""
@@ -6915,6 +6942,7 @@ def _require_timeline_output_root_inventory(
             _composition_history_account_schema,
             _single_wave_composition_history_account_schema,
             _zero_wave_influence_composition_history_account_schema,
+            TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA,
         }
     ):
         raise ValueError("root inventory schema/profile identity is incorrect")
@@ -6940,6 +6968,10 @@ def _require_timeline_output_root_inventory(
         ):
             raise ValueError("root inventory schema/profile identity is incorrect")
         account_root_resolver = _zero_wave_influence_composition_history_account_root
+    elif account_entry.schema == _ordinary_history_composition_history_account_schema:
+        if account_entry.profile != _ordinary_history_composition_history_account_profile:
+            raise ValueError("root inventory schema/profile identity is incorrect")
+        account_root_resolver = _ordinary_history_composition_history_account_root
     else:
         raise ValueError("root inventory schema/profile identity is incorrect")
     if account_root_resolver(account_entry.canonical_preimage) != account_entry.baseline_root:
@@ -6994,6 +7026,7 @@ class TimelineFrozenOutputAccount:
     canonical_preimage: bytes
     checked_history_input_expectation: bytes | None = None
     checked_history_composition_expectation: bytes | None = None
+    ordinary_history_composition_expectation: bytes | None = None
 
     def __post_init__(
         self,
@@ -7033,6 +7066,18 @@ class TimelineFrozenOutputAccount:
                     "must be exact bytes or None"
                 )
             _decode(composition_expectation)
+        ordinary_expectation = self.ordinary_history_composition_expectation
+        if ordinary_expectation is not None:
+            if type(ordinary_expectation) is not bytes:
+                raise TypeError(
+                    "TimelineFrozenOutputAccount.ordinary_history_composition_expectation "
+                    "must be exact bytes or None"
+                )
+            _decode(ordinary_expectation)
+        if composition_expectation is not None and ordinary_expectation is not None:
+            raise ValueError(
+                'output account cannot retain both checked and ordinary composition expectations'
+            )
 
 
 def _require_timeline_frozen_output_product(
@@ -9130,6 +9175,9 @@ def _freeze_timeline_output_product(
     _zero_wave_influence_composition_history_account_root: Callable[[bytes], str] = (
         _timeline_output_account_zero_wave_influence_composition_root
     ),
+    _ordinary_history_composition_history_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_ordinary_history_composition_root
+    ),
     _serving_schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
     _produced_schema: str = _TIMELINE_FROZEN_PRODUCED_OUTPUT_SCHEMA,
     _transformation_schema: str = _TIMELINE_FROZEN_TRANSFORMATION_SCHEMA,
@@ -9178,6 +9226,12 @@ def _freeze_timeline_output_product(
     _zero_wave_influence_composition_history_account_profile: str = (
         TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE
     ),
+    _ordinary_history_composition_history_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA
+    ),
+    _ordinary_history_composition_history_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE
+    ),
     _zero_wave_retained_influence_schema: str = (
         TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA
     ),
@@ -9201,9 +9255,16 @@ def _freeze_timeline_output_product(
     )
     single_wave_composition_history_profile = False
     zero_wave_influence_composition_history_profile = False
+    ordinary_history_composition_history_profile = False
     if composition_history_profile:
         if type(contribution_history_composition_projection) is not dict:
             raise TypeError("history composition projection must be an exact dict")
+        if (
+            contribution_history_composition_projection.get('schema')
+            == 'timeline.ordinary_history_composition_output.v1'
+        ):
+            ordinary_history_composition_history_profile = True
+            composition_history_profile = False
         projection_waves = contribution_history_composition_projection.get("waves")
         if type(projection_waves) is not list:
             raise TypeError("composition output waves must be an exact list")
@@ -9304,7 +9365,9 @@ def _freeze_timeline_output_product(
             "composition history output requires only its retained prewrite projection"
         )
     account_schema = (
-        _zero_wave_influence_composition_history_account_schema
+        _ordinary_history_composition_history_account_schema
+        if ordinary_history_composition_history_profile
+        else _zero_wave_influence_composition_history_account_schema
         if zero_wave_influence_composition_history_profile
         else _single_wave_composition_history_account_schema
         if single_wave_composition_history_profile
@@ -9315,7 +9378,9 @@ def _freeze_timeline_output_product(
         else _account_schema
     )
     account_profile = (
-        _zero_wave_influence_composition_history_account_profile
+        _ordinary_history_composition_history_account_profile
+        if ordinary_history_composition_history_profile
+        else _zero_wave_influence_composition_history_account_profile
         if zero_wave_influence_composition_history_profile
         else _single_wave_composition_history_account_profile
         if single_wave_composition_history_profile
@@ -9326,7 +9391,9 @@ def _freeze_timeline_output_product(
         else _account_profile
     )
     account_root = (
-        _zero_wave_influence_composition_history_account_root
+        _ordinary_history_composition_history_account_root
+        if ordinary_history_composition_history_profile
+        else _zero_wave_influence_composition_history_account_root
         if zero_wave_influence_composition_history_profile
         else _single_wave_composition_history_account_root
         if single_wave_composition_history_profile
@@ -9687,6 +9754,7 @@ def _freeze_timeline_output_product(
     }
     history_expectation_bytes: bytes | None = None
     history_composition_expectation_bytes: bytes | None = None
+    ordinary_history_composition_expectation_bytes: bytes | None = None
     if composition_history_profile:
         if type(contribution_history_composition_projection) is not dict:
             raise TypeError("history composition projection must be an exact dict")
@@ -9701,12 +9769,23 @@ def _freeze_timeline_output_product(
             raise ValueError(
                 "finished composition projection differs from the retained prewrite expectation"
             )
-        account_preimage["checked_transition_history_composition"] = (
-            contribution_history_composition_projection
-        )
-        account_preimage["checked_history_composition_expectation_root"] = (
-            _identity_hash(contribution_history_composition_projection)
-        )
+        if ordinary_history_composition_history_profile:
+            ordinary_history_composition_expectation_bytes = (
+                history_composition_expectation_bytes
+            )
+            account_preimage['ordinary_history_composition'] = (
+                contribution_history_composition_projection
+            )
+            account_preimage['ordinary_history_composition_expectation_root'] = (
+                _identity_hash(contribution_history_composition_projection)
+            )
+        else:
+            account_preimage["checked_transition_history_composition"] = (
+                contribution_history_composition_projection
+            )
+            account_preimage["checked_history_composition_expectation_root"] = (
+                _identity_hash(contribution_history_composition_projection)
+            )
     if declared_population.committed_contribution:
         from lawvm.core.timeline_results import contribution_index_items
 
@@ -9969,6 +10048,9 @@ def _freeze_timeline_output_product(
         checked_history_input_expectation=history_expectation_bytes,
         checked_history_composition_expectation=(
             history_composition_expectation_bytes
+        ),
+        ordinary_history_composition_expectation=(
+            ordinary_history_composition_expectation_bytes
         ),
     )
     return TimelineFrozenOutputProduct(
@@ -13243,16 +13325,39 @@ class TimelineMapWorkspace:
         history_composition_projection = candidate.history_composition_projection
         history_composition_expectation = candidate.history_composition_expectation
         zero_wave_influence_composition = False
+        ordinary_history_composition = False
         if history_composition_projection is not None:
             expected_waves_probe = history_composition_projection.get("waves")
-            if (
+            if history_composition_projection.get('schema') == (
+                'timeline.ordinary_history_composition_output.v1'
+            ):
+                ordinary_history_composition = True
+            elif (
                 type(expected_waves_probe) is list
                 and len(expected_waves_probe) == 0
                 and type(history_composition_projection.get("retained_unresolved_influence"))
                 is dict
             ):
                 zero_wave_influence_composition = True
-        if zero_wave_influence_composition:
+        if ordinary_history_composition:
+            if (
+                type(history_composition_projection) is not dict
+                or type(history_composition_expectation) is not bytes
+            ):
+                raise TypeError(
+                    'ordinary-history composition finish requires its retained prewrite projection'
+                )
+            if declared_producers.committed_contribution:
+                raise ValueError(
+                    'ordinary-history composition refuses committed contribution producers'
+                )
+            if history_accounts is not None and (
+                type(history_accounts) is not tuple or history_accounts
+            ):
+                raise ValueError(
+                    'ordinary-history composition refuses retained wave accounts'
+                )
+        elif zero_wave_influence_composition:
             if (
                 type(history_composition_projection) is not dict
                 or type(history_composition_expectation) is not bytes

@@ -1,0 +1,337 @@
+"""Core ordinary-history composition: checker, frozen v12 profile, adversarial pins."""
+
+import dataclasses
+import json
+
+from lawvm.core.timeline import compile_timelines_ex
+from lawvm.core.timeline_identity import timeline_identity_hash
+from lawvm.core.timeline_occurrence import (
+    TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE,
+    TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA,
+    TimelineFrozenOutputProduct,
+    _timeline_output_account_ordinary_history_composition_root,
+)
+from lawvm.core.timeline_output_verification import (
+    TimelineOrdinaryHistoryOutputBindingAgreement,
+    TimelineOutputVerificationAgreement,
+    bind_ordinary_history_composition_to_frozen_output,
+    verify_timeline_frozen_output,
+)
+from lawvm.core.timeline_results import (
+    TimelineCheckedTransitionHistoryInputAccount,
+    TimelineHistoryCompositionOrdinaryInterval,
+    TimelineOrdinaryHistoryComposition,
+    TimelineOrdinaryHistoryCompositionAgreement,
+    TimelineOrdinaryHistoryCompositionDisagreement,
+    TimelineOrdinaryHistoryCompositionExpectedPopulation,
+    TimelineOrdinaryHistoryCompositionExpectedRetainedAccount,
+    TimelineOrdinaryHistoryCompositionRetainedSourceAccount,
+    check_timeline_ordinary_history_composition,
+    timeline_ordinary_history_composition_output_projection,
+)
+from lawvm.substrate.canonical_json import canonical_json_bytes
+from tests.test_compile_timelines_ex_checked_history import (
+    _frozen_product,
+    _product_with_zero_wave_influence_profile,
+    _statute,
+)
+import lawvm.core.timeline_results as timeline_results_module
+from tests.test_timeline_history_input_account import (
+    _AFFECTED,
+    _K,
+    _PROFILE,
+    _compilation_roots,
+    _unresolved,
+)
+
+
+def _subject_root(work_id: str) -> str:
+    return timeline_identity_hash(
+        {
+            "schema": "timeline.test_ordinary_source_subject.v1",
+            "source_work_id": work_id,
+        }
+    )
+
+
+def _interval(
+    *,
+    before: str | None,
+    after: str | None,
+    base_snapshot: str,
+) -> TimelineHistoryCompositionOrdinaryInterval:
+    preimage: dict[str, object] = {
+        "schema": "timeline.history_composition_ordinary_interval.v1",
+        "before_source_subject_root": before,
+        "after_source_subject_root": after,
+        "before_state_root": base_snapshot,
+        "after_state_root": base_snapshot,
+        "before_revision": 0,
+        "after_revision": 0,
+        "operation_occurrence_roots": [],
+        "temporal_event_occurrence_roots": [],
+        "migration_event_occurrence_roots": [],
+    }
+    _ = preimage  # interval_root computed by carrier
+    return TimelineHistoryCompositionOrdinaryInterval(
+        before_source_subject_root=before,
+        after_source_subject_root=after,
+        before_state_root=base_snapshot,
+        after_state_root=base_snapshot,
+        before_revision=0,
+        after_revision=0,
+        operation_occurrence_roots=(),
+        temporal_event_occurrence_roots=(),
+        migration_event_occurrence_roots=(),
+    )
+
+
+def _source_account(
+    work_id: str,
+    *,
+    unresolved_count: int = 1,
+) -> TimelineCheckedTransitionHistoryInputAccount:
+    terminals = tuple(
+        _unresolved(
+            _K.SOURCE_COMPILATION_UNIT_UNRESOLVED,
+            tag=f"{work_id}-{index}",
+            overrides={"affecting_work_id": work_id, "affected_work_id": _AFFECTED},
+        )
+        for index in range(unresolved_count)
+    )
+    return TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=work_id,
+        affected_work_id=_AFFECTED,
+        member_terminals=terminals,
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=_compilation_roots(
+            terminal=terminals[0],
+            affecting_work_id=work_id,
+            affected_work_id=_AFFECTED,
+        ),
+        schema=timeline_results_module._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2,
+    )
+
+
+def _build_two_source_fixture(
+    *,
+    with_unresolved_companion: bool = False,
+) -> tuple[
+    TimelineOrdinaryHistoryComposition,
+    TimelineOrdinaryHistoryCompositionExpectedPopulation,
+]:
+    base_snapshot = "sha256:" + ("aa" * 32)
+    source_run_root = "sha256:" + ("bb" * 32)
+    compiler_root = "sha256:" + ("cc" * 32)
+    base_value_root = "sha256:" + ("dd" * 32)
+    work_a = "2020/100"
+    work_b = "2021/200"
+    work_c = "2025/827" if with_unresolved_companion else "2022/300"
+    selected = (work_a, work_b, work_c)
+    subjects = tuple(_subject_root(work_id) for work_id in selected)
+    account_a = _source_account(work_a)
+    account_b = _source_account(work_b)
+    account_c = _source_account(work_c)
+    retained = (
+        TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
+            source_work_id=work_a,
+            source_subject_root=subjects[0],
+            account=account_a,
+        ),
+        TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
+            source_work_id=work_b,
+            source_subject_root=subjects[1],
+            account=account_b,
+        ),
+        TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
+            source_work_id=work_c,
+            source_subject_root=subjects[2],
+            account=account_c,
+        ),
+    )
+    intervals = (
+        _interval(before=None, after=subjects[0], base_snapshot=base_snapshot),
+        _interval(before=subjects[0], after=subjects[1], base_snapshot=base_snapshot),
+        _interval(before=subjects[1], after=subjects[2], base_snapshot=base_snapshot),
+        _interval(before=subjects[2], after=None, base_snapshot=base_snapshot),
+    )
+    expected_accounts = tuple(
+        TimelineOrdinaryHistoryCompositionExpectedRetainedAccount(
+            source_work_id=row.source_work_id,
+            source_subject_root=row.source_subject_root,
+            history_input_account_root=row.account.history_input_account_root,
+            influence_account_root=row.account.influence_account.influence_account_root,
+            influence_count=row.account.influence_count,
+        )
+        for row in retained
+    )
+    expected = TimelineOrdinaryHistoryCompositionExpectedPopulation(
+        affected_work_id=_AFFECTED,
+        selected_source_work_ids=selected,
+        source_run_root=source_run_root,
+        compiler_input_account_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot_root=base_snapshot,
+        base_revision=0,
+        final_snapshot_root=base_snapshot,
+        final_revision=0,
+        ordinary_intervals=intervals,
+        retained_accounts=expected_accounts,
+        influence_only_unresolved_source_subject_root=(
+            subjects[2] if with_unresolved_companion else None
+        ),
+    )
+    composition = TimelineOrdinaryHistoryComposition(
+        expected_population=expected,
+        ordinary_intervals=intervals,
+        retained_source_accounts=retained,
+    )
+    return composition, expected
+
+
+def _product_with_ordinary_profile(
+    product: TimelineFrozenOutputProduct,
+    projection: dict[str, object],
+) -> TimelineFrozenOutputProduct:
+    account_preimage = json.loads(product.output_account.canonical_preimage)
+    assert type(account_preimage) is dict
+    for key in (
+        "checked_transition_history_composition",
+        "checked_history_composition_expectation_root",
+        "checked_transition_history_input",
+    ):
+        account_preimage.pop(key, None)
+    account_preimage["schema"] = TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA
+    account_preimage["profile"] = (
+        TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE
+    )
+    account_preimage["ordinary_history_composition"] = projection
+    account_preimage["ordinary_history_composition_expectation_root"] = (
+        timeline_identity_hash(projection)
+    )
+    account_preimage_bytes = canonical_json_bytes(account_preimage)
+    projection_bytes = canonical_json_bytes(projection)
+    output_account = dataclasses.replace(
+        product.output_account,
+        canonical_preimage=account_preimage_bytes,
+        checked_history_composition_expectation=None,
+        ordinary_history_composition_expectation=projection_bytes,
+    )
+    output_account_entry = dataclasses.replace(
+        product.root_inventory.output_account,
+        schema=TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA,
+        profile=TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE,
+        canonical_preimage=account_preimage_bytes,
+        baseline_root=_timeline_output_account_ordinary_history_composition_root(
+            account_preimage_bytes
+        ),
+    )
+    root_inventory = dataclasses.replace(
+        product.root_inventory,
+        output_account=output_account_entry,
+    )
+    return dataclasses.replace(
+        product,
+        output_account=output_account,
+        root_inventory=root_inventory,
+    )
+
+
+def test_ordinary_history_composition_checker_agrees_on_three_source_fixture() -> None:
+    composition, expected = _build_two_source_fixture(with_unresolved_companion=False)
+    result = check_timeline_ordinary_history_composition(
+        composition,
+        expected_population=expected,
+    )
+    assert type(result) is TimelineOrdinaryHistoryCompositionAgreement
+    assert result.retained_account_count == 3
+    assert result.influence_count == 3
+
+
+def test_ordinary_history_zero_unresolved_control_still_multi_account() -> None:
+    composition, expected = _build_two_source_fixture(with_unresolved_companion=False)
+    result = check_timeline_ordinary_history_composition(
+        composition,
+        expected_population=expected,
+    )
+    assert type(result) is TimelineOrdinaryHistoryCompositionAgreement
+    assert result.retained_account_count == 3
+
+
+def test_ordinary_history_omit_account_refuses_with_distinct_path() -> None:
+    composition, expected = _build_two_source_fixture()
+    omitted_account = dataclasses.replace(
+        expected.retained_accounts[2],
+        history_input_account_root="sha256:" + ("00" * 32),
+    )
+    bad_expected = dataclasses.replace(
+        expected,
+        retained_accounts=(
+            expected.retained_accounts[0],
+            expected.retained_accounts[1],
+            omitted_account,
+        ),
+    )
+    result = check_timeline_ordinary_history_composition(
+        composition,
+        expected_population=bad_expected,
+    )
+    assert type(result) is TimelineOrdinaryHistoryCompositionDisagreement
+    assert result.path == "expected_population"
+
+
+def test_ordinary_history_duplicate_account_root_refuses() -> None:
+    composition, expected = _build_two_source_fixture()
+    dup_root = composition.retained_source_accounts[0].account.history_input_account_root
+    bad_expected_account = dataclasses.replace(
+        expected.retained_accounts[2],
+        history_input_account_root=dup_root,
+    )
+    bad_expected = dataclasses.replace(
+        expected,
+        retained_accounts=(
+            expected.retained_accounts[0],
+            expected.retained_accounts[1],
+            bad_expected_account,
+        ),
+    )
+    result = check_timeline_ordinary_history_composition(
+        composition,
+        expected_population=bad_expected,
+    )
+    assert type(result) is TimelineOrdinaryHistoryCompositionDisagreement
+
+
+def test_ordinary_v12_profile_verifies_and_binds() -> None:
+    composition, expected = _build_two_source_fixture()
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    compiled = compile_timelines_ex(_statute(statute_id=_AFFECTED), [])
+    product = _frozen_product(compiled)
+    ordinary_product = _product_with_ordinary_profile(product, projection)
+    verify = verify_timeline_frozen_output(ordinary_product)
+    assert type(verify) is TimelineOutputVerificationAgreement
+    bind = bind_ordinary_history_composition_to_frozen_output(
+        composition_expectation=canonical_json_bytes(projection),
+        expected_composition_root=composition.composition_root,
+        product=ordinary_product,
+        output_verification=verify,
+    )
+    assert type(bind) is TimelineOrdinaryHistoryOutputBindingAgreement
+
+
+def test_ordinary_profile_rejects_checked_v11_mislabel() -> None:
+    composition, expected = _build_two_source_fixture()
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    compiled = compile_timelines_ex(_statute(statute_id=_AFFECTED), [])
+    product = _frozen_product(compiled)
+    mislabeled = _product_with_zero_wave_influence_profile(product, projection)
+    verify = verify_timeline_frozen_output(mislabeled)
+    assert type(verify).__name__ == "TimelineOutputVerificationDisagreement"

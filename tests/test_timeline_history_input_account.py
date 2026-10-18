@@ -2412,6 +2412,9 @@ def _mutated_contribution_frozen_product(
         checked_history_composition_expectation=(
             product.output_account.checked_history_composition_expectation
         ),
+        ordinary_history_composition_expectation=(
+            product.output_account.ordinary_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     value_bytes = _canonical_bytes(value_preimage)
@@ -3240,6 +3243,9 @@ def test_w1_3_frozen_checker_refuses_stale_index_origin_root() -> None:
         checked_history_composition_expectation=(
             product.output_account.checked_history_composition_expectation
         ),
+        ordinary_history_composition_expectation=(
+            product.output_account.ordinary_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     forged_inventory = _raw_carrier(
@@ -3295,6 +3301,9 @@ def test_w1_3_frozen_checker_refuses_missing_index_for_contribution() -> None:
         checked_history_composition_expectation=(
             product.output_account.checked_history_composition_expectation
         ),
+        ordinary_history_composition_expectation=(
+            product.output_account.ordinary_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     forged = _raw_carrier(
@@ -3348,6 +3357,9 @@ def _forge_contribution_account_product(
         ),
         checked_history_composition_expectation=(
             product.output_account.checked_history_composition_expectation
+        ),
+        ordinary_history_composition_expectation=(
+            product.output_account.ordinary_history_composition_expectation
         ),
     )
     old_inventory = product.root_inventory

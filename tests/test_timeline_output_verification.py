@@ -590,6 +590,9 @@ def _mutated_account_product(
         checked_history_composition_expectation=(
             product.output_account.checked_history_composition_expectation
         ),
+        ordinary_history_composition_expectation=(
+            product.output_account.ordinary_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     old_account_entry = old_inventory.output_account
@@ -749,6 +752,9 @@ def _mutated_output_address_product(
         ),
         checked_history_composition_expectation=(
             product.output_account.checked_history_composition_expectation
+        ),
+        ordinary_history_composition_expectation=(
+            product.output_account.ordinary_history_composition_expectation
         ),
     )
     old_inventory = product.root_inventory
@@ -987,6 +993,9 @@ def _mutated_final_version_product(
         checked_history_composition_expectation=(
             product.output_account.checked_history_composition_expectation
         ),
+        ordinary_history_composition_expectation=(
+            product.output_account.ordinary_history_composition_expectation
+        ),
     )
     old_inventory = product.root_inventory
     value_bytes = _canonical_bytes(value_preimage)
@@ -1060,6 +1069,9 @@ def _mutated_final_version_account_product(
         ),
         checked_history_composition_expectation=(
             product.output_account.checked_history_composition_expectation
+        ),
+        ordinary_history_composition_expectation=(
+            product.output_account.ordinary_history_composition_expectation
         ),
     )
     old_inventory = product.root_inventory

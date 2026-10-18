@@ -162,6 +162,9 @@ from lawvm.core.timeline_occurrence import (
 from lawvm.core.timeline_output_verification import (
     TimelineCheckedHistoryInputOutputExpectation,
     TimelineCheckedHistoryOutputBindingAgreement,
+    TimelineOrdinaryHistoryOutputBindingAgreement,
+    TimelineOrdinaryHistoryOutputBindingDisagreement,
+    bind_ordinary_history_composition_to_frozen_output,
     TimelineCheckedHistoryOutputBindingDisagreement,
     TimelineOutputVerificationAgreement,
     TimelineOutputVerificationDisagreement,
@@ -210,7 +213,12 @@ from lawvm.core.timeline_results import (
     derive_committed_contribution_version_producer,
     derive_committed_contribution_version_producers,
     timeline_checked_history_composition_output_projection,
+    timeline_ordinary_history_composition_output_projection,
     check_timeline_checked_history_composition,
+    check_timeline_ordinary_history_composition,
+    TimelineOrdinaryHistoryComposition,
+    TimelineOrdinaryHistoryCompositionAgreement,
+    TimelineOrdinaryHistoryCompositionExpectedPopulation,
     derive_committed_contribution_write_origin,
     TimelineInfluenceActivation,
     TimelineInfluenceQuery,
@@ -1251,6 +1259,12 @@ def compile_timelines(
     ) = None,
     checked_history_composition_projection: dict[str, JsonValue] | None = None,
     checked_history_composition_expectation: bytes | None = None,
+    ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None,
+    ordinary_history_composition_expected_population: (
+        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
+    ) = None,
+    ordinary_history_composition_projection: dict[str, JsonValue] | None = None,
+    ordinary_history_composition_expectation: bytes | None = None,
     label_normalization_policy_id: str | None = None,
     *,
     standalone_event_planning_out: (
@@ -1500,6 +1514,10 @@ def compile_timelines(
             actual_checked_history_composition=checked_history_composition,
             actual_checked_history_expected_population=(
                 checked_history_composition_expected_population
+            ),
+            actual_ordinary_history_composition=ordinary_history_composition,
+            actual_ordinary_history_expected_population=(
+                ordinary_history_composition_expected_population
             ),
         )
         if type(parent_disagreement) is TimelineParentCompositionDisagreement:
@@ -5839,6 +5857,10 @@ def compile_timelines_ex(
     checked_history_composition_expected_population: (
         TimelineCheckedHistoryCompositionExpectedPopulation | None
     ) = None,
+    ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None,
+    ordinary_history_composition_expected_population: (
+        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
+    ) = None,
     *,
     _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
         _build_timeline_compilation_input_account
@@ -5974,6 +5996,10 @@ def compile_timelines_ex(
             actual_checked_history_expected_population=(
                 checked_history_composition_expected_population
             ),
+            actual_ordinary_history_composition=ordinary_history_composition,
+            actual_ordinary_history_expected_population=(
+                ordinary_history_composition_expected_population
+            ),
         )
         if type(parent_disagreement) is TimelineParentCompositionDisagreement:
             raise TimelineCheckedHistoryCompositionRefusal(
@@ -6010,6 +6036,21 @@ def compile_timelines_ex(
         raise ValueError(
             "compile_timelines_ex cannot combine a singular checked-history input "
             "with a checked-history composition"
+        )
+    if checked_history_composition is not None and ordinary_history_composition is not None:
+        raise ValueError(
+            "compile_timelines_ex cannot combine checked-history and ordinary-history composition"
+        )
+    if checked_transition_history_input is not None and ordinary_history_composition is not None:
+        raise ValueError(
+            "compile_timelines_ex cannot combine a singular checked-history input "
+            "with an ordinary-history composition"
+        )
+    if (ordinary_history_composition is None) != (
+        ordinary_history_composition_expected_population is None
+    ):
+        raise ValueError(
+            "ordinary-history composition requires its independently retained population"
         )
     if checked_history_composition is None and (
         checked_history_composition_expected_population is not None
@@ -6279,6 +6320,54 @@ def compile_timelines_ex(
                 ordered_temporal_event_root=ordered_temporal_event_root,
                 contribution_occurrence_roots=contribution_roots,
             )
+    elif ordinary_history_composition is not None:
+        if type(ordinary_history_composition) is not TimelineOrdinaryHistoryComposition:
+            raise TypeError("ordinary_history_composition must be exact")
+        if type(
+            ordinary_history_composition_expected_population
+        ) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+            raise TypeError(
+                "ordinary_history_composition requires its exact retained population"
+            )
+        composition_check = check_timeline_ordinary_history_composition(
+            ordinary_history_composition,
+            expected_population=ordinary_history_composition_expected_population,
+        )
+        if type(composition_check) is not TimelineOrdinaryHistoryCompositionAgreement:
+            raise ValueError(
+                "compile_timelines_ex ordinary composition check failed: "
+                f"{composition_check.code.value} at {composition_check.path}: "
+                f"{composition_check.detail}"
+            )
+        composition_influences = tuple(
+            sorted(
+                (
+                    influence
+                    for retained in ordinary_history_composition.retained_source_accounts
+                    for influence in retained.account.influence_account.influences
+                ),
+                key=lambda influence: influence.history_input_terminal_root,
+            )
+        )
+        required_effect_influence_account = TimelineRequiredEffectInfluenceAccount(
+            affected_work_id=base.statute_id,
+            influences=composition_influences,
+        )
+        if (
+            ordinary_history_composition_expected_population.compiler_input_account_root
+            != _input_account_root(input_account)
+            or ordinary_history_composition_expected_population.base_value_root
+            != input_account.base_root
+        ):
+            raise ValueError(
+                "ordinary composition compiler input differs from retained expectation"
+            )
+        composition_projection = timeline_ordinary_history_composition_output_projection(
+            ordinary_history_composition,
+            expected_population=ordinary_history_composition_expected_population,
+        )
+        composition_expectation = canonical_json_bytes(composition_projection)
+        contribution_producers = ()
     elif checked_history_composition_expected_population is not None:
         raise ValueError(
             "checked_history_composition_expected_population requires a composition"
@@ -6342,6 +6431,10 @@ def compile_timelines_ex(
         _complete_history_builder=complete_history_builder,
         checked_history_composition_projection=composition_projection,
         checked_history_composition_expectation=composition_expectation,
+        ordinary_history_composition=ordinary_history_composition,
+        ordinary_history_composition_expected_population=(
+            ordinary_history_composition_expected_population
+        ),
     )
     timeline_plan: TimelineCompilationPlan | None = plan_out[0] if plan_out else None
     if len(compile_context_root_out) != 1 or len(accepted_operations_out) != 1:
@@ -6463,17 +6556,42 @@ def compile_timelines_ex(
         )
     if len(finish_bundles) != 1:
         raise RuntimeError("compile_timelines did not return its actual finish bundle")
-    output_binding = bind_checked_history_input_to_frozen_output(
-        expectation=checked_history_output_expectation,
-        composition_expectation=composition_expectation,
-        expected_composition_root=(
-            None
-            if checked_history_composition is None
-            else checked_history_composition.composition_root
-        ),
-        product=frozen_output_products[0],
-        output_verification=output_verification_agreements[0],
-    )
+    ordinary_output_binding: TimelineOrdinaryHistoryOutputBindingAgreement | None = None
+    if ordinary_history_composition is not None:
+        if composition_expectation is None:
+            raise RuntimeError('ordinary composition lost its prewrite expectation')
+        ordinary_bind = bind_ordinary_history_composition_to_frozen_output(
+            composition_expectation=composition_expectation,
+            expected_composition_root=ordinary_history_composition.composition_root,
+            product=frozen_output_products[0],
+            output_verification=output_verification_agreements[0],
+        )
+        if type(ordinary_bind) is TimelineOrdinaryHistoryOutputBindingDisagreement:
+            raise ValueError(
+                f"ordinary composition output binding failed: "
+                f"{ordinary_bind.code.value} at {ordinary_bind.path}: "
+                f"{ordinary_bind.detail}"
+            )
+        if type(ordinary_bind) is not TimelineOrdinaryHistoryOutputBindingAgreement:
+            raise TypeError('ordinary composition output binding returned unknown carrier')
+        ordinary_output_binding = ordinary_bind
+        output_binding = TimelineCheckedHistoryOutputBindingAgreement(
+            expected_history_input_account_root=None,
+            output_account_root=ordinary_bind.output_account_root,
+            expected_history_composition_root=ordinary_bind.expected_history_composition_root,
+        )
+    else:
+        output_binding = bind_checked_history_input_to_frozen_output(
+            expectation=checked_history_output_expectation,
+            composition_expectation=composition_expectation,
+            expected_composition_root=(
+                None
+                if checked_history_composition is None
+                else checked_history_composition.composition_root
+            ),
+            product=frozen_output_products[0],
+            output_verification=output_verification_agreements[0],
+        )
     if type(output_binding) is TimelineCheckedHistoryOutputBindingDisagreement:
         raise TimelineCheckedHistoryOutputBindingRefusal(
             disagreement=output_binding
@@ -6490,7 +6608,8 @@ def compile_timelines_ex(
             finished_product=frozen_output_products[0],
             submitted_product=frozen_output_products[0],
             output_verification=output_verification_agreements[0],
-            checked_history_output_binding=output_binding,
+            checked_history_output_binding=output_binding if ordinary_output_binding is None else None,
+            ordinary_history_output_binding=ordinary_output_binding,
             finish_bundle=finish_bundles[0],
             returned_timelines=timelines,
         )
@@ -6547,6 +6666,7 @@ def compile_timelines_ex(
         finish_bundle=finish_bundles[0],
         checked_history_output_binding_agreement=output_binding,
         checked_history_composition=checked_history_composition,
+        ordinary_history_composition=ordinary_history_composition,
         parent_composition_output_binding_agreement=parent_output_binding,
         required_effect_influence_account=required_effect_influence_account,
     )

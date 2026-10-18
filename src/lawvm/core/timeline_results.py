@@ -1078,6 +1078,7 @@ from lawvm.core.timeline_occurrence import (  # noqa: E402
 )
 from lawvm.core.timeline_output_verification import (  # noqa: E402
     TimelineCheckedHistoryOutputBindingAgreement,
+    TimelineOrdinaryHistoryOutputBindingAgreement,
     TimelineOutputVerificationAgreement,
 )
 
@@ -3976,6 +3977,7 @@ class TimelineCompilationResult:
         TimelineCheckedHistoryOutputBindingAgreement | None
     ) = None
     checked_history_composition: "TimelineCheckedHistoryComposition | None" = None  # pep649-forward-ref: same-module class defined later
+    ordinary_history_composition: "TimelineOrdinaryHistoryComposition | None" = None  # pep649-forward-ref: same-module class defined later
     parent_composition_output_binding_agreement: "TimelineParentCompositionOutputBindingAgreement | None" = None  # pep649-forward-ref: same-module class defined later
     # Compile-produced required-effect influence for later PIT-1. None on the
     # default empty-contribution compile. Omitted from the durable artifact.
@@ -7810,6 +7812,362 @@ class TimelineCheckedHistoryCompositionDisagreement:
             raise ValueError("composition disagreement names a different submitted body")
 
 
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryCompositionExpectedRetainedAccount:
+    """One independently retained source-bound history account expectation."""
+
+    source_work_id: str
+    source_subject_root: str
+    history_input_account_root: str
+    influence_account_root: str
+    influence_count: int
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+    ) -> None:
+        name = "TimelineOrdinaryHistoryCompositionExpectedRetainedAccount"
+        _require_text(self.source_work_id, f"{name}.source_work_id")
+        _require_root(self.source_subject_root, f"{name}.source_subject_root")
+        _require_root(self.history_input_account_root, f"{name}.history_input_account_root")
+        _require_root(self.influence_account_root, f"{name}.influence_account_root")
+        _require_int(self.influence_count, f"{name}.influence_count")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryCompositionExpectedPopulation:
+    """Independently retained multi-source ordinary denominator."""
+
+    affected_work_id: str
+    selected_source_work_ids: tuple[str, ...]
+    source_run_root: str
+    compiler_input_account_root: str
+    base_value_root: str
+    base_snapshot_root: str
+    base_revision: int
+    final_snapshot_root: str
+    final_revision: int
+    ordinary_intervals: tuple[TimelineHistoryCompositionOrdinaryInterval, ...]
+    retained_accounts: tuple[TimelineOrdinaryHistoryCompositionExpectedRetainedAccount, ...]
+    influence_only_unresolved_source_subject_root: str | None = None
+    selected_source_subject_root: str = field(init=False)
+    expected_population_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        name = "TimelineOrdinaryHistoryCompositionExpectedPopulation"
+        _require_text(self.affected_work_id, f"{name}.affected_work_id")
+        if type(self.selected_source_work_ids) is not tuple or len(self.selected_source_work_ids) < 2:
+            raise ValueError(f"{name} requires at least two selected sources")
+        for index, work_id in enumerate(self.selected_source_work_ids):
+            _require_text(work_id, f"{name}.selected_source_work_ids[{index}]")
+        if len(self.selected_source_work_ids) != len(set(self.selected_source_work_ids)):
+            raise ValueError(f"{name}.selected_source_work_ids must be unique")
+        for field_name, root in (
+            ("source_run_root", self.source_run_root),
+            ("compiler_input_account_root", self.compiler_input_account_root),
+            ("base_value_root", self.base_value_root),
+            ("base_snapshot_root", self.base_snapshot_root),
+            ("final_snapshot_root", self.final_snapshot_root),
+        ):
+            _require_root(root, f"{name}.{field_name}")
+        _require_int(self.base_revision, f"{name}.base_revision")
+        _require_int(self.final_revision, f"{name}.final_revision")
+        if type(self.ordinary_intervals) is not tuple or not all(
+            type(interval) is TimelineHistoryCompositionOrdinaryInterval
+            for interval in self.ordinary_intervals
+        ):
+            raise TypeError(f"{name}.ordinary_intervals must be an exact tuple")
+        if len(self.ordinary_intervals) != len(self.selected_source_work_ids) + 1:
+            raise ValueError(f"{name}.ordinary_intervals must include prefix, between, and suffix bridges")
+        if type(self.retained_accounts) is not tuple or len(self.retained_accounts) < 2:
+            raise ValueError(f"{name}.retained_accounts requires at least two exact rows")
+        if not all(
+            type(row) is TimelineOrdinaryHistoryCompositionExpectedRetainedAccount
+            for row in self.retained_accounts
+        ):
+            raise TypeError(f"{name}.retained_accounts must contain exact rows")
+        if {row.source_work_id for row in self.retained_accounts} != set(
+            self.selected_source_work_ids
+        ):
+            raise ValueError(f"{name}.retained_accounts must join every selected source")
+        subjects = tuple(row.source_subject_root for row in self.retained_accounts)
+        if len(subjects) != len(set(subjects)):
+            raise ValueError(f"{name}.retained_accounts contains duplicate source subjects")
+        for index, interval in enumerate(self.ordinary_intervals):
+            expected_before = subjects[index - 1] if index > 0 else None
+            expected_after = subjects[index] if index < len(subjects) else None
+            if (
+                interval.before_source_subject_root != expected_before
+                or interval.after_source_subject_root != expected_after
+            ):
+                raise ValueError(
+                    f"{name}.ordinary_intervals[{index}] must be the exact prefix, between, or suffix bridge"
+                )
+        if self.influence_only_unresolved_source_subject_root is not None:
+            _require_root(
+                self.influence_only_unresolved_source_subject_root,
+                f"{name}.influence_only_unresolved_source_subject_root",
+            )
+            if (
+                self.influence_only_unresolved_source_subject_root not in subjects
+            ):
+                raise ValueError(
+                    f"{name}.influence_only_unresolved_source_subject_root must join a retained source"
+                )
+        object.__setattr__(
+            self,
+            "selected_source_subject_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.history_composition_selected_source_population.v1",
+                    "affected_work_id": self.affected_work_id,
+                    "source_run_root": self.source_run_root,
+                    "source_subject_roots": list(subjects),
+                }
+            ),
+        )
+        population_preimage: dict[str, JsonValue] = {
+            "schema": "timeline.ordinary_history_composition_expected_population.v1",
+            "affected_work_id": self.affected_work_id,
+            "source_run_root": self.source_run_root,
+            "compiler_input_account_root": self.compiler_input_account_root,
+            "base_value_root": self.base_value_root,
+            "base_snapshot_root": self.base_snapshot_root,
+            "base_revision": self.base_revision,
+            "final_snapshot_root": self.final_snapshot_root,
+            "final_revision": self.final_revision,
+            "selected_source_subject_root": self.selected_source_subject_root,
+            "selected_source_work_ids": list(self.selected_source_work_ids),
+            "ordinary_interval_roots": [
+                interval.interval_root for interval in self.ordinary_intervals
+            ],
+            "retained_account_roots": [
+                row.history_input_account_root for row in self.retained_accounts
+            ],
+            "influence_only_unresolved_source_subject_root": (
+                self.influence_only_unresolved_source_subject_root
+            ),
+        }
+        object.__setattr__(
+            self,
+            "expected_population_root",
+            _identity_hash(population_preimage),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryCompositionRetainedSourceAccount:
+    """One returned source-bound history account in an ordinary composition."""
+
+    source_work_id: str
+    source_subject_root: str
+    account: TimelineCheckedTransitionHistoryInputAccount
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_text: Callable[..., str] = _require_text,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+    ) -> None:
+        name = "TimelineOrdinaryHistoryCompositionRetainedSourceAccount"
+        _require_text(self.source_work_id, f"{name}.source_work_id")
+        _require_root(self.source_subject_root, f"{name}.source_subject_root")
+        if type(self.account) is not TimelineCheckedTransitionHistoryInputAccount:
+            raise TypeError(f"{name}.account must be exact")
+        if self.account.affecting_work_id != self.source_work_id:
+            raise ValueError(f"{name}.account must join its source work id")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryComposition:
+    """Multi-source ordinary history without checked waves."""
+
+    expected_population: TimelineOrdinaryHistoryCompositionExpectedPopulation
+    ordinary_intervals: tuple[TimelineHistoryCompositionOrdinaryInterval, ...]
+    retained_source_accounts: tuple[TimelineOrdinaryHistoryCompositionRetainedSourceAccount, ...]
+    parent_receiving_input: "TimelineParentCompositionReceivingInput | None" = None  # pep649-forward-ref: same-module class defined later
+    composition_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        if type(self.expected_population) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+            raise TypeError("ordinary composition requires exact independently retained expectations")
+        if self.ordinary_intervals != self.expected_population.ordinary_intervals:
+            raise ValueError("ordinary composition intervals differ from expected population")
+        if type(self.retained_source_accounts) is not tuple or len(
+            self.retained_source_accounts
+        ) < 2:
+            raise ValueError("ordinary composition requires at least two retained source accounts")
+        if not all(
+            type(row) is TimelineOrdinaryHistoryCompositionRetainedSourceAccount
+            for row in self.retained_source_accounts
+        ):
+            raise TypeError("ordinary composition retained_source_accounts must be exact")
+        expected_by_source = {
+            row.source_work_id: row for row in self.expected_population.retained_accounts
+        }
+        for row in self.retained_source_accounts:
+            expected = expected_by_source.get(row.source_work_id)
+            if expected is None:
+                raise ValueError("ordinary composition retained account is not in expected population")
+            if (
+                row.source_subject_root != expected.source_subject_root
+                or row.account.history_input_account_root
+                != expected.history_input_account_root
+                or row.account.influence_account.influence_account_root
+                != expected.influence_account_root
+                or row.account.influence_count != expected.influence_count
+            ):
+                raise ValueError("ordinary composition retained account differs from expectation")
+        if self.parent_receiving_input is not None:
+            if type(self.parent_receiving_input) is not TimelineParentCompositionReceivingInput:
+                raise TypeError("ordinary composition parent subject must be exact")
+            if any(
+                terminal.checked_wave_evidence is not None
+                or terminal.expected_source_wave is not None
+                for terminal in self.parent_receiving_input.source_terminals
+            ):
+                raise ValueError("ordinary composition refuses checked-wave terminals")
+        object.__setattr__(
+            self,
+            "composition_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.ordinary_history_composition.internal.v1",
+                    "expected_population_root": self.expected_population.expected_population_root,
+                    "ordinary_interval_roots": [
+                        interval.interval_root for interval in self.ordinary_intervals
+                    ],
+                    "retained_account_roots": [
+                        row.account.history_input_account_root
+                        for row in self.retained_source_accounts
+                    ],
+                }
+            ),
+        )
+
+
+class TimelineOrdinaryHistoryCompositionDisagreementCode(Enum):
+    """Closed refusal species for malformed ordinary composition."""
+
+    POPULATION = "population"
+    ACCOUNT = "account"
+    INFLUENCE = "influence"
+    ORDINARY_INTERVAL = "ordinary_interval"
+    COMPILER_INPUT = "compiler_input"
+    UNRESOLVED = "unresolved"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryCompositionAgreement:
+    """Non-authorizing ordinary composition check result."""
+
+    composition_root: str
+    retained_source_count: int
+    retained_account_count: int
+    influence_count: int
+    agreement_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(
+        self,
+        _require_root: Callable[[JsonValue, str], str] = _require_sha256_root,
+        _require_int: Callable[[JsonValue, str], int] = _require_non_negative_int,
+        _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    ) -> None:
+        _require_root(self.composition_root, "ordinary composition agreement root")
+        for name, value in (
+            ("retained_source_count", self.retained_source_count),
+            ("retained_account_count", self.retained_account_count),
+            ("influence_count", self.influence_count),
+        ):
+            _require_int(value, f"ordinary composition agreement.{name}")
+        object.__setattr__(
+            self,
+            "agreement_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.ordinary_history_composition_agreement.v1",
+                    "composition_root": self.composition_root,
+                    "retained_source_count": self.retained_source_count,
+                    "retained_account_count": self.retained_account_count,
+                    "influence_count": self.influence_count,
+                }
+            ),
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineOrdinaryHistoryCompositionDisagreement:
+    """Typed ordinary composition refusal."""
+
+    code: TimelineOrdinaryHistoryCompositionDisagreementCode
+    path: str
+    detail: str
+    composition_root: str
+    composition: TimelineOrdinaryHistoryComposition
+    supplied_expected_population: TimelineOrdinaryHistoryCompositionExpectedPopulation | None
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not TimelineOrdinaryHistoryCompositionDisagreementCode:
+            raise TypeError("ordinary composition disagreement requires exact code")
+        if type(self.composition) is not TimelineOrdinaryHistoryComposition:
+            raise TypeError("ordinary composition disagreement requires exact body")
+        if self.supplied_expected_population is not None and type(
+            self.supplied_expected_population
+        ) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+            raise TypeError("ordinary composition disagreement requires exact optional expectation")
+        if self.composition_root != self.composition.composition_root:
+            raise ValueError("ordinary composition disagreement names a different body")
+
+
+TimelineOrdinaryHistoryCompositionCheckResult = (
+    TimelineOrdinaryHistoryCompositionAgreement
+    | TimelineOrdinaryHistoryCompositionDisagreement
+)
+
+
+
 class TimelineParentCompositionRefusalCode(Enum):
     """Reasons a private parent receiving candidate must remain unqualified."""
 
@@ -8700,6 +9058,10 @@ class TimelineParentCompositionAgreement:
     checked_history_expected_population: (
         TimelineCheckedHistoryCompositionExpectedPopulation | None
     ) = None
+    ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None
+    ordinary_history_expected_population: (
+        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
+    ) = None
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -8724,6 +9086,12 @@ class TimelineParentCompositionAgreement:
             self.checked_history_expected_population is None
         ):
             raise ValueError("Core parent agreement composition and population must join")
+        if (self.ordinary_history_composition is None) != (
+            self.ordinary_history_expected_population is None
+        ):
+            raise ValueError("Core parent agreement ordinary composition and population must join")
+        if self.checked_history_composition is not None and self.ordinary_history_composition is not None:
+            raise ValueError("Core parent agreement cannot join checked and ordinary composition")
         if self.checked_history_composition is not None and type(
             self.checked_history_composition
         ) is not TimelineCheckedHistoryComposition:
@@ -8747,6 +9115,27 @@ class TimelineParentCompositionAgreement:
                 raise ValueError(
                     "Core parent agreement changed the separate history expectation"
                 )
+        if self.ordinary_history_composition is not None:
+            if type(self.ordinary_history_composition) is not TimelineOrdinaryHistoryComposition:
+                raise TypeError("Core parent agreement ordinary composition must be exact")
+            if type(self.ordinary_history_expected_population) is not (
+                TimelineOrdinaryHistoryCompositionExpectedPopulation
+            ):
+                raise TypeError("Core parent agreement ordinary population must be exact")
+            if (
+                self.ordinary_history_composition.parent_receiving_input
+                is not self.parent_receiving_input
+            ):
+                raise ValueError(
+                    "Core parent agreement ordinary composition changed the exact original input"
+                )
+            if (
+                self.ordinary_history_expected_population
+                is not self.ordinary_history_composition.expected_population
+            ):
+                raise ValueError(
+                    "Core parent agreement changed the separate ordinary expectation"
+                )
 class TimelineParentOutputBindingDisagreementCode(Enum):
     FOREIGN_PRODUCT = "parent_output_foreign_product"
     OUTPUT_VERIFICATION = "parent_output_verification_mismatch"
@@ -8765,6 +9154,7 @@ class TimelineParentCompositionOutputBindingAgreement:
     bound_product: TimelineFrozenOutputProduct
     output_verification: TimelineOutputVerificationAgreement
     checked_history_output_binding: TimelineCheckedHistoryOutputBindingAgreement | None
+    ordinary_history_output_binding: TimelineOrdinaryHistoryOutputBindingAgreement | None = None
     finish_bundle: "TimelineMapWorkspaceFinishBundle"  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
     returned_timelines: Mapping[LegalAddress, ProvisionTimeline]
 
@@ -8799,25 +9189,52 @@ class TimelineParentCompositionOutputBindingAgreement:
             raise TypeError("parent output binding requires the actual one-finish bundle")
         if type(self.returned_timelines) not in (dict, MappingProxyType):
             raise TypeError("parent output binding requires the actual returned serving map")
-        composition = self.parent_agreement.checked_history_composition
-        expected_population = self.parent_agreement.checked_history_expected_population
+        checked_composition = self.parent_agreement.checked_history_composition
+        checked_expected = self.parent_agreement.checked_history_expected_population
+        ordinary_composition = self.parent_agreement.ordinary_history_composition
+        ordinary_expected = self.parent_agreement.ordinary_history_expected_population
+        if (checked_composition is None) == (ordinary_composition is None):
+            raise ValueError(
+                "parent output binding requires exactly one retained composition alternative"
+            )
+        if checked_composition is not None:
+            composition = checked_composition
+            expected_population = checked_expected
+        else:
+            composition = ordinary_composition
+            expected_population = ordinary_expected
         if composition is None or expected_population is None:
-            raise ValueError("parent output binding requires the retained checked composition")
+            raise ValueError("parent output binding requires the retained composition")
         if (
             composition.parent_receiving_input
             is not self.parent_agreement.parent_receiving_input
             or composition.expected_population is not expected_population
         ):
             raise ValueError("parent output binding changed the original composition subject")
-        if type(self.checked_history_output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
-            raise TypeError("parent output binding requires the verified checked-history relation")
-        if (
-            self.checked_history_output_binding.expected_history_composition_root
-            != composition.composition_root
-            or self.checked_history_output_binding.output_account_root
-            != self.finished_product.root_inventory.output_account.baseline_root
-        ):
-            raise ValueError("parent output binding does not join the checked composition to the finished product")
+        if checked_composition is not None:
+            if type(self.checked_history_output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+                raise TypeError("parent output binding requires the verified checked-history relation")
+            if (
+                self.checked_history_output_binding.expected_history_composition_root
+                != composition.composition_root
+                or self.checked_history_output_binding.output_account_root
+                != self.finished_product.root_inventory.output_account.baseline_root
+            ):
+                raise ValueError(
+                    "parent output binding does not join the checked composition to the finished product"
+                )
+        else:
+            if type(self.ordinary_history_output_binding) is not TimelineOrdinaryHistoryOutputBindingAgreement:
+                raise TypeError("parent output binding requires the verified ordinary-history relation")
+            if (
+                self.ordinary_history_output_binding.expected_history_composition_root
+                != composition.composition_root
+                or self.ordinary_history_output_binding.output_account_root
+                != self.finished_product.root_inventory.output_account.baseline_root
+            ):
+                raise ValueError(
+                    "parent output binding does not join the ordinary composition to the finished product"
+                )
         if self.finish_bundle.frozen_product is not self.finished_product:
             raise ValueError("parent output binding changed the product returned by finish")
         _require_finish_bundle_consistency(self.finish_bundle)
@@ -8895,6 +9312,7 @@ def bind_timeline_parent_composition_to_frozen_output(
     submitted_product: TimelineFrozenOutputProduct,
     output_verification: TimelineOutputVerificationAgreement,
     checked_history_output_binding: TimelineCheckedHistoryOutputBindingAgreement | None,
+    ordinary_history_output_binding: TimelineOrdinaryHistoryOutputBindingAgreement | None = None,
     finish_bundle: "TimelineMapWorkspaceFinishBundle",  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
     returned_timelines: Mapping[LegalAddress, ProvisionTimeline],
     _require_finish_bundle_consistency: Callable[
@@ -8994,6 +9412,7 @@ def bind_timeline_parent_composition_to_frozen_output(
         bound_product=submitted_product,
         output_verification=output_verification,
         checked_history_output_binding=checked_history_output_binding,
+        ordinary_history_output_binding=ordinary_history_output_binding,
         finish_bundle=finish_bundle,
         returned_timelines=returned_timelines,
     )
@@ -10479,6 +10898,10 @@ def check_timeline_parent_composition_receiving(
     actual_checked_history_expected_population: (
         TimelineCheckedHistoryCompositionExpectedPopulation | None
     ) = None,
+    actual_ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None,
+    actual_ordinary_history_expected_population: (
+        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
+    ) = None,
     _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
         TimelineCompilationInputAccount.account_root.fget
     ),
@@ -10520,6 +10943,14 @@ def check_timeline_parent_composition_receiving(
         actual_checked_history_expected_population is None
     ):
         raise ValueError("Core parent receiver composition and expectation must join")
+    if (actual_ordinary_history_composition is None) != (
+        actual_ordinary_history_expected_population is None
+    ):
+        raise ValueError("Core parent receiver ordinary composition and expectation must join")
+    if (actual_checked_history_composition is not None) and (
+        actual_ordinary_history_composition is not None
+    ):
+        raise ValueError("Core parent receiver cannot combine checked and ordinary composition")
     if actual_checked_history_composition is not None and type(
         actual_checked_history_composition
     ) is not TimelineCheckedHistoryComposition:
@@ -11858,7 +12289,53 @@ def check_timeline_parent_composition_receiving(
     checked_expected: TimelineCheckedHistoryCompositionExpectedPopulation | None = (
         actual_checked_history_expected_population
     )
-    if checked_composition is None or checked_expected is None:
+    ordinary_composition: TimelineOrdinaryHistoryComposition | None = (
+        actual_ordinary_history_composition
+    )
+    ordinary_expected: TimelineOrdinaryHistoryCompositionExpectedPopulation | None = (
+        actual_ordinary_history_expected_population
+    )
+    if ordinary_composition is not None and ordinary_expected is not None:
+        if ordinary_composition.parent_receiving_input is not receiving_input:
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                "ordinary_history_composition.parent_receiving_input",
+                "ordinary composition subject is missing or differs from the exact original parent input",
+            )
+        if ordinary_expected is not ordinary_composition.expected_population:
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                "ordinary_history_composition.expected_population",
+                "the independently retained ordinary population is not the exact population bound into the composition",
+            )
+        if (
+            ordinary_expected.affected_work_id != actual_base.statute_id
+            or ordinary_expected.compiler_input_account_root
+            != _input_account_root(actual_input_account)
+            or ordinary_expected.base_value_root != actual_input_account.base_root
+            or ordinary_expected.base_snapshot_root != population.initial_state.snapshot_root
+            or ordinary_expected.base_revision != population.initial_revision
+            or ordinary_expected.final_snapshot_root
+            != receiving_input.finalization.before_state.snapshot_root
+            or ordinary_expected.final_revision
+            != receiving_input.finalization.before_revision
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                "ordinary_history_composition.expected_population",
+                "ordinary population compiler, base, initial, or pre-finalizer endpoint differs from the actual parent invocation",
+            )
+        composition_check = check_timeline_ordinary_history_composition(
+            ordinary_composition,
+            expected_population=ordinary_expected,
+        )
+        if type(composition_check) is not TimelineOrdinaryHistoryCompositionAgreement:
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                composition_check.path,
+                composition_check.detail,
+            )
+    elif checked_composition is None or checked_expected is None:
         refuse(
             TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
             "checked_history_composition",
@@ -12218,6 +12695,8 @@ def check_timeline_parent_composition_receiving(
             migration_occurrence_refs=migration_refs,
             checked_history_composition=checked_composition,
             checked_history_expected_population=checked_expected,
+            ordinary_history_composition=ordinary_composition,
+            ordinary_history_expected_population=ordinary_expected,
         )
     return TimelineParentCompositionDisagreement(
         code=findings[0].code,
@@ -13004,6 +13483,217 @@ def timeline_checked_history_composition_output_projection(
             _zero_wave_retained_unresolved_influence_projection(retained_account)
         )
     return projection
+
+
+def check_timeline_ordinary_history_composition(
+    composition: TimelineOrdinaryHistoryComposition,
+    *,
+    expected_population: TimelineOrdinaryHistoryCompositionExpectedPopulation | None = None,
+) -> TimelineOrdinaryHistoryCompositionCheckResult:
+    """Reconstruct multi-source ordinary history without checked waves."""
+
+    if type(composition) is not TimelineOrdinaryHistoryComposition:
+        raise TypeError("ordinary composition checker requires an exact composition")
+
+    def disagreement(
+        code: TimelineOrdinaryHistoryCompositionDisagreementCode,
+        path: str,
+        detail: str,
+    ) -> TimelineOrdinaryHistoryCompositionDisagreement:
+        return TimelineOrdinaryHistoryCompositionDisagreement(
+            code=code,
+            path=path,
+            detail=detail[:400],
+            composition_root=composition.composition_root,
+            composition=composition,
+            supplied_expected_population=expected_population,
+        )
+
+    if expected_population is not None and type(
+        expected_population
+    ) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+        raise TypeError("ordinary composition receiver requires an exact retained expectation")
+    expected = (
+        composition.expected_population
+        if expected_population is None
+        else expected_population
+    )
+    if composition.expected_population != expected:
+        return disagreement(
+            TimelineOrdinaryHistoryCompositionDisagreementCode.POPULATION,
+            "expected_population",
+            "returned composition differs from the separately retained expectation",
+        )
+    if composition.ordinary_intervals != expected.ordinary_intervals:
+        return disagreement(
+            TimelineOrdinaryHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+            "ordinary_intervals",
+            "ordinary bridge population differs from the independently retained intervals",
+        )
+    expected_by_source = {row.source_work_id: row for row in expected.retained_accounts}
+    influence_count = 0
+    unresolved_influence_only = 0
+    for index, retained in enumerate(composition.retained_source_accounts):
+        path = f"retained_source_accounts[{index}]"
+        expected_row = expected_by_source.get(retained.source_work_id)
+        if expected_row is None:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.ACCOUNT,
+                f"retained_history_accounts[{retained.source_work_id}]",
+                "returned account source is absent from expected population",
+            )
+        if (
+            retained.source_subject_root != expected_row.source_subject_root
+            or retained.account.history_input_account_root
+            != expected_row.history_input_account_root
+        ):
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.ACCOUNT,
+                path,
+                "retained account subject or root differs from expectation",
+            )
+        core1 = check_timeline_complete_history_input_account(retained.account)
+        if type(core1) is not TimelineCompleteHistoryInputAgreement:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.ACCOUNT,
+                f"{path}.account",
+                "retained account does not independently satisfy CORE-1 closure",
+            )
+        if retained.account.influence_account.influence_account_root != expected_row.influence_account_root:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.INFLUENCE,
+                f"{path}.account.influence_account_root",
+                "influence account root differs from expectation",
+            )
+        if retained.account.influence_count != expected_row.influence_count:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.INFLUENCE,
+                f"{path}.account.influence_count",
+                "influence count differs from expectation",
+            )
+        influence_count += retained.account.influence_count
+        parent_terminal = None
+        if composition.parent_receiving_input is not None:
+            for terminal in composition.parent_receiving_input.source_terminals:
+                if terminal.source_work_id == retained.source_work_id:
+                    parent_terminal = terminal
+                    break
+        if (
+            parent_terminal is not None
+            and _parent_influence_only_source_negative_is_proven(
+                parent_terminal,
+                parent_id=expected.affected_work_id,
+            )
+        ):
+            unresolved_influence_only += 1
+    if unresolved_influence_only > 1:
+        return disagreement(
+            TimelineOrdinaryHistoryCompositionDisagreementCode.UNRESOLVED,
+            "influence_only_unresolved_source",
+            "ordinary composition admits at most one influence-only unresolved source",
+        )
+    if expected.influence_only_unresolved_source_subject_root is not None:
+        if unresolved_influence_only != 1:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.UNRESOLVED,
+                "influence_only_unresolved_source_subject_root",
+                "expected influence-only unresolved source is not proved in returned terminals",
+            )
+    elif unresolved_influence_only:
+        return disagreement(
+            TimelineOrdinaryHistoryCompositionDisagreementCode.UNRESOLVED,
+            "influence_only_unresolved_source",
+            "unexpected influence-only unresolved source without expectation",
+        )
+    return TimelineOrdinaryHistoryCompositionAgreement(
+        composition_root=composition.composition_root,
+        retained_source_count=len(expected.selected_source_work_ids),
+        retained_account_count=len(composition.retained_source_accounts),
+        influence_count=influence_count,
+    )
+
+
+def timeline_ordinary_history_composition_output_projection(
+    composition: TimelineOrdinaryHistoryComposition,
+    *,
+    expected_population: TimelineOrdinaryHistoryCompositionExpectedPopulation,
+) -> dict[str, JsonValue]:
+    """Capture multi-source ordinary history before Core writes."""
+
+    if type(composition) is not TimelineOrdinaryHistoryComposition:
+        raise TypeError("ordinary composition output projection requires an exact composition")
+    if type(expected_population) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+        raise TypeError("ordinary composition output projection requires exact expectations")
+    if composition.expected_population != expected_population:
+        raise ValueError("ordinary composition does not join the separately retained expectation")
+    checked = check_timeline_ordinary_history_composition(
+        composition,
+        expected_population=expected_population,
+    )
+    if type(checked) is not TimelineOrdinaryHistoryCompositionAgreement:
+        raise ValueError(
+            "ordinary composition output projection requires an independently checked composition: "
+            f"{checked.path}: {checked.detail}"
+        )
+    account_rows: list[JsonValue] = []
+    for retained in composition.retained_source_accounts:
+        account = retained.account
+        history_input = contribution_checked_transition_history_input_projection(
+            account,
+            _schema="timeline.checked_transition_history_input.frozen.v4",
+        )
+        account_rows.append(
+            {
+                "schema": "timeline.ordinary_history_composition_output_account.v1",
+                "source_work_id": retained.source_work_id,
+                "source_subject_root": retained.source_subject_root,
+                "history_input_account_root": account.history_input_account_root,
+                "influence_account_root": account.influence_account.influence_account_root,
+                "influence_count": account.influence_count,
+                "history_input": history_input,
+            }
+        )
+    interval_rows: list[JsonValue] = []
+    for interval in composition.ordinary_intervals:
+        interval_rows.append(
+            {
+                "schema": "timeline.ordinary_history_composition_output_interval.v1",
+                "before_source_subject_root": interval.before_source_subject_root,
+                "after_source_subject_root": interval.after_source_subject_root,
+                "before_state_root": interval.before_state_root,
+                "after_state_root": interval.after_state_root,
+                "before_revision": interval.before_revision,
+                "after_revision": interval.after_revision,
+                "operation_occurrence_roots": list(interval.operation_occurrence_roots),
+                "temporal_event_occurrence_roots": list(
+                    interval.temporal_event_occurrence_roots
+                ),
+                "migration_event_occurrence_roots": list(
+                    interval.migration_event_occurrence_roots
+                ),
+                "interval_root": interval.interval_root,
+            }
+        )
+    return {
+        "schema": "timeline.ordinary_history_composition_output.v1",
+        "composition_root": composition.composition_root,
+        "expected_population_root": expected_population.expected_population_root,
+        "affected_work_id": expected_population.affected_work_id,
+        "source_run_root": expected_population.source_run_root,
+        "compiler_input_account_root": expected_population.compiler_input_account_root,
+        "selected_source_subject_root": expected_population.selected_source_subject_root,
+        "base_value_root": expected_population.base_value_root,
+        "base_snapshot_root": expected_population.base_snapshot_root,
+        "base_revision": expected_population.base_revision,
+        "final_snapshot_root": expected_population.final_snapshot_root,
+        "final_revision": expected_population.final_revision,
+        "retained_source_accounts": account_rows,
+        "ordinary_intervals": interval_rows,
+        "influence_only_unresolved_source_subject_root": (
+            expected_population.influence_only_unresolved_source_subject_root
+        ),
+    }
+
 
 
 # --- CORE-1: closed-account checker ----------------------------------------
