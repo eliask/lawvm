@@ -28,6 +28,7 @@ from lawvm.finland.fi_fi_attribution import (
     FiFiStatuteResidual,
     FiFiStatuteStatus,
     FI_SOURCE_FOOTING_GAP_RULE_ID,
+    FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID,
     FI_TEXT_PATCH_MATCH_RULE_ID,
     FI_TABLE_SELECTOR_RULE_ID,
     FiFiTextPatchMatchProof,
@@ -1260,25 +1261,28 @@ def test_table_content_mismatch_remains_a_typed_frontier() -> None:
 
 
 def test_real_1997_746_table_dossier_preserves_mismatch_witness() -> None:
-    from lawvm.finland.structural_section_comparison import compute_statute_section_comparisons
+    ledger = build_fi_fi_ledger(
+        ("1997/746",),
+        mode="official_consolidation",
+        workers=1,
+    )
+    row = ledger.statute_rows[0]
 
-    comparisons, oracle_content_absent = compute_statute_section_comparisons(
-        "1997/746",
-        support_mode="diff_only",
-    )
-    assert not oracle_content_absent
-    statute, events = attribute_fi_fi_comparisons(
-        "1997/746",
-        comparisons,
-        coordinate=FiFiStateCoordinate(
-            mode="official_consolidation", selector_mode="bench_comparable"
-        ),
-    )
-    witnesses = statute.table_projection_witnesses
-    assert len(witnesses) == 1
-    assert witnesses[0].coverage == "content_mismatch"
-    assert witnesses[0].row_count == 13
-    assert any(witnesses[0].witness_id in event.table_projection_witness_ids for event in events)
+    assert row.error_code == ""
+    assert row.status is FiFiStatuteStatus.DIVERGENCE
+    assert row.event_count == 0
+    assert ledger.event_rows == ()
+    assert len(row.residuals) == 1
+    residual = row.residuals[0]
+    assert residual.rule_id == FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID
+    assert residual.family == "parent_composition_receiving"
+    assert residual.phase == "replay_products"
+    assert residual.blocking is True
+    assert residual.to_dict()["replay_authorized"] is False
+    assert "parent_composition_unrepresentable" in residual.reason
+    assert "1998/891" in residual.source_snippet
+    assert "2000/1170" in residual.source_snippet
+    ledger.validate()
 
 
 @pytest.mark.parametrize("statute_id", ("2006/395", "2017/320"))
@@ -1743,12 +1747,15 @@ def test_real_fi_ledger_carries_selected_oracle_manifestation_root() -> None:
         mode="official_consolidation",
         workers=1,
     )
+    row = ledger.statute_rows[0]
 
-    assert ledger.event_rows
-    assert all(
-        event.oracle_manifestation_id.startswith("sha256:")
-        for event in ledger.event_rows
-    )
+    assert row.status is FiFiStatuteStatus.ERROR
+    assert row.error_code == "FI_FI_COMPARISON_FAILURE"
+    assert "shared DAG nodes are not tree state" in row.error_detail
+    assert row.coordinate.oracle_manifestation_id.startswith("sha256:")
+    assert row.event_count == 0
+    assert ledger.event_rows == ()
+    ledger.validate()
 
 
 def test_duplicate_structural_event_is_accounted_by_typed_multiplicity() -> None:

@@ -113,6 +113,7 @@ FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID = "fi.fi.receipt_source_anchor_join.v1"
 FI_SOURCE_TEXT_QUALITY_RULE_ID = "fi.fi.source_text_quality_candidate.v1"
 FI_ALIGNMENT_ORDINAL_RULE_ID = "fi.fi.alignment_ordinal_residual.v1"
 FI_VERSION_SELECTION_RESIDUAL_RULE_ID = "fi.fi.version_selection_precedence_unproved.v1"
+FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID = "fi.fi.parent_composition_receiving_refused.v1"
 # ``WriteReceipt`` permits the explicit root path ``()`` when an immutable
 # tree replacement is the only observable footprint (for example a relabel
 # whose sibling identity keys are ambiguous).  It is still a typed footprint,
@@ -5004,6 +5005,37 @@ def _selected_coordinate(
     )
 
 
+def _parent_composition_residual_from_refusal(
+    statute_id: str,
+    exc: Any,
+) -> FiFiStatuteResidual:
+    """Project a retained FI parent refusal into the FI-FI evidence ledger."""
+
+    findings = exc.finland_disagreement.findings
+    primary_finding = findings[0]
+    terminals = exc.parent_receiving_input.source_terminals
+    witness = {
+        "finding_count": len(findings),
+        "primary_code": primary_finding.code.value,
+        "primary_path": primary_finding.path,
+        "source_terminal_count": len(terminals),
+        "source_work_ids": [terminal.source_work_id for terminal in terminals[:12]],
+    }
+    return FiFiStatuteResidual(
+        rule_id=FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID,
+        family="parent_composition_receiving",
+        phase="replay_products",
+        source_statute=statute_id,
+        reason=str(exc),
+        source_snippet=json.dumps(
+            witness,
+            ensure_ascii=False,
+            sort_keys=True,
+        )[:400],
+        blocking=True,
+    )
+
+
 def _build_fi_fi_statute_result(
     statute_id: str,
     *,
@@ -5018,7 +5050,10 @@ def _build_fi_fi_statute_result(
         _selector_from_mode,
         compute_statute_section_comparisons,
     )
-    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingOutcomeRefusal,
+        replay_xml,
+    )
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
     from lawvm.finland.replay_pipeline import BlockingAmendmentSelectionResiduals
 
@@ -5213,16 +5248,25 @@ def _build_fi_fi_statute_result(
             ),
             event_rows=(),
         )
+    except FinlandParentCompositionReceivingOutcomeRefusal as exc:
+        residual = _parent_composition_residual_from_refusal(statute_id, exc)
+        return _FiFiStatuteWorkResult(
+            statute_row=FiFiStatuteRow(
+                statute_id=statute_id,
+                status=FiFiStatuteStatus.DIVERGENCE,
+                section_count=0,
+                event_count=0,
+                coordinate=coordinate,
+                residuals=(residual,),
+            ),
+            event_rows=(),
+        )
     except (OSError, RuntimeError, ValueError, LookupError, TypeError) as exc:
         # This is a typed total-accounting residual, not a silent continue.
         # Strict mode turns it into a blocking failure after the ledger is
-        # assembled; permissive mode preserves the offending statute and
-        # clause-sized detail for external adjudication.
-        coordinate = _coordinate(
-            mode=mode,
-            selector_mode=oracle_selector_mode,
-            as_of=as_of,
-        )
+        # assembled; permissive mode preserves the offending statute, any
+        # selected oracle coordinate already proven, and clause-sized detail
+        # for external adjudication.
         return _FiFiStatuteWorkResult(
             statute_row=FiFiStatuteRow(
                 statute_id=statute_id,
@@ -5438,6 +5482,7 @@ __all__ = [
     "FI_SOURCE_TEXT_QUALITY_RULE_ID",
     "FI_ALIGNMENT_ORDINAL_RULE_ID",
     "FI_VERSION_SELECTION_RESIDUAL_RULE_ID",
+    "FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID",
     "FI_SOURCE_FURNITURE_RULE_ID",
     "FI_TABLE_PROJECTION_RULE_ID",
     "FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID",
