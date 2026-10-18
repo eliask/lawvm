@@ -27,6 +27,7 @@ rather than the rich Finland-local ``ScopeResolutionSource`` /
 from dataclasses import dataclass
 
 from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceContract
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.target_resolution import (
     SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
     SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
@@ -78,6 +79,11 @@ class NOScopeConfidence(_CoreScopeConfidenceContract):
         """Reconstruct the Norway-local witness for durable core capture."""
 
         return NOScopeConfidence(rung_id=self.rung_id)
+
+    def custody_projection(self) -> JsonValue:
+        """Exact value of every Norway-local field for custody commitment."""
+
+        return {"rung_id": self.rung_id}
 
 
 __all__ = ["NOScopeConfidence"]

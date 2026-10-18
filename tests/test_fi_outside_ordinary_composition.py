@@ -2,6 +2,7 @@
 
 import dataclasses
 import datetime as dt
+import inspect
 import json
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -10,7 +11,11 @@ import pytest
 from farchive import Farchive
 
 from lawvm.core import timeline as timeline_module
-from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
+from lawvm.core.ir import LegalOperation
+from lawvm.core.timeline import (
+    TimelineCheckedHistoryCompositionRefusal,
+    materialize_compiled_pit_ex,
+)
 from lawvm.core.timeline_occurrence import (
     TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE,
     TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE,
@@ -24,6 +29,7 @@ from lawvm.core.timeline_output_verification import (
 from lawvm.core.timeline_results import (
     TimelineCompilationResult,
     TimelineParentCompositionReceivingInput,
+    TimelineRequiredEffectInfluenceAccount,
     TimelineParentCompositionRefusalCode,
     timeline_ordinary_history_original_custody_from_receiving,
     TimelineParentCompilerInputRelation,
@@ -33,6 +39,7 @@ from lawvm.core.timeline_results import (
 )
 from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.finland import checked_transition_history_ingress_check as ingress_check
+from lawvm.finland.ops import ScopeConfidence as FiScopeConfidence
 from lawvm.finland.checked_transition_history_ingress_check import (
     FinlandParentCompositionReceivingAgreement,
     FinlandParentOutsideOrdinaryCompositionCheckResult,
@@ -1020,3 +1027,232 @@ def test_outside_ordinary_mutated_embedded_subject_with_honest_separate_input_re
         timeline_module.compile_timelines_ex(
             *args, **{**kwargs, "ordinary_history_composition": composition}
         )
+
+
+def _rewrite_scope_carriers(
+    value: Any, mapper: Any, memo: dict[int, Any] | None = None
+) -> Any:
+    """Coherently rebuild every repeated operation copy under ``mapper``.
+
+    ``memo`` preserves object sharing so one rewrite pass keeps the exact-object
+    joins (for example composition-embedded parent subject identity).
+    """
+
+    memo = {} if memo is None else memo
+    if id(value) in memo:
+        return memo[id(value)]
+    result: Any = value
+    if isinstance(value, LegalOperation):
+        if value.scope_confidence is not None:
+            result = dataclasses.replace(
+                value, scope_confidence=mapper(value.scope_confidence)
+            )
+    elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+        changes: dict[str, Any] = {}
+        for item in dataclasses.fields(value):
+            if not item.init:
+                continue
+            current = getattr(value, item.name)
+            rebuilt = _rewrite_scope_carriers(current, mapper, memo)
+            if rebuilt is not current:
+                changes[item.name] = rebuilt
+        if changes:
+            result = dataclasses.replace(value, **changes)
+    elif type(value) in (tuple, list):
+        rebuilt_items = [_rewrite_scope_carriers(item, mapper, memo) for item in value]
+        if any(new is not old for new, old in zip(rebuilt_items, value, strict=True)):
+            result = type(value)(rebuilt_items)
+    memo[id(value)] = result
+    return result
+
+
+def _count_scope_carriers(value: Any, seen: set[int] | None = None) -> int:
+    seen = set() if seen is None else seen
+    if isinstance(value, LegalOperation):
+        return 0 if value.scope_confidence is None else 1
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        if id(value) in seen:
+            return 0
+        seen.add(id(value))
+        return sum(
+            _count_scope_carriers(getattr(value, item.name), seen)
+            for item in dataclasses.fields(value)
+        )
+    if type(value) in (tuple, list):
+        return sum(_count_scope_carriers(item, seen) for item in value)
+    return 0
+
+
+def _swap_scope_tag(scope: FiScopeConfidence) -> FiScopeConfidence:
+    assert type(scope) is FiScopeConfidence and scope.tag
+    return FiScopeConfidence(
+        tag=scope.tag + "-substituted",
+        source=scope.source,
+        confidence=scope.confidence,
+        resolved_chapter=scope.resolved_chapter,
+        fallback_reason=scope.fallback_reason,
+    )
+
+
+def test_outside_ordinary_scope_carrier_substitution_changes_every_custody_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exact operation custody: one non-null scope value replaced by another."""
+
+    _run, _kwargs, _args, separate = _honest_ordinary_run(monkeypatch)
+    assert _count_scope_carriers(separate) > 1
+    honest = timeline_ordinary_history_original_custody_from_receiving(separate)
+    substituted = _rewrite_scope_carriers(separate, _swap_scope_tag)
+    assert type(substituted) is TimelineParentCompositionReceivingInput
+    assert substituted is not separate
+    changed = timeline_ordinary_history_original_custody_from_receiving(substituted)
+    assert changed.custody_root != honest.custody_root
+    assert changed.receiving_input_root != honest.receiving_input_root
+    assert tuple(slot.terminal_root for slot in changed.source_slots) != tuple(
+        slot.terminal_root for slot in honest.source_slots
+    )
+    assert changed.population_root == honest.population_root
+
+
+def test_outside_ordinary_scope_carrier_substitution_disagrees_with_fixed_original(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Coherent candidate rebuild across all copies never matches the original."""
+
+    run, kwargs, args, separate = _honest_ordinary_run(monkeypatch)
+    honest_custody = timeline_ordinary_history_original_custody_from_receiving(separate)
+    honest_composition = kwargs["ordinary_history_composition"]
+    honest_product = run.compilation_results[0].frozen_output_product
+    assert honest_product is not None
+    honest_preimage = json.loads(honest_product.output_account.canonical_preimage)
+    fixed_expectation = canonical_json_bytes(honest_preimage["ordinary_history_composition"])
+
+    memo: dict[int, Any] = {}
+    mutated_args = tuple(_rewrite_scope_carriers(arg, _swap_scope_tag, memo) for arg in args)
+    mutated_kwargs = {
+        key: _rewrite_scope_carriers(value, _swap_scope_tag, memo)
+        for key, value in kwargs.items()
+    }
+    mutated_separate = mutated_kwargs["parent_composition_receiving_input"]
+    assert mutated_separate is not separate
+    assert mutated_kwargs["ordinary_history_composition"].parent_receiving_input is (
+        mutated_separate
+    )
+    mutated_custody = timeline_ordinary_history_original_custody_from_receiving(
+        mutated_separate
+    )
+    assert mutated_custody.custody_root != honest_custody.custody_root
+
+    mutated_result = timeline_module.compile_timelines_ex(*mutated_args, **mutated_kwargs)
+    mutated_product = mutated_result.frozen_output_product
+    assert mutated_product is not None
+    mutated_preimage = json.loads(mutated_product.output_account.canonical_preimage)
+    assert (
+        mutated_preimage["ordinary_history_composition"]["original_custody"]["custody_root"]
+        == mutated_custody.custody_root
+    )
+    verification = verify_timeline_frozen_output(mutated_product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+    disagreement = bind_ordinary_history_composition_to_frozen_output(
+        composition_expectation=fixed_expectation,
+        expected_composition_root=honest_composition.composition_root,
+        expected_original_custody_root=honest_custody.custody_root,
+        product=mutated_product,
+        output_verification=verification,
+    )
+    assert type(disagreement) is TimelineOrdinaryHistoryOutputBindingDisagreement
+
+
+def _lower_entry_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
+    names = inspect.signature(timeline_module.compile_timelines).parameters
+    return {key: value for key, value in kwargs.items() if key in names}
+
+
+def test_outside_ordinary_lower_entry_refuses_foreign_custody_before_any_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Direct ``compile_timelines``: honest separate parent, foreign custody."""
+
+    _run, kwargs, args, separate = _honest_ordinary_run(monkeypatch)
+    foreign_parent = _mutated_receiving_inputs(separate)["exact_op"]
+    foreign_custody = timeline_ordinary_history_original_custody_from_receiving(foreign_parent)
+    honest_custody = timeline_ordinary_history_original_custody_from_receiving(separate)
+    assert foreign_custody != honest_custody
+
+    lower_kwargs = _lower_entry_kwargs(kwargs)
+    sink: list[Any] = []
+    foreign_kwargs: dict[str, Any] = {
+        **lower_kwargs,
+        "ordinary_history_original_custody": foreign_custody,
+        "issue_sink": sink,
+    }
+    with pytest.raises(ValueError, match="original custody differs"):
+        timeline_module.compile_timelines(*args, **foreign_kwargs)
+    assert sink == []
+
+
+def test_outside_ordinary_lower_entry_requires_separate_parent_for_custody(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bare caller-supplied custody has no anchor and is refused."""
+
+    _run, kwargs, args, separate = _honest_ordinary_run(monkeypatch)
+    custody = timeline_ordinary_history_original_custody_from_receiving(separate)
+    lower_kwargs = _lower_entry_kwargs(kwargs)
+    composition = dataclasses.replace(
+        lower_kwargs["ordinary_history_composition"], parent_receiving_input=None
+    )
+    bare: dict[str, Any] = {
+        **{
+            key: value
+            for key, value in lower_kwargs.items()
+            if key != "parent_composition_receiving_input"
+        },
+        "ordinary_history_composition": composition,
+        "ordinary_history_original_custody": custody,
+    }
+    with pytest.raises(ValueError, match="separate exact parent receiving input"):
+        timeline_module.compile_timelines(*args, **bare)
+
+
+def test_outside_ordinary_production_compile_keeps_per_source_influence_and_pit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real replay: the compiled product keeps influence and rechecks it at PIT."""
+
+    run, _kwargs, args, _separate = _honest_ordinary_run(monkeypatch)
+    compiled = run.compilation_results[0]
+    assert compiled.ordinary_history_composition is not None
+    assert compiled.required_effect_influence_account is not None
+    assert compiled.required_effect_influence_account.influence_count >= 2
+    result = materialize_compiled_pit_ex(compiled, "2102-01-01", base=args[0])
+    assert result.statute.statute_id == "2023/127"
+
+
+def test_outside_ordinary_pit_refuses_truncated_influence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, _kwargs, args, _separate = _honest_ordinary_run(monkeypatch)
+    compiled = run.compilation_results[0]
+    account = compiled.required_effect_influence_account
+    assert account is not None and len(account.influences) > 1
+    truncated = dataclasses.replace(
+        compiled,
+        required_effect_influence_account=TimelineRequiredEffectInfluenceAccount(
+            affected_work_id=account.affected_work_id,
+            influences=account.influences[:1],
+        ),
+    )
+    with pytest.raises(ValueError, match="TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED"):
+        materialize_compiled_pit_ex(truncated, "2102-01-01", base=args[0])
+
+
+def test_outside_ordinary_pit_refuses_absent_influence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, _kwargs, args, _separate = _honest_ordinary_run(monkeypatch)
+    absent = dataclasses.replace(
+        run.compilation_results[0], required_effect_influence_account=None
+    )
+    with pytest.raises(ValueError, match="TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED"):
+        materialize_compiled_pit_ex(absent, "2102-01-01", base=args[0])

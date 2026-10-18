@@ -503,3 +503,51 @@ def test_fi_scope_confidence_rung_id_returns_section_22_vocabulary() -> None:
         confidence=_fi_ops.ScopeResolutionConfidence.REWRITTEN,
     )
     assert rewritten.rung_id == "inferred_from_payload"
+
+
+# --------------------------------------------------------------------------- #
+# Custody projection: every frontend-local field is committed exactly
+# --------------------------------------------------------------------------- #
+
+
+def test_custody_projection_covers_every_field_of_each_frontend_carrier() -> None:
+    import dataclasses
+
+    from lawvm.finland.ops import ScopeResolutionConfidence, ScopeResolutionSource
+    from lawvm.poland.amendment_ast import PLScopeConfidence
+
+    carriers: tuple[ScopeConfidence, ...] = (
+        FiScopeConfidence(
+            tag="t",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="3",
+        ),
+        NOScopeConfidence(rung_id="inferred_from_payload"),
+        PLScopeConfidence(rung_id="fallback", reason="r"),
+    )
+    for carrier in carriers:
+        assert dataclasses.is_dataclass(carrier)
+        projection = carrier.custody_projection()
+        assert isinstance(projection, dict)
+        assert set(projection) == {item.name for item in dataclasses.fields(carrier)}
+
+
+def test_custody_projection_distinguishes_each_fi_field() -> None:
+    import dataclasses
+
+    from lawvm.finland.ops import ScopeResolutionConfidence, ScopeResolutionSource
+
+    base = FiScopeConfidence(
+        tag="t",
+        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=ScopeResolutionConfidence.EXPLICIT,
+    )
+    variants = (
+        dataclasses.replace(base, tag="u"),
+        dataclasses.replace(base, source=ScopeResolutionSource.PREAMBLE),
+        dataclasses.replace(base, confidence=ScopeResolutionConfidence.INFERRED),
+        dataclasses.replace(base, resolved_chapter="2"),
+    )
+    for variant in variants:
+        assert variant.custody_projection() != base.custody_projection()

@@ -36,6 +36,7 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.resolver_binding import ResolverCandidateSet
 from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceContract
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.semantic_types import (
     FacetKind,
     IRNodeKind,
@@ -510,6 +511,19 @@ class ScopeConfidence(_CoreScopeConfidenceContract):
             resolved_chapter=self.resolved_chapter,
             fallback_reason=self.fallback_reason,
         )
+
+    def custody_projection(self) -> JsonValue:
+        """Exact value of every Finland-local field for custody commitment."""
+
+        return {
+            "tag": self.tag,
+            "source": self.source.value,
+            "confidence": self.confidence.value,
+            "resolved_chapter": self.resolved_chapter,
+            "fallback_reason": (
+                None if self.fallback_reason is None else self.fallback_reason.value
+            ),
+        }
 
     @property
     def is_explicit(self) -> bool:

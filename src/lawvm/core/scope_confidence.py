@@ -36,6 +36,8 @@ frontend-local payload.
 from abc import ABC, abstractmethod
 from typing import Self
 
+from lawvm.substrate.canonical_json import JsonValue
+
 
 class ScopeConfidence(ABC):
     """Nominal contract for the frontend-owned ``scope_confidence`` rider.
@@ -46,8 +48,8 @@ class ScopeConfidence(ABC):
 
     Inheriting this base explicitly:
       * prevents an arbitrary object from crossing the semantic waist,
-      * requires the frontend owner to detach its jurisdiction-local fields,
-        and
+      * requires the frontend owner to detach its jurisdiction-local fields
+        and project every one of them exactly for custody commitment, and
       * registers the frontend dataclass in the AST-scan parity
         check (``tests/test_scope_confidence_contract.py``), keeping the
         producer set (frontend dataclasses that emit instances) equal to the
@@ -63,6 +65,17 @@ class ScopeConfidence(ABC):
     @abstractmethod
     def detached_scope_confidence(self) -> Self:
         """Return a newly owned carrier of the same frontend-specific type."""
+
+        raise NotImplementedError
+
+    @abstractmethod
+    def custody_projection(self) -> JsonValue:
+        """Return the exact JSON value of every frontend-local field.
+
+        Core commits this value into original-custody roots without
+        interpreting it; two carriers that differ in any field must project
+        differently. The projection is evidence footing, never replay authority.
+        """
 
         raise NotImplementedError
 

@@ -1776,8 +1776,30 @@ def compile_timelines(
             ordinary_history_composition_expected_population
         ) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
             raise TypeError("ordinary-history retained population must be exact")
-        if type(ordinary_history_original_custody) is not TimelineOrdinaryHistoryOriginalCustody:
-            raise TypeError("ordinary-history composition requires exact original custody")
+        # Original custody has exactly one anchor: the separately supplied
+        # exact parent receiving subject.  A caller-supplied custody is only a
+        # claim and must equal that derivation before any projection, freeze,
+        # or output sink observes it.
+        if parent_composition_receiving_input is None:
+            raise ValueError(
+                "ordinary-history composition requires the separate exact "
+                "parent receiving input to derive its original custody"
+            )
+        derived_original_custody = (
+            timeline_ordinary_history_original_custody_from_receiving(
+                parent_composition_receiving_input
+            )
+        )
+        if ordinary_history_original_custody is not None and (
+            type(ordinary_history_original_custody)
+            is not TimelineOrdinaryHistoryOriginalCustody
+            or ordinary_history_original_custody != derived_original_custody
+        ):
+            raise ValueError(
+                "ordinary-history original custody differs from the original "
+                "parent receiving custody"
+            )
+        ordinary_history_original_custody = derived_original_custody
         composition_check = check_timeline_ordinary_history_composition(
             ordinary_history_composition,
             expected_population=ordinary_history_composition_expected_population,

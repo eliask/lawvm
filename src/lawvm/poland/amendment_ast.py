@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.core.scope_confidence import ScopeConfidence
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.poland.drafting_rules import PLDraftingPolicyId
 
 POLAND_AMENDMENT_AST_SCHEMA = "lawvm.poland.amendment_ast.v1"
@@ -139,6 +140,11 @@ class PLScopeConfidence(ScopeConfidence):
         """Reconstruct the Polish witness for durable core capture."""
 
         return PLScopeConfidence(rung_id=self.rung_id, reason=self.reason)
+
+    def custody_projection(self) -> JsonValue:
+        """Exact value of every Polish-local field for custody commitment."""
+
+        return {"rung_id": self.rung_id, "reason": self.reason}
 
     def to_jsonable(self) -> dict[str, object]:
         return {"rung_id": self.rung_id, "reason": self.reason}

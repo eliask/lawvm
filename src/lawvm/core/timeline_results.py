@@ -44,6 +44,7 @@ from lawvm.core.ir import (
     IRStatute,
     LegalAddress,
     LegalOperation,
+    OperationOccurrenceDerivation,
     ProvisionTimeline,
     ProvisionVersion,
     ProvisionWriteOrigin,
@@ -57,8 +58,10 @@ from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.core.scope_confidence import ScopeConfidence, UnregisteredScopeConfidence
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_address_projection,
     closed_ir_projection,
     closed_legal_operation_projection,
     closed_source_anchor_projection,
@@ -14140,8 +14143,56 @@ def _commit_snapshot(snapshot: ImmutableIRStateSnapshot | None) -> JsonValue:
     return snapshot.snapshot_root
 
 
+def _commit_frontend_scope_carrier(scope: ScopeConfidence | None) -> JsonValue:
+    """Exact detached value of the frontend-private scope carrier.
+
+    Core does not interpret the carrier: it invokes the frontend-owned
+    detachment, requires fresh same-type ownership, and commits the exact
+    concrete type identity plus the frontend's exact field projection.  The
+    detached copy must project identically to the original.
+    """
+
+    if scope is None:
+        return None
+    if ScopeConfidence not in type(scope).__mro__:
+        raise UnregisteredScopeConfidence(scope)
+    detached = scope.detached_scope_confidence()
+    if type(detached) is not type(scope):
+        raise TypeError("scope-confidence detachment must preserve its exact type")
+    if detached is scope:
+        raise TypeError("scope-confidence detachment must return fresh ownership")
+    carried = scope.custody_projection()
+    if detached.custody_projection() != carried:
+        raise TypeError("scope-confidence detachment must preserve its exact value")
+    return {
+        "carrier_type": f"{type(scope).__module__}.{type(scope).__qualname__}",
+        "fields": carried,
+    }
+
+
+def _commit_producer_occurrence_derivation(
+    derivation: OperationOccurrenceDerivation | None,
+) -> JsonValue:
+    if derivation is None:
+        return None
+    if type(derivation) is not OperationOccurrenceDerivation:
+        raise TypeError("receiving commitment requires an exact occurrence derivation")
+    return {
+        "rule_id": derivation.rule_id,
+        "parent_effect_id": derivation.parent_effect_id,
+        "parent_action": derivation.parent_action.value,
+        "parent_target": closed_address_projection(derivation.parent_target),
+    }
+
+
 def _commit_operation(operation: LegalOperation) -> dict[str, JsonValue]:
-    """Full operation value; the frontend-private rider is committed as presence."""
+    """Exact operation custody: every core field plus both detached riders.
+
+    The closed projection excludes the frontend-private scope carrier and the
+    compile-local occurrence-derivation rider.  Custody commits both so two
+    operations that differ only in either rider cannot share a root; neither
+    rider becomes mutation authority or core-interpreted state.
+    """
 
     if type(operation) is not LegalOperation:
         raise TypeError("receiving commitment requires an exact LegalOperation")
@@ -14149,7 +14200,12 @@ def _commit_operation(operation: LegalOperation) -> dict[str, JsonValue]:
         "operation": closed_legal_operation_projection(
             build_legal_operation_without_scope_confidence(operation)
         ),
-        "frontend_private_scope_rider_present": operation.scope_confidence is not None,
+        "frontend_private_scope_carrier": _commit_frontend_scope_carrier(
+            operation.scope_confidence
+        ),
+        "producer_occurrence_derivation": _commit_producer_occurrence_derivation(
+            operation.producer_occurrence_derivation
+        ),
     }
 
 

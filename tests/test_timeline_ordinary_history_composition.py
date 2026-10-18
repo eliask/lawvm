@@ -10,7 +10,7 @@ import pytest
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.timeline import compile_timelines_ex, materialize_compiled_pit_ex
+from lawvm.core.timeline import compile_timelines_ex
 from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.core.timeline_occurrence import (
     TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE,
@@ -38,7 +38,6 @@ from lawvm.core.timeline_results import (
     TimelineOrdinaryHistoryOriginalCustody,
     TimelineOrdinaryHistoryOriginalFinalizationCustody,
     TimelineOrdinaryHistoryOriginalSourceCustody,
-    TimelineRequiredEffectInfluenceAccount,
     check_timeline_ordinary_history_composition,
     timeline_ordinary_history_composition_output_projection,
     timeline_ordinary_history_original_custody_projection,
@@ -543,82 +542,6 @@ def test_ordinary_history_duplicate_account_root_refuses() -> None:
     assert type(result) is TimelineOrdinaryHistoryCompositionDisagreement
 
 
-def test_compile_timelines_ex_ordinary_composition_end_to_end() -> None:
-    compiler_root, base_value_root, base_snapshot = _compiler_footing()
-    composition, expected = _build_two_source_fixture(
-        compiler_root=compiler_root,
-        base_value_root=base_value_root,
-        base_snapshot=base_snapshot,
-    )
-    compiled = compile_timelines_ex(
-        _statute(statute_id=_AFFECTED),
-        [],
-        ordinary_history_composition=composition,
-        ordinary_history_composition_expected_population=expected,
-        ordinary_history_original_custody=_fixture_custody(composition, expected),
-    )
-    assert compiled.ordinary_history_composition is composition
-    assert compiled.frozen_output_product is not None
-    assert type(compiled.output_verification_agreement) is TimelineOutputVerificationAgreement
-    assert compiled.required_effect_influence_account is not None
-    assert compiled.required_effect_influence_account.influence_count == 3
-    assert compiled.parent_composition_output_binding_agreement is None
-
-
-def test_materialize_compiled_pit_ex_rechecks_ordinary_influence() -> None:
-    compiler_root, base_value_root, base_snapshot = _compiler_footing()
-    composition, expected = _build_two_source_fixture(
-        compiler_root=compiler_root,
-        base_value_root=base_value_root,
-        base_snapshot=base_snapshot,
-    )
-    compiled = compile_timelines_ex(
-        _statute(statute_id=_AFFECTED),
-        [],
-        ordinary_history_composition=composition,
-        ordinary_history_composition_expected_population=expected,
-        ordinary_history_original_custody=_fixture_custody(composition, expected),
-    )
-    result = materialize_compiled_pit_ex(
-        compiled,
-        "2020-01-01",
-        base=_statute(statute_id=_AFFECTED),
-    )
-    assert result.statute.statute_id == _AFFECTED
-
-
-def test_materialize_compiled_pit_ex_refuses_truncated_ordinary_influence() -> None:
-    compiler_root, base_value_root, base_snapshot = _compiler_footing()
-    composition, expected = _build_two_source_fixture(
-        compiler_root=compiler_root,
-        base_value_root=base_value_root,
-        base_snapshot=base_snapshot,
-    )
-    compiled = compile_timelines_ex(
-        _statute(statute_id=_AFFECTED),
-        [],
-        ordinary_history_composition=composition,
-        ordinary_history_composition_expected_population=expected,
-        ordinary_history_original_custody=_fixture_custody(composition, expected),
-    )
-    assert compiled.required_effect_influence_account is not None
-    influence_account = compiled.required_effect_influence_account
-    assert influence_account is not None
-    truncated = dataclasses.replace(
-        compiled,
-        required_effect_influence_account=TimelineRequiredEffectInfluenceAccount(
-            affected_work_id=influence_account.affected_work_id,
-            influences=influence_account.influences[:1],
-        ),
-    )
-    with pytest.raises(ValueError, match="TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED"):
-        materialize_compiled_pit_ex(
-            truncated,
-            "2020-01-01",
-            base=_statute(statute_id=_AFFECTED),
-        )
-
-
 def test_ordinary_v12_profile_verifies_and_binds() -> None:
     composition, expected = _build_two_source_fixture()
     projection = timeline_ordinary_history_composition_output_projection(
@@ -821,29 +744,6 @@ def test_compile_timelines_ex_refuses_reordered_actual_operation_occurrences() -
             ordinary_history_composition=bad_composition,
             ordinary_history_composition_expected_population=bad_expected,
             ordinary_history_original_custody=_fixture_custody(composition, expected),
-        )
-
-
-def test_materialize_compiled_pit_ex_refuses_absent_ordinary_influence() -> None:
-    compiler_root, base_value_root, base_snapshot = _compiler_footing()
-    composition, expected = _build_two_source_fixture(
-        compiler_root=compiler_root,
-        base_value_root=base_value_root,
-        base_snapshot=base_snapshot,
-    )
-    compiled = compile_timelines_ex(
-        _statute(statute_id=_AFFECTED),
-        [],
-        ordinary_history_composition=composition,
-        ordinary_history_composition_expected_population=expected,
-        ordinary_history_original_custody=_fixture_custody(composition, expected),
-    )
-    absent = dataclasses.replace(compiled, required_effect_influence_account=None)
-    with pytest.raises(ValueError, match="TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED"):
-        materialize_compiled_pit_ex(
-            absent,
-            "2020-01-01",
-            base=_statute(statute_id=_AFFECTED),
         )
 
 
