@@ -11,6 +11,7 @@ from farchive import Farchive
 from lawvm.core import timeline as timeline_module
 from lawvm.core.timeline_occurrence import (
     TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE,
+    TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE,
 )
 from lawvm.core.timeline_output_verification import verify_timeline_frozen_output
 from lawvm.core.timeline_results import (
@@ -29,6 +30,7 @@ from lawvm.finland import process_pipeline as process_pipeline_module
 from lawvm.finland import replay_entrypoint as replay_entrypoint_module
 from lawvm.finland.checked_transition_history_ingress import (
     FinlandParentCompositionReceivingCandidate,
+    FinlandParentOutsideCompositionAgreement,
     FinlandParentOutsideCompositionDisagreement,
     FinlandParentOutsideOrdinaryCompositionAgreement,
     FinlandParentOutsideOrdinaryCompositionDisagreement,
@@ -399,35 +401,54 @@ def test_zero_wave_builder_refuses_multi_account_parent_input() -> None:
     assert "zero_wave_retained_account_count" in refused.value.path
 
 
-def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
+class _ProductionRun(NamedTuple):
+    replay_result: Any
+    outside_ordinary_results: list[FinlandParentOutsideOrdinaryCompositionCheckResult]
+    outside_results: list[object]
+    compile_kwargs: list[dict[str, object]]
+    compilation_results: list[TimelineCompilationResult]
+
+
+def _production_facts(
+    source_work_ids: tuple[str, ...],
+    *,
+    selection_basis: str,
+) -> tuple[_FixedSourceSelectionFact, ...]:
+    catalogue = {
+        "2098/124": ("2024-01-01", "Synthetic no-output source"),
+        "2098/125": ("2024-01-01", "Synthetic Outside prefix"),
+        "2098/126": ("2027-01-01", "Synthetic Outside bridge"),
+        "2100/19": ("2101-01-01", "Synthetic empty-forward companion"),
+    }
+    return tuple(
+        _FixedSourceSelectionFact(
+            source_work_id=work_id,
+            effective_date=catalogue[work_id][0],
+            edge_kind="test_synthetic_parent_source",
+            selection_basis=selection_basis,
+            title=catalogue[work_id][1],
+        )
+        for work_id in source_work_ids
+    )
+
+
+def _run_production_with_retained_accounts(
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Sparse Outside-ordinary replay keeps process-emitted accounts through PIT."""
+    *,
+    selected_work_ids: tuple[str, ...],
+    account_work_ids: frozenset[str],
+    selection_basis: str,
+) -> _ProductionRun:
+    """Drive real replay; accounts are retained inside the real process builder."""
 
     archive_path = (Path(__file__).resolve().parents[1] / "data/finlex.farchive")
     if not archive_path.exists():
         pytest.skip("data/finlex.farchive not present")
 
-    facts = (
-        _FixedSourceSelectionFact(
-            source_work_id="2098/125",
-            effective_date="2024-01-01",
-            edge_kind="test_synthetic_parent_source",
-            selection_basis="test_outside_ordinary_production_sparse",
-            title="Synthetic Outside prefix",
-        ),
-        _FixedSourceSelectionFact(
-            source_work_id="2098/126",
-            effective_date="2027-01-01",
-            edge_kind="test_synthetic_parent_source",
-            selection_basis="test_outside_ordinary_production_sparse",
-            title="Synthetic Outside bridge",
-        ),
-    )
     resolution = _frozen_selection_resolution(
         parent_id="2023/127",
-        facts=facts,
-        cutoff_date=dt.date(2028, 1, 1),
+        facts=_production_facts(selected_work_ids, selection_basis=selection_basis),
+        cutoff_date=dt.date(2102, 1, 1),
         oracle_version_amendment_id="2098/126",
     )
     _install_synthetic_storage_profile(
@@ -437,21 +458,22 @@ def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
     )
 
     outside_ordinary_results: list[FinlandParentOutsideOrdinaryCompositionCheckResult] = []
+    outside_results: list[object] = []
     compile_kwargs: list[dict[str, object]] = []
     compilation_results: list[TimelineCompilationResult] = []
     real_outside_ordinary = (
         ingress_check.check_finland_parent_outside_ordinary_composition_receiving
     )
+    real_outside = ingress_check.check_finland_parent_outside_composition_receiving
     real_compile = timeline_module.compile_timelines_ex
     real_build = ProcessResultBuilder.build
-    sparse_account_amendments = frozenset({"2098/125", "2098/126"})
 
-    def sparse_process_result_build(
+    def retaining_process_result_build(
         self: ProcessResultBuilder,
         output_state: object,
     ) -> PhaseResult:
         if (
-            self.amendment_id in sparse_account_amendments
+            self.amendment_id in account_work_ids
             and not self.source_compilation_history_accounts
             and len(self.parser_operation_partition_results) == 1
             and type(self.parser_operation_partition_results[0])
@@ -482,6 +504,11 @@ def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
         outside_ordinary_results.append(captured)
         return captured
 
+    def capture_outside(**kwargs: Any) -> object:
+        captured = real_outside(**kwargs)
+        outside_results.append(captured)
+        return captured
+
     def observing_compile(*args: Any, **kwargs: Any) -> TimelineCompilationResult:
         compile_kwargs.append(dict(kwargs))
         compiled = real_compile(*args, **kwargs)
@@ -501,8 +528,13 @@ def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
         "check_finland_parent_outside_ordinary_composition_receiving",
         capture_outside_ordinary,
     )
+    monkeypatch.setattr(
+        ingress_check,
+        "check_finland_parent_outside_composition_receiving",
+        capture_outside,
+    )
     monkeypatch.setattr(timeline_module, "compile_timelines_ex", observing_compile)
-    monkeypatch.setattr(ProcessResultBuilder, "build", sparse_process_result_build)
+    monkeypatch.setattr(ProcessResultBuilder, "build", retaining_process_result_build)
     monkeypatch.setattr(
         replay_entrypoint_module,
         "resolve_applicable_amendment_records",
@@ -526,35 +558,107 @@ def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
         )
     finally:
         archive.close()
+    return _ProductionRun(
+        replay_result=replay_result,
+        outside_ordinary_results=outside_ordinary_results,
+        outside_results=outside_results,
+        compile_kwargs=compile_kwargs,
+        compilation_results=compilation_results,
+    )
 
-    assert outside_ordinary_results
-    agreement = outside_ordinary_results[0]
+
+def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dense relation: two selected sources, both retaining accounts."""
+
+    selected = ("2098/125", "2098/126")
+    run = _run_production_with_retained_accounts(
+        monkeypatch,
+        selected_work_ids=selected,
+        account_work_ids=frozenset(selected),
+        selection_basis="test_outside_ordinary_production_dense",
+    )
+    _assert_outside_ordinary_production_agreement(
+        run,
+        selected=selected,
+        retained=frozenset(selected),
+        sparse=False,
+    )
+
+
+def test_outside_ordinary_production_sparse_selected_exceeds_retained(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Three selected sources, two retained accounts, through real replay."""
+
+    selected = ("2098/125", "2098/126", "2100/19")
+    # 2100/19 retains its influence-only account from the real process; the
+    # bridge source 2098/126 is a selected Outside ordinary source that
+    # retains none.
+    retained = frozenset({"2098/125", "2100/19"})
+    run = _run_production_with_retained_accounts(
+        monkeypatch,
+        selected_work_ids=selected,
+        account_work_ids=frozenset({"2098/125"}),
+        selection_basis="test_outside_ordinary_production_sparse",
+    )
+    _assert_outside_ordinary_production_agreement(
+        run,
+        selected=selected,
+        retained=retained,
+        sparse=True,
+    )
+
+
+def _assert_outside_ordinary_production_agreement(
+    run: _ProductionRun,
+    *,
+    selected: tuple[str, ...],
+    retained: frozenset[str],
+    sparse: bool,
+) -> None:
+    assert run.outside_results == []
+    assert run.outside_ordinary_results
+    agreement = run.outside_ordinary_results[0]
     assert type(agreement) is FinlandParentOutsideOrdinaryCompositionAgreement
-    retained_accounts = tuple(
-        terminal.source_compilation_history_account
+    population = agreement.expected_population
+    assert tuple(slot.source_work_id for slot in population.source_slots) == selected
+    assert tuple(
+        terminal.source_work_id for terminal in agreement.candidate.source_terminals
+    ) == selected
+    retained_terminals = tuple(
+        terminal
         for terminal in agreement.candidate.source_terminals
         if terminal.source_compilation_history_account is not None
     )
-    assert len(agreement.expected_population.source_slots) == 2
-    assert len(retained_accounts) == 2
+    assert len(retained_terminals) == len(retained)
+    retained_ids = tuple(
+        terminal.source_work_id for terminal in retained_terminals
+    )
+    assert set(retained_ids) == retained
+    assert len(retained_ids) == len(set(retained_ids))
+    assert (len(selected) > len(retained)) is sparse
     for terminal in agreement.candidate.source_terminals:
-        if terminal.source_compilation_history_account is None:
-            continue
-        assert terminal.source_work_id in sparse_account_amendments
         original = terminal.original_process_result
         assert original is not None
+        if terminal.source_work_id not in retained:
+            assert terminal.source_compilation_history_account is None
+            assert original.source_compilation_history_accounts == ()
+            continue
+        assert terminal.source_compilation_history_account is not None
         assert original.source_compilation_history_accounts == (
             terminal.source_compilation_history_account,
         )
 
-    assert compile_kwargs
-    for kwargs in compile_kwargs:
+    assert run.compile_kwargs
+    for kwargs in run.compile_kwargs:
         assert kwargs.get("parent_composition_receiving_input") is not None
         assert kwargs.get("ordinary_history_composition") is not None
         assert kwargs.get("checked_history_composition") is None
 
-    assert compilation_results
-    compiled = compilation_results[0]
+    assert run.compilation_results
+    compiled = run.compilation_results[0]
     frozen = compiled.frozen_output_product
     assert frozen is not None
     assert (
@@ -568,8 +672,121 @@ def test_outside_ordinary_production_replay_reaches_compile_binding_and_pit(
     parent_binding = compiled.parent_composition_output_binding_agreement
     assert type(parent_binding) is TimelineParentCompositionOutputBindingAgreement
 
-    products = replay_result.products
+    products = run.replay_result.products
     assert products.timelines is not None
     assert products.materialization_spec is not None
     assert products.materialization_stage is not None
-    assert products.materialization_stage.value.statute_id == "2023/127"
+    pit = products.materialization_stage.value
+    assert pit.statute_id == "2023/127"
+    assert pit.body.children
+
+
+def test_one_valid_retained_account_dispatch_keeps_custody_off_all_outside(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One retained account stays on its singleton profile, never all-Outside.
+
+    The same two selected sources with zero retained accounts are the
+    account-free control (see the archived Outside dispatch pins); here one
+    valid positive account joins 2098/125 inside the real process builder.
+    """
+
+    selected = ("2098/125", "2098/126")
+    run = _run_production_with_retained_accounts(
+        monkeypatch,
+        selected_work_ids=selected,
+        account_work_ids=frozenset({"2098/125"}),
+        selection_basis="test_outside_one_retained_account",
+    )
+    # Neither Outside receiver owns a population carrying a retained account.
+    assert run.outside_results == []
+    assert run.outside_ordinary_results == []
+    assert run.compile_kwargs
+    for kwargs in run.compile_kwargs:
+        assert kwargs.get("parent_composition_receiving_input") is not None
+        assert kwargs.get("checked_history_composition") is not None
+        assert kwargs.get("ordinary_history_composition") is None
+    compiled = run.compilation_results[0]
+    frozen = compiled.frozen_output_product
+    assert frozen is not None
+    assert (
+        frozen.root_inventory.output_account.profile
+        == TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE
+    )
+    assert (
+        type(verify_timeline_frozen_output(frozen))
+        is TimelineOutputVerificationAgreement
+    )
+    composition = compiled.checked_history_composition
+    assert composition is not None
+    retained = composition.retained_unresolved_influence_account
+    assert retained is not None
+    assert retained.affecting_work_id == "2098/125"
+    assert run.replay_result.products.timelines is not None
+
+
+def test_single_valid_account_is_not_all_outside_eligible() -> None:
+    """Predicate pin: any retained account refuses all-Outside clearing."""
+
+    fixture = _build_synthetic_outside_ordinary_witness()
+    population, candidate = _mixed_outside_ordinary_candidate(
+        fixture,
+        account_work_ids=frozenset({"2098/125"}),
+    )
+    two_sources = (
+        slot
+        for slot in population.source_slots
+        if slot.source_work_id in ("2098/125", "2098/126")
+    )
+    population = dataclasses.replace(population, source_slots=tuple(two_sources))
+    candidate = dataclasses.replace(
+        candidate,
+        source_terminals=tuple(
+            terminal
+            for terminal in candidate.source_terminals
+            if terminal.source_work_id in ("2098/125", "2098/126")
+        ),
+    )
+    assert ingress_check._retained_positive_parent_history_account_count(
+        expected_population=population,
+        candidate=candidate,
+    ) == 1
+    assert not ingress_check.parent_candidate_complete_nonempty_all_outside(
+        expected_population=population,
+        candidate=candidate,
+    )
+    assert not ingress_check.parent_candidate_outside_ordinary_composition_eligible(
+        expected_population=population,
+        candidate=candidate,
+    )
+    direct = ingress_check.check_finland_parent_outside_composition_receiving(
+        expected_population=population,
+        candidate=candidate,
+        prepared_input_relation=fixture.agreement.prepared_input_relation,
+    )
+    assert type(direct) is FinlandParentOutsideCompositionDisagreement
+    assert any(
+        finding.code is FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE
+        for finding in direct.findings
+    )
+
+
+def test_account_free_all_outside_dispatch_control_still_clears_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Control: the same selected sources with zero retained accounts stay all-Outside."""
+
+    run = _run_production_with_retained_accounts(
+        monkeypatch,
+        selected_work_ids=("2098/125", "2098/126"),
+        account_work_ids=frozenset(),
+        selection_basis="test_outside_account_free_control",
+    )
+    assert len(run.outside_results) == 1
+    assert type(run.outside_results[0]) is FinlandParentOutsideCompositionAgreement
+    assert run.outside_ordinary_results == []
+    assert run.compile_kwargs
+    for kwargs in run.compile_kwargs:
+        assert kwargs.get("parent_composition_receiving_input") is None
+        assert kwargs.get("checked_history_composition") is None
+        assert kwargs.get("ordinary_history_composition") is None

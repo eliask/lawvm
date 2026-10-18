@@ -1884,15 +1884,11 @@ def parent_candidate_complete_nonempty_all_outside(
     terminals = candidate.source_terminals
     if not slots or len(slots) != len(terminals):
         return False
-    if _retained_positive_parent_history_account_count(
-        expected_population=expected_population,
-        candidate=candidate,
-    ) >= 2:
-        return False
-    if not _parent_retained_history_account_custody_is_conservable(
-        expected_population=expected_population,
-        candidate=candidate,
-    ):
+    # All-Outside clearing drops every Core composition input, so it may only
+    # own a population with zero retained source-compilation history accounts.
+    # Any retained account (valid, exchanged, malformed, or singleton) stays
+    # with its owning profile or a typed refusal.
+    if any(terminal.source_compilation_history_account is not None for terminal in terminals):
         return False
     for terminal in terminals:
         rows = terminal.parser_operation_partition_results
@@ -1901,9 +1897,7 @@ def parent_candidate_complete_nonempty_all_outside(
             type(original) is not FinlandProcessPhaseResult
             or len(rows) != 1
             or type(rows[0]) is not ParserOperationOutsideFamilyAgreement
-            or not _same_typed_occurrence_refs(
-                rows, original.parser_operation_partition_results
-            )
+            or not _same_typed_occurrence_refs(rows, original.parser_operation_partition_results)
             or terminal.checked_wave_evidence is not None
             or terminal.expected_source_wave is not None
             or terminal.terminal_kind is FinlandParentSourceTerminalKind.CHECKED
@@ -3348,13 +3342,21 @@ def check_finland_parent_outside_composition_receiving(
         expected_population=expected_population,
         candidate=candidate,
     )
-    if retained_positive_accounts >= 2:
+    if retained_positive_accounts >= 1:
         _append_parent_receiving_finding(
             findings,
             FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
             "source_terminals.positive_retained_history_account_count",
-            "the all-Outside arm does not conserve multi-account populations",
+            "the all-Outside arm clears Core composition inputs and conserves only account-free populations",
         )
+    for index, terminal in enumerate(candidate.source_terminals):
+        if terminal.source_compilation_history_account is not None and retained_positive_accounts == 0:
+            _append_parent_receiving_finding(
+                findings,
+                FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
+                f"source_terminals[{index}].source_compilation_history_account",
+                "the all-Outside arm conserves only account-free populations",
+            )
     terminals = candidate.source_terminals
     if not _parent_retained_history_account_custody_is_conservable(
         expected_population=expected_population,
