@@ -9899,7 +9899,7 @@ def _freeze_timeline_output_product(
         history_zero_output = contribution_history_input_projection[
             "zero_output_terminals"
         ]
-        history_unresolved: object = (
+        history_unresolved = (
             contribution_history_input_projection["unresolved_terminals"]
             if has_unresolved_bodies
             else None
