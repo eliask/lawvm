@@ -8403,6 +8403,8 @@ class TimelineParentInputOccurrenceDisposition(Enum):
 PARENT_COMPILER_SUPPORTED_PREPARATION_RULE_IDS: frozenset[str] = frozenset(
     {
         "fi.replay.parent_compiler.repeal_expires_clear.v1",
+        "fi.replay.parent_compiler.detached_horizon_absent_mark.v1",
+        "fi.replay.parent_compiler.repeal_expires_clear_then_detached_horizon_absent_mark.v1",
     }
 )
 

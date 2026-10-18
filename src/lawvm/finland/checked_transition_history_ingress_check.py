@@ -2127,16 +2127,16 @@ def _check_parent_compiler_input_relation(
                 row.disposition
                 is TimelineParentInputOccurrenceDisposition.PREPARED_BY_NAMED_RULE
             ):
-                from lawvm.finland.replay_products import (
-                    FI_PARENT_REPEAL_EXPIRES_CLEAR_PREPARATION_RULE_ID,
-                    _parent_operation_is_repeal_expires_clear_preparation,
+                from lawvm.finland.parent_compiler_preparation import (
+                    parent_named_preparation_predicate_for_rule,
                 )
 
+                predicate = parent_named_preparation_predicate_for_rule(row.rule_id)
                 if (
                     row.prepared_occurrence_index != expected_prepared_index
                     or row.prepared_operation is None
-                    or row.rule_id != FI_PARENT_REPEAL_EXPIRES_CLEAR_PREPARATION_RULE_ID
-                    or not _parent_operation_is_repeal_expires_clear_preparation(
+                    or predicate is None
+                    or not predicate(
                         source_operation=row.source_operation,
                         prepared_operation=row.prepared_operation,
                     )
@@ -2144,7 +2144,7 @@ def _check_parent_compiler_input_relation(
                     _append_parent_receiving_finding(findings,
                         FinlandParentReceivingFindingCode.COMPILER_INPUT_PREPARATION,
                         f"prepared_input_relation.operation_occurrences[{row_index}]",
-                        "named repeal-expires preparation row is not the exact rule output",
+                        "named parent-compiler preparation row is not the exact rule output",
                     )
                 expected_prepared_index += 1
             else:

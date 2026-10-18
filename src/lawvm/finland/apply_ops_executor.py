@@ -486,14 +486,29 @@ def _apply_ops_to_tree_typed(
     resolved = _order_explicit_heading_owner_by_canonical_sequence(
         resolved
     )
+    accounting_resolved = list(resolved)
+    if (
+        request.draft_prewrite_required
+        and len(accounting_resolved) != 1
+        and request.draft_prewrite_resolved_op is not None
+    ):
+        accounting_resolved = [
+            _with_amendment_temporal_source(
+                request.draft_prewrite_resolved_op,
+                amendment_id=amendment_id,
+                source_title=source_title,
+                amendment_issue_date=amendment_issue_date,
+                amendment_effective_date=amendment_effective_date,
+            )
+        ]
     grp.amendment_op_id_account = (
-        AmendmentOpIdPopulationAccount.from_resolved(resolved)
+        AmendmentOpIdPopulationAccount.from_resolved(accounting_resolved)
     )
     amendment_op_id_accounts_out.append(
         grp.amendment_op_id_account
     )
     amendment_primary_ownership = (
-        PrimaryTimelineOwnership.from_resolved(resolved)
+        PrimaryTimelineOwnership.from_resolved(accounting_resolved)
     )
     primary_timeline_ownership_out.extend(
         amendment_primary_ownership
@@ -769,9 +784,14 @@ def _apply_ops_to_tree_typed(
         scheduled_snapshot = ImmutableIRStateSnapshot(
             exclusively_owned_root=state.ir
         )
+        prewrite_rop = (
+            resolved[0]
+            if len(resolved) == 1
+            else request.draft_prewrite_resolved_op
+        )
         if (
             amendment_id != FI_DRAFT_AMENDING_WORK_ID
-            or len(resolved) != 1
+            or prewrite_rop is None
             or state.revision != request.state.revision
             or scheduled_snapshot != prefix_snapshot
         ):
@@ -785,7 +805,7 @@ def _apply_ops_to_tree_typed(
                 )
             )
             return request.state
-        rop = resolved[0]
+        rop = prewrite_rop
         atomic_authorization = (
             _atomic_subsection_wave_plan.authorization_for(rop.op_id or "")
         )
@@ -1055,6 +1075,21 @@ def _apply_ops_to_tree_typed(
     draft_receipt_end = draft_receipt_start
     draft_audit_end = draft_audit_start
     draft_terminal_disposition = ""
+
+    if (
+        not resolved
+        and draft_prewrite_commit is not None
+        and request.draft_prewrite_resolved_op is not None
+    ):
+        resolved = [
+            _with_amendment_temporal_source(
+                request.draft_prewrite_resolved_op,
+                amendment_id=amendment_id,
+                source_title=source_title,
+                amendment_issue_date=amendment_issue_date,
+                amendment_effective_date=amendment_effective_date,
+            )
+        ]
 
     for rop in resolved:
         group_key = rop.resolved_group_key_view

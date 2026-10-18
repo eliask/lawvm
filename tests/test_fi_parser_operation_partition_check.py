@@ -497,7 +497,7 @@ def test_partition_guard_is_live_before_structural_prepare(
     assert blockers[0].detail["clause_text"]
 
 
-def _synthetic_partition_inputs(text: str):
+def _synthetic_partition_inputs(text: str, *, withhold_selection: bool = False):
     from datetime import date
     from xml.sax.saxutils import escape
     from lawvm.core.xml_parse import parse_corpus_xml
@@ -520,9 +520,11 @@ def _synthetic_partition_inputs(text: str):
     from lawvm.finland.process_frontend_normalization import FrontendNormalizationResult
     from lawvm.finland.source_model import AmendmentSourceModel
 
+    ambiguous_block = '<block name="substitutions"></block>' if withhold_selection else ""
     raw = (
         '<root><act><preamble><formula name="enactingClause"><blockContainer>'
         f'<block name="substitutions">{escape(text)}</block>'
+        f'{ambiguous_block}'
         '</blockContainer></formula></preamble></act></root>'
     ).encode()
     tree = parse_corpus_xml(raw)
@@ -722,6 +724,348 @@ def test_outside_handoff_refuses_complete_mixed_negative_population(text: str) -
     result = check_parser_operation_partition(inputs=inputs, proposal=proposal)
     assert type(result) is ParserOperationPartitionDisagreement
     assert result.findings
+
+
+def test_outside_forward_admits_continuation_consumed_beside_section_subreference() -> None:
+    """Outside subsection + CONTINUATION_CONSUMED residual forwards ordinary custody.
+
+    Discriminates the P2 Outside correspondence family for sellaisena-kuin
+    sentinel accounting: SECTION_SUBREFERENCE Outside beside PARSER_RESIDUAL /
+    CONTINUATION_CONSUMED must reach OutsideFamilyAgreement without admitting
+    other parser residuals (otsikko / duplicate-label negatives stay refused).
+    """
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionResidualKind,
+    )
+    from lawvm.finland.parser_denominator_eligibility import (
+        ExactWholeSectionReplaceEligibilityUnavailable,
+        FinlandExactWholeSectionReplaceOutsideReason,
+        FinlandExactWholeSectionReplaceUnavailableReason,
+        OutsideExactWholeSectionReplaceFamily,
+    )
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        check_parser_operation_partition,
+    )
+
+    text = (
+        "muutetaan asetuksen (127/2023) 2 §:n 2 momentti, sellaisena kuin se on "
+        "laissa 99/2022, seuraavasti:"
+    )
+    inputs = _synthetic_partition_inputs(text)
+    account = inputs.eligibility_result.account  # type: ignore[union-attr]
+    assert (account.outside_count, account.eligible_count, account.unavailable_count) == (1, 0, 1)
+    assert any(
+        type(terminal) is OutsideExactWholeSectionReplaceFamily
+        and terminal.reason
+        is FinlandExactWholeSectionReplaceOutsideReason.SECTION_SUBREFERENCE
+        for terminal in account.terminals
+    )
+    assert any(
+        type(terminal) is ExactWholeSectionReplaceEligibilityUnavailable
+        and terminal.reason
+        is FinlandExactWholeSectionReplaceUnavailableReason.PARSER_RESIDUAL
+        for terminal in account.terminals
+    )
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAccount,
+    )
+
+    denominator = inputs.parse_result.source_expression_denominator
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    assert any(
+        residual.kind is SourceExpressionResidualKind.CONTINUATION_CONSUMED
+        for residual in denominator.residuals
+    )
+    result = check_parser_operation_partition(
+        inputs=inputs,
+        proposal=propose_parser_operation_partition(
+            parse_result=inputs.parse_result,
+            original_product=inputs.normalization.original_legal_operation_product,
+            normalized_operations=inputs.normalization.ops,
+        ),
+    )
+    assert type(result) is ParserOperationOutsideFamilyAgreement, result
+    assert result.normalized_operations is inputs.normalization.ops
+    assert result.authorizes_mutation is False
+
+
+def test_outside_forward_admits_continuation_consumed_with_accounted_expression_overflow() -> None:
+    """Outside retained units + CONTINUATION_CONSUMED + EXPRESSIONS overflow forward.
+
+    Discriminates the bounded-denominator conservation family: accounted
+    expression-overflow digests must not force PartitionDisagreement when every
+    retained expression is Outside or selection-unavailable and the lone residual
+    is CONTINUATION_CONSUMED.
+    """
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        MAX_RETAINED_EXPRESSIONS,
+        SourceExpressionDenominatorAccount,
+        SourceExpressionOverflowCategory,
+        SourceExpressionResidualKind,
+    )
+    from lawvm.finland.parser_denominator_eligibility import (
+        ExactWholeSectionReplaceEligibilityUnavailable,
+        FinlandExactWholeSectionReplaceOutsideReason,
+        FinlandExactWholeSectionReplaceUnavailableReason,
+        OutsideExactWholeSectionReplaceFamily,
+    )
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        check_parser_operation_partition,
+    )
+
+    # Chapter-scoped refs stay SCOPED_SECTION Outside (live 2025/572 family).
+    # Bare "N §" / unscoped kumotaan mint EligibleExactWholeSectionReplace.
+    sections = ", ".join(
+        f"2 luvun {index} §" for index in range(1, MAX_RETAINED_EXPRESSIONS + 6)
+    )
+    text = (
+        f"muutetaan asetuksen (127/2023) {sections}, sellaisena kuin se on "
+        "laissa 99/2022, seuraavasti:"
+    )
+    inputs = _synthetic_partition_inputs(text)
+    denominator = inputs.parse_result.source_expression_denominator
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    assert len(denominator.expressions) == MAX_RETAINED_EXPRESSIONS
+    assert denominator.overflows
+    (overflow,) = denominator.overflows
+    assert overflow.category is SourceExpressionOverflowCategory.EXPRESSIONS
+    assert overflow.omitted_count == 5
+    assert any(
+        residual.kind is SourceExpressionResidualKind.CONTINUATION_CONSUMED
+        for residual in denominator.residuals
+    )
+    account = inputs.eligibility_result.account  # type: ignore[union-attr]
+    assert account.eligible_count == 0
+    assert account.subject_count == 0
+    assert account.outside_count > 0
+    assert any(
+        type(terminal) is OutsideExactWholeSectionReplaceFamily
+        and terminal.reason
+        is FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION
+        for terminal in account.terminals
+    )
+    assert any(
+        type(terminal) is ExactWholeSectionReplaceEligibilityUnavailable
+        and terminal.reason
+        is FinlandExactWholeSectionReplaceUnavailableReason.EXPRESSION_OVERFLOW
+        and terminal.source_unit_root == overflow.root
+        for terminal in account.terminals
+    )
+    result = check_parser_operation_partition(
+        inputs=inputs,
+        proposal=propose_parser_operation_partition(
+            parse_result=inputs.parse_result,
+            original_product=inputs.normalization.original_legal_operation_product,
+            normalized_operations=inputs.normalization.ops,
+        ),
+    )
+    assert type(result) is ParserOperationOutsideFamilyAgreement, result
+    assert result.authorizes_mutation is False
+
+
+def test_real_outside_continuation_consumed_population_uses_outside_handoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Corpus pin: 2022/1313 Outside+CONTINUATION_CONSUMED reaches OutsideFamilyAgreement."""
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionResidualKind,
+    )
+    from lawvm.finland.parser_denominator_eligibility import (
+        ExactWholeSectionReplaceEligibilityUnavailable,
+        FinlandExactWholeSectionReplaceUnavailableReason,
+        OutsideExactWholeSectionReplaceFamily,
+    )
+    from lawvm.finland.parser_denominator_eligibility_check import (
+        FinlandParserDenominatorEligibilityAgreement,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionInputs,
+        ParserOperationPartitionResult,
+    )
+    from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
+    from tests.test_fi_parser_denominator_eligibility import (
+        _farchive_available,
+        _run_process,
+    )
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping Outside+continuation pin")
+    results: list[ParserOperationPartitionResult] = []
+    real_check = process_pipeline.check_parser_operation_partition
+
+    def capture(
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal
+    ) -> ParserOperationPartitionResult:
+        result = real_check(inputs=inputs, proposal=proposal)
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", capture)
+    run = _run_process("2022/1313", "2004/1287")
+    assert len(results) == 1
+    result = results[0]
+    assert type(result) is ParserOperationOutsideFamilyAgreement, result
+    assert result.normalized_operations is result.evidence.inputs.normalization.ops
+    assert result.authorizes_mutation is False
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAccount,
+    )
+
+    denominator = results[0].evidence.inputs.parse_result.source_expression_denominator
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    assert any(
+        residual.kind is SourceExpressionResidualKind.CONTINUATION_CONSUMED
+        for residual in denominator.residuals
+    )
+    assert len(run.eligibility) == 1
+    eligibility = run.eligibility[0]
+    assert type(eligibility) is FinlandParserDenominatorEligibilityAgreement
+    assert eligibility.account.eligible_count == 0
+    assert eligibility.account.unavailable_count > 0
+    assert eligibility.account.outside_count > 0
+    assert any(
+        type(terminal) is OutsideExactWholeSectionReplaceFamily for terminal in eligibility.account.terminals
+    )
+    assert any(
+        type(terminal) is ExactWholeSectionReplaceEligibilityUnavailable
+        and terminal.reason
+        is FinlandExactWholeSectionReplaceUnavailableReason.PARSER_RESIDUAL
+        for terminal in eligibility.account.terminals
+    )
+
+
+def test_outside_forward_admits_selection_withheld_beside_action_outside() -> None:
+    """Outside + selection-withheld in-profile neighbour forwards ordinary custody.
+
+    Discriminates the P2 Outside correspondence family: ACTION_OUTSIDE_REPLACE
+    with bound ops beside a withheld whole-section Replace expression must not
+    fall into unsupported_terminal / population disagreement.
+    """
+    from lawvm.finland.parser_denominator_eligibility import (
+        ExactWholeSectionReplaceEligibilityUnavailable,
+        FinlandExactWholeSectionReplaceOutsideReason,
+        FinlandExactWholeSectionReplaceUnavailableReason,
+        OutsideExactWholeSectionReplaceFamily,
+    )
+    from lawvm.finland.parser_denominator_receiving import (
+        FinlandParserDenominatorSelectionDisposition,
+    )
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionDisagreement,
+        check_parser_operation_partition,
+    )
+
+    text = "kumotaan asetuksen (127/2023) 8 § ja muutetaan 3 §"
+    withheld = _synthetic_partition_inputs(text, withhold_selection=True)
+    assert (
+        withheld.receiving_result.selection_disposition
+        is FinlandParserDenominatorSelectionDisposition.WITHHELD
+    )
+    account = withheld.eligibility_result.account  # type: ignore[union-attr]
+    assert (account.outside_count, account.eligible_count, account.unavailable_count) == (1, 0, 1)
+    reasons = {
+        type(terminal).__name__: getattr(getattr(terminal, "reason", None), "value", None)
+        for terminal in account.terminals
+    }
+    assert reasons[OutsideExactWholeSectionReplaceFamily.__name__] == (
+        FinlandExactWholeSectionReplaceOutsideReason.ACTION_OUTSIDE_REPLACE.value
+    )
+    assert reasons[ExactWholeSectionReplaceEligibilityUnavailable.__name__] == (
+        FinlandExactWholeSectionReplaceUnavailableReason.SELECTION_WITHHELD.value
+    )
+    proposal = propose_parser_operation_partition(
+        parse_result=withheld.parse_result,
+        original_product=withheld.normalization.original_legal_operation_product,
+        normalized_operations=withheld.normalization.ops,
+    )
+    result = check_parser_operation_partition(inputs=withheld, proposal=proposal)
+    assert type(result) is ParserOperationOutsideFamilyAgreement, result
+    assert result.normalized_operations is withheld.normalization.ops
+    assert result.authorizes_mutation is False
+
+    selected = _synthetic_partition_inputs(text)
+    assert (
+        selected.receiving_result.selection_disposition
+        is FinlandParserDenominatorSelectionDisposition.SELECTED
+    )
+    selected_account = selected.eligibility_result.account  # type: ignore[union-attr]
+    assert selected_account.eligible_count == 1
+    selected_result = check_parser_operation_partition(
+        inputs=selected,
+        proposal=propose_parser_operation_partition(
+            parse_result=selected.parse_result,
+            original_product=selected.normalization.original_legal_operation_product,
+            normalized_operations=selected.normalization.ops,
+        ),
+    )
+    assert type(selected_result) is ParserOperationPartitionDisagreement
+    assert selected_result.findings
+
+
+def test_real_outside_selection_withheld_population_uses_outside_handoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Corpus pin: 2018/1359 Outside+withheld mix reaches OutsideFamilyAgreement."""
+    from lawvm.finland.parser_denominator_eligibility import (
+        ExactWholeSectionReplaceEligibilityUnavailable,
+        FinlandExactWholeSectionReplaceUnavailableReason,
+        OutsideExactWholeSectionReplaceFamily,
+    )
+    from lawvm.finland.parser_denominator_eligibility_check import (
+        FinlandParserDenominatorEligibilityAgreement,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionInputs,
+        ParserOperationPartitionResult,
+    )
+    from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
+    from tests.test_fi_parser_denominator_eligibility import (
+        _farchive_available,
+        _run_process,
+    )
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping Outside+withheld pin")
+    results: list[ParserOperationPartitionResult] = []
+    real_check = process_pipeline.check_parser_operation_partition
+
+    def capture(
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal
+    ) -> ParserOperationPartitionResult:
+        result = real_check(inputs=inputs, proposal=proposal)
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", capture)
+    run = _run_process("2018/1359", "2004/1287")
+    assert len(results) == 1
+    result = results[0]
+    assert type(result) is ParserOperationOutsideFamilyAgreement, result
+    assert result.normalized_operations is result.evidence.inputs.normalization.ops
+    assert result.authorizes_mutation is False
+    assert len(run.eligibility) == 1
+    eligibility = run.eligibility[0]
+    assert type(eligibility) is FinlandParserDenominatorEligibilityAgreement
+    assert eligibility.account.eligible_count == 0
+    assert eligibility.account.unavailable_count > 0
+    assert eligibility.account.outside_count > 0
+    assert any(
+        type(terminal) is OutsideExactWholeSectionReplaceFamily for terminal in eligibility.account.terminals
+    )
+    assert any(
+        type(terminal) is ExactWholeSectionReplaceEligibilityUnavailable
+        and terminal.reason
+        is FinlandExactWholeSectionReplaceUnavailableReason.SELECTION_WITHHELD
+        for terminal in eligibility.account.terminals
+    )
 
 
 @pytest.mark.parametrize("mutation", ("private_provenance", "lo_target", "drop", "duplicate", "reorder"))

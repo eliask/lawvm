@@ -1697,26 +1697,127 @@ def test_sv_replay_terminal_account_prefers_exact_section_binding() -> None:
         assert row.payload_binding_relation.value == "IDENTICAL_ADDRESS"
 
 
-def test_sv_2000_1259_legal_pit_refuses_all_unresolved_parent_population() -> None:
-    """All-unresolved multi-source legal_pit must refuse, not degrade silently.
+def test_sv_2000_1259_legal_pit_receives_outside_post_process_temporal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All-Outside 2000/1259 receives when post-process temporal joins original.
 
-    2000/1259 currently retains only unresolved parent terminals. The unresolved
-    companion exemption requires at least one ordinary or checked terminal; an
-    all-unresolved population stays OutcomeRefusal. Nearest-section SV binding
-    remains pinned by synthetic fixtures in this module.
+    Partition Outside+SELECTION_WITHHELD classifies both sources ORDINARY and
+    routes the whole-parent Outside receiver. Bounded post-process commence
+    synthesis (2002/90, 2004/1317) is retained on the Outside terminal and
+    published onto the retained original phase-result so SOURCE_PROCESS_JOIN
+    identity and compiler-input membership agree. Nearest-section SV binding
+    remains pinned by synthetic fixtures elsewhere.
     """
 
     from pathlib import Path
+    from typing import Any
 
     from farchive import Farchive
 
+    from lawvm.finland import checked_transition_history_ingress_check as ingress_check
     from lawvm.finland.checked_transition_history_ingress import (
-        FinlandParentReceivingFindingCode,
+        FinlandParentOutsideCompositionAgreement,
+        FinlandParentSourceTerminalKind,
+    )
+    from lawvm.finland.checked_transition_history_ingress_check import (
+        _same_typed_occurrence_refs,
     )
     from lawvm.finland.expression_lane import FinlandExpressionLane
-    from lawvm.finland.replay_entrypoint import (
-        FinlandParentCompositionReceivingOutcomeRefusal,
-        replay_xml,
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    captured: list[FinlandParentOutsideCompositionAgreement] = []
+    real_outside = ingress_check.check_finland_parent_outside_composition_receiving
+
+    def capture_outside(**kwargs: Any) -> object:
+        result = real_outside(**kwargs)
+        if type(result) is FinlandParentOutsideCompositionAgreement:
+            captured.append(result)
+        return result
+
+    monkeypatch.setattr(
+        ingress_check,
+        "check_finland_parent_outside_composition_receiving",
+        capture_outside,
+    )
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True), cache_only=True
+    )
+    try:
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2000/1259",
+                mode="legal_pit",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+            )
+        )
+    finally:
+        store.close()
+
+    assert replay.products is not None
+    assert captured
+    receiving = captured[0]
+    assert type(receiving) is FinlandParentOutsideCompositionAgreement
+    terminals = receiving.candidate.source_terminals
+    assert len(terminals) >= 2
+    assert {terminal.source_work_id for terminal in terminals} >= {
+        "2002/90",
+        "2004/1317",
+    }
+    assert all(
+        terminal.terminal_kind is FinlandParentSourceTerminalKind.ORDINARY
+        for terminal in terminals
+    )
+    for terminal in terminals:
+        original = terminal.original_process_result
+        assert original is not None
+        assert _same_typed_occurrence_refs(
+            terminal.temporal_events, original.temporal_events
+        )
+        assert any(
+            event.kind == "commence" for event in terminal.temporal_events
+        ), terminal.source_work_id
+
+
+def test_parent_disagreement_findings_refuse_without_composition_clear_exemptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Former diagnostic CONTINUE shapes must refuse, not clear Core composition.
+
+    Pins the P1 fail-closed gate: unresolved beside an ordinary companion, and
+    the zero-wave retained-account-count finding alone, both refuse. Accounted
+    continuation that retains composition is a separate repair. Uses live
+    2004/1287 Outside Agreement as the candidate base (parent now receives).
+    """
+
+    import dataclasses
+    from pathlib import Path
+    from typing import Any
+
+    from farchive import Farchive
+
+    from lawvm.finland import checked_transition_history_ingress_check as ingress_check
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentCompositionReceivingDisagreement,
+        FinlandParentOutsideCompositionAgreement,
+        FinlandParentReceivingFinding,
+        FinlandParentReceivingFindingCode,
+        FinlandParentSourceTerminalKind,
+    )
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_products import (
+        _parent_receiving_disagreement_blocks_ordinary_pit,
     )
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
@@ -1725,43 +1826,100 @@ def test_sv_2000_1259_legal_pit_refuses_all_unresolved_parent_population() -> No
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
+    captured: list[FinlandParentOutsideCompositionAgreement] = []
+    real_outside = ingress_check.check_finland_parent_outside_composition_receiving
+
+    def capture_outside(**kwargs: Any) -> object:
+        result = real_outside(**kwargs)
+        if type(result) is FinlandParentOutsideCompositionAgreement:
+            captured.append(result)
+        return result
+
+    monkeypatch.setattr(
+        ingress_check,
+        "check_finland_parent_outside_composition_receiving",
+        capture_outside,
+    )
+
     store = TransparentCorpusStore(
         Farchive(str(archive_path), readonly=True), cache_only=True
     )
     try:
-        with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as refused:
-            replay_xml(
-                request=ReplayXmlRequest(
-                    parent_id="2000/1259",
-                    mode="legal_pit",
-                    corpus=store,
-                    quiet=True,
-                    build_full_products=True,
-                    expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
-                )
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2004/1287",
+                mode="legal_pit",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
             )
-        findings = refused.value.finland_disagreement.findings
-        assert findings
-        assert all(
-            finding.code is FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED
-            for finding in findings
-        )
-        terminals = refused.value.finland_disagreement.candidate.source_terminals
-        assert len(terminals) >= 2
-        assert all(
-            terminal.terminal_kind.name == "UNRESOLVED" for terminal in terminals
         )
     finally:
         store.close()
+
+    assert replay.products is not None
+    assert captured
+    agreement = captured[0]
+    terminals = agreement.candidate.source_terminals
+    assert len(terminals) >= 2
+    ordinary_first = dataclasses.replace(
+        terminals[0],
+        terminal_kind=FinlandParentSourceTerminalKind.ORDINARY,
+    )
+    unresolved_rest = tuple(
+        dataclasses.replace(
+            terminal,
+            terminal_kind=FinlandParentSourceTerminalKind.UNRESOLVED,
+        )
+        for terminal in terminals[1:]
+    )
+    companion_candidate = dataclasses.replace(
+        agreement.candidate,
+        source_terminals=(ordinary_first, *unresolved_rest),
+    )
+    companion_findings = tuple(
+        FinlandParentReceivingFinding(
+            code=FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
+            path=f"source_terminals[{index + 1}].terminal_kind",
+            detail="unresolved source beside completed companion (gate pin)",
+        )
+        for index in range(len(unresolved_rest))
+    )
+    companion_disagreement = FinlandParentCompositionReceivingDisagreement(
+        expected_population=agreement.expected_population,
+        candidate=companion_candidate,
+        findings=companion_findings,
+        prepared_input_relation=agreement.prepared_input_relation,
+    )
+    assert _parent_receiving_disagreement_blocks_ordinary_pit(companion_disagreement)
+
+    zero_wave_disagreement = FinlandParentCompositionReceivingDisagreement(
+        expected_population=agreement.expected_population,
+        candidate=agreement.candidate,
+        findings=(
+            FinlandParentReceivingFinding(
+                code=FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE,
+                path=(
+                    "source_terminals.source_compilation_history_account"
+                    ".zero_wave_retained_account_count"
+                ),
+                detail="zero-wave account-count finding must not clear composition",
+            ),
+        ),
+        prepared_input_relation=agreement.prepared_input_relation,
+    )
+    assert _parent_receiving_disagreement_blocks_ordinary_pit(zero_wave_disagreement)
 
 
 def test_sv_2011_587_official_refuses_unresolved_parent_with_prepared_membership() -> None:
     """2011/587 official_consolidation must not blank-bypass parent disagreement.
 
     The 2025/572 scoped-proof SV binding remains covered by synthetic fixtures
-    using FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID. Full parent replay
-    currently retains unresolved companions with a prepared-membership
-    crosswalk gap; OutcomeRefusal conserves that account.
+    using FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID. Overflow Outside
+    forward can clear terminal UNRESOLVED into receiving agreement; composition
+    construction must still refuse (COMPOSITION_UNREPRESENTABLE) rather than
+    blank-bypass. OutcomeRefusal conserves that account.
     """
 
     from pathlib import Path
@@ -1809,8 +1967,28 @@ def test_sv_2011_587_official_refuses_unresolved_parent_with_prepared_membership
         codes = {
             finding.code for finding in refused.value.finland_disagreement.findings
         }
-        assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in codes
-        assert FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP in codes
+        assert (
+            FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE in codes
+            or FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in codes
+        )
+        assert (
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN not in codes
+        )
+        terminals = refused.value.parent_receiving_input.source_terminals
+        by_work_id = {terminal.source_work_id: terminal for terminal in terminals}
+        assert "2025/572" in by_work_id
+        assert "2025/827" in by_work_id
+        assert by_work_id["2025/827"].order_index == 20
+        membership_paths = {
+            finding.path
+            for finding in refused.value.finland_disagreement.findings
+            if finding.code is FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP
+        }
+        assert not any(
+            path.startswith("prepared_input_relation.temporal")
+            or path == "prepared_input_relation.source_temporal_events"
+            for path in membership_paths
+        )
     finally:
         store.close()
 
@@ -2152,6 +2330,192 @@ def test_sv_replay_accounts_unsupported_top_level_operation_candidates() -> None
     assert len(strict_declines) <= sum(
         "unsupported Finland top-level" in reason for reason in terminal_reasons
     )
+
+
+@pytest.mark.parametrize(
+    "partition_species",
+    ("outside", "agreement"),
+    ids=("outside_family", "partition_agreement"),
+)
+def test_execute_replay_plan_empty_forward_unresolved_when_signals_grew(
+    partition_species: str,
+) -> None:
+    """Empty forward + retained influence must not classify ORDINARY.
+
+    When amendment-wide signal counters grew (mutation events) the zero-output
+    terminal conjunct fails; empty-forward kind selection must still classify
+    singleton Outside or in-profile Agreement with empty lo_ops forward and
+    influence_count >= 1 as UNRESOLVED, not ORDINARY (live 2025/827 shape).
+    """
+
+    from pathlib import Path
+
+    from lawvm.core.tree_ops import check_invariants
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.finland.apply_events import ApplyMutationEvent
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentSourceTerminalKind,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionAgreement,
+    )
+    from lawvm.finland.process_request import ProcessAmendmentRequest
+    from lawvm.finland.process_result_builder import (
+        FinlandProcessPhaseResult,
+        ProcessAmendmentSinks,
+    )
+    from lawvm.finland.replay_pipeline import (
+        ReplayPlan,
+        ReplaySignalBuffers,
+        execute_replay_plan,
+    )
+    from lawvm.finland.ops import get_replay_profile
+    from lawvm.finland.statute import ReplayState, StatuteContext
+    from tests.test_fi_parser_denominator_eligibility import _run_process
+    from tests.test_fi_parent_outside_dispatch import _empty_zero_output_process_evidence
+    from tests.test_timeline_history_input_account import (
+        _K,
+        _PROFILE,
+        _compilation_roots,
+        _unresolved,
+    )
+
+    import lawvm.core.timeline_results as timeline_results
+    from lawvm.core.timeline_results import TimelineCheckedTransitionHistoryInputAccount
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    outside_run = _run_process("2020/326", "2020/87")
+    assert type(outside_run.result) is FinlandProcessPhaseResult
+    (outside_partition,) = outside_run.result.parser_operation_partition_results
+    assert type(outside_partition) is ParserOperationOutsideFamilyAgreement
+    if partition_species == "outside":
+        partition_row: (
+            ParserOperationOutsideFamilyAgreement | ParserOperationPartitionAgreement
+        ) = outside_partition
+    else:
+        # Live pending-compose 2025/827 retains Agreement with empty forward;
+        # kind selection keys on partition type, not Outside-only.
+        partition_row = ParserOperationPartitionAgreement(
+            evidence=outside_partition.evidence,
+            selected_operations=(),
+            ordinary_operations=(),
+        )
+
+    parent_id = "2020/87"
+    amendment_id = "2020/326"
+    body = IRNode(kind=IRNodeKind.BODY)
+    context = StatuteContext(
+        id=parent_id,
+        title="Empty-forward terminal-kind pin",
+        base_ir=body,
+        base_xml_bytes=b"<body/>",
+    )
+    initial_state = ReplayState(ir=body)
+    plan = ReplayPlan(
+        parent_id=parent_id,
+        replay_mode="legal_pit",
+        replay_profile=get_replay_profile("legal_pit"),
+        ctx=context,
+        initial_state=initial_state,
+        amendment_records=[
+            {
+                "source_parent_id": parent_id,
+                "statute_id": amendment_id,
+                "effective_date": "2020-03-01",
+                "edge_kind": "oracle_amendedBy",
+            }
+        ],
+        amendment_ids=[amendment_id],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+    )
+
+    unresolved_terminal = _unresolved(
+        _K.SOURCE_COMPILATION_UNIT_UNRESOLVED,
+        tag="outside-empty-forward-pin",
+        overrides={
+            "affecting_work_id": amendment_id,
+            "affected_work_id": parent_id,
+        },
+    )
+    history_account = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=amendment_id,
+        affected_work_id=parent_id,
+        member_terminals=(unresolved_terminal,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=_compilation_roots(
+            terminal=unresolved_terminal,
+            affecting_work_id=amendment_id,
+            affected_work_id=parent_id,
+        ),
+        schema=(
+            timeline_results._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
+    )
+    assert history_account.influence_count >= 1
+    assert history_account.source_compilation_provenance is not None
+
+    def fake_process_muutoslaki(
+        request: ProcessAmendmentRequest,
+        sinks: ProcessAmendmentSinks,
+    ) -> FinlandProcessPhaseResult:
+        snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=request.state.ir)
+        if sinks.mutation_events_out is not None:
+            sinks.mutation_events_out.append(
+                ApplyMutationEvent(
+                    op_id="synthetic_amendment_wide_signal_growth",
+                    source_statute=request.amendment_id,
+                    action="replace",
+                    helper="empty_forward_terminal_kind_pin",
+                    outcome="applied",
+                    resolved_target_path=(("section", "1"),),
+                )
+            )
+        empty_pe = _empty_zero_output_process_evidence(
+            state=snapshot,
+            revision=request.state.revision,
+            amendment_id=request.amendment_id,
+        )
+        return FinlandProcessPhaseResult(
+            output=request.state,
+            expected_source_waves=(),
+            checked_transition_history_evidence=(),
+            composition_process_evidence=(empty_pe,),
+            parser_operation_partition_results=(partition_row,),
+            source_compilation_history_accounts=(history_account,),
+        )
+
+    signals = ReplaySignalBuffers.empty()
+    from lawvm.corpus_store import CorpusStore
+
+    execute_replay_plan(
+        plan,
+        # Process is fully faked; corpus is unused on this path but typed.
+        corpus=cast(CorpusStore, None),
+        process_muutoslaki=fake_process_muutoslaki,
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        pre_scan_repeal_targets=lambda request, sinks=None: [],
+        future_repeals_for_index=lambda schedule: [set() for _ in schedule],
+        post_process_tree=lambda ir, normalize: ir,
+        check_tree_invariants=check_invariants,
+        signal_buffers=signals,
+        retain_history_composition_process_evidence=True,
+    )
+
+    assert len(signals.parent_source_terminals) == 1
+    terminal = signals.parent_source_terminals[0]
+    assert terminal.source_work_id == amendment_id
+    assert terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+    assert terminal.terminal_kind is not FinlandParentSourceTerminalKind.ORDINARY
+    assert len(signals.mutation_events) == 1
 
 
 def test_canonical_structural_address_preserves_typed_address_metadata() -> None:

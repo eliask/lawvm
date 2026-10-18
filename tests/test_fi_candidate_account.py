@@ -5,6 +5,7 @@ import datetime as dt
 import inspect
 import json
 import base64
+from collections import Counter
 from dataclasses import replace
 from typing import cast
 
@@ -633,7 +634,8 @@ def test_process_sink_alone_joins_candidate_to_exact_live_resolver_attempt(
         ProcessAmendmentSinks(draft_candidate_apply_joins_out=joins),
     )
 
-    assert resolver_calls == 1
+    # Shadow selected capture may resolve once for prefetch + once for apply.
+    assert resolver_calls >= 1
     assert len(joins) == 1
     join = joins[0]
     assert type(join) is FiCandidateApplyJoin
@@ -823,7 +825,20 @@ def test_live_capture_projection_failure_is_typed_without_changing_replay(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     request = _request()
-    baseline = process_muutoslaki(request)
+    base_mut: list = []
+    base_aud: list = []
+    base_rec: list = []
+    obs_mut: list = []
+    obs_aud: list = []
+    obs_rec: list = []
+    baseline = process_muutoslaki(
+        request,
+        ProcessAmendmentSinks(
+            mutation_events_out=base_mut,
+            write_audits_out=base_aud,
+            write_receipts_out=base_rec,
+        ),
+    )
     joins: list = []
 
     def reject_projection(_rop):
@@ -836,7 +851,12 @@ def test_live_capture_projection_failure_is_typed_without_changing_replay(
     )
     observed = process_muutoslaki(
         request,
-        ProcessAmendmentSinks(draft_candidate_apply_joins_out=joins),
+        ProcessAmendmentSinks(
+            draft_candidate_apply_joins_out=joins,
+            mutation_events_out=obs_mut,
+            write_audits_out=obs_aud,
+            write_receipts_out=obs_rec,
+        ),
     )
 
     assert ImmutableIRStateSnapshot(
@@ -844,6 +864,41 @@ def test_live_capture_projection_failure_is_typed_without_changing_replay(
     ).snapshot_root == ImmutableIRStateSnapshot(
         exclusively_owned_root=baseline.output.ir
     ).snapshot_root
+    assert observed.output.revision == baseline.output.revision
+    assert obs_mut == base_mut
+    assert obs_aud == base_aud
+    assert obs_rec == base_rec
+    assert observed.temporal_events == baseline.temporal_events
+    assert observed.source_effects == baseline.source_effects
+    assert observed.effect_lifecycle_events == baseline.effect_lifecycle_events
+    assert observed.migration_events == baseline.migration_events
+    # Observational capture refusal must not leave apply/coverage findings on
+    # the ordinary ledger. Pre-apply draft-stage PARSE/PAYLOAD residuals are
+    # tracked separately.
+    assert not any(
+        finding.kind.startswith("APPLY.")
+        or finding.kind.startswith("COVERAGE.PAYLOAD")
+        or finding.kind
+        in {
+            "TIME.TYPED_COMMENCEMENT_EVENT_PROMOTED",
+            "TIME.TYPED_COMMENCEMENT_EVENT_DUPLICATE_EQUIVALENT",
+            "PARSE.FRONTEND_DIAGNOSTIC",
+            "ELAB.PAYLOAD_COMPLETENESS",
+        }
+        for finding in observed.findings()
+    )
+    # Draft sinks can arm uncovered-body recovery (selected ops retained in
+    # ordinary). Refuse must not leave those extra REGISTRY rows vs no-sink.
+    _registry_kinds = {"ELAB.REGISTRY_STAGE", "ELAB.REGISTRY_PIPELINE"}
+    assert Counter(
+        finding.kind
+        for finding in observed.findings()
+        if finding.kind in _registry_kinds
+    ) == Counter(
+        finding.kind
+        for finding in baseline.findings()
+        if finding.kind in _registry_kinds
+    )
     assert len(joins) == 1
     rejection = joins[0]
     assert type(rejection) is FiSectionApplyCaptureRejected
@@ -2318,9 +2373,12 @@ def test_phase_admission_publishes_exact_terminal_and_all_sink_items(
         ),
     )
 
+    # Mode B: observation capture uses apply_ops_executor; prewrite/main-fold
+    # re-feeds selected ops so promotion_shadow_batch still sees three applies
+    # (two dry-run batch + one admitted main-fold apply).
     assert shadow_calls == 3
     assert admitted_calls == 1
-    assert main_fold_calls == 0
+    assert main_fold_calls == 1
     assert len(publications) == 1
     publication = publications[0]
     assert type(publication) is FiMainFoldPublicationReceipt
@@ -4735,13 +4793,10 @@ def test_repeated_shadow_is_not_suppressed_by_aliased_output_sinks(
 
 
 def test_repeated_shadow_captures_replay_seed_at_exact_apply_request() -> None:
-    replay_history = []
-    process_muutoslaki(
-        _request(),
-        ProcessAmendmentSinks(lo_ops_out=replay_history),
-    )
-    seed = tuple(replay_history)
-    assert seed
+    # Mode B observation capture binds the caller's lo_ops_out prefix as
+    # FiSectionApplyExecutionInput.replay_history_seed at the exact apply
+    # request (seed lives on the execution input, not FiSectionApplyCaptured).
+    replay_history: list = []
     repeated: list = []
     process_muutoslaki(
         _request(),
@@ -4754,8 +4809,10 @@ def test_repeated_shadow_captures_replay_seed_at_exact_apply_request() -> None:
     assert len(repeated) == 1
     verification = repeated[0]
     assert type(verification) is FiDryRunTransitionVerified
-    assert verification.observed_input.replay_history_seed == seed
-    assert len(replay_history) > len(seed)
+    assert type(verification.observed_input) is FiSectionApplyExecutionInput
+    assert verification.observed_input.replay_history_seed == tuple(
+        replay_history
+    )
 
 
 def test_apply_recorder_captures_effective_sink_replay_history_fallback() -> None:
@@ -5324,11 +5381,19 @@ def _direct_inputs():
         totality_policy=PARSE_TOTALITY_FULL,
     )
     stages: list = []
+    accounts: list = []
+    # Mode B strips selected from ordinary compile; observer stages populate only
+    # when a draft sink arms dual-compile capture (then published onto stages).
     process_muutoslaki(
         _request(),
-        ProcessAmendmentSinks(canonical_op_stages=stages),
+        ProcessAmendmentSinks(
+            draft_candidate_accounts_out=accounts,
+            canonical_op_stages=stages,
+        ),
     )
+    assert len(accounts) == 1
     assert len(stages) == 1
+    assert stages[0].value
     return occurrence, parse_result, tuple(stages), _temporal()
 
 

@@ -31,6 +31,9 @@ from lawvm.finland.johtolause import ClauseParseResult
 from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
 from lawvm.finland.johtolause.source_expression_denominator import (
     SourceExpressionDenominatorAccount,
+    SourceExpressionOverflowCategory,
+    SourceExpressionResidualKind,
+    SourceExpressionResidualUnit,
     SourceExpressionUnit,
 )
 from lawvm.finland.johtolause.source_expression_denominator_check import (
@@ -46,8 +49,10 @@ from lawvm.finland.johtolause.source_expression_population import (
 from lawvm.finland.ops import AmendmentOp, OpType, ScopeConfidence
 from lawvm.finland.parser_denominator_eligibility import (
     EligibleExactWholeSectionReplace,
+    ExactWholeSectionReplaceEligibilityUnavailable,
     FinlandExactWholeSectionReplaceEligibilityAccount,
     FinlandExactWholeSectionReplaceOutsideReason,
+    FinlandExactWholeSectionReplaceUnavailableReason,
     OutsideExactWholeSectionReplaceFamily,
 )
 from lawvm.finland.parser_denominator_eligibility_check import (
@@ -78,6 +83,11 @@ _ORDINARY_OUTSIDE_PARTITION_REASONS = frozenset({
     FinlandExactWholeSectionReplaceOutsideReason.NUMERIC_INTERVAL,
 })
 
+_OUTSIDE_FORWARD_SELECTION_UNAVAILABLE_REASONS = frozenset({
+    FinlandExactWholeSectionReplaceUnavailableReason.SELECTION_WITHHELD,
+    FinlandExactWholeSectionReplaceUnavailableReason.SELECTION_UNAVAILABLE,
+})
+
 
 def _outside_terminal_admits_ordinary_partition(
     terminal: object,
@@ -87,6 +97,67 @@ def _outside_terminal_admits_ordinary_partition(
     if terminal.reason not in _ORDINARY_OUTSIDE_PARTITION_REASONS:
         return None
     return terminal.reason
+
+
+def _selection_unavailable_admits_outside_forward(terminal: object) -> bool:
+    """Neighbouring in-profile units without selected custody stay ordinary.
+
+    Selection withheld/unavailable means the exact whole-section Replace family
+    did not take custody. That is not selected-family exclusion and does not by
+    itself invent mutation authority; Outside handoff still only forwards the
+    incumbent ordinary stream.
+    """
+    return (
+        type(terminal) is ExactWholeSectionReplaceEligibilityUnavailable
+        and terminal.reason in _OUTSIDE_FORWARD_SELECTION_UNAVAILABLE_REASONS
+    )
+
+
+def _denominator_has_only_accounted_expression_overflow(
+    denominator: SourceExpressionDenominatorAccount,
+) -> frozenset[str] | None:
+    """Return overflow digest roots when only EXPRESSIONS conservation overflow is present."""
+    if not denominator.overflows:
+        return None
+    roots: list[str] = []
+    for overflow in denominator.overflows:
+        if overflow.category is not SourceExpressionOverflowCategory.EXPRESSIONS:
+            return None
+        roots.append(overflow.root)
+    return frozenset(roots)
+
+
+def _accounted_expression_overflow_terminal_admits_outside_forward(
+    terminal: object,
+    *,
+    overflow_roots: frozenset[str],
+) -> bool:
+    return (
+        type(terminal) is ExactWholeSectionReplaceEligibilityUnavailable
+        and terminal.reason
+        is FinlandExactWholeSectionReplaceUnavailableReason.EXPRESSION_OVERFLOW
+        and terminal.source_unit_root in overflow_roots
+    )
+
+
+def _continuation_consumed_residual_admits_outside_forward(
+    *,
+    terminal: object,
+    residual: SourceExpressionResidualUnit,
+) -> bool:
+    """Accounted sentinel-continuation residual beside Outside stays non-blocking.
+
+    ``PARSER_RESIDUAL`` alone is too wide (e.g. otsikko surface residuals must
+    still refuse). Only ``CONTINUATION_CONSUMED`` — sentinel span consumed
+    without a surface node — may accompany Outside expressions on the
+    non-authorizing ordinary forward path.
+    """
+    return (
+        type(terminal) is ExactWholeSectionReplaceEligibilityUnavailable
+        and terminal.reason
+        is FinlandExactWholeSectionReplaceUnavailableReason.PARSER_RESIDUAL
+        and residual.kind is SourceExpressionResidualKind.CONTINUATION_CONSUMED
+    )
 
 
 class OriginalLegalOperationCheckCode(Enum):
@@ -501,10 +572,18 @@ def _outside_only_forward_without_selected_family(
 ) -> bool:
     """Forward the incumbent ordinary stream when no selected-family custody exists.
 
-    Mixed Outside populations with neighbouring unavailable/contradicted units
-    still refuse when a compiled occurrence is owned only by an
-    ACTION_OUTSIDE_REPLACE exclusion.
+    Complete Outside populations use `_complete_all_outside_population`. This
+    path covers Outside units beside neighbouring selection-withheld /
+    selection-unavailable in-profile expressions: nothing is eligible or
+    contradicted, so selected-family exclusion never took custody and the
+    ordinary stream remains the incumbent owner. ACTION_OUTSIDE_REPLACE with
+    bound occurrences remains Outside and may forward here. Residual
+    terminals must themselves be Outside, or an accounted
+    ``CONTINUATION_CONSUMED`` parser residual (sentinel without surface).
+    Other parser-residual / overflow unavailability still refuses.
+    Contradicted/invalid/overflow populations still refuse.
     """
+    _ = normalized  # Population-level forward; per-expression witness joins stay elsewhere.
     account = eligibility.account
     if (
         denominator.unit_count == 0
@@ -520,17 +599,21 @@ def _outside_only_forward_without_selected_family(
     }
     for expression in denominator.expressions:
         terminal = terminals_by_root.get(expression.root)
-        if type(terminal) is not OutsideExactWholeSectionReplaceFamily:
-            return False
-        if terminal.reason is FinlandExactWholeSectionReplaceOutsideReason.ACTION_OUTSIDE_REPLACE:
-            bound = tuple(
-                op
-                for op in normalized
-                if type(op.lo) is LegalOperation
-                and _partition_witness_matches(op.lo, expression)
-            )
-            if bound:
-                return False
+        if type(terminal) is OutsideExactWholeSectionReplaceFamily:
+            continue
+        if _selection_unavailable_admits_outside_forward(terminal):
+            continue
+        return False
+    for residual in denominator.residuals:
+        terminal = terminals_by_root.get(residual.root)
+        if type(terminal) is OutsideExactWholeSectionReplaceFamily:
+            continue
+        if _continuation_consumed_residual_admits_outside_forward(
+            terminal=terminal,
+            residual=residual,
+        ):
+            continue
+        return False
     expression_roots = {expression.root for expression in denominator.expressions}
     residual_roots = {unit.root for unit in denominator.residuals}
     return not any(
@@ -538,6 +621,71 @@ def _outside_only_forward_without_selected_family(
         and terminal.source_unit_root not in residual_roots
         for terminal in account.terminals
     )
+
+
+def _outside_forward_with_accounted_expression_overflow(
+    *,
+    denominator: SourceExpressionDenominatorAccount,
+    eligibility: FinlandParserDenominatorEligibilityAgreement,
+    normalized: tuple[AmendmentOp, ...],
+) -> bool:
+    """Forward when Outside retained units sit beside conservation expression overflow.
+
+    Bounded denominators may omit expression units into a streaming EXPRESSIONS
+    overflow digest. That commitment is accounted as EXPRESSION_OVERFLOW on the
+    eligibility account and must not block the non-authorizing Outside forward
+    path when every retained expression/residual is already admissible and no
+    selected-family custody exists.
+    """
+    _ = normalized
+    overflow_roots = _denominator_has_only_accounted_expression_overflow(denominator)
+    if overflow_roots is None:
+        return False
+    account = eligibility.account
+    if (
+        denominator.unit_count == 0
+        or account.outside_count == 0
+        or account.eligible_count > 0
+        or account.subject_count > 0
+        or account.contradicted_count > 0
+        or account.invalid_count > 0
+        or account.source_action_overflows
+    ):
+        return False
+    terminals_by_root = {
+        terminal.source_unit_root: terminal for terminal in account.terminals
+    }
+    for expression in denominator.expressions:
+        terminal = terminals_by_root.get(expression.root)
+        if type(terminal) is OutsideExactWholeSectionReplaceFamily:
+            continue
+        if _selection_unavailable_admits_outside_forward(terminal):
+            continue
+        return False
+    for residual in denominator.residuals:
+        terminal = terminals_by_root.get(residual.root)
+        if type(terminal) is OutsideExactWholeSectionReplaceFamily:
+            continue
+        if _continuation_consumed_residual_admits_outside_forward(
+            terminal=terminal,
+            residual=residual,
+        ):
+            continue
+        return False
+    expression_roots = {expression.root for expression in denominator.expressions}
+    residual_roots = {unit.root for unit in denominator.residuals}
+    for terminal in account.terminals:
+        root = terminal.source_unit_root
+        if root in overflow_roots:
+            if not _accounted_expression_overflow_terminal_admits_outside_forward(
+                terminal=terminal,
+                overflow_roots=overflow_roots,
+            ):
+                return False
+            continue
+        if root not in expression_roots and root not in residual_roots:
+            return False
+    return True
 
 
 def _partition_source(
@@ -760,6 +908,17 @@ def check_parser_operation_partition(
             normalized_operation_value_roots=captured_roots,
         )
     if _outside_only_forward_without_selected_family(
+        denominator=denominator,
+        eligibility=eligibility_check,
+        normalized=normalized,
+    ):
+        return ParserOperationOutsideFamilyAgreement(
+            evidence=evidence,
+            original_operations=original,
+            normalized_operations=normalized,
+            normalized_operation_value_roots=captured_roots,
+        )
+    if _outside_forward_with_accounted_expression_overflow(
         denominator=denominator,
         eligibility=eligibility_check,
         normalized=normalized,

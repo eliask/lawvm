@@ -1294,6 +1294,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_checked_transition_history_ingress.py",
         "test_fi_checked_transition_history_ingress_check.py",
         "test_fi_maintained_checked_history.py",
+        "test_fi_parent_compiler_preparation.py",
         "test_fi_parent_outside_dispatch.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
@@ -3948,6 +3949,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/audit.py",
         "src/lawvm/tools/audit_channels.py",
         "src/lawvm/tools/audit_trail.py",
+        "src/lawvm/tools/corpus_frontend_sweep.py",
         "src/lawvm/tools/release_gates.py",
         "src/lawvm/tools/failures.py",
         "src/lawvm/tools/freshness.py",

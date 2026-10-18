@@ -6,7 +6,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 465,
+    "module_count": 466,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -107,6 +107,12 @@
         "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-a5-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_ordinary_operation_account.py tests/test_fi_operation_account_qualification.py -q",
         "coverage_artifact_sha256": "eaff23081c27079d6c2006219923166945044887d361ccb0561bd3d61835681a",
         "added_on": "2026-08-12"
+      },
+      "lawvm.finland.parent_compiler_preparation": {
+        "reason": "Extracted after the pinned full replay artifact so ingress checkers can validate named repeal-expires preparation without importing replay_products (FI_INGRESS_AST_PROHIBITED_MODULE). Measured through the production preparation predicate and 2004/1287 parent-receive witness.",
+        "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-parent-prep-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_candidate_account.py::test_live_capture_projection_failure_is_typed_without_changing_replay tests/test_fi_replay_products.py::test_2004_1287_legal_pit_receives_outside_post_process_temporal tests/test_fi_checked_transition_history_ingress_check.py::test_literal_route_read_slice_protects_callable_lookup[comprehension_target-zip]",
+        "coverage_artifact_sha256": "ea0ef695a7bca50e3352f38f51a13ef23da5ee00a467e7ac1355247babf8f810",
+        "added_on": "2026-10-15"
       }
     },
     "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-final-combined; emit /tmp/lawvm-replay-coverage-final.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
@@ -137,6 +143,11 @@
       "exec": 0,
       "pct": 0.0
     },
+    "lawvm.finland.actual_enacted_fixed_date_plan": {
+      "stmts": 926,
+      "exec": 0,
+      "pct": 0.0
+    },
     "lawvm.finland.address_parse": {
       "stmts": 10,
       "exec": 10,
@@ -144,11 +155,6 @@
     },
     "lawvm.finland.agreement_residual_proof_projector": {
       "stmts": 57,
-      "exec": 0,
-      "pct": 0.0
-    },
-    "lawvm.finland.actual_enacted_fixed_date_plan": {
-      "stmts": 926,
       "exec": 0,
       "pct": 0.0
     },
@@ -1412,13 +1418,13 @@
       "exec": 22,
       "pct": 16.5
     },
-    "lawvm.finland.ordinary_candidate_population": {
-      "stmts": 937,
+    "lawvm.finland.ordinary_apply_subject_crosswalk": {
+      "stmts": 240,
       "exec": 0,
       "pct": 0.0
     },
-    "lawvm.finland.ordinary_apply_subject_crosswalk": {
-      "stmts": 240,
+    "lawvm.finland.ordinary_candidate_population": {
+      "stmts": 937,
       "exec": 0,
       "pct": 0.0
     },
@@ -1426,6 +1432,11 @@
       "stmts": 351,
       "exec": 271,
       "pct": 77.2
+    },
+    "lawvm.finland.parent_compiler_preparation": {
+      "stmts": 22,
+      "exec": 20,
+      "pct": 90.9
     },
     "lawvm.finland.parser_facade": {
       "stmts": 77,
@@ -2212,15 +2223,15 @@
       "exec": 0,
       "pct": 0.0
     },
-    "lawvm.finland.sparse_slot_certificate_projector": {
-      "stmts": 76,
-      "exec": 0,
-      "pct": 0.0
-    },
     "lawvm.finland.sparse_omission_recovery_projection": {
       "stmts": 181,
       "exec": 137,
       "pct": 75.7
+    },
+    "lawvm.finland.sparse_slot_certificate_projector": {
+      "stmts": 76,
+      "exec": 0,
+      "pct": 0.0
     },
     "lawvm.finland.sparse_tail_claims": {
       "stmts": 110,

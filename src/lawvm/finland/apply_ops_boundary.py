@@ -102,6 +102,9 @@ class ApplyOpsRequest:
     draft_transition_context: "TransitionContextDescriptorV2 | None" = None
     draft_transition_selection: "TransitionSelectionCoordinates | None" = None
     draft_local_namespace_owner: "FiLocalNamespaceHeadOwner | None" = None
+    # When ordinary apply is stripped of selected-family ops, main-fold
+    # pre-write admission still binds the observer-selected singleton.
+    draft_prewrite_resolved_op: ResolvedOp | None = None
     # Private process-owned A3 evidence used only to reconstruct an apply-local
     # A5 subject crosswalk. Callers cannot supply this carrier directly.
     ordinary_candidate_dossier: "FiOrdinaryCandidateDossier | None" = None

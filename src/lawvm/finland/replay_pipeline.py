@@ -2461,9 +2461,17 @@ def execute_replay_plan(
             if returned_state is not None
             else None
         )
-        # Outside terminals join populations to the original FI body's
-        # immutable evidence/tuple carriers. Checked terminals keep the
-        # existing signal-slice custody owners.
+        # Outside terminals join operation/evidence populations to the original
+        # FI process body. Temporal and migration carriers may still be extended
+        # after that return by the bounded post-process lowering that publishes
+        # the next apply prefix onto the signal bag; parent membership compares
+        # terminal temporal populations to that aggregate, so Outside terminals
+        # retain the post-process signal slice rather than the pre-synthesis
+        # process return alone (which would drop a commence/expire that product
+        # assembly still sees on the direct compiler-input population). Publish
+        # the same exact carriers onto the retained original phase-result so
+        # Outside SOURCE_PROCESS_JOIN identity against
+        # original.temporal_events / original.migration_events stays sound.
         if (
             proved_outside
             and original_process_result is not None
@@ -2473,8 +2481,24 @@ def execute_replay_plan(
             is original_process_result.composition_process_evidence[0]
         ):
             terminal_operations = process_evidence.emitted_operations
-            terminal_temporal = original_process_result.temporal_events
-            terminal_migrations = original_process_result.migration_events
+            terminal_temporal = tuple(
+                signals.temporal_events[offsets.temporal_event_start:]
+            )
+            terminal_migrations = tuple(
+                signals.migration_events[offsets.migration_event_start:]
+            )
+            if terminal_temporal is not original_process_result.temporal_events:
+                object.__setattr__(
+                    original_process_result,
+                    "temporal_events",
+                    terminal_temporal,
+                )
+            if terminal_migrations is not original_process_result.migration_events:
+                object.__setattr__(
+                    original_process_result,
+                    "migration_events",
+                    terminal_migrations,
+                )
             if process_evidence.rollback is None:
                 terminal_mutations = process_evidence.attempted_mutation_events
                 terminal_audits = process_evidence.attempted_write_audits
@@ -3075,7 +3099,48 @@ def execute_replay_plan(
                 else:
                     terminal_kind = FinlandParentSourceTerminalKind.ZERO_OUTPUT
             else:
-                terminal_kind = FinlandParentSourceTerminalKind.ORDINARY
+                from lawvm.finland.parser_operation_partition_check import (
+                    ParserOperationOutsideFamilyAgreement,
+                    ParserOperationPartitionAgreement,
+                )
+
+                # Empty terminal-bound forward with unchanged body must not
+                # fall through to ORDINARY when amendment-wide signal counters
+                # grew for other reasons — receiving joins on the terminal
+                # slice (SOURCE_PROCESS_JOIN otherwise). Covers Outside and
+                # in-profile Agreement pending-compose / empty-forward shapes;
+                # nonempty forwards land on the amendment lo_ops slice by
+                # kind-selection time.
+                empty_forward_terminal = (
+                    returned_snapshot.to_ir_node() == parent_input_state.to_ir_node()
+                    and state.revision == parent_input_revision
+                    and len(source_partition_rows) == 1
+                    and type(source_partition_rows[0])
+                    in (
+                        ParserOperationOutsideFamilyAgreement,
+                        ParserOperationPartitionAgreement,
+                    )
+                    and original_fi_result is not None
+                    and (
+                        lo_ops_out is None
+                        or not tuple(lo_ops_out[lo_ops_start:])
+                    )
+                )
+                if empty_forward_terminal:
+                    history_accounts = (
+                        original_fi_result.source_compilation_history_accounts
+                    )
+                    if (
+                        len(history_accounts) == 1
+                        and history_accounts[0].influence_count >= 1
+                        and history_accounts[0].source_compilation_provenance
+                        is not None
+                    ):
+                        terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+                    else:
+                        terminal_kind = FinlandParentSourceTerminalKind.ZERO_OUTPUT
+                else:
+                    terminal_kind = FinlandParentSourceTerminalKind.ORDINARY
             append_parent_source_terminal(
                 slot=parent_slot,
                 terminal_kind=terminal_kind,

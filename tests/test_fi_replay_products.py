@@ -94,6 +94,9 @@ from lawvm.finland.replay_products import _classify_finland_lineage_bridge
 from lawvm.finland.replay_products import _select_pit_lineage_inputs
 from lawvm.finland.replay_products import _temporal_events_from_lo_ops
 from lawvm.finland.replay_products import _merge_temporal_events
+from lawvm.finland.replay_products import (
+    _build_parent_compiler_temporal_event_occurrence_rows,
+)
 from lawvm.finland.replay_products import build_replay_products
 from lawvm.finland.replay_products import fi_product_tree_invariant_dicts
 from lawvm.finland.replay_products import project_materialized_provisions_wrapper
@@ -9838,39 +9841,81 @@ def test_2014_527_legal_pit_does_not_leave_reinstated_section_family_at_root() -
     assert replay.materialized_state.find_section("211b", "20") is not None
 
 
-def test_2004_1287_legal_pit_refuses_unresolved_parent_with_prepared_membership() -> None:
-    """Ordinary legal_pit must not blank-bypass parent receiving disagreement.
+def test_2004_1287_legal_pit_receives_outside_continuation_consumed_population(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """2004/1287 legal_pit receives when CONTINUATION_CONSUMED neighbours forward.
 
-    2004/1287 retains unresolved source terminals beside ordinary ones, and
-    preparation changes recovery expiry/payload so the finite compiler-input
-    identity crosswalk stays empty. Clearing composition and continuing would
-    hide that unrepresentable parent account; OutcomeRefusal conserves it.
+    Outside+SECTION_SUBREFERENCE beside PARSER_RESIDUAL/CONTINUATION_CONSUMED
+    (2022/1313) reaches OutsideFamilyAgreement; the whole-parent Outside
+    receiver then agrees. Fail-closed unresolved-beside-ordinary remains pinned
+    synthetically elsewhere.
     """
 
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland import checked_transition_history_ingress_check as ingress_check
     from lawvm.finland.checked_transition_history_ingress import (
-        FinlandParentReceivingFindingCode,
+        FinlandParentOutsideCompositionAgreement,
+        FinlandParentSourceTerminalKind,
     )
-    from lawvm.finland.replay_entrypoint import (
-        FinlandParentCompositionReceivingOutcomeRefusal,
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    captured: list[FinlandParentOutsideCompositionAgreement] = []
+    real_outside = ingress_check.check_finland_parent_outside_composition_receiving
+
+    def capture_outside(**kwargs):
+        result = real_outside(**kwargs)
+        if type(result) is FinlandParentOutsideCompositionAgreement:
+            captured.append(result)
+        return result
+
+    monkeypatch.setattr(
+        ingress_check,
+        "check_finland_parent_outside_composition_receiving",
+        capture_outside,
     )
 
-    with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as refused:
-        pinned_replay("2004/1287", mode="legal_pit", quiet=True)
-    findings = refused.value.finland_disagreement.findings
-    codes = {finding.code for finding in findings}
-    assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in codes
-    assert FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP in codes
-    assert any(
-        finding.path.startswith("source_terminals[")
-        and finding.path.endswith(".terminal_kind")
-        for finding in findings
-        if finding.code is FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True), cache_only=True
     )
-    assert any(
-        finding.path.startswith("prepared_input_relation.")
-        for finding in findings
-        if finding.code is FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP
+    try:
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2004/1287",
+                mode="legal_pit",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+            )
+        )
+    finally:
+        store.close()
+
+    assert replay.products is not None
+    assert captured
+    receiving = captured[0]
+    assert type(receiving) is FinlandParentOutsideCompositionAgreement
+    terminals = receiving.candidate.source_terminals
+    assert len(terminals) == 7
+    assert {terminal.source_work_id for terminal in terminals} >= {"2022/1313"}
+    assert all(
+        terminal.terminal_kind is FinlandParentSourceTerminalKind.ORDINARY
+        for terminal in terminals
     )
+    by_id = {terminal.source_work_id: terminal for terminal in terminals}
+    assert len(by_id["2022/1313"].operations) == 1
+    assert len(by_id["2022/1313"].temporal_events) == 1
 
 
 @pytest.mark.slow
@@ -10541,6 +10586,69 @@ def test_build_replay_products_merges_existing_temporal_events_with_synthesized_
 
     assert len(products.temporal_events) == 2
     assert products.materialized_state.ir.children[0].text == "Updated"
+
+
+def test_parent_compiler_temporal_crosswalk_joins_reordered_process_occurrences() -> None:
+    """Process terminals may retain expire rows that preparation appends later."""
+
+    from lawvm.core.timeline_results import TimelineParentInputOccurrenceDisposition
+
+    commence = TemporalEvent(
+        event_id="fi-temporal:finland-johto:2022/1145:commence",
+        kind="commence",
+        scope=TemporalScope(target_statute="2011/587"),
+        effective="2023-01-01",
+        group_id="finland-johto:2022/1145",
+    )
+    inline_expire = TemporalEvent(
+        event_id="fi-temporary:2022/1145:op_0:expire",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute="2011/587",
+            exact_addresses=(LegalAddress(path=(("chapter", "15"), ("section", "4a"))),),
+        ),
+        expires="2033-01-01",
+        group_id="finland-temporary:2022/1145",
+    )
+    lifecycle = TemporalEvent(
+        event_id="fi-effect-lifecycle:example:commencement",
+        kind="commence",
+        scope=TemporalScope(target_statute="2011/587"),
+        effective="2020-01-01",
+        group_id="fi-effect-lifecycle:example",
+    )
+    synthesized_expire = TemporalEvent(
+        event_id="fi-temporal:finland-johto:2022/1145:expire:chapter:15/section:4a",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute="2011/587",
+            exact_addresses=(LegalAddress(path=(("chapter", "15"), ("section", "4a"))),),
+        ),
+        expires="2033-01-01",
+        group_id="finland-johto:2022/1145",
+    )
+    process_events = ((0, 0, commence), (0, 1, inline_expire))
+    prepared_events = (commence, inline_expire, lifecycle, synthesized_expire)
+    direct_events = (commence,)
+
+    relation_before, rows = _build_parent_compiler_temporal_event_occurrence_rows(
+        prepared_temporal_events=prepared_events,
+        process_temporal_events=process_events,
+        temporal_events_before_preparation=direct_events,
+    )
+
+    assert relation_before == prepared_events
+    assert len(rows) == len(prepared_events)
+    assert rows[0].source_terminal_index == 0 and rows[0].source_occurrence_index == 0
+    assert rows[1].source_terminal_index == 0 and rows[1].source_occurrence_index == 1
+    assert rows[1].source_event == inline_expire
+    assert rows[2].source_terminal_index is None
+    assert rows[3].source_terminal_index is None
+    assert all(
+        row.disposition is TimelineParentInputOccurrenceDisposition.FORWARDED_UNCHANGED
+        and row.source_event == row.prepared_event
+        for row in rows
+    )
 
 
 def test_merge_temporal_events_rejects_conflicting_duplicate_event_ids() -> None:

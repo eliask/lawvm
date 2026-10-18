@@ -6,6 +6,8 @@ from lawvm.finland.temporal_rewrites import (
     _rewrite_compiled_op_activation_rule_effective_for_chapters,
     _rewrite_lo_op_source_effective_for_chapters,
     _rewrite_lo_op_source_effective_for_address_suffixes,
+    _rewrite_lo_op_source_expiry,
+    _stamp_shared_operation_source_expires,
 )
 
 def _op(*, target: LegalAddress) -> LegalOperation:
@@ -116,3 +118,64 @@ def test_chapter_commencement_rewrite_updates_compiled_activation_rules() -> Non
         "condition_ref": "",
     }
     assert "activation_rule" not in compiled_ops[2]
+
+
+def test_lo_op_source_expiry_rewrite_keeps_sealed_process_evidence_identity() -> None:
+    """Later voimaantulo expiry must not fork Outside emitted_operations joins.
+
+    Process evidence freezes references into the history bag. Replacing the
+    LegalOperation/OperationSource on rewrite left sealed views at the emission
+    expires (2029) while lo_ops_out advanced (2033). Stamping the shared source
+    keeps both populations identical.
+    """
+
+    landed = LegalOperation(
+        op_id="landed_recovery_timeline_op_0",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"),)),
+        source=OperationSource(
+            statute_id="2022/1145",
+            effective="2023-01-01",
+            expires="2029-01-01",
+        ),
+        group_id="finland-johto:2022/1145",
+    )
+    replay_history_ops = [landed]
+    sealed_process_emitted_operations = (landed,)
+
+    touched: list[LegalAddress] = []
+    rewritten = _rewrite_lo_op_source_expiry(
+        replay_history_ops,
+        "2022/1145",
+        None,
+        dt.date(2032, 12, 31),
+        parent_statute_id="2011/587",
+        replay_mode="legal_pit",
+        expiry_convention="inclusive_prose",
+        touched_addresses_out=touched,
+    )
+
+    assert rewritten is True
+    assert touched == [LegalAddress(path=(("section", "1"),))]
+    assert replay_history_ops[0] is sealed_process_emitted_operations[0]
+    assert (
+        sealed_process_emitted_operations[0].source is not None
+        and sealed_process_emitted_operations[0].source.expires == "2033-01-01"
+    )
+    assert sealed_process_emitted_operations[0].source.expires_original == "2029-01-01"
+    assert replay_history_ops == list(sealed_process_emitted_operations)
+
+
+def test_stamp_shared_operation_source_expires_records_original_once() -> None:
+    source = OperationSource(
+        statute_id="2022/1145",
+        effective="2023-01-01",
+        expires="2029-01-01",
+    )
+
+    assert _stamp_shared_operation_source_expires(source, "2033-01-01") is True
+    assert source.expires == "2033-01-01"
+    assert source.expires_original == "2029-01-01"
+    assert _stamp_shared_operation_source_expires(source, "2033-01-01") is False
+    assert source.expires_original == "2029-01-01"

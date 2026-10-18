@@ -93,6 +93,29 @@ class TemporalEventGroupMigration:
         }
 
 
+def _stamp_shared_operation_source_expires(
+    source: OperationSource,
+    new_expires: str,
+) -> bool:
+    """Stamp ``source.expires`` without replacing the shared carrier.
+
+    Outside process evidence freezes references to the same ``LegalOperation`` /
+    ``OperationSource`` objects later extended on ``replay_history_ops``. Replacing
+    those carriers with ``dataclasses.replace`` leaves
+    ``process_evidence.emitted_operations`` at the pre-override expires while
+    ``lo_ops_out`` advances (the 2029→2033 landed-recovery join failure). Stamping
+    in place keeps every sealed view of the same object equal after a
+    voimaantulosäännös extension or official-consolidation clear.
+    """
+
+    if source.expires == new_expires:
+        return False
+    if source.expires and not source.expires_original:
+        object.__setattr__(source, "expires_original", source.expires)
+    object.__setattr__(source, "expires", new_expires)
+    return True
+
+
 def _rewrite_lo_op_source_expiry(
     lo_ops_out: list[_LegalOperation] | None,
     target_source_statute: str,
@@ -126,6 +149,10 @@ def _rewrite_lo_op_source_expiry(
     exclusive cutoff before stamping. ``"exclusive_cutoff"``: already the first
     day NOT in force (e.g. a kumotaan repeal's effective date) — stamped as is.
     The born-expired guard always runs in the caller-supplied domain.
+
+    Expiry is stamped onto the existing ``OperationSource`` carrier so sealed
+    Outside ``emitted_operations`` views that still reference the same objects
+    remain identical to the live history bag after a later override.
     """
     if lo_ops_out is None:
         return False
@@ -140,7 +167,7 @@ def _rewrite_lo_op_source_expiry(
         for address in exact_addresses
         if (path := _section_address_prefix(address)) is not None
     }
-    for i, lo in enumerate(lo_ops_out):
+    for lo in lo_ops_out:
         src = lo.source
         if src is None or src.statute_id != target_source_statute:
             continue
@@ -165,7 +192,7 @@ def _rewrite_lo_op_source_expiry(
             chap_secs = (chapter_section_map[chap_label_norm] if chap_label_norm in chapter_section_map else set()) if chap_label_norm else set()
             if sec_label.lower() not in (global_secs | chap_secs):
                 continue
-        lo_ops_out[i] = dc_replace(lo, source=dc_replace(src, expires=expiry_iso))
+        _stamp_shared_operation_source_expires(src, expiry_iso)
         if touched_addresses_out is not None:
             touched_addresses_out.append(lo.target)
         updated = True
@@ -178,9 +205,10 @@ def _rewrite_lo_op_source_expiry(
     # earlier than the new one.  This covers the case where all lo_ops carry
     # amendment IDs (not the parent statute ID) as their source.
     if parent_statute_id is not None and target_source_statute == parent_statute_id:
-        # In official_consolidation mode clear the expires field so sections with extended
-        # validity appear at the 9999-12-31 materialization horizon.  In legal_pit
-        # mode keep the real expiry date so point-in-time queries remain accurate.
+        # In official_consolidation mode clear the expires field so sections with
+        # extended validity appear at the 9999-12-31 materialization horizon.  In
+        # legal_pit mode keep the real expiry date so point-in-time queries remain
+        # accurate.
         new_expires = "" if replay_mode == "official_consolidation" else expiry_iso
         for i, lo in enumerate(lo_ops_out):
             src = lo.source
@@ -204,7 +232,7 @@ def _rewrite_lo_op_source_expiry(
             sec_label = next((v for k, v in reversed(target_path) if k == "section"), "")
             if section_labels is not None and sec_label.lower() not in section_labels:
                 continue
-            lo_ops_out[i] = dc_replace(lo, source=dc_replace(src, expires=new_expires))
+            _stamp_shared_operation_source_expires(src, new_expires)
             if touched_addresses_out is not None:
                 touched_addresses_out.append(lo.target)
             updated = True

@@ -2617,9 +2617,9 @@ def test_process_retains_eligible_pre_occurrence_construction_refusals_as_unreso
         (1, False, 0, False, True, None),
         (1, False, 0, True, True, None),
         (1, True, 0, False, False, True),
-        (1, True, 0, True, False, False),
+        (1, True, 0, True, False, True),
         (1, False, 1, False, False, True),
-        (1, False, 1, True, False, False),
+        (1, False, 1, True, False, True),
         (1, True, 1, False, False, True),
         (0, False, 0, False, False, False),
     ],
@@ -2632,7 +2632,7 @@ def test_selected_partition_ordinary_routing_establishes_custody_first(
     expect_custody_loss: bool,
     expect_strip: bool | None,
 ) -> None:
-    """Missing selected custody refuses before any ordinary-stream choice."""
+    """Missing selected custody refuses; draft sinks stay draft-neutral on strip."""
 
     if expect_custody_loss:
         with pytest.raises(

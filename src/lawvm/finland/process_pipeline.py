@@ -146,6 +146,7 @@ from lawvm.finland.compiled_exact_section_replace_verification import (
 from lawvm.finland.constraints import muutos_node_lookup_cache_scope
 from lawvm.finland.elaboration_rule_dispatch import (
     PROCESS_AMENDMENT_PIPELINE,
+    UNCOVERED_BODY_RECOVERY_PIPELINE,
     emit_elaboration_pipeline_observation,
     run_registered_elaboration_stage,
     validate_elaboration_pipeline,
@@ -728,6 +729,37 @@ def _apply_dispositions_by_op_id(
         if op_id and disposition:
             dispositions[op_id] = disposition
     return dispositions
+
+
+def _is_draft_armed_uncovered_registry_finding(
+    finding: Finding,
+    *,
+    amendment_id: str,
+) -> bool:
+    """True for uncovered-recovery REGISTRY rows armed only by draft sinks.
+
+    Draft sinks retain selected ops in the ordinary stream (mode B), which can
+    run supplemental uncovered-body recovery and emit
+    ``ELAB.REGISTRY_PIPELINE`` / ``ELAB.REGISTRY_STAGE`` rows the sink-absent
+    fold never produces. On ``CLOSED_OPERATION_REJECTED`` refuse, strip only
+    those uncovered registry rows — never the ordinary process-amendment
+    REGISTRY observations both paths share.
+    """
+
+    detail = finding.detail
+    try:
+        detail_amendment_id = str(detail.get("amendment_id") or "")
+        pipeline_family = str(detail.get("pipeline_family") or "")
+        rule_id = str(detail.get("rule_id") or "")
+    except (AttributeError, TypeError):
+        return False
+    if detail_amendment_id != amendment_id:
+        return False
+    if finding.kind == "ELAB.REGISTRY_PIPELINE":
+        return pipeline_family == "uncovered_body_recovery"
+    if finding.kind == "ELAB.REGISTRY_STAGE":
+        return rule_id in UNCOVERED_BODY_RECOVERY_PIPELINE
+    return False
 
 
 def _finish_process_amendment(
@@ -2055,8 +2087,10 @@ def route_selected_partition_ordinary_ops(
 
     Required checked custody is established before any strip-or-retain choice.
     Missing custody raises rather than retaining selected operations in the
-    ordinary list. An optional draft observer sink may keep selected operations
-    in the ordinary list only after that custody already exists.
+    ordinary list. When checked custody exists, selected-family ops are always
+    stripped from the ordinary compile/apply stream — draft observer sinks must
+    not re-widen that population (observation stays on the checked spine /
+    canonical stage capture).
     """
 
     if type(selected_operation_count) is not int or selected_operation_count < 0:
@@ -2083,10 +2117,9 @@ def route_selected_partition_ordinary_ops(
             "checked member-effect spine or retained "
             "source-compilation history account"
         )
+    _ = draft_sink_requested  # Observer arming must not alter ordinary ops.
     return SelectedPartitionOrdinaryRouting(
-        strip_selected_from_ordinary=(
-            not draft_sink_requested and has_selected_checked_custody
-        )
+        strip_selected_from_ordinary=has_selected_checked_custody
     )
 
 
@@ -3972,8 +4005,10 @@ def process_muutoslaki_resolved(
                     else:
                         # Sealed Replace spine activates only on a
                         # verified formula account that matches the
-                        # original acquired physical reconstruction.
-                        member_effect_inputs = compile_inputs
+                        # original acquired physical reconstruction and
+                        # an explicit caller route request for this edge.
+                        if source_formula_request_for_route is not None:
+                            member_effect_inputs = compile_inputs
                         route_publication = (
                             compile_inputs.formula_account
                         )
@@ -4028,6 +4063,61 @@ def process_muutoslaki_resolved(
                     "original validated caller request"
                 ),
             )
+            route_publication = sink_account
+            result_builder.source_formula_construction_accounts = (sink_account,)
+            # Caller near-miss: publish mismatch to the sink only; do not
+            # activate the sealed Replace spine on the owned eligible subject.
+            member_effect_inputs = None
+        if (
+            source_formula_request is not None
+            and source_formula_request_for_route is None
+        ):
+            # Validated caller request does not name this amendment route;
+            # keep the ordinary path and leave member-effect custody empty.
+            member_effect_inputs = None
+            if (
+                route_publication.disposition
+                is FinlandPhysicalOccurrenceDisposition.VERIFIED
+            ):
+                route_publication = (
+                    build_finland_source_formula_occurrence_terminal_account(
+                        disposition=(
+                            FinlandPhysicalOccurrenceDisposition
+                            .SOURCE_FORMULA_PROFILE_MISMATCH
+                        ),
+                        detail=(
+                            "source formula request route does not match "
+                            "this process call"
+                        ),
+                    )
+                )
+                result_builder.source_formula_construction_accounts = (
+                    route_publication,
+                )
+                sink_account = route_publication
+        if (
+            source_formula_request is None
+            and member_effect_inputs is None
+            and route_publication.disposition
+            is FinlandPhysicalOccurrenceDisposition.VERIFIED
+        ):
+            # Without an explicit caller request, withhold the sealed
+            # Replace spine but keep a typed construction refusal so
+            # selected-family partition custody can retain source-compilation
+            # history instead of widening the ordinary op stream.
+            route_publication = build_finland_source_formula_occurrence_terminal_account(
+                disposition=(
+                    FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+                ),
+                detail=(
+                    "eligible whole-section Replace subject verified without "
+                    "an explicit matching source-formula request for this edge"
+                ),
+            )
+            result_builder.source_formula_construction_accounts = (
+                route_publication,
+            )
+            sink_account = route_publication
         if (
             source_formula_sink is not None
             and sink_request is not None
@@ -4191,6 +4281,9 @@ def process_muutoslaki_resolved(
     )
 
     frontend_normalization_findings: tuple[Finding, ...] = ()
+    observer_full_normalized_ops: list[AmendmentOp] | None = None
+    observer_selected_partition_ops: tuple[AmendmentOp, ...] = ()
+    observer_selected_resolved: list[ResolvedOp] | None = None
     if not vts_ops_enrich_done:
         phase2_result = _run_process_stage(
             "fi.process.frontend_normalization",
@@ -4282,6 +4375,12 @@ def process_muutoslaki_resolved(
             )
             if selected_ordinary_routing.strip_selected_from_ordinary:
                 ops = list(ordinary_partition_ops)
+                # Draft observer still needs canonical stages over the full
+                # normalized population; apply/fold keep the stripped ordinary
+                # stream so selected-family ops are not double-carried.
+                if draft_sink_requested:
+                    observer_full_normalized_ops = list(phase2_result.ops)
+                    observer_selected_partition_ops = tuple(selected_partition_ops)
             else:
                 ops = list(phase2_result.ops)
         elif type(parser_operation_partition_result) is ParserOperationOutsideFamilyAgreement:
@@ -4454,6 +4553,55 @@ def process_muutoslaki_resolved(
         # closed member-effect population so the direct consumer can seal
         # and fold (sink append remains optional).
         call_member_effect_populations = []
+    if (
+        observer_full_normalized_ops is not None
+        and canonical_stage_capture is not None
+    ):
+        # Observation-only compile: fill draft canonical stages from the full
+        # normalized population without widening ordinary apply ops / resolved.
+        pre_observer_revision = state.revision
+        with muutos_node_lookup_cache_scope():
+            observer_compile_result = compile_amendment_ops(
+                state,
+                observer_full_normalized_ops,
+                source_model,
+                johto,
+                replay_mode,
+                compiled_ops_out=None,
+                strict_profile=strict_profile,
+                source_ref=amendment_id,
+                source_title=source_title,
+                target_statute=ctx.id,
+                canonical_op_stage_out=canonical_stage_capture,
+                upstream_findings=frontend_normalization_findings,
+                parse_result=canonical_parse_result,
+                member_effect_inputs=None,
+                member_effect_populations_out=None,
+            )
+        if state.revision != pre_observer_revision:
+            raise RuntimeError(
+                "FI_DRAFT_OBSERVER_COMPILE_MUTATION: "
+                "observation-only full-normalized compile must not mutate "
+                "process state revision"
+            )
+        selected_op_ids = {
+            op.op_id for op in observer_selected_partition_ops if op.op_id
+        }
+        observer_selected_resolved = [
+            resolved_op
+            for resolved_op in observer_compile_result.output
+            if (resolved_op.op.op_id or resolved_op.op_id) in selected_op_ids
+        ]
+        if observer_selected_partition_ops and not observer_selected_resolved:
+            raise RuntimeError(
+                "FI_DRAFT_OBSERVER_SELECTED_RESOLVED_MISSING: "
+                "observation-only full-normalized compile retained no "
+                "selected-family ResolvedOp for draft section capture"
+            )
+        # Main compile must not re-append into the draft capture sink, and must
+        # not publish an empty strip-main stage that later sits beside the
+        # observer-populated capture when both sinks are armed.
+        canonical_stage_sink = None
     with muutos_node_lookup_cache_scope():
         compile_result = compile_amendment_ops(
             state,
@@ -5080,8 +5228,11 @@ def process_muutoslaki_resolved(
     write_receipt_start = len(apply_write_receipts)
     migration_event_start = len(migration_events_out or ())
     migration_ledger_apply_start = len(migration_ledger)
+    process_finding_start = len(process_findings)
+    elaboration_observation_start = len(compat_elaboration_observations)
     before_apply_ir = state.ir
     before_apply_revision = state.revision
+    draft_closed_operation_capture_rejected = False
     draft_section_apply_observations: (
         "list[FiSectionApplyObservation] | None"
     ) = None
@@ -5161,12 +5312,110 @@ def process_muutoslaki_resolved(
                 ),
             ),
         )
+    if (
+        draft_section_attempt_recorder is not None
+        and observer_selected_resolved
+        and observer_selected_partition_ops
+    ):
+        # Observation-only selected apply: fill the draft section-apply
+        # recorder without mutating the ordinary process state (selected
+        # family already folded on the checked spine; ordinary apply below
+        # stays stripped).
+        import copy as _copy
+
+        shadow_state = replace(
+            state,
+            ir=_copy.deepcopy(state.ir),
+            revision=state.revision,
+            _index=None,
+            _provision_index=None,
+            _duplicate_section_labels=None,
+            _section_path_cache=None,
+            _resolve_cache=None,
+            _indexed_snapshot=None,
+        )
+        shadow_findings: list[Finding] = []
+        shadow_observations: list = []
+        shadow_failed: list = []
+        shadow_pathologies: list = []
+        shadow_mutations: list = []
+        shadow_audits: list = []
+        shadow_receipts: list = []
+        _ = _apply_ops_to_tree_typed(
+            ApplyOpsRequest(
+                state=shadow_state,
+                ctx=ctx,
+                resolved=list(observer_selected_resolved),
+                ops=list(observer_selected_partition_ops),
+                source_model=source_model,
+                johto=johto,
+                amendment_id=amendment_id,
+                source_title=source_title,
+                amendment_issue_date=amendment_issue_date,
+                amendment_effective_date=amendment_effective_date,
+                amendment_expiry_date=amendment_expiry_date,
+                replay_mode=replay_mode,
+                strict_profile=strict_profile,
+                vts_ops_enrich_done=vts_ops_enrich_done,
+                future_repeals=future_repeals,
+                source_pathologies=(),
+                # Bind the caller's current replay-history prefix so the
+                # observation capture records the exact seed at apply request.
+                replay_history_ops=lo_ops_out,
+                temporal_events=apply_temporal_events,
+                temporal_target_statute=process_call.parent_id,
+                draft_prewrite_required=False,
+                draft_candidate_population_qualification=(
+                    draft_qualification_result
+                ),
+                draft_authorization_assessment=(
+                    draft_authorization_assessment_result
+                ),
+                draft_promotion_assessment_policy=(
+                    process_call.draft_promotion_assessment_policy
+                ),
+                draft_transition_context=draft_transition_context,
+                draft_transition_selection=draft_transition_selection,
+                draft_local_namespace_owner=(
+                    process_call.draft_local_namespace_owner
+                ),
+                ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
+                fi_member_slot_account=fi_member_slot_account_for_apply,
+                target_version_recovery_bindings=target_version_recovery_bindings,
+                expression_source_gap=process_call.expression_source_gap,
+            ),
+            ApplyOpsSinks(
+                write_audits_out=shadow_audits,
+                write_receipts_out=shadow_receipts,
+                failed_ops_out=shadow_failed,
+                source_pathologies_out=shadow_pathologies,
+                mutation_events_out=shadow_mutations,
+                observations_out=shadow_observations,
+                findings_out=shadow_findings,
+                section_attempt_recorder=draft_section_attempt_recorder,
+            ),
+        )
+        # Ordinary apply must not re-record selected captures.
+        draft_section_attempt_recorder = None
+    # Prewrite / main-fold publication still needs the exact selected
+    # post-scheduling operation. Observation strip keeps ordinary compile
+    # and ledger draft-neutral; re-feed observer-selected ops only when the
+    # publication prewrite sink is armed so admission is not starved.
+    apply_resolved = resolved
+    apply_ops = ops
+    if (
+        draft_prewrite_commit_results is not None
+        and observer_selected_resolved
+        and observer_selected_partition_ops
+    ):
+        apply_resolved = list(observer_selected_resolved)
+        apply_ops = list(observer_selected_partition_ops)
     final_state = _apply_ops_to_tree_typed(
         ApplyOpsRequest(
             state=state,
             ctx=ctx,
-            resolved=resolved,
-            ops=ops,
+            resolved=apply_resolved,
+            ops=apply_ops,
             source_model=source_model,
             johto=johto,
             amendment_id=amendment_id,
@@ -5184,6 +5433,15 @@ def process_muutoslaki_resolved(
             temporal_target_statute=process_call.parent_id,
             draft_prewrite_required=(
                 draft_prewrite_commit_results is not None
+            ),
+            draft_prewrite_resolved_op=(
+                observer_selected_resolved[0]
+                if (
+                    draft_prewrite_commit_results is not None
+                    and observer_selected_resolved is not None
+                    and len(observer_selected_resolved) == 1
+                )
+                else None
             ),
             draft_candidate_population_qualification=(
                 draft_qualification_result
@@ -5326,11 +5584,15 @@ def process_muutoslaki_resolved(
             and observed_apply.code
             is FiSectionApplyCaptureRejectionCode.CLOSED_OPERATION_REJECTED
         ):
+            # Mark for the shared amendment-transaction rollback below. IR-only
+            # restore here was incomplete: mutation/audit/receipt/effect/finding
+            # slices and later temporal postprocess inputs stayed polluted.
+            draft_closed_operation_capture_rejected = True
             if ImmutableIRStateSnapshot(
                 exclusively_owned_root=before_apply_ir
             ) != ImmutableIRStateSnapshot(
                 exclusively_owned_root=final_state.ir
-            ):
+            ) or final_state.revision != before_apply_revision:
                 final_state = replace(
                     final_state,
                     ir=before_apply_ir,
@@ -5669,7 +5931,10 @@ def process_muutoslaki_resolved(
     )
     composition_attempted_state = final_state
     rollback_account = None
-    if final_candidate_admission.rejected_items:
+    if (
+        final_candidate_admission.rejected_items
+        or draft_closed_operation_capture_rejected
+    ):
         attempted_state = final_state
         attempted_mutation_events = tuple(
             apply_mutation_events[mutation_event_start:]
@@ -5725,35 +5990,64 @@ def process_muutoslaki_resolved(
         runtime.effect_relation_signals.clear()
         commencement_expiry_override_notes.clear()
         final_state = state
-        process_findings.extend(
-            replace(
-                finding,
-                detail={
-                    **finding.detail,
-                    "amendment_transaction_disposition": "rolled_back",
-                    "pre_apply_revision": state.revision,
-                    "attempted_revision": attempted_state.revision,
-                    "returned_revision": final_state.revision,
-                    "pre_apply_state_hash": canonical_json_hash(
-                        closed_ir_projection(state.ir)
-                    ),
-                    "attempted_state_hash": canonical_json_hash(
-                        closed_ir_projection(attempted_state.ir)
-                    ),
-                    "returned_state_hash": canonical_json_hash(
-                        closed_ir_projection(final_state.ir)
-                    ),
-                    "rollback_account": rollback_account.as_detail(),
-                },
+        if draft_closed_operation_capture_rejected:
+            # Drop only apply/coverage observation rows the refused capture
+            # path appended, plus uncovered-recovery REGISTRY rows that draft
+            # sinks arm by retaining selected ordinary ops. Keep ordinary
+            # process-amendment REGISTRY findings the sink-absent fold emits.
+            del compat_elaboration_observations[elaboration_observation_start:]
+            process_findings[process_finding_start:] = [
+                finding
+                for finding in process_findings[process_finding_start:]
+                if not (
+                    finding.kind.startswith("APPLY.")
+                    or finding.kind.startswith("COVERAGE.PAYLOAD")
+                    or _is_draft_armed_uncovered_registry_finding(
+                        finding,
+                        amendment_id=amendment_id,
+                    )
+                )
+            ]
+        if final_candidate_admission.rejected_items:
+            process_findings.extend(
+                replace(
+                    finding,
+                    detail={
+                        **finding.detail,
+                        "amendment_transaction_disposition": "rolled_back",
+                        "pre_apply_revision": state.revision,
+                        "attempted_revision": attempted_state.revision,
+                        "returned_revision": final_state.revision,
+                        "pre_apply_state_hash": canonical_json_hash(
+                            closed_ir_projection(state.ir)
+                        ),
+                        "attempted_state_hash": canonical_json_hash(
+                            closed_ir_projection(attempted_state.ir)
+                        ),
+                        "returned_state_hash": canonical_json_hash(
+                            closed_ir_projection(final_state.ir)
+                        ),
+                        "rollback_account": rollback_account.as_detail(),
+                    },
+                )
+                for finding in final_candidate_admission.findings
             )
-            for finding in final_candidate_admission.findings
-        )
+        if draft_closed_operation_capture_rejected:
+            # Do not publish admitted timeline candidates from an apply that
+            # the observational capture refused; keep the ordinary fold empty
+            # of that attempt's ops/effects.
+            amendment_timeline_candidates.clear()
+        else:
+            amendment_timeline_candidates[:] = tuple(
+                sanitize_timeline_projection_operation(operation)
+                for operation in final_candidate_admission.accepted_items
+            )
     else:
         process_findings.extend(final_candidate_admission.findings)
-    amendment_timeline_candidates[:] = tuple(
-        sanitize_timeline_projection_operation(operation)
-        for operation in final_candidate_admission.accepted_items
-    )
+        amendment_timeline_candidates[:] = tuple(
+            sanitize_timeline_projection_operation(operation)
+            for operation in final_candidate_admission.accepted_items
+        )
     if fi_creation_canonical_members_out is not None:
         fi_creation_canonical_members_out.extend(
             project_fi_creation_canonical_member(operation)
@@ -5903,6 +6197,53 @@ def process_muutoslaki_resolved(
             ),
         )
     )
+    if draft_closed_operation_capture_rejected:
+        # Late stages can re-append apply/coverage rows after the transaction
+        # rollback; strip those again. Also drop stale compile-signal
+        # commencement promotions (amendment_temporal_events were cleared),
+        # draft-path-only parse/payload observations, and uncovered-recovery
+        # REGISTRY rows that the sink-absent ordinary fold does not emit for
+        # this pilot.
+        del compat_elaboration_observations[elaboration_observation_start:]
+        _draft_refuse_observation_kinds = {
+            "PARSE.FRONTEND_DIAGNOSTIC",
+            "ELAB.PAYLOAD_COMPLETENESS",
+            "APPLY.RESOLVED_OP_AUDIT",
+        }
+        compat_elaboration_observations[:] = [
+            observation
+            for observation in compat_elaboration_observations
+            if not (
+                str(observation.get("kind") or "")
+                in _draft_refuse_observation_kinds
+                and str(observation.get("source_statute") or amendment_id)
+                == amendment_id
+            )
+        ]
+        process_findings[:] = [
+            finding
+            for finding in process_findings
+            if not (
+                (
+                    finding.kind.startswith("APPLY.")
+                    or finding.kind.startswith("COVERAGE.PAYLOAD")
+                )
+                or (
+                    finding.source_statute == amendment_id
+                    and finding.kind
+                    in {
+                        "TIME.TYPED_COMMENCEMENT_EVENT_PROMOTED",
+                        "TIME.TYPED_COMMENCEMENT_EVENT_DUPLICATE_EQUIVALENT",
+                        "PARSE.FRONTEND_DIAGNOSTIC",
+                        "ELAB.PAYLOAD_COMPLETENESS",
+                    }
+                )
+                or _is_draft_armed_uncovered_registry_finding(
+                    finding,
+                    amendment_id=amendment_id,
+                )
+            )
+        ]
     append_draft_execution_terminal_if_unowned(
         "pilot process completed without producing the requested execution terminal"
     )
