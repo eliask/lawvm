@@ -37,6 +37,14 @@ _AFFECTED_HEAD_TITLE_DATE_RE = re.compile(
 )
 _CITATION_RE = re.compile(r"\(\s*(\d+)\s*/\s*(\d{2,4})\s*\)")
 _NOJALLA_RE = re.compile(r"\bnojalla\b", re.IGNORECASE)
+_INSERTION_PROVENANCE_START_RE = re.compile(
+    r"\bsellaisina\s+kuin\b",
+    re.IGNORECASE,
+)
+_INSERTION_INTRODUCER_RE = re.compile(
+    r"\bja\s+lisätään\b",
+    re.IGNORECASE,
+)
 
 @dataclass(frozen=True, slots=True)
 class AffectedStatuteHead:
@@ -324,6 +332,65 @@ def parse_delegated_authority_lead_in(johto: str) -> DelegatedAuthorityLeadIn | 
         return None
     citations = tuple(f"{num}/{year}" for num, year in _CITATION_RE.findall(zone))
     return DelegatedAuthorityLeadIn(text=zone, authority_citations=citations)
+
+
+def _word_immediately_before(text: str, index: int) -> str:
+    """Return the word that ends immediately before ``index``."""
+
+    head = text[:index].rstrip()
+    if not head:
+        return ""
+    return _TOKEN_TRIM_RE.sub("", head.split()[-1])
+
+
+def _insertion_operative_text(compact: str) -> str | None:
+    """Drop the provenance span and keep the insertion it introduces.
+
+    The span runs from ``sellaisina kuin`` up to, and not including, the
+    ``ja`` that introduces ``lisätään``. Any other ``ja`` stays inside the
+    span. A missing or repeated boundary emits no operative text.
+    """
+
+    starts = tuple(_INSERTION_PROVENANCE_START_RE.finditer(compact))
+    introducers = tuple(_INSERTION_INTRODUCER_RE.finditer(compact))
+    if len(starts) != 1 or len(introducers) != 1:
+        return None
+    start = starts[0]
+    introducer = introducers[0]
+    if introducer.start() <= start.start():
+        return None
+    return compact[: start.start()] + compact[introducer.start() :]
+
+
+def parse_insertion_affected_statute(
+    enacting_clause: str,
+    source_year: int,
+) -> str | None:
+    """Select the affected statute cited for one operative insertion.
+
+    Citations inside ``sellaisina kuin`` … ``ja lisätään`` stay out of the
+    count. An in-scope citation is a parenthetical whose immediately
+    preceding word ``instrument_from_text`` classifies as an instrument
+    head. The production normalizes a singleton set with ``source_year``.
+    An empty or multi-member set emits no id.
+    """
+
+    if type(enacting_clause) is not str:
+        raise TypeError("insertion affected statute requires exact clause text")
+    if type(source_year) is not int:
+        raise TypeError("insertion affected statute requires an exact source year")
+    compact = _WHITESPACE_RE.sub(" ", enacting_clause).strip()
+    operative = _insertion_operative_text(compact)
+    if operative is None:
+        return None
+    citations: set[str] = set()
+    for match in _CITATION_RE.finditer(operative):
+        if instrument_from_text(_word_immediately_before(operative, match.start())) == "":
+            continue
+        citations.add(f"{match.group(1)}/{match.group(2)}")
+    if len(citations) != 1:
+        return None
+    return normalize_source_citation_id(next(iter(citations)), source_year)
 
 
 def parse_routing_surface(johto: str, source_year: int | None = None) -> JohtolauseRoutingSurface:

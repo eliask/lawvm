@@ -171,6 +171,23 @@ _META_PATTERNS: list[
             r"|voimassaoloaika", re.IGNORECASE, classifier_id="fi.johtolause.meta_parse.(_meta_patterns[1] expiry)"),
         "meta_parse:expiry",
     ),
+    # Closed anaphoric provision commencement. ``kuitenkin`` sits between
+    # ``tulee`` and ``voimaan``. The generic classifier below does not match
+    # that gap; widening it would emit a law-wide witness when the cue is
+    # absent. Plural, chapter-only, subsection, and multi-section shapes stay
+    # outside this pattern.
+    (
+        MetaClauseKind.COMMENCEMENT,
+        compile_classifier_regex(
+            r"^Sen\s{1,20}\d{1,4}\s{1,20}luvun\s{1,20}\d{1,4}\s{1,20}§"
+            r"\s{1,20}tulee\s{1,20}kuitenkin\s{1,20}voimaan\b",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse.anaphoric_provision_commencement"
+            ),
+        ),
+        "meta_parse:commencement",
+    ),
     # Commencement — "tulee/tulevat/tuli voimaan"
     (
         MetaClauseKind.COMMENCEMENT,
@@ -930,6 +947,62 @@ def _explicit_cited_instrument_subject(
     )
 
 
+def _anaphoric_provision_commencement_cue(
+    sentence: str,
+) -> CommencementCue | None:
+    """Recognize ``Sen <chapter> luvun <section> § tulee kuitenkin voimaan``.
+
+    The cue ends at ``voimaan``. ``kuitenkin`` is inside that span. One
+    digit chapter and one digit section are required. ``vasta`` is a later
+    temporal infix, not part of the cue.
+    """
+
+    tokens = _surface_tokens(sentence)
+    if len(tokens) < 8 or tokens[0].char_start != 0 or tokens[0].text != "sen":
+        return None
+    chapter, luvun, section, section_mark, tulee, kuitenkin, voimaan = tokens[1:8]
+    if (
+        not chapter.text.isdigit()
+        or not 1 <= len(chapter.text) <= 4
+        or luvun.text != "luvun"
+        or not section.text.isdigit()
+        or not 1 <= len(section.text) <= 4
+        or section_mark.text != "§"
+        or tulee.text != "tulee"
+        or kuitenkin.text != "kuitenkin"
+        or voimaan.text != "voimaan"
+    ):
+        return None
+    if not all(
+        _bounded_space(sentence, left, right)
+        for left, right in zip(tokens[:7], tokens[1:8], strict=True)
+    ):
+        return None
+    return CommencementCue(
+        char_start=tokens[0].char_start,
+        char_end=voimaan.char_end,
+        scope=MetaClauseScope.TARGET_PROVISION,
+        rule_id="meta_parse:commencement_target_provision",
+    )
+
+
+def _cue_is_anaphoric_provision_commencement(
+    sentence: str,
+    cue: CommencementCue,
+) -> bool:
+    closed = _anaphoric_provision_commencement_cue(sentence)
+    if closed is None:
+        return False
+    return (
+        cue.char_start == closed.char_start
+        and cue.char_end == closed.char_end
+        and cue.scope is closed.scope
+        and cue.rule_id == closed.rule_id
+        and not cue.target_instrument_id
+        and not cue.target_instrument_version_ids
+    )
+
+
 def recognize_commencement_cue(
     sentence: str,
     *,
@@ -942,6 +1015,9 @@ def recognize_commencement_cue(
     temporal-shape lowering cannot select different surface matches.
     """
 
+    closed_provision = _anaphoric_provision_commencement_cue(sentence)
+    if closed_provision is not None:
+        return closed_provision
     tokens = _surface_tokens(sentence)
     for cue_index, token in enumerate(tokens[:-1]):
         voimaan = tokens[cue_index + 1]
@@ -1393,6 +1469,17 @@ def _meta_clause_temporal_analysis(
     between = cue_tail[: date_match.start].strip()
     suffix = cue_tail[date_match.end :].strip()
     if not between and suffix in ("", "."):
+        return _MetaClauseTemporalAnalysis(
+            MetaClauseTemporalShape.SIMPLE_FIXED_DATE,
+            date_match.value.isoformat(),
+        )
+    # The closed anaphoric provision cue stores a date when its infix is
+    # exactly the token ``jo`` and the suffix is empty or ``.``.
+    if (
+        between == "jo"
+        and suffix in ("", ".")
+        and _cue_is_anaphoric_provision_commencement(sentence, cue)
+    ):
         return _MetaClauseTemporalAnalysis(
             MetaClauseTemporalShape.SIMPLE_FIXED_DATE,
             date_match.value.isoformat(),

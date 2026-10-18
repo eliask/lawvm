@@ -152,6 +152,89 @@ def test_provision_commencement_scope_remains_unresolved():
     assert clauses[0].temporal_shape is MetaClauseTemporalShape.UNRESOLVED
 
 
+_ANAPHORIC_PROVISION_COMMENCEMENT = (
+    "Sen 18 luvun 19 § tulee kuitenkin voimaan jo 1 päivänä toukokuuta 2019."
+)
+
+
+def test_anaphoric_provision_commencement_cue_stores_jo_date() -> None:
+    cue = recognize_commencement_cue(_ANAPHORIC_PROVISION_COMMENCEMENT)
+    clauses = extract_meta_surface_clauses(_ANAPHORIC_PROVISION_COMMENCEMENT)
+
+    assert isinstance(cue, CommencementCue)
+    assert cue.scope is MetaClauseScope.TARGET_PROVISION
+    assert cue.rule_id == "meta_parse:commencement_target_provision"
+    assert (
+        _ANAPHORIC_PROVISION_COMMENCEMENT[cue.char_start : cue.char_end]
+        == "Sen 18 luvun 19 § tulee kuitenkin voimaan"
+    )
+    assert "kuitenkin" in _ANAPHORIC_PROVISION_COMMENCEMENT[cue.char_start : cue.char_end]
+    assert _ANAPHORIC_PROVISION_COMMENCEMENT[cue.char_end :].lstrip().startswith("jo ")
+    assert len(clauses) == 1
+    assert clauses[0].kind is MetaClauseKind.COMMENCEMENT
+    assert clauses[0].scope is MetaClauseScope.TARGET_PROVISION
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert clauses[0].effective_date == "2019-05-01"
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == "meta_parse:commencement_target_provision"
+    assert clauses[0].target_instrument_id == ""
+
+
+def test_anaphoric_provision_commencement_vasta_stores_no_date() -> None:
+    text = (
+        "Sen 18 luvun 19 § tulee kuitenkin voimaan vasta "
+        "1 päivänä toukokuuta 2019."
+    )
+    cue = recognize_commencement_cue(text)
+    clauses = extract_meta_surface_clauses(text)
+
+    assert isinstance(cue, CommencementCue)
+    assert text[cue.char_end :].lstrip().startswith("vasta ")
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.TARGET_PROVISION
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == "meta_parse:commencement_target_provision"
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.COMPLEX_OR_PHASED
+    assert clauses[0].effective_date == ""
+
+
+def test_law_wide_jo_infix_stays_complex() -> None:
+    text = "Tämä laki tulee voimaan jo 1 päivänä toukokuuta 2019."
+    cue = recognize_commencement_cue(text)
+    clauses = extract_meta_surface_clauses(text)
+
+    assert isinstance(cue, CommencementCue)
+    assert cue.scope is MetaClauseScope.LAW_WIDE
+    assert cue.rule_id == "meta_parse:commencement"
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.LAW_WIDE
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == "meta_parse:commencement"
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.COMPLEX_OR_PHASED
+    assert clauses[0].effective_date == ""
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "Sen 18 luku tulee kuitenkin voimaan jo 1 päivänä toukokuuta 2019.",
+        "Sen 18 luvun 19 §:n 1 momentti tulee kuitenkin voimaan jo "
+        "1 päivänä toukokuuta 2019.",
+        "Sen 18 luvun 19 ja 20 § tulee kuitenkin voimaan jo "
+        "1 päivänä toukokuuta 2019.",
+        "Sen 18 luvun 19 ja 20 § tulevat kuitenkin voimaan jo "
+        "1 päivänä toukokuuta 2019.",
+        "Sen 18 luvun 19 § tulevat kuitenkin voimaan jo "
+        "1 päivänä toukokuuta 2019.",
+    ),
+)
+def test_anaphoric_provision_commencement_near_shapes_stay_outside(
+    text: str,
+) -> None:
+    assert recognize_commencement_cue(text) is None
+    assert extract_meta_surface_clauses(text) == []
+
+
 def test_amended_commencement_provision_is_typed_as_target_provision() -> None:
     clauses = extract_meta_surface_clauses(
         "muutetaan lain voimaantulosäännös näin kuuluvaksi:"

@@ -39,6 +39,9 @@ from lawvm.finland.johtolause.surface_model import (
     MetaClauseTemporalShape,
 )
 from lawvm.finland.johtolause import parse_clause
+from lawvm.finland.johtolause.affected_statute import (
+    parse_insertion_affected_statute,
+)
 from lawvm.finland.johtolause.meta_parse import (
     ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID,
     extract_meta_surface_clauses,
@@ -4109,6 +4112,79 @@ def test_real_deferred_text_regex_without_typed_clause_remains_accounted() -> No
 
     assert result.effective_step == "text_regex"
     assert result.effective_date is not None
+
+
+def _element_text(element: etree._Element) -> str:
+    parts = tuple(element.itertext())
+    if any(type(part) is not str for part in parts):
+        raise TypeError("source element text must contain exact strings")
+    return "".join(cast(tuple[str, ...], parts))
+
+
+def _named_elements(
+    tree: etree._Element,
+    localname: str,
+) -> tuple[etree._Element, ...]:
+    return tuple(
+        element
+        for element in tree.iter()
+        if type(element.tag) is str and etree.QName(element).localname == localname
+    )
+
+
+def test_vesilaki_entry_into_force_family_stays_deferred() -> None:
+    expected_reasons = {
+        "2017/257": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
+        "2017/611": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
+        "2017/975": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
+        "2019/505": "fi_entry_into_force_unrecognized_clause_legacy_family_deferred",
+        "2022/1145": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
+    }
+    store = get_corpus_store()
+    for source_ref, reason_code in expected_reasons.items():
+        source_bytes = store.read_source(source_ref)
+        assert source_bytes is not None
+        qualification = qualify_fixed_entry_into_force_authority(
+            etree.fromstring(source_bytes),
+            source_ref=source_ref,
+            source_bytes=source_bytes,
+        )
+        assert qualification.qualification_status is (
+            FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+        )
+        assert qualification.authority is None
+        assert qualification.reason_code == reason_code
+
+    source_bytes = store.read_source("2019/505")
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    entry_paragraphs = tuple(
+        _element_text(paragraph)
+        for container in _named_elements(tree, "hcontainer")
+        if container.get("name") == "entryIntoForce"
+        for paragraph in container.iter()
+        if type(paragraph.tag) is str and etree.QName(paragraph).localname == "p"
+    )
+    assert len(entry_paragraphs) == 1
+    clauses = extract_meta_surface_clauses(entry_paragraphs[0])
+    assert [clause.effective_date for clause in clauses] == [
+        "2020-01-01",
+        "2019-05-01",
+    ]
+    assert clauses[0].scope is MetaClauseScope.LAW_WIDE
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == "meta_parse:commencement"
+    assert clauses[1].scope is MetaClauseScope.TARGET_PROVISION
+    assert clauses[1].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert clauses[1].witness is not None
+    assert clauses[1].witness.rule_id == "meta_parse:commencement_target_provision"
+    enacting_clauses = tuple(
+        _element_text(formula)
+        for formula in _named_elements(tree, "formula")
+        if formula.get("name") == "enactingClause"
+    )
+    assert len(enacting_clauses) == 1
+    assert parse_insertion_affected_statute(enacting_clauses[0], 2019) == "2011/587"
 
 
 def test_typed_seed_step_requires_exact_qualification_carrier() -> None:

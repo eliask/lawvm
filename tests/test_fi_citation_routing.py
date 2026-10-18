@@ -37,6 +37,7 @@ from lawvm.finland.johtolause.affected_statute import (
     instrument_from_text,
     parse_affected_statute_head,
     parse_delegated_authority_lead_in,
+    parse_insertion_affected_statute,
     parse_routing_surface,
 )
 
@@ -248,6 +249,74 @@ class TestInstrumentFromText:
         assert instrument_from_text("perintökaaren") == ""
         assert instrument_from_text("") == ""
         assert instrument_from_text("muutetaan 5 § seuraavasti") == ""
+
+
+_VESILAKI_ENACTING_CLAUSE = (
+    "Eduskunnan päätöksen mukaisesti muutetaan vesilain (587/2011) "
+    "2 luvun 5 a §, 6 §:n 3 momentti ja 15 §:n 2 momentti, 3 luvun "
+    "12 § ja 15 §:n 3 momentti, 5 luvun 6 §:n 1 momentti, 31 §:n 1 "
+    "momentti, 35 §:n 1 momentti ja 37 §:n otsikko ja 1 momentti, "
+    "7 luvun 4 §, 8 luvun 8 ja 9 §, 11 luvun 2, 10, 11 ja 22 §, "
+    "14 luvun 13 §:n 1 momentti sekä 15 luvun 1 §:n 3 momentti, "
+    "3 §:n 1 momentti ja 5 §:n 1 momentti, sellaisina kuin niistä "
+    "ovat 2 luvun 5 a § ja 15 §:n 2 momentti laissa 611/2017, "
+    "5 luvun 35 §:n 1 momentti ja 11 luvun 10 § laissa 257/2017 sekä "
+    "15 luvun 1 §:n 3 momentti ja 3 §:n 1 momentti laissa 975/2017, "
+    "ja lisätään 18 lukuun uusi 19 § seuraavasti:"
+)
+
+
+def test_insertion_affected_statute_selects_vesilaki_parenthetical() -> None:
+    statute_id = parse_insertion_affected_statute(_VESILAKI_ENACTING_CLAUSE, 2019)
+
+    assert statute_id == "2011/587"
+    assert statute_id not in {
+        "2017/611",
+        "2017/257",
+        "2017/975",
+        "611/2017",
+        "257/2017",
+        "975/2017",
+    }
+    assert parse_affected_statute_head(_VESILAKI_ENACTING_CLAUSE) is None
+
+
+def test_insertion_span_keeps_parenthetical_on_the_insertion() -> None:
+    clause = (
+        "muutetaan 2 §, sellaisina kuin ne ovat laissa (611/2017), "
+        "ja lisätään vesilain (587/2011) 18 lukuun uusi 19 § seuraavasti:"
+    )
+
+    assert parse_insertion_affected_statute(clause, 2019) == "2011/587"
+
+
+def test_insertion_span_excludes_version_parenthetical() -> None:
+    clause = (
+        "muutetaan vesilain (587/2011) 2 §, sellaisina kuin ne ovat "
+        "laissa (611/2017), ja lisätään 18 lukuun uusi 19 § seuraavasti:"
+    )
+
+    assert parse_insertion_affected_statute(clause, 2019) == "2011/587"
+
+
+@pytest.mark.parametrize(
+    "clause",
+    (
+        (
+            "muutetaan 2 §, sellaisina kuin se on laissa 611/2017, "
+            "ja lisätään 18 lukuun uusi 19 § seuraavasti:"
+        ),
+        (
+            "muutetaan vesilain (587/2011) ja maankäyttö- ja rakennuslain "
+            "(132/1999) 3 §, sellaisina kuin ne ovat laissa 611/2017, "
+            "ja lisätään 18 lukuun uusi 19 § seuraavasti:"
+        ),
+    ),
+)
+def test_insertion_affected_statute_empty_or_multiple_emits_no_id(
+    clause: str,
+) -> None:
+    assert parse_insertion_affected_statute(clause, 2019) is None
 
 
 class TestRouteAmendmentNoGuard:
