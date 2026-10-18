@@ -26,6 +26,7 @@ That path is still non-serving and mints no replay authority.
 
 import datetime
 from collections.abc import Callable, Iterable, Mapping
+from itertools import pairwise
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from types import MappingProxyType
@@ -11390,7 +11391,9 @@ def check_timeline_parent_composition_receiving(
 
     previous_state = receiving_input.pre_process_state
     previous_revision = receiving_input.pre_process_revision
-    for index, (slot, terminal) in enumerate(zip(slots, terminals, strict=False)):
+    for index in range(min(len(slots), len(terminals))):
+        slot = slots[index]
+        terminal = terminals[index]
         path = f"source_terminals[{index}]"
         if terminal.order_index != slot.order_index or (
             terminal.source_formula_request_present
@@ -12178,7 +12181,7 @@ def check_timeline_parent_composition_receiving(
                                 "first apply member revision differs from actual pre-apply revision",
                             )
                         for member_index, (before_member, after_member) in enumerate(
-                            zip(member_states, member_states[1:], strict=False)
+                            pairwise(member_states)
                         ):
                             if before_member.full_tree_after != after_member.full_tree_before:
                                 refuse(
@@ -13209,9 +13212,7 @@ def check_timeline_checked_history_composition(
     )
     if any(
         earlier >= later
-        for earlier, later in zip(
-            typed_effective_dates, typed_effective_dates[1:], strict=False
-        )
+        for earlier, later in pairwise(typed_effective_dates)
     ):
         return disagreement(
             TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
