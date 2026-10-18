@@ -952,9 +952,9 @@ def _anaphoric_provision_commencement_cue(
 ) -> CommencementCue | None:
     """Recognize ``Sen <chapter> luvun <section> § tulee kuitenkin voimaan``.
 
-    The cue ends at ``voimaan``. ``kuitenkin`` is inside that span. One
-    digit chapter and one digit section are required. ``vasta`` is a later
-    temporal infix, not part of the cue.
+    The cue ends at ``voimaan``. ``kuitenkin`` is inside that span. The
+    chapter and section are digit tokens of one to four characters.
+    ``vasta`` is a later temporal infix, not part of the cue.
     """
 
     tokens = _surface_tokens(sentence)
