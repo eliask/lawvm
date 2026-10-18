@@ -1486,6 +1486,15 @@ def compile_timelines(
                 parent_receiving_input=bound_parent_input,
             )
         )
+    if (
+        parent_composition_receiving_input is not None
+        and ordinary_history_composition is not None
+        and ordinary_history_composition.parent_receiving_input
+        is not parent_composition_receiving_input
+    ):
+        raise ValueError(
+            "ordinary-history composition must bind the exact parent receiving subject"
+        )
     if parent_composition_receiving_input is not None:
         parent_input_account = _build_input_account(
             base,
@@ -1751,6 +1760,9 @@ def compile_timelines(
         composition_check = check_timeline_ordinary_history_composition(
             ordinary_history_composition,
             expected_population=ordinary_history_composition_expected_population,
+            actual_operations=operation_population,
+            actual_temporal_events=temporal_event_population,
+            actual_migration_events=migration_event_population,
         )
         if type(composition_check) is not TimelineOrdinaryHistoryCompositionAgreement:
             raise ValueError(
@@ -6070,6 +6082,15 @@ def compile_timelines_ex(
                 parent_receiving_input=bound_parent_input,
             )
         )
+    if (
+        parent_composition_receiving_input is not None
+        and ordinary_history_composition is not None
+        and ordinary_history_composition.parent_receiving_input
+        is not parent_composition_receiving_input
+    ):
+        raise ValueError(
+            "ordinary-history composition must bind the exact parent receiving subject"
+        )
     if parent_composition_receiving_input is not None:
         parent_disagreement = check_timeline_parent_composition_receiving(
             parent_composition_receiving_input,
@@ -6423,6 +6444,9 @@ def compile_timelines_ex(
         composition_check = check_timeline_ordinary_history_composition(
             ordinary_history_composition,
             expected_population=ordinary_history_composition_expected_population,
+            actual_operations=operation_population,
+            actual_temporal_events=temporal_event_population,
+            actual_migration_events=migration_event_population,
         )
         if type(composition_check) is not TimelineOrdinaryHistoryCompositionAgreement:
             raise ValueError(

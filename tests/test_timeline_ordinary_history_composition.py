@@ -309,11 +309,6 @@ def test_ordinary_history_sparse_selected_denominator_allows_missing_accounts() 
             source_work_id=work_id,
             affected_work_id=_AFFECTED,
             order_index=index,
-            history_input_account_root=(
-                _source_account(work_id).history_input_account_root
-                if index in (0, 2)
-                else None
-            ),
         )
         for index, work_id in enumerate(selected)
     )
@@ -502,6 +497,207 @@ def test_ordinary_v12_profile_verifies_and_binds() -> None:
         output_verification=verify,
     )
     assert type(bind) is TimelineOrdinaryHistoryOutputBindingAgreement
+
+
+def test_ordinary_history_sparse_21_7_selected_denominator() -> None:
+    """Sol exact-count probe: 21 selected sources, seven retained accounts."""
+    base_snapshot = "sha256:" + ("aa" * 32)
+    source_run_root = "sha256:" + ("bb" * 32)
+    compiler_root = "sha256:" + ("cc" * 32)
+    base_value_root = "sha256:" + ("dd" * 32)
+    selected = tuple(f"202{i}/10" for i in range(21))
+    subjects = tuple(
+        _timeline_ordinary_history_source_subject_root(
+            source_work_id=work_id,
+            affected_work_id=_AFFECTED,
+            order_index=index,
+        )
+        for index, work_id in enumerate(selected)
+    )
+    retained_indices = (0, 3, 5, 8, 12, 15, 20)
+    retained_rows = []
+    for index in retained_indices:
+        work_id = selected[index]
+        account = _source_account(work_id)
+        retained_rows.append(
+            TimelineOrdinaryHistoryCompositionRetainedSourceAccount(
+                source_work_id=work_id,
+                source_subject_root=subjects[index],
+                account=account,
+            )
+        )
+    retained = tuple(retained_rows)
+    intervals = tuple(
+        _interval(
+            before=subjects[index - 1] if index > 0 else None,
+            after=subjects[index] if index < len(subjects) else None,
+            base_snapshot=base_snapshot,
+        )
+        for index in range(len(subjects) + 1)
+    )
+    expected_accounts = tuple(
+        TimelineOrdinaryHistoryCompositionExpectedRetainedAccount(
+            source_work_id=row.source_work_id,
+            source_subject_root=row.source_subject_root,
+            history_input_account_root=row.account.history_input_account_root,
+            influence_account_root=row.account.influence_account.influence_account_root,
+            influence_count=row.account.influence_count,
+        )
+        for row in retained
+    )
+    expected = TimelineOrdinaryHistoryCompositionExpectedPopulation(
+        affected_work_id=_AFFECTED,
+        selected_source_work_ids=selected,
+        selected_source_subject_roots=subjects,
+        source_run_root=source_run_root,
+        compiler_input_account_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot_root=base_snapshot,
+        base_revision=0,
+        final_snapshot_root=base_snapshot,
+        final_revision=0,
+        ordinary_intervals=intervals,
+        retained_accounts=expected_accounts,
+    )
+    composition = TimelineOrdinaryHistoryComposition(
+        expected_population=expected,
+        ordinary_intervals=intervals,
+        retained_source_accounts=retained,
+    )
+    result = check_timeline_ordinary_history_composition(
+        composition,
+        expected_population=expected,
+    )
+    assert type(result) is TimelineOrdinaryHistoryCompositionAgreement
+    assert result.retained_source_count == 21
+    assert result.retained_account_count == 7
+
+
+def test_compile_timelines_ex_refuses_omitted_actual_operation_occurrences() -> None:
+    compiler_root, base_value_root, base_snapshot = _compiler_footing()
+    composition, expected = _build_two_source_fixture(
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+    )
+    from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+
+    work_a = expected.selected_source_work_ids[0]
+    address = LegalAddress(path=(("section", "1"),))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="probe")
+    source = OperationSource(statute_id=work_a, enacted="2020-01-01", effective="2020-01-01")
+    ops = (
+        LegalOperation(
+            op_id="operation:probe-0",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=payload,
+            source=source,
+        ),
+        LegalOperation(
+            op_id="operation:probe-1",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=payload,
+            source=source,
+        ),
+    )
+    with pytest.raises(ValueError, match="operation_occurrence_roots"):
+        compile_timelines_ex(
+            _statute(statute_id=_AFFECTED),
+            ops,
+            ordinary_history_composition=composition,
+            ordinary_history_composition_expected_population=expected,
+        )
+
+
+def test_compile_timelines_ex_refuses_reordered_actual_operation_occurrences() -> None:
+    compiler_root, base_value_root, base_snapshot = _compiler_footing()
+    composition, expected = _build_two_source_fixture(
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+    )
+    from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+    from lawvm.core.operation_calculus import project_operation_identity_population
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+
+    work_a = expected.selected_source_work_ids[0]
+    address = LegalAddress(path=(("section", "1"),))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="probe")
+    source = OperationSource(statute_id=work_a, enacted="2020-01-01", effective="2020-01-01")
+    payload_b = IRNode(kind=IRNodeKind.SECTION, label="1", text="probe-b")
+    ops = (
+        LegalOperation(
+            op_id="operation:probe-0",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=payload,
+            source=source,
+        ),
+        LegalOperation(
+            op_id="operation:probe-1",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=payload_b,
+            source=source,
+        ),
+    )
+    identity_rows = project_operation_identity_population(ops).rows
+    roots = tuple(
+        row.producer_identity.producer_occurrence_root for row in identity_rows
+    )
+    interval_0 = composition.ordinary_intervals[0]
+    bad_interval_0 = dataclasses.replace(
+        interval_0,
+        operation_occurrence_roots=(roots[1], roots[0]),
+    )
+    bad_intervals = (
+        bad_interval_0,
+        composition.ordinary_intervals[1],
+        composition.ordinary_intervals[2],
+        composition.ordinary_intervals[3],
+    )
+    bad_expected = dataclasses.replace(expected, ordinary_intervals=bad_intervals)
+    bad_composition = TimelineOrdinaryHistoryComposition(
+        expected_population=bad_expected,
+        ordinary_intervals=bad_intervals,
+        retained_source_accounts=composition.retained_source_accounts,
+    )
+    with pytest.raises(ValueError, match="operation_occurrence_roots"):
+        compile_timelines_ex(
+            _statute(statute_id=_AFFECTED),
+            ops,
+            ordinary_history_composition=bad_composition,
+            ordinary_history_composition_expected_population=bad_expected,
+        )
+
+
+def test_materialize_compiled_pit_ex_refuses_absent_ordinary_influence() -> None:
+    compiler_root, base_value_root, base_snapshot = _compiler_footing()
+    composition, expected = _build_two_source_fixture(
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+    )
+    compiled = compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [],
+        ordinary_history_composition=composition,
+        ordinary_history_composition_expected_population=expected,
+    )
+    absent = dataclasses.replace(compiled, required_effect_influence_account=None)
+    with pytest.raises(ValueError, match="TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED"):
+        materialize_compiled_pit_ex(
+            absent,
+            "2020-01-01",
+            base=_statute(statute_id=_AFFECTED),
+        )
 
 
 def test_ordinary_profile_rejects_checked_v11_mislabel() -> None:

@@ -12365,11 +12365,17 @@ def check_timeline_parent_composition_receiving(
         actual_ordinary_history_expected_population
     )
     if ordinary_composition is not None and ordinary_expected is not None:
-        if ordinary_composition.parent_receiving_input is not receiving_input:
+        if ordinary_composition.parent_receiving_input is None:
             refuse(
                 TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
                 "ordinary_history_composition.parent_receiving_input",
-                "ordinary composition subject is missing or differs from the exact original parent input",
+                "ordinary parent composition requires the exact original receiving custody subject",
+            )
+        elif ordinary_composition.parent_receiving_input is not receiving_input:
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                "ordinary_history_composition.parent_receiving_input",
+                "ordinary composition subject differs from the exact original parent input",
             )
         if ordinary_expected is not ordinary_composition.expected_population:
             refuse(
@@ -12397,6 +12403,9 @@ def check_timeline_parent_composition_receiving(
         composition_check = check_timeline_ordinary_history_composition(
             ordinary_composition,
             expected_population=ordinary_expected,
+            actual_operations=actual_ops,
+            actual_temporal_events=actual_events,
+            actual_migration_events=actual_migrations,
         )
         if type(composition_check) is not TimelineOrdinaryHistoryCompositionAgreement:
             refuse(
@@ -13559,19 +13568,14 @@ def _timeline_ordinary_history_source_subject_root(
     source_work_id: str,
     affected_work_id: str,
     order_index: int,
-    history_input_account_root: str | None,
+    history_input_account_root: str | None = None,
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
 ) -> str:
-    """Core-neutral selected/process subject for one ordinary composition source."""
+    """Account-independent selected/process subject for one ordinary source."""
 
     if history_input_account_root is not None:
-        return _identity_hash(
-            {
-                "schema": "timeline.ordinary_history_composition_source_subject.v1",
-                "affecting_work_id": source_work_id,
-                "affected_work_id": affected_work_id,
-                "history_input_account_root": history_input_account_root,
-            }
+        raise ValueError(
+            "ordinary selected-source subject must not be derived from a history account root"
         )
     return _identity_hash(
         {
@@ -13581,6 +13585,148 @@ def _timeline_ordinary_history_source_subject_root(
             "order_index": order_index,
         }
     )
+
+
+def _timeline_ordinary_migration_event_occurrence_root(
+    event: MigrationEvent,
+    *,
+    _event_type: type[MigrationEvent] = MigrationEvent,
+    _projection: Callable[[MigrationEvent], JsonValue] | None = None,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+) -> str:
+    from lawvm.core.timeline import _timeline_input_migration_projection
+
+    if type(event) is not _event_type:
+        raise TypeError("migration occurrence root requires an exact MigrationEvent")
+    project = _projection or _timeline_input_migration_projection
+    return _identity_hash(
+        {
+            "schema": "timeline.migration_event_occurrence.internal.v1",
+            "event": project(event),
+        }
+    )
+
+
+def _reconstruct_ordinary_history_interval_occurrence_assignments(
+    *,
+    selected_source_work_ids: tuple[str, ...],
+    operations: tuple[LegalOperation, ...],
+    temporal_events: tuple[TemporalEvent, ...],
+    migration_events: tuple[MigrationEvent, ...],
+    prepared_input_relation: TimelineParentCompilerInputRelation | None = None,
+) -> tuple[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]], ...]:
+    """Rebuild per-interval occurrence populations from actual compiler tuples."""
+
+    from lawvm.core.operation_calculus import project_operation_identity_population
+
+    interval_count = len(selected_source_work_ids) + 1
+    slot_indexes = {
+        work_id: index for index, work_id in enumerate(selected_source_work_ids)
+    }
+    interval_operation_roots: list[list[str]] = [[] for _ in range(interval_count)]
+    core_operations = tuple(
+        build_legal_operation_without_scope_confidence(operation)
+        for operation in operations
+    )
+    identity_rows = project_operation_identity_population(core_operations).rows
+    if len(identity_rows) != len(operations):
+        raise ValueError(
+            "ordinary composition operation identity rows do not join the actual tuple"
+        )
+    for coordinate, operation in enumerate(operations):
+        if operation.source is None:
+            raise ValueError(
+                f"prepared_operations[{coordinate}] lacks its original source subject"
+            )
+        slot_index = slot_indexes.get(operation.source.statute_id)
+        if slot_index is None:
+            raise ValueError(
+                "ordinary composition operation names a foreign or duplicate source subject"
+            )
+        interval_operation_roots[slot_index].append(
+            identity_rows[coordinate].producer_identity.producer_occurrence_root
+        )
+
+    interval_event_roots: list[list[str]] = [[] for _ in range(interval_count)]
+    if prepared_input_relation is not None:
+        for row in prepared_input_relation.temporal_event_occurrences:
+            event = row.prepared_event
+            if row.source_terminal_index is not None:
+                interval_index = row.source_terminal_index
+            elif event.source is not None:
+                slot_index = slot_indexes.get(event.source.statute_id)
+                if slot_index is None:
+                    raise ValueError(
+                        "temporal event lacks a terminal join and names a foreign source"
+                    )
+                interval_index = slot_index
+            else:
+                raise ValueError("temporal event lacks a source terminal join")
+            interval_event_roots[interval_index].append(
+                timeline_temporal_event_occurrence_root(event)
+            )
+    else:
+        for event in temporal_events:
+            if event.source is None:
+                raise ValueError("temporal event lacks its original source subject")
+            slot_index = slot_indexes.get(event.source.statute_id)
+            if slot_index is None:
+                raise ValueError("temporal event names a foreign source subject")
+            interval_event_roots[slot_index].append(
+                timeline_temporal_event_occurrence_root(event)
+            )
+
+    interval_migration_roots: list[list[str]] = [[] for _ in range(interval_count)]
+    if prepared_input_relation is not None:
+        for row in prepared_input_relation.migration_occurrences:
+            event = row.prepared_event
+            if row.source_terminal_index is not None:
+                interval_index = row.source_terminal_index
+            elif event.source_statute:
+                slot_index = slot_indexes.get(event.source_statute)
+                if slot_index is None:
+                    raise ValueError(
+                        "migration event lacks a terminal join and names a foreign statute"
+                    )
+                interval_index = slot_index
+            else:
+                raise ValueError("migration event lacks a source terminal join")
+            interval_migration_roots[interval_index].append(
+                _timeline_ordinary_migration_event_occurrence_root(event)
+            )
+    else:
+        for event in migration_events:
+            if not event.source_statute:
+                raise ValueError("migration event lacks its source statute")
+            slot_index = slot_indexes.get(event.source_statute)
+            if slot_index is None:
+                raise ValueError("migration event names a foreign source statute")
+            interval_migration_roots[slot_index].append(
+                _timeline_ordinary_migration_event_occurrence_root(event)
+            )
+
+    assignments: list[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = []
+    for index in range(interval_count):
+        operation_occurrence_roots = tuple(interval_operation_roots[index])
+        temporal_event_occurrence_roots = tuple(interval_event_roots[index])
+        migration_event_occurrence_roots = tuple(interval_migration_roots[index])
+        for field_name, roots in (
+            ("operation_occurrence_roots", operation_occurrence_roots),
+            ("temporal_event_occurrence_roots", temporal_event_occurrence_roots),
+            ("migration_event_occurrence_roots", migration_event_occurrence_roots),
+        ):
+            if len(roots) != len(set(roots)):
+                raise ValueError(
+                    f"ordinary_intervals[{index}].{field_name} duplicate occurrence roots"
+                )
+        assignments.append(
+            (
+                operation_occurrence_roots,
+                temporal_event_occurrence_roots,
+                migration_event_occurrence_roots,
+            )
+        )
+    return tuple(assignments)
 
 
 def _reconstruct_ordinary_history_selected_subjects_from_receiving(
@@ -13599,16 +13745,11 @@ def _reconstruct_ordinary_history_selected_subjects_from_receiving(
     for slot, terminal in zip(slots, terminals, strict=True):
         if slot.source_work_id != terminal.source_work_id:
             raise ValueError("receiving terminal order differs from selected slots")
-        account = terminal.source_compilation_history_account
-        history_root = None
-        if account is not None and account.influence_count >= 1:
-            history_root = account.history_input_account_root
         subjects.append(
             _timeline_ordinary_history_source_subject_root(
                 source_work_id=terminal.source_work_id,
                 affected_work_id=affected_work_id,
                 order_index=terminal.order_index,
-                history_input_account_root=history_root,
             )
         )
     return tuple(subjects)
@@ -13646,6 +13787,9 @@ def check_timeline_ordinary_history_composition(
     composition: TimelineOrdinaryHistoryComposition,
     *,
     expected_population: TimelineOrdinaryHistoryCompositionExpectedPopulation | None = None,
+    actual_operations: tuple[LegalOperation, ...] | None = None,
+    actual_temporal_events: tuple[TemporalEvent, ...] | None = None,
+    actual_migration_events: tuple[MigrationEvent, ...] | None = None,
 ) -> TimelineOrdinaryHistoryCompositionCheckResult:
     """Reconstruct multi-source ordinary history without checked waves."""
 
@@ -13815,6 +13959,68 @@ def check_timeline_ordinary_history_composition(
             "influence_only_unresolved_source",
             "unexpected influence-only unresolved source without expectation",
         )
+    if (
+        actual_operations is not None
+        or actual_temporal_events is not None
+        or actual_migration_events is not None
+    ):
+        operations = actual_operations if actual_operations is not None else ()
+        temporal_events = (
+            actual_temporal_events if actual_temporal_events is not None else ()
+        )
+        migration_events = (
+            actual_migration_events if actual_migration_events is not None else ()
+        )
+        prepared_relation = None
+        if receiving_input is not None:
+            prepared_relation = receiving_input.prepared_input_relation
+        try:
+            reconstructed_assignments = (
+                _reconstruct_ordinary_history_interval_occurrence_assignments(
+                    selected_source_work_ids=expected.selected_source_work_ids,
+                    operations=operations,
+                    temporal_events=temporal_events,
+                    migration_events=migration_events,
+                    prepared_input_relation=prepared_relation,
+                )
+            )
+        except (TypeError, ValueError) as error:
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+                "ordinary_intervals",
+                str(error)[:400],
+            )
+        if len(reconstructed_assignments) != len(composition.ordinary_intervals):
+            return disagreement(
+                TimelineOrdinaryHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+                "ordinary_intervals",
+                "reconstructed interval count differs from the retained population",
+            )
+        for index, interval in enumerate(composition.ordinary_intervals):
+            (
+                operation_occurrence_roots,
+                temporal_event_occurrence_roots,
+                migration_event_occurrence_roots,
+            ) = reconstructed_assignments[index]
+            path = f"ordinary_intervals[{index}]"
+            if interval.operation_occurrence_roots != operation_occurrence_roots:
+                return disagreement(
+                    TimelineOrdinaryHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+                    f"{path}.operation_occurrence_roots",
+                    "operation occurrence population differs from actual compiler input",
+                )
+            if interval.temporal_event_occurrence_roots != temporal_event_occurrence_roots:
+                return disagreement(
+                    TimelineOrdinaryHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+                    f"{path}.temporal_event_occurrence_roots",
+                    "temporal event occurrence population differs from actual compiler input",
+                )
+            if interval.migration_event_occurrence_roots != migration_event_occurrence_roots:
+                return disagreement(
+                    TimelineOrdinaryHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+                    f"{path}.migration_event_occurrence_roots",
+                    "migration occurrence population differs from actual compiler input",
+                )
     return TimelineOrdinaryHistoryCompositionAgreement(
         composition_root=composition.composition_root,
         retained_source_count=len(expected.selected_source_work_ids),

@@ -8305,6 +8305,7 @@ def _ordinary_history_composition_relations(
     account: dict[str, Primitive],
     *,
     expected_projection: bytes | None,
+    producers: tuple[_ProducerFact, ...] = (),
 ) -> None:
     """Independently reconstruct the frozen multi-source ordinary relation."""
 
@@ -8461,6 +8462,205 @@ def _ordinary_history_composition_relations(
             f"{path}.ordinary_intervals",
             "ordinary composition requires prefix, between, and suffix intervals",
         )
+    interval_fields = frozenset(
+        {
+            "schema",
+            "before_source_subject_root",
+            "after_source_subject_root",
+            "before_state_root",
+            "after_state_root",
+            "before_revision",
+            "after_revision",
+            "operation_occurrence_roots",
+            "temporal_event_occurrence_roots",
+            "migration_event_occurrence_roots",
+            "interval_root",
+        }
+    )
+    base_snapshot_root = _root(
+        expected["base_snapshot_root"], path=f"{path}.base_snapshot_root", code=code
+    )
+    base_revision = _integer(
+        expected["base_revision"], path=f"{path}.base_revision", code=code
+    )
+    final_snapshot_root = _root(
+        expected["final_snapshot_root"], path=f"{path}.final_snapshot_root", code=code
+    )
+    final_revision = _integer(
+        expected["final_revision"], path=f"{path}.final_revision", code=code
+    )
+    previous_source: str | None = None
+    previous_state = base_snapshot_root
+    previous_revision = base_revision
+    carried_operation_roots: list[str] = []
+    carried_event_roots: list[str] = []
+    carried_migration_roots: list[str] = []
+    for interval_index, raw_interval in enumerate(interval_rows):
+        interval_path = f"{path}.ordinary_intervals[{interval_index}]"
+        interval = _mapping(
+            raw_interval, path=interval_path, fields=interval_fields, code=code
+        )
+        if interval["schema"] != "timeline.ordinary_history_composition_output_interval.v1":
+            _fail(code, f"{interval_path}.schema", "ordinary interval schema is unsupported")
+        before_source = _optional_root(
+            interval["before_source_subject_root"],
+            path=f"{interval_path}.before_source_subject_root",
+            code=code,
+        )
+        after_source = _optional_root(
+            interval["after_source_subject_root"],
+            path=f"{interval_path}.after_source_subject_root",
+            code=code,
+        )
+        before_state = _root(
+            interval["before_state_root"], path=f"{interval_path}.before_state_root", code=code
+        )
+        after_state = _root(
+            interval["after_state_root"], path=f"{interval_path}.after_state_root", code=code
+        )
+        before_revision = _integer(
+            interval["before_revision"], path=f"{interval_path}.before_revision", code=code
+        )
+        after_revision = _integer(
+            interval["after_revision"], path=f"{interval_path}.after_revision", code=code
+        )
+        occurrence_sets: dict[str, tuple[str, ...]] = {}
+        for population_name in (
+            "operation_occurrence_roots",
+            "temporal_event_occurrence_roots",
+            "migration_event_occurrence_roots",
+        ):
+            values = _list(
+                interval[population_name],
+                path=f"{interval_path}.{population_name}",
+                code=code,
+            )
+            roots = tuple(
+                _root(
+                    value,
+                    path=f"{interval_path}.{population_name}[{index}]",
+                    code=code,
+                )
+                for index, value in enumerate(values)
+            )
+            if len(roots) != len(set(roots)):
+                _fail(
+                    code,
+                    f"{interval_path}.{population_name}",
+                    "ordinary interval occurrences must be unique",
+                )
+            occurrence_sets[population_name] = roots
+            if population_name == "operation_occurrence_roots":
+                carried_operation_roots.extend(roots)
+            elif population_name == "temporal_event_occurrence_roots":
+                carried_event_roots.extend(roots)
+            else:
+                carried_migration_roots.extend(roots)
+        if (
+            not occurrence_sets["operation_occurrence_roots"]
+            and not occurrence_sets["temporal_event_occurrence_roots"]
+            and not occurrence_sets["migration_event_occurrence_roots"]
+            and (before_state != after_state or before_revision != after_revision)
+        ):
+            _fail(code, interval_path, "ordinary state change lacks an input occurrence")
+        interval_preimage: Primitive = {
+            "schema": "timeline.history_composition_ordinary_interval.v1",
+            "before_source_subject_root": before_source,
+            "after_source_subject_root": after_source,
+            "before_state_root": before_state,
+            "after_state_root": after_state,
+            "before_revision": before_revision,
+            "after_revision": after_revision,
+            "operation_occurrence_roots": list(occurrence_sets["operation_occurrence_roots"]),
+            "temporal_event_occurrence_roots": list(
+                occurrence_sets["temporal_event_occurrence_roots"]
+            ),
+            "migration_event_occurrence_roots": list(
+                occurrence_sets["migration_event_occurrence_roots"]
+            ),
+        }
+        interval_root = _root(
+            interval["interval_root"], path=f"{interval_path}.interval_root", code=code
+        )
+        if interval_root != _identity_hash(interval_preimage):
+            _fail(
+                TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                f"{interval_path}.interval_root",
+                "ordinary interval root does not reconstruct",
+            )
+        expected_before = (
+            selected_subject_roots[interval_index - 1] if interval_index > 0 else None
+        )
+        expected_after = (
+            selected_subject_roots[interval_index]
+            if interval_index < len(selected_subject_roots)
+            else None
+        )
+        if before_source != expected_before or after_source != expected_after:
+            _fail(
+                code,
+                interval_path,
+                "ordinary interval source endpoints do not join the selected population",
+            )
+        if interval_index < len(selected_subject_roots):
+            if (
+                before_source != previous_source
+                or after_source
+                != _root(
+                    selected_subject_roots[interval_index],
+                    path=f"{path}.selected_source_subject_roots[{interval_index}]",
+                    code=code,
+                )
+                or before_state != previous_state
+                or before_revision != previous_revision
+            ):
+                _fail(
+                    code,
+                    interval_path,
+                    "ordinary interval does not join adjacent source process checkpoints",
+                )
+            previous_source = _root(
+                selected_subject_roots[interval_index],
+                path=f"{path}.selected_source_subject_roots[{interval_index}]",
+                code=code,
+            )
+        else:
+            if (
+                before_source != previous_source
+                or after_source is not None
+                or before_state != previous_state
+                or after_state != final_snapshot_root
+                or before_revision != previous_revision
+                or after_revision != final_revision
+            ):
+                _fail(code, interval_path, "ordinary suffix does not join the final snapshot")
+        previous_state = after_state
+        previous_revision = after_revision
+    if producers:
+        declared_operation_roots = tuple(
+            producer.primary_fact_root
+            for producer in sorted(
+                (row for row in producers if row.variant == "operation"),
+                key=lambda row: row.occurrence_coordinate or -1,
+            )
+        )
+        if tuple(carried_operation_roots) != declared_operation_roots:
+            _fail(
+                code,
+                f"{path}.ordinary_intervals",
+                "operation occurrence roots do not reconstruct from declared compiler input",
+            )
+        declared_event_roots = tuple(
+            producer.primary_fact_root
+            for producer in producers
+            if producer.variant == "temporal_event"
+        )
+        if tuple(carried_event_roots) != declared_event_roots:
+            _fail(
+                code,
+                f"{path}.ordinary_intervals",
+                "temporal event occurrence roots do not reconstruct from declared compiler input",
+            )
 
 
 def _composition_history_relations(
@@ -10344,6 +10544,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         _ordinary_history_composition_relations(
             account_mapping,
             expected_projection=product.ordinary_history_composition_expectation,
+            producers=producers,
         )
     elif product.account_schema in {
         _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
