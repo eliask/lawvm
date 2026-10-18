@@ -7075,6 +7075,202 @@ _HISTORY_INPUT_FROZEN_FIELDS = frozenset(
         "zero_output_terminals",
     }
 )
+_ORDINARY_EMBEDDED_HISTORY_INPUT_FROZEN_FIELDS = _HISTORY_INPUT_FROZEN_FIELDS | {
+    "source_compilation_provenance",
+}
+_ORDINARY_EMBEDDED_HISTORY_OPTIONAL_FIELDS = frozenset(
+    {"source_account_roots", "source_compilation_provenance"}
+)
+_SOURCE_COMPILATION_PROVENANCE_FROZEN_SCHEMA = (
+    "timeline.source_compilation_provenance_roots.internal.v2"
+)
+
+
+def _ordinary_embedded_history_mapping(
+    value: Primitive,
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> dict[str, Primitive]:
+    if not _is_exact_mapping(value):
+        _fail(code, path, "embedded retained-account history must be an object")
+    keys = frozenset(value.keys())
+    if not keys.issubset(_ORDINARY_EMBEDDED_HISTORY_INPUT_FROZEN_FIELDS):
+        _fail(code, path, "embedded retained-account history carries unsupported fields")
+    required = _HISTORY_INPUT_FROZEN_FIELDS - _ORDINARY_EMBEDDED_HISTORY_OPTIONAL_FIELDS
+    if not required.issubset(keys):
+        _fail(code, path, "embedded retained-account history is missing required fields")
+    if "source_account_roots" not in keys and "source_compilation_provenance" not in keys:
+        _fail(
+            code,
+            path,
+            "embedded retained-account history requires source-account or compilation provenance custody",
+        )
+    return _mapping(value, path=path, fields=keys, code=code)
+
+
+def _reconstruct_frozen_source_compilation_provenance_root(
+    provenance: dict[str, Primitive],
+    *,
+    path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    affecting_work_id = _history_input_anchor_text(
+        provenance["affecting_work_id"],
+        path=f"{path}.affecting_work_id",
+        code=code,
+    )
+    affected_work_id = _history_input_anchor_text(
+        provenance["affected_work_id"],
+        path=f"{path}.affected_work_id",
+        code=code,
+    )
+    unit_rows = _list(provenance["unit_rows"], path=f"{path}.unit_rows", code=code)
+    represented_unit_weight = 0
+    retained_source_negative_count = 0
+    checked_member_ref_count = 0
+    ordinary_handoff_row_count = 0
+    wire_rows: list[Primitive] = []
+    for index, row_value in enumerate(unit_rows):
+        row_path = f"{path}.unit_rows[{index}]"
+        row = _mapping(
+            row_value,
+            path=row_path,
+            fields=frozenset(
+                {
+                    "source_unit_root",
+                    "eligibility_terminal_root",
+                    "represented_unit_count",
+                    "disposition",
+                    "row_root",
+                }
+            ),
+            code=code,
+        )
+        represented = _integer(
+            row["represented_unit_count"],
+            path=f"{row_path}.represented_unit_count",
+            code=code,
+        )
+        represented_unit_weight += represented
+        disposition_wire = row["disposition"]
+        if not _is_exact_mapping(disposition_wire):
+            _fail(code, f"{row_path}.disposition", "unit disposition must be an object")
+        arm = _text(
+            disposition_wire["arm"],
+            path=f"{row_path}.disposition.arm",
+            code=code,
+        )
+        if arm == "source_negative":
+            retained_source_negative_count += 1
+        elif arm == "checked_member":
+            checked_member_ref_count += 1
+        elif arm == "ordinary_handoff":
+            ordinary_handoff_row_count += 1
+        else:
+            _fail(code, f"{row_path}.disposition.arm", "unit disposition arm is unsupported")
+        wire_rows.append(
+            {
+                "source_unit_root": _root(
+                    row["source_unit_root"], path=f"{row_path}.source_unit_root", code=code
+                ),
+                "eligibility_terminal_root": _root(
+                    row["eligibility_terminal_root"],
+                    path=f"{row_path}.eligibility_terminal_root",
+                    code=code,
+                ),
+                "represented_unit_count": represented,
+                "disposition": disposition_wire,
+                "row_root": _root(row["row_root"], path=f"{row_path}.row_root", code=code),
+            }
+        )
+    expression_overflow = _mapping(
+        provenance["expression_overflow"],
+        path=f"{path}.expression_overflow",
+        fields=frozenset(
+            {
+                "original_overflow_root",
+                "omitted_count",
+                "omitted_digest",
+                "overflow_aggregate_root",
+            }
+        ),
+        code=code,
+    )
+    residual_overflow = _mapping(
+        provenance["residual_overflow"],
+        path=f"{path}.residual_overflow",
+        fields=frozenset(
+            {
+                "original_overflow_root",
+                "omitted_count",
+                "omitted_digest",
+                "overflow_aggregate_root",
+            }
+        ),
+        code=code,
+    )
+    action_overflow = _mapping(
+        provenance["action_overflow"],
+        path=f"{path}.action_overflow",
+        fields=frozenset(
+            {
+                "action_overflow_root",
+                "action_overflow_metadata_root",
+                "denominator_weight",
+            }
+        ),
+        code=code,
+    )
+    return _identity_hash(
+        {
+            "schema": _SOURCE_COMPILATION_PROVENANCE_FROZEN_SCHEMA,
+            "affecting_work_id": affecting_work_id,
+            "affected_work_id": affected_work_id,
+            "acquired_revision_root": _root(
+                provenance["acquired_revision_root"],
+                path=f"{path}.acquired_revision_root",
+                code=code,
+            ),
+            "denominator_account_root": _root(
+                provenance["denominator_account_root"],
+                path=f"{path}.denominator_account_root",
+                code=code,
+            ),
+            "receiving_relation_root": _root(
+                provenance["receiving_relation_root"],
+                path=f"{path}.receiving_relation_root",
+                code=code,
+            ),
+            "eligibility_account_root": _root(
+                provenance["eligibility_account_root"],
+                path=f"{path}.eligibility_account_root",
+                code=code,
+            ),
+            "unit_rows": wire_rows,
+            "expression_overflow_root": _root(
+                expression_overflow["overflow_aggregate_root"],
+                path=f"{path}.expression_overflow.overflow_aggregate_root",
+                code=code,
+            ),
+            "residual_overflow_root": _root(
+                residual_overflow["overflow_aggregate_root"],
+                path=f"{path}.residual_overflow.overflow_aggregate_root",
+                code=code,
+            ),
+            "action_overflow_metadata_root": _root(
+                action_overflow["action_overflow_metadata_root"],
+                path=f"{path}.action_overflow.action_overflow_metadata_root",
+                code=code,
+            ),
+            "represented_unit_weight": represented_unit_weight,
+            "retained_source_negative_count": retained_source_negative_count,
+            "checked_member_ref_count": checked_member_ref_count,
+            "ordinary_handoff_row_count": ordinary_handoff_row_count,
+        }
+    )
+
+
 _BENIGN_TERMINAL_FROZEN_FIELDS = frozenset(
     {
         "profile_id",
@@ -7139,6 +7335,7 @@ _CONTRIBUTION_ZERO_OUTPUT_UNRESOLVED_KINDS = frozenset(
         "w2b_account_only_closure_residual",
         "w2c_account_only_transition_residual",
         "w2b_included_occurrence_without_produced_plan",
+        _SOURCE_COMPILATION_UNRESOLVED_KIND,
     }
 )
 
@@ -8299,6 +8496,434 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
     return expected_influence_account_root
 
 
+_ORDINARY_HISTORY_PROCESS_SOURCE_SUBJECT_SCHEMA = (
+    "timeline.ordinary_history_composition_process_source_subject.v1"
+)
+_ORDINARY_HISTORY_EXPECTED_POPULATION_SCHEMA = (
+    "timeline.ordinary_history_composition_expected_population.v1"
+)
+_ORDINARY_HISTORY_COMPOSITION_INTERNAL_SCHEMA = (
+    "timeline.ordinary_history_composition.internal.v1"
+)
+
+
+def _ordinary_history_process_source_subject_root(
+    *,
+    source_work_id: str,
+    affected_work_id: str,
+    order_index: int,
+) -> str:
+    return _identity_hash(
+        {
+            "schema": _ORDINARY_HISTORY_PROCESS_SOURCE_SUBJECT_SCHEMA,
+            "source_work_id": source_work_id,
+            "affected_work_id": affected_work_id,
+            "order_index": order_index,
+        }
+    )
+
+
+def _zero_output_receipt_relation_from_frozen_history(
+    history: dict[str, Primitive],
+    *,
+    history_path: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> dict[str, Primitive]:
+    """Rebuild the W1-4 receipt relation carried inside frozen history-input."""
+
+    account_terminals = _list(
+        history["zero_output_terminals"],
+        path=f"{history_path}.zero_output_terminals",
+        code=code,
+    )
+    expected_receipts: list[Primitive] = []
+    expected_terminals: list[Primitive] = []
+    seen_roots: set[str] = set()
+    influence_total = 0
+    for index, terminal_value in enumerate(account_terminals):
+        terminal_path = f"{history_path}.zero_output_terminals[{index}]"
+        terminal = _mapping(
+            terminal_value,
+            path=terminal_path,
+            fields=frozenset({"terminal_root", "source_terminal_kind", "species"}),
+            code=code,
+        )
+        terminal_root = _root(
+            terminal["terminal_root"],
+            path=f"{terminal_path}.terminal_root",
+            code=code,
+        )
+        if terminal_root in seen_roots:
+            _fail(code, terminal_path, "zero-output terminal roots must be unique")
+        seen_roots.add(terminal_root)
+        kind = _text(
+            terminal["source_terminal_kind"],
+            path=f"{terminal_path}.source_terminal_kind",
+            code=code,
+        )
+        species = _text(
+            terminal["species"],
+            path=f"{terminal_path}.species",
+            code=code,
+        )
+        if species not in _CONTRIBUTION_ZERO_OUTPUT_SPECIES:
+            _fail(code, f"{terminal_path}.species", "zero-output species is closed")
+        if species != _contribution_zero_output_species_for_kind(
+            kind,
+            path=f"{terminal_path}.source_terminal_kind",
+            code=code,
+        ):
+            _fail(
+                code,
+                f"{terminal_path}.species",
+                "zero-output species does not follow the source terminal kind",
+            )
+        influence_count = 1 if species == "unresolved" else 0
+        influence_total += influence_count
+        expected_terminal: dict[str, Primitive] = {
+            "terminal_root": terminal_root,
+            "source_terminal_kind": kind,
+            "species": species,
+        }
+        expected_terminals.append(expected_terminal)
+        expected_receipt: dict[str, Primitive] = {
+            "schema": _CONTRIBUTION_ZERO_OUTPUT_RECEIPT_SCHEMA,
+            "terminal_root": terminal_root,
+            "source_terminal_kind": kind,
+            "species": species,
+            "influence_count": influence_count,
+        }
+        expected_receipt["receipt_root"] = _identity_hash(expected_receipt)
+        expected_receipts.append(expected_receipt)
+    ordered_pairs = sorted(
+        zip(expected_terminals, expected_receipts, strict=True),
+        key=lambda pair: str(pair[0]["terminal_root"]),
+    )
+    ordered_terminals = [pair[0] for pair in ordered_pairs]
+    ordered_receipts = [pair[1] for pair in ordered_pairs]
+    if _canonical_bytes(account_terminals) != _canonical_bytes(ordered_terminals):
+        _fail(
+            code,
+            f"{history_path}.zero_output_terminals",
+            "contribution history-input zero-output terminals are not canonically ordered",
+        )
+    return {
+        "schema": _CONTRIBUTION_ZERO_OUTPUT_RECEIPTS_SCHEMA,
+        "terminals": ordered_terminals,
+        "receipts": ordered_receipts,
+        "influence_count": influence_total,
+    }
+
+
+def _reconstruct_embedded_v4_history_input_carriers(
+    history: dict[str, Primitive],
+    *,
+    history_path: str,
+    producers: tuple[_ProducerFact, ...],
+    produced_outputs: Primitive,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> tuple[str, str, int]:
+    """Recompute history-input and influence roots from embedded frozen history."""
+
+    if history["schema"] != _CHECKED_TRANSITION_HISTORY_INPUT_FROZEN_SCHEMA:
+        _fail(
+            code,
+            f"{history_path}.schema",
+            "embedded retained-account history schema is unsupported",
+        )
+    profile_id = _history_input_anchor_text(
+        history["profile_id"],
+        path=f"{history_path}.profile_id",
+        code=code,
+    )
+    affecting_work_id = _history_input_anchor_text(
+        history["affecting_work_id"],
+        path=f"{history_path}.affecting_work_id",
+        code=code,
+    )
+    affected_work_id = _history_input_anchor_text(
+        history["affected_work_id"],
+        path=f"{history_path}.affected_work_id",
+        code=code,
+    )
+    source_account_roots_root: str | None = None
+    source_compilation_provenance_root: str | None = None
+    if "source_account_roots" in history:
+        source_roots = _mapping(
+            history["source_account_roots"],
+            path=f"{history_path}.source_account_roots",
+            fields=_SOURCE_ACCOUNT_ROOTS_FIELDS,
+            code=code,
+        )
+        checked_input_account_root = _root(
+            source_roots["checked_input_account_root"],
+            path=f"{history_path}.source_account_roots.checked_input_account_root",
+            code=code,
+        )
+        checked_closure_root = _root(
+            source_roots["checked_closure_root"],
+            path=f"{history_path}.source_account_roots.checked_closure_root",
+            code=code,
+        )
+        checked_plan_account_root = _root(
+            source_roots["checked_plan_account_root"],
+            path=f"{history_path}.source_account_roots.checked_plan_account_root",
+            code=code,
+        )
+        plan_value_root = _optional_root(
+            source_roots["plan_value_root"],
+            path=f"{history_path}.source_account_roots.plan_value_root",
+            code=code,
+        )
+        checked_transition_root = _optional_root(
+            source_roots["checked_transition_root"],
+            path=f"{history_path}.source_account_roots.checked_transition_root",
+            code=code,
+        )
+        checked_disposition_root = _optional_root(
+            source_roots["checked_disposition_root"],
+            path=f"{history_path}.source_account_roots.checked_disposition_root",
+            code=code,
+        )
+        source_account_roots_root = _identity_hash(
+            {
+                "schema": _SOURCE_ACCOUNT_ROOTS_SCHEMA,
+                "checked_input_account_root": checked_input_account_root,
+                "checked_closure_root": checked_closure_root,
+                "checked_plan_account_root": checked_plan_account_root,
+                "plan_value_root": plan_value_root,
+                "checked_transition_root": checked_transition_root,
+                "checked_disposition_root": checked_disposition_root,
+            }
+        )
+    if "source_compilation_provenance" in history:
+        provenance_value = history["source_compilation_provenance"]
+        if not _is_exact_mapping(provenance_value):
+            _fail(
+                code,
+                f"{history_path}.source_compilation_provenance",
+                "embedded compilation provenance must be an object",
+            )
+        source_compilation_provenance_root = (
+            _reconstruct_frozen_source_compilation_provenance_root(
+                provenance_value,
+                path=f"{history_path}.source_compilation_provenance",
+                code=code,
+            )
+        )
+    carried_influence_account_root = _root(
+        history["influence_account_root"],
+        path=f"{history_path}.influence_account_root",
+        code=code,
+    )
+    member_terminal_roots = _unique_root_list(
+        history["member_terminal_roots"],
+        path=f"{history_path}.member_terminal_roots",
+        code=code,
+    )
+    residual_terminal_roots = _unique_root_list(
+        history["account_residual_terminal_roots"],
+        path=f"{history_path}.account_residual_terminal_roots",
+        code=code,
+    )
+    if len(member_terminal_roots) + len(residual_terminal_roots) != len(
+        set(member_terminal_roots) | set(residual_terminal_roots)
+    ):
+        _fail(
+            code,
+            f"{history_path}.member_terminal_roots",
+            "member and residual terminal roots must be disjoint",
+        )
+    contribution_producers = {
+        producer.producer_root: producer
+        for producer in producers
+        if producer.variant == "committed_contribution"
+    }
+    occurrence_roots = [
+        _root(
+            item,
+            path=f"{history_path}.contribution_occurrence_roots[{index}]",
+            code=code,
+        )
+        for index, item in enumerate(
+            _list(
+                history["contribution_occurrence_roots"],
+                path=f"{history_path}.contribution_occurrence_roots",
+                code=code,
+            )
+        )
+    ]
+    producer_roots = sorted(
+        producer.primary_fact_root for producer in contribution_producers.values()
+    )
+    if sorted(occurrence_roots) != producer_roots or len(occurrence_roots) != len(
+        set(occurrence_roots)
+    ):
+        _fail(
+            code,
+            f"{history_path}.contribution_occurrence_roots",
+            "embedded history contribution occurrences do not join declared producers",
+        )
+    committed_terminals = _list(
+        history["committed_terminals"],
+        path=f"{history_path}.committed_terminals",
+        code=code,
+    )
+    if len(committed_terminals) != len(occurrence_roots):
+        _fail(
+            code,
+            f"{history_path}.committed_terminals",
+            "committed terminals do not join contribution occurrence roots",
+        )
+    reconstructed_committed_roots: list[str] = []
+    if committed_terminals:
+        ledger = _mapping(
+            produced_outputs,
+            path="account.produced_outputs",
+            fields=frozenset({"schema", "population_root", "rows", "output_occurrence_terminals"}),
+            code=code,
+        )
+        version_by_producer: dict[str, dict[str, Primitive]] = {}
+        for index, raw in enumerate(
+            _list(ledger["rows"], path="account.produced_outputs.rows", code=code)
+        ):
+            if not _is_exact_mapping(raw):
+                _fail(code, f"{history_path}.committed_terminals", "produced row must be an object")
+            output_role = _text(
+                raw["output_role"],
+                path=f"account.produced_outputs.rows[{index}].output_role",
+                code=code,
+            )
+            if output_role != "committed_contribution_primary":
+                continue
+            producer_root = _root(
+                raw["producer_root"],
+                path=f"account.produced_outputs.rows[{index}].producer_root",
+                code=code,
+            )
+            if producer_root in version_by_producer:
+                _fail(
+                    code,
+                    f"account.produced_outputs.rows[{index}].producer_root",
+                    "committed-contribution producer landed more than one primary version",
+                )
+            version_by_producer[producer_root] = _intrinsic_version(
+                raw["final_version"],
+                path=f"account.produced_outputs.rows[{index}].final_version",
+                require_contribution_origin=True,
+            )
+        committed_path = f"{history_path}.committed_terminals"
+        for index, terminal_value in enumerate(committed_terminals):
+            terminal_path = f"{committed_path}[{index}]"
+            terminal = _mapping(
+                terminal_value,
+                path=terminal_path,
+                fields=_COMMITTED_TERMINAL_FROZEN_FIELDS,
+                code=code,
+            )
+            candidate = _reconstruct_committed_contribution_candidate(
+                terminal,
+                path=terminal_path,
+                code=code,
+            )
+            producer_root = candidate.producer_root
+            if producer_root not in version_by_producer:
+                _fail(
+                    code,
+                    f"{terminal_path}.contribution_occurrence_root",
+                    "committed terminal does not join a produced primary version",
+                )
+            reconstructed_committed_roots.append(candidate.terminal_root)
+    zero_output_relation = _zero_output_receipt_relation_from_frozen_history(
+        history,
+        history_path=history_path,
+        code=code,
+    )
+    influence_total = _integer(
+        zero_output_relation["influence_count"],
+        path=f"{history_path}.zero_output_terminals",
+        code=code,
+    )
+    benign_count = sum(
+        1
+        for terminal in zero_output_relation["terminals"]
+        if terminal["species"] == "benign"
+    )
+    exclusion_count = sum(
+        1
+        for terminal in zero_output_relation["terminals"]
+        if terminal["species"] == "exclusion"
+    )
+    unresolved_count = sum(
+        1
+        for terminal in zero_output_relation["terminals"]
+        if terminal["species"] == "unresolved"
+    )
+    if unresolved_count == 0:
+        expected_influence_account_root = _identity_hash(
+            {
+                "schema": _INFLUENCE_ACCOUNT_SCHEMA,
+                "affected_work_id": affected_work_id,
+                "influence_count": 0,
+                "influence_roots": [],
+            }
+        )
+        if carried_influence_account_root != expected_influence_account_root:
+            _fail(
+                code,
+                f"{history_path}.influence_account_root",
+                "empty influence account root does not independently recompute",
+            )
+        influence_account_root = expected_influence_account_root
+    else:
+        influence_account_root = carried_influence_account_root
+    account_schema = (
+        _HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        if source_compilation_provenance_root is not None
+        else _HISTORY_INPUT_ACCOUNT_SCHEMA
+    )
+    account_preimage: dict[str, Primitive] = {
+        "schema": account_schema,
+        "profile_id": profile_id,
+        "affecting_work_id": affecting_work_id,
+        "affected_work_id": affected_work_id,
+        "member_terminal_count": len(member_terminal_roots),
+        "account_residual_terminal_count": len(residual_terminal_roots),
+        "committed_version_terminal_count": len(reconstructed_committed_roots),
+        "benign_no_write_terminal_count": benign_count,
+        "proved_exclusion_terminal_count": exclusion_count,
+        "unresolved_required_effect_terminal_count": unresolved_count,
+        "invalid_or_unreadable_terminal_count": 0,
+        "member_terminal_population_root": _history_input_population_root(
+            stage="member",
+            terminal_roots=member_terminal_roots,
+        ),
+        "account_residual_terminal_population_root": _history_input_population_root(
+            stage="account_residual",
+            terminal_roots=residual_terminal_roots,
+        ),
+        "contribution_occurrence_roots": occurrence_roots,
+        "influence_account_root": influence_account_root,
+    }
+    if source_account_roots_root is not None:
+        account_preimage["source_account_roots_root"] = source_account_roots_root
+    if source_compilation_provenance_root is not None:
+        account_preimage["source_compilation_provenance_root"] = (
+            source_compilation_provenance_root
+        )
+    expected_account_root = _identity_hash(account_preimage)
+    carried_account_root = _root(
+        history["history_input_account_root"],
+        path=f"{history_path}.history_input_account_root",
+        code=code,
+    )
+    if expected_account_root != carried_account_root:
+        _fail(
+            code,
+            f"{history_path}.history_input_account_root",
+            "embedded history-input account root does not independently recompute",
+        )
+    return carried_account_root, influence_account_root, influence_total
 
 
 def _ordinary_history_composition_relations(
@@ -8306,6 +8931,7 @@ def _ordinary_history_composition_relations(
     *,
     expected_projection: bytes | None,
     producers: tuple[_ProducerFact, ...] = (),
+    produced_outputs: Primitive | None = None,
 ) -> None:
     """Independently reconstruct the frozen multi-source ordinary relation."""
 
@@ -8375,43 +9001,38 @@ def _ordinary_history_composition_relations(
             "account.ordinary_history_composition_expectation_root",
             "ordinary composition expectation root does not reconstruct",
         )
-    account_rows = _list(
-        expected["retained_source_accounts"],
-        path=f"{path}.retained_source_accounts",
-        code=code,
-    )
-    if len(account_rows) < 2:
+    if produced_outputs is None:
         _fail(
             code,
-            f"{path}.retained_source_accounts",
-            "ordinary composition requires at least two retained source accounts",
+            "account.produced_outputs",
+            "ordinary composition relations require produced outputs for embedded history reconstruction",
         )
-    seen_roots: set[str] = set()
-    influence_total = 0
-    account_fields = frozenset(
-        {
-            "schema",
-            "source_work_id",
-            "source_subject_root",
-            "history_input_account_root",
-            "influence_account_root",
-            "influence_count",
-            "history_input",
-        }
+    affected_work_id = _text(
+        expected["affected_work_id"], path=f"{path}.affected_work_id", code=code
     )
-    for index, row_value in enumerate(account_rows):
-        row_path = f"{path}.retained_source_accounts[{index}]"
-        row = _mapping(row_value, path=row_path, fields=account_fields, code=code)
-        if row["schema"] != "timeline.ordinary_history_composition_output_account.v1":
-            _fail(code, f"{row_path}.schema", "retained account row schema is unsupported")
-        root = _root(row["history_input_account_root"], path=f"{row_path}.history_input_account_root", code=code)
-        if root in seen_roots:
-            _fail(code, f"{row_path}.history_input_account_root", "duplicate retained account root")
-        seen_roots.add(root)
-        influence_count = _integer(row["influence_count"], path=f"{row_path}.influence_count", code=code)
-        if influence_count < 1:
-            _fail(code, f"{row_path}.influence_count", "retained account requires positive influence")
-        influence_total += influence_count
+    source_run_root = _root(
+        expected["source_run_root"], path=f"{path}.source_run_root", code=code
+    )
+    compiler_input_root = _root(
+        expected["compiler_input_account_root"],
+        path=f"{path}.compiler_input_account_root",
+        code=code,
+    )
+    base_value_root = _root(
+        expected["base_value_root"], path=f"{path}.base_value_root", code=code
+    )
+    base_snapshot_root = _root(
+        expected["base_snapshot_root"], path=f"{path}.base_snapshot_root", code=code
+    )
+    base_revision = _integer(
+        expected["base_revision"], path=f"{path}.base_revision", code=code
+    )
+    final_snapshot_root = _root(
+        expected["final_snapshot_root"], path=f"{path}.final_snapshot_root", code=code
+    )
+    final_revision = _integer(
+        expected["final_revision"], path=f"{path}.final_revision", code=code
+    )
     selected_work_ids = _list(
         expected["selected_source_work_ids"],
         path=f"{path}.selected_source_work_ids",
@@ -8430,19 +9051,42 @@ def _ordinary_history_composition_relations(
             f"{path}.selected_source_work_ids",
             "ordinary composition requires at least two selected sources",
         )
+    if len(selected_work_ids) != len(set(selected_work_ids)):
+        _fail(
+            code,
+            f"{path}.selected_source_work_ids",
+            "selected source work ids must be unique",
+        )
+    reconstructed_subject_roots: list[str] = []
+    for index, work_id in enumerate(selected_work_ids):
+        work_id_text = _text(
+            work_id,
+            path=f"{path}.selected_source_work_ids[{index}]",
+            code=code,
+        )
+        reconstructed = _ordinary_history_process_source_subject_root(
+            source_work_id=work_id_text,
+            affected_work_id=affected_work_id,
+            order_index=index,
+        )
+        carried_subject = _root(
+            selected_subject_roots[index],
+            path=f"{path}.selected_source_subject_roots[{index}]",
+            code=code,
+        )
+        if carried_subject != reconstructed:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                f"{path}.selected_source_subject_roots[{index}]",
+                "selected source subject does not reconstruct from frozen process custody",
+            )
+        reconstructed_subject_roots.append(reconstructed)
     reconstructed_selected_root = _identity_hash(
         {
             "schema": "timeline.history_composition_selected_source_population.v1",
-            "affected_work_id": _text(
-                expected["affected_work_id"], path=f"{path}.affected_work_id", code=code
-            ),
-            "source_run_root": _root(
-                expected["source_run_root"], path=f"{path}.source_run_root", code=code
-            ),
-            "source_subject_roots": [
-                _root(value, path=f"{path}.selected_source_subject_roots[{index}]", code=code)
-                for index, value in enumerate(selected_subject_roots)
-            ],
+            "affected_work_id": affected_work_id,
+            "source_run_root": source_run_root,
+            "source_subject_roots": reconstructed_subject_roots,
         }
     )
     if expected["selected_source_subject_root"] != reconstructed_selected_root:
@@ -8451,6 +9095,128 @@ def _ordinary_history_composition_relations(
             f"{path}.selected_source_subject_root",
             "selected source population root does not reconstruct",
         )
+    account_rows = _list(
+        expected["retained_source_accounts"],
+        path=f"{path}.retained_source_accounts",
+        code=code,
+    )
+    if len(account_rows) < 2:
+        _fail(
+            code,
+            f"{path}.retained_source_accounts",
+            "ordinary composition requires at least two retained source accounts",
+        )
+    seen_roots: set[str] = set()
+    influence_total = 0
+    retained_account_roots: list[str] = []
+    account_fields = frozenset(
+        {
+            "schema",
+            "source_work_id",
+            "source_subject_root",
+            "history_input_account_root",
+            "influence_account_root",
+            "influence_count",
+            "history_input",
+        }
+    )
+    selected_index = {
+        _text(work_id, path=f"{path}.selected_source_work_ids[{index}]", code=code): index
+        for index, work_id in enumerate(selected_work_ids)
+    }
+    previous_selected_index = -1
+    for index, row_value in enumerate(account_rows):
+        row_path = f"{path}.retained_source_accounts[{index}]"
+        row = _mapping(row_value, path=row_path, fields=account_fields, code=code)
+        if row["schema"] != "timeline.ordinary_history_composition_output_account.v1":
+            _fail(code, f"{row_path}.schema", "retained account row schema is unsupported")
+        source_work_id = _text(row["source_work_id"], path=f"{row_path}.source_work_id", code=code)
+        source_index = selected_index.get(source_work_id)
+        if source_index is None:
+            _fail(
+                code,
+                f"{row_path}.source_work_id",
+                "retained account names a source outside the selected population",
+            )
+        if source_index <= previous_selected_index:
+            _fail(
+                code,
+                row_path,
+                "retained accounts must preserve selected-source order",
+            )
+        previous_selected_index = source_index
+        expected_subject = reconstructed_subject_roots[source_index]
+        if _root(row["source_subject_root"], path=f"{row_path}.source_subject_root", code=code) != expected_subject:
+            _fail(
+                code,
+                f"{row_path}.source_subject_root",
+                "retained account source subject does not join the selected population",
+            )
+        history_path = f"{row_path}.history_input"
+        history = _ordinary_embedded_history_mapping(
+            row["history_input"],
+            path=history_path,
+            code=code,
+        )
+        if _text(history["affecting_work_id"], path=f"{history_path}.affecting_work_id", code=code) != source_work_id:
+            _fail(
+                code,
+                f"{history_path}.affecting_work_id",
+                "embedded history affecting work does not join the retained source row",
+            )
+        if _text(history["affected_work_id"], path=f"{history_path}.affected_work_id", code=code) != affected_work_id:
+            _fail(
+                code,
+                f"{history_path}.affected_work_id",
+                "embedded history affected work does not join the composition parent",
+            )
+        reconstructed_account_root, reconstructed_influence_root, reconstructed_influence_count = (
+            _reconstruct_embedded_v4_history_input_carriers(
+                history,
+                history_path=history_path,
+                producers=producers,
+                produced_outputs=produced_outputs,
+                code=code,
+            )
+        )
+        row_account_root = _root(
+            row["history_input_account_root"],
+            path=f"{row_path}.history_input_account_root",
+            code=code,
+        )
+        if row_account_root != reconstructed_account_root:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                f"{row_path}.history_input_account_root",
+                "retained history-input account root does not reconstruct from embedded history",
+            )
+        row_influence_root = _root(
+            row["influence_account_root"],
+            path=f"{row_path}.influence_account_root",
+            code=code,
+        )
+        if row_influence_root != reconstructed_influence_root:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                f"{row_path}.influence_account_root",
+                "retained influence account root does not reconstruct from embedded history",
+            )
+        influence_count = _integer(
+            row["influence_count"], path=f"{row_path}.influence_count", code=code
+        )
+        if influence_count != reconstructed_influence_count:
+            _fail(
+                code,
+                f"{row_path}.influence_count",
+                "retained influence count does not reconstruct from embedded history",
+            )
+        if influence_count < 1:
+            _fail(code, f"{row_path}.influence_count", "retained account requires positive influence")
+        if row_account_root in seen_roots:
+            _fail(code, f"{row_path}.history_input_account_root", "duplicate retained account root")
+        seen_roots.add(row_account_root)
+        influence_total += influence_count
+        retained_account_roots.append(row_account_root)
     interval_rows = _list(
         expected["ordinary_intervals"],
         path=f"{path}.ordinary_intervals",
@@ -8495,6 +9261,7 @@ def _ordinary_history_composition_relations(
     carried_operation_roots: list[str] = []
     carried_event_roots: list[str] = []
     carried_migration_roots: list[str] = []
+    interval_roots: list[str] = []
     for interval_index, raw_interval in enumerate(interval_rows):
         interval_path = f"{path}.ordinary_intervals[{interval_index}]"
         interval = _mapping(
@@ -8588,12 +9355,13 @@ def _ordinary_history_composition_relations(
                 f"{interval_path}.interval_root",
                 "ordinary interval root does not reconstruct",
             )
+        interval_roots.append(interval_root)
         expected_before = (
-            selected_subject_roots[interval_index - 1] if interval_index > 0 else None
+            reconstructed_subject_roots[interval_index - 1] if interval_index > 0 else None
         )
         expected_after = (
-            selected_subject_roots[interval_index]
-            if interval_index < len(selected_subject_roots)
+            reconstructed_subject_roots[interval_index]
+            if interval_index < len(reconstructed_subject_roots)
             else None
         )
         if before_source != expected_before or after_source != expected_after:
@@ -8602,15 +9370,10 @@ def _ordinary_history_composition_relations(
                 interval_path,
                 "ordinary interval source endpoints do not join the selected population",
             )
-        if interval_index < len(selected_subject_roots):
+        if interval_index < len(reconstructed_subject_roots):
             if (
                 before_source != previous_source
-                or after_source
-                != _root(
-                    selected_subject_roots[interval_index],
-                    path=f"{path}.selected_source_subject_roots[{interval_index}]",
-                    code=code,
-                )
+                or after_source != reconstructed_subject_roots[interval_index]
                 or before_state != previous_state
                 or before_revision != previous_revision
             ):
@@ -8619,11 +9382,7 @@ def _ordinary_history_composition_relations(
                     interval_path,
                     "ordinary interval does not join adjacent source process checkpoints",
                 )
-            previous_source = _root(
-                selected_subject_roots[interval_index],
-                path=f"{path}.selected_source_subject_roots[{interval_index}]",
-                code=code,
-            )
+            previous_source = reconstructed_subject_roots[interval_index]
         else:
             if (
                 before_source != previous_source
@@ -8636,6 +9395,50 @@ def _ordinary_history_composition_relations(
                 _fail(code, interval_path, "ordinary suffix does not join the final snapshot")
         previous_state = after_state
         previous_revision = after_revision
+    influence_only_subject = _optional_root(
+        expected["influence_only_unresolved_source_subject_root"],
+        path=f"{path}.influence_only_unresolved_source_subject_root",
+        code=code,
+    )
+    expected_population_preimage: dict[str, Primitive] = {
+        "schema": _ORDINARY_HISTORY_EXPECTED_POPULATION_SCHEMA,
+        "affected_work_id": affected_work_id,
+        "source_run_root": source_run_root,
+        "compiler_input_account_root": compiler_input_root,
+        "base_value_root": base_value_root,
+        "base_snapshot_root": base_snapshot_root,
+        "base_revision": base_revision,
+        "final_snapshot_root": final_snapshot_root,
+        "final_revision": final_revision,
+        "selected_source_subject_root": reconstructed_selected_root,
+        "selected_source_work_ids": [
+            _text(work_id, path=f"{path}.selected_source_work_ids[{index}]", code=code)
+            for index, work_id in enumerate(selected_work_ids)
+        ],
+        "selected_source_subject_roots": reconstructed_subject_roots,
+        "ordinary_interval_roots": interval_roots,
+        "retained_account_roots": retained_account_roots,
+        "influence_only_unresolved_source_subject_root": influence_only_subject,
+    }
+    expected_population_root = _identity_hash(expected_population_preimage)
+    if expected["expected_population_root"] != expected_population_root:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.expected_population_root",
+            "ordinary expected population root does not reconstruct",
+        )
+    composition_preimage: dict[str, Primitive] = {
+        "schema": _ORDINARY_HISTORY_COMPOSITION_INTERNAL_SCHEMA,
+        "expected_population_root": expected_population_root,
+        "ordinary_interval_roots": interval_roots,
+        "retained_account_roots": retained_account_roots,
+    }
+    if expected["composition_root"] != _identity_hash(composition_preimage):
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.composition_root",
+            "ordinary composition root does not reconstruct",
+        )
     if producers:
         declared_operation_roots = tuple(
             producer.primary_fact_root
@@ -8660,6 +9463,17 @@ def _ordinary_history_composition_relations(
                 code,
                 f"{path}.ordinary_intervals",
                 "temporal event occurrence roots do not reconstruct from declared compiler input",
+            )
+        declared_migration_roots = tuple(
+            producer.primary_fact_root
+            for producer in producers
+            if producer.variant == "migration"
+        )
+        if tuple(carried_migration_roots) != declared_migration_roots:
+            _fail(
+                code,
+                f"{path}.ordinary_intervals",
+                "migration occurrence roots do not reconstruct from declared compiler input",
             )
 
 
@@ -10545,6 +11359,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             account_mapping,
             expected_projection=product.ordinary_history_composition_expectation,
             producers=producers,
+            produced_outputs=decoded_sections["produced_outputs"],
         )
     elif product.account_schema in {
         _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,

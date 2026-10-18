@@ -1,10 +1,13 @@
 """Core ordinary-history composition: checker, frozen v12 profile, adversarial pins."""
 
+import copy
 import dataclasses
 import json
 
 import pytest
 
+from lawvm.core.ir import LegalAddress
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.timeline import compile_timelines_ex, materialize_compiled_pit_ex
 from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.core.timeline_occurrence import (
@@ -16,6 +19,7 @@ from lawvm.core.timeline_occurrence import (
 from lawvm.core.timeline_output_verification import (
     TimelineOrdinaryHistoryOutputBindingAgreement,
     TimelineOutputVerificationAgreement,
+    TimelineOutputVerificationDisagreement,
     bind_ordinary_history_composition_to_frozen_output,
     verify_timeline_frozen_output,
 )
@@ -144,7 +148,14 @@ def _build_two_source_fixture(
     work_b = "2021/200"
     work_c = "2025/827" if with_unresolved_companion else "2022/300"
     selected = (work_a, work_b, work_c)
-    subjects = tuple(_subject_root(work_id) for work_id in selected)
+    subjects = tuple(
+        _timeline_ordinary_history_source_subject_root(
+            source_work_id=work_id,
+            affected_work_id=_AFFECTED,
+            order_index=index,
+        )
+        for index, work_id in enumerate(selected)
+    )
     account_a = _source_account(work_a)
     account_b = _source_account(work_b)
     account_c = _source_account(work_c)
@@ -698,6 +709,156 @@ def test_materialize_compiled_pit_ex_refuses_absent_ordinary_influence() -> None
             "2020-01-01",
             base=_statute(statute_id=_AFFECTED),
         )
+
+
+def _verify_ordinary_v12_projection(
+    projection: dict[str, object],
+) -> TimelineOutputVerificationAgreement | TimelineOutputVerificationDisagreement:
+    compiled = compile_timelines_ex(_statute(statute_id=_AFFECTED), [])
+    product = _frozen_product(compiled)
+    ordinary_product = _product_with_ordinary_profile(product, projection)
+    return verify_timeline_frozen_output(ordinary_product)
+
+
+def test_ordinary_v12_honest_projection_agrees() -> None:
+    composition, expected = _build_two_source_fixture()
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    verify = _verify_ordinary_v12_projection(projection)
+    assert type(verify) is TimelineOutputVerificationAgreement
+
+
+def test_ordinary_v12_refuses_reordered_retained_accounts() -> None:
+    composition, expected = _build_two_source_fixture()
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    accounts = list(projection["retained_source_accounts"])
+    projection["retained_source_accounts"] = [accounts[1], accounts[0], accounts[2]]
+    verify = _verify_ordinary_v12_projection(projection)
+    assert type(verify) is TimelineOutputVerificationDisagreement
+
+
+def test_ordinary_v12_refuses_exchanged_source_rows() -> None:
+    composition, expected = _build_two_source_fixture()
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    row_a = copy.deepcopy(projection["retained_source_accounts"][0])
+    row_b = copy.deepcopy(projection["retained_source_accounts"][1])
+    row_a["source_work_id"] = row_b["source_work_id"]
+    row_b["source_work_id"] = composition.retained_source_accounts[0].source_work_id
+    projection["retained_source_accounts"][0] = row_a
+    projection["retained_source_accounts"][1] = row_b
+    verify = _verify_ordinary_v12_projection(projection)
+    assert type(verify) is TimelineOutputVerificationDisagreement
+
+
+def test_ordinary_v12_refuses_rerooted_history_input_account() -> None:
+    composition, expected = _build_two_source_fixture()
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    row = copy.deepcopy(projection["retained_source_accounts"][0])
+    row["history_input_account_root"] = "sha256:" + ("11" * 32)
+    projection["retained_source_accounts"][0] = row
+    verify = _verify_ordinary_v12_projection(projection)
+    assert type(verify) is TimelineOutputVerificationDisagreement
+
+
+def test_ordinary_v12_refuses_changed_selected_work_ids() -> None:
+    composition, expected = _build_two_source_fixture()
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    work_ids = list(projection["selected_source_work_ids"])
+    work_ids[0] = "2099/999"
+    projection["selected_source_work_ids"] = work_ids
+    verify = _verify_ordinary_v12_projection(projection)
+    assert type(verify) is TimelineOutputVerificationDisagreement
+
+
+def test_ordinary_v12_refuses_reordered_selected_work_ids() -> None:
+    composition, expected = _build_two_source_fixture()
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    work_ids = list(projection["selected_source_work_ids"])
+    work_ids[0], work_ids[1] = work_ids[1], work_ids[0]
+    projection["selected_source_work_ids"] = work_ids
+    verify = _verify_ordinary_v12_projection(projection)
+    assert type(verify) is TimelineOutputVerificationDisagreement
+
+
+def _composition_with_migration_intervals(
+    migrations: tuple[MigrationEvent, ...],
+) -> tuple[
+    TimelineOrdinaryHistoryComposition,
+    TimelineOrdinaryHistoryCompositionExpectedPopulation,
+]:
+    from lawvm.core.timeline_results import (
+        _reconstruct_ordinary_history_interval_occurrence_assignments,
+    )
+
+    compiler_root, base_value_root, base_snapshot = _compiler_footing()
+    composition, expected = _build_two_source_fixture(
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+    )
+    assignments = _reconstruct_ordinary_history_interval_occurrence_assignments(
+        selected_source_work_ids=expected.selected_source_work_ids,
+        operations=(),
+        temporal_events=(),
+        migration_events=migrations,
+    )
+    interval_rows = []
+    for interval, (ops, events, migration_roots) in zip(
+        composition.ordinary_intervals,
+        assignments,
+        strict=True,
+    ):
+        interval_rows.append(
+            dataclasses.replace(
+                interval,
+                operation_occurrence_roots=ops,
+                temporal_event_occurrence_roots=events,
+                migration_event_occurrence_roots=migration_roots,
+            )
+        )
+    intervals = tuple(interval_rows)
+    expected = dataclasses.replace(expected, ordinary_intervals=intervals)
+    composition = TimelineOrdinaryHistoryComposition(
+        expected_population=expected,
+        ordinary_intervals=intervals,
+        retained_source_accounts=composition.retained_source_accounts,
+    )
+    return composition, expected
+
+
+def test_ordinary_v12_refuses_carried_migrations_without_declared_producers() -> None:
+    migration_a = MigrationEvent(
+        event_id="mig:2020/100:section:1→section:2",
+        kind="renumber",
+        from_address=LegalAddress(path=(("section", "1"),)),
+        to_address=LegalAddress(path=(("section", "2"),)),
+        effective="2020-01-01",
+        source_statute="2020/100",
+    )
+    composition, expected = _composition_with_migration_intervals((migration_a,))
+    projection = timeline_ordinary_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    verify = _verify_ordinary_v12_projection(projection)
+    assert type(verify) is TimelineOutputVerificationDisagreement
 
 
 def test_ordinary_profile_rejects_checked_v11_mislabel() -> None:
