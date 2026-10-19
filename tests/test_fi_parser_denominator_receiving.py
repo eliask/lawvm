@@ -10,6 +10,7 @@ import pytest
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.phase_result import PhaseResult
+from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
 from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import StageResult
@@ -255,7 +256,7 @@ def test_long_parser_input_preserves_ordinary_process_and_total_receiving(
         read_with_long_parser_input,
     )
     run = _run_process("2026/87", "2023/127")
-    assert type(run.surface.result) is PhaseResult
+    assert type(run.surface.result) is FinlandProcessPhaseResult
     assert len(run.receiving) == 1
     joined = run.receiving[0]
     assert type(joined) is FinlandParserDenominatorReceivingAgreement
