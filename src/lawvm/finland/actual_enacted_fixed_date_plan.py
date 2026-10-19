@@ -324,148 +324,257 @@ def _provision_scoped_commencement_evidence(
     if companion_values is None:
         return companions
     for index, companion_value in enumerate(companion_values):
-        path = (
-            "date_fact.qualification.authority.provision_scoped_commencements"
-            f"[{index}]"
-        )
         companion = _phase_a_exact(
             companion_value,
             None,
             OwnLawProvisionScopedCommencement,
-            path,
+            f"date_fact.qualification.authority.provision_scoped_commencements[{index}]",
             failures,
         )
         if companion is None:
             continue
-        clause = _phase_a_exact(companion, "clause_text", str, f"{path}.clause_text", failures)
-        scope = _phase_a_exact(companion, "scope", MetaClauseScope, f"{path}.scope", failures)
+        clause = _phase_a_exact(
+            companion,
+            "clause_text",
+            str,
+            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].clause_text",
+            failures,
+        )
+        scope = _phase_a_exact(
+            companion,
+            "scope",
+            MetaClauseScope,
+            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].scope",
+            failures,
+        )
         qualifier = _phase_a_exact(
             companion,
             "temporal_qualifier",
             CommencementTemporalQualifier,
-            f"{path}.temporal_qualifier",
+            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].temporal_qualifier",
             failures,
         )
-        effective = _phase_a_exact(companion, "effective_date", date, f"{path}.effective_date", failures)
-        provision = _phase_a_exact(companion, "provision", LegalAddress, f"{path}.provision", failures)
+        effective = _phase_a_exact(
+            companion,
+            "effective_date",
+            date,
+            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].effective_date",
+            failures,
+        )
+        provision = _phase_a_exact(
+            companion,
+            "provision",
+            LegalAddress,
+            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].provision",
+            failures,
+        )
         provision_path = (
-            _phase_a_exact(provision, "path", tuple, f"{path}.provision.path", failures)
+            _phase_a_exact(
+                provision,
+                "path",
+                tuple,
+                f"date_fact.qualification.authority.provision_scoped_commencements[{index}].provision.path",
+                failures,
+            )
             if provision is not None
             else None
         )
         path_projection: list[list[str | None]] = []
         if provision_path is not None:
-            for segment_index, segment_value in enumerate(provision_path):
+            for fact_index, segment_value in enumerate(provision_path):
                 segment = _phase_a_exact(
                     segment_value,
                     None,
                     tuple,
-                    f"{path}.provision.path[{segment_index}]",
+                    f"date_fact.qualification.authority.provision_scoped_commencements[{index}].provision.path[{fact_index}]",
                     failures,
                 )
                 if segment is None or len(segment) != 2:
-                    failures.append(f"{path}.provision.path[{segment_index}].shape")
+                    failures += [
+                        f"date_fact.qualification.authority.provision_scoped_commencements[{index}].provision.path[{fact_index}].shape"
+                    ]
                     continue
-                path_projection.append(
+                segment_kind_value, segment_label_value = segment[0], segment[1]
+                path_projection += [
                     [
                         _phase_a_exact(
-                            segment[0],
+                            segment_kind_value,
                             None,
                             str,
-                            f"{path}.provision.path[{segment_index}][0]",
+                            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].provision.path[{fact_index}][0]",
                             failures,
                         ),
                         _phase_a_exact(
-                            segment[1],
+                            segment_label_value,
                             None,
                             str,
-                            f"{path}.provision.path[{segment_index}][1]",
+                            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].provision.path[{fact_index}][1]",
                             failures,
                         ),
                     ]
-                )
-        anchor = _phase_a_exact(companion, "source_anchor", SourceAnchor, f"{path}.source_anchor", failures)
-        companions.append(
+                ]
+        anchor = _phase_a_exact(
+            companion,
+            "source_anchor",
+            SourceAnchor,
+            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].source_anchor",
+            failures,
+        )
+        provision_special = (
+            _phase_a_exact(
+                provision,
+                "special",
+                FacetKind,
+                f"date_fact.qualification.authority.provision_scoped_commencements[{index}].provision.special",
+                failures,
+                allow_none=True,
+            )
+            if provision is not None
+            else None
+        )
+        companions += [
             {
                 "source_locator": _phase_a_exact(
-                    companion, "source_locator", str, f"{path}.source_locator", failures
+                    companion,
+                    "source_locator",
+                    str,
+                    f"date_fact.qualification.authority.provision_scoped_commencements[{index}].source_locator",
+                    failures,
                 ),
                 "surface_rule_id": _phase_a_exact(
-                    companion, "surface_rule_id", str, f"{path}.surface_rule_id", failures
+                    companion,
+                    "surface_rule_id",
+                    str,
+                    f"date_fact.qualification.authority.provision_scoped_commencements[{index}].surface_rule_id",
+                    failures,
                 ),
                 "scope": (
-                    _phase_a_exact(scope, "value", str, f"{path}.scope.value", failures)
+                    _phase_a_exact(
+                        scope,
+                        "value",
+                        str,
+                        f"date_fact.qualification.authority.provision_scoped_commencements[{index}].scope.value",
+                        failures,
+                    )
                     if scope is not None
                     else None
                 ),
                 "target_statute_id": _phase_a_exact(
-                    companion, "target_statute_id", str, f"{path}.target_statute_id", failures
+                    companion,
+                    "target_statute_id",
+                    str,
+                    f"date_fact.qualification.authority.provision_scoped_commencements[{index}].target_statute_id",
+                    failures,
                 ),
                 "provision_path": path_projection,
-                "provision_ordinals": _phase_a_exact(
-                    provision, "ordinals", tuple, f"{path}.provision.ordinals", failures
-                )
-                if provision is not None
-                else None,
-                "provision_root": _phase_a_exact(
-                    provision,
-                    "root",
-                    str,
-                    f"{path}.provision.root",
-                    failures,
-                    allow_none=True,
-                )
-                if provision is not None
-                else None,
-                "provision_special": _phase_a_exact(
-                    provision,
-                    "special",
-                    FacetKind,
-                    f"{path}.provision.special",
-                    failures,
-                    allow_none=True,
-                )
-                if provision is not None
-                else None,
+                "provision_ordinals": (
+                    _phase_a_exact(
+                        provision,
+                        "ordinals",
+                        tuple,
+                        f"date_fact.qualification.authority.provision_scoped_commencements[{index}].provision.ordinals",
+                        failures,
+                    )
+                    if provision is not None
+                    else None
+                ),
+                "provision_root": (
+                    _phase_a_exact(
+                        provision,
+                        "root",
+                        str,
+                        f"date_fact.qualification.authority.provision_scoped_commencements[{index}].provision.root",
+                        failures,
+                        allow_none=True,
+                    )
+                    if provision is not None
+                    else None
+                ),
+                "provision_special": (
+                    _phase_a_exact(
+                        provision_special,
+                        "value",
+                        str,
+                        f"date_fact.qualification.authority.provision_scoped_commencements[{index}].provision.special.value",
+                        failures,
+                    )
+                    if provision_special is not None
+                    else None
+                ),
                 "effective_date": date.isoformat(effective) if effective is not None else None,
                 "temporal_qualifier": (
-                    _phase_a_exact(qualifier, "value", str, f"{path}.temporal_qualifier.value", failures)
+                    _phase_a_exact(
+                        qualifier,
+                        "value",
+                        str,
+                        f"date_fact.qualification.authority.provision_scoped_commencements[{index}].temporal_qualifier.value",
+                        failures,
+                    )
                     if qualifier is not None
                     else None
                 ),
-                "rule_id": _phase_a_exact(companion, "rule_id", str, f"{path}.rule_id", failures),
+                "rule_id": _phase_a_exact(
+                    companion,
+                    "rule_id",
+                    str,
+                    f"date_fact.qualification.authority.provision_scoped_commencements[{index}].rule_id",
+                    failures,
+                ),
                 "source_anchor": _anchor_evidence(
-                    source_id=_phase_a_exact(
-                        anchor,
-                        "source_artifact_id",
-                        str,
-                        f"{path}.source_anchor.source_artifact_id",
-                        failures,
-                    )
-                    if anchor is not None
-                    else None,
-                    quote_hash=_phase_a_exact(
-                        anchor, "quote_hash", str, f"{path}.source_anchor.quote_hash", failures
-                    )
-                    if anchor is not None
-                    else None,
-                    offset=_phase_a_exact(
-                        anchor, "byte_offset", int, f"{path}.source_anchor.byte_offset", failures
-                    )
-                    if anchor is not None
-                    else None,
-                    length=_phase_a_exact(
-                        anchor, "byte_len", int, f"{path}.source_anchor.byte_len", failures
-                    )
-                    if anchor is not None
-                    else None,
+                    source_id=(
+                        _phase_a_exact(
+                            anchor,
+                            "source_artifact_id",
+                            str,
+                            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].source_anchor.source_artifact_id",
+                            failures,
+                        )
+                        if anchor is not None
+                        else None
+                    ),
+                    quote_hash=(
+                        _phase_a_exact(
+                            anchor,
+                            "quote_hash",
+                            str,
+                            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].source_anchor.quote_hash",
+                            failures,
+                        )
+                        if anchor is not None
+                        else None
+                    ),
+                    offset=(
+                        _phase_a_exact(
+                            anchor,
+                            "byte_offset",
+                            int,
+                            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].source_anchor.byte_offset",
+                            failures,
+                        )
+                        if anchor is not None
+                        else None
+                    ),
+                    length=(
+                        _phase_a_exact(
+                            anchor,
+                            "byte_len",
+                            int,
+                            f"date_fact.qualification.authority.provision_scoped_commencements[{index}].source_anchor.byte_len",
+                            failures,
+                        )
+                        if anchor is not None
+                        else None
+                    ),
                     witness_text=clause,
                     include_span=True,
                     failures=failures,
-                    mismatch_path=f"{path}.source_anchor.clause_anchor_coherence",
+                    mismatch_path=(
+                        "date_fact.qualification.authority.provision_scoped_commencements"
+                        f"[{index}].source_anchor.clause_anchor_coherence"
+                    ),
                 ),
             }
-        )
+        ]
     return companions
 
 

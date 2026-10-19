@@ -9,6 +9,7 @@ import copy
 import dataclasses
 import datetime as dt
 import dis
+import hashlib
 import inspect
 from enum import Enum
 from itertools import permutations
@@ -573,6 +574,55 @@ def _phase_a_read_totality_audit(source: str) -> _PhaseAReadTotalityAudit:
     )
 
 
+def _input_with_provision_scoped_commencements(
+    plan_input: FinlandActualEnactedFixedDatePlanInput,
+) -> FinlandActualEnactedFixedDatePlanInput:
+    """Cover every provision-scoped commencement exact read, including optional address facets."""
+
+    first = plan_input.date_facts.facts[0]
+    qualification = first.qualification
+    assert qualification is not None and qualification.authority is not None
+    authority = qualification.authority
+
+    def companion(section: str) -> plan_owner.OwnLawProvisionScopedCommencement:
+        clause_text = f"provision-scoped commencement witness {section}"
+        encoded = clause_text.encode()
+        byte_offset = authority.source_anchor.byte_offset + 400 + int(section)
+        return plan_owner.OwnLawProvisionScopedCommencement(
+            source_locator=(
+                "hcontainer:name=entryIntoForce/content/p"
+                f"[provision-scoped@byte:{byte_offset}]"
+            ),
+            clause_text=clause_text,
+            surface_rule_id="meta_parse:commencement_target_provision",
+            scope=plan_owner.MetaClauseScope.TARGET_PROVISION,
+            target_statute_id=authority.source_ref,
+            provision=LegalAddress(path=(("chapter", "1"), ("section", section))),
+            effective_date=authority.effective_date - dt.timedelta(days=1),
+            temporal_qualifier=plan_owner.CommencementTemporalQualifier.JO,
+            source_anchor=plan_owner.SourceAnchor(
+                source_artifact_id=authority.source_ref,
+                byte_offset=byte_offset,
+                byte_len=len(encoded),
+                quote_hash="sha256:" + hashlib.sha256(encoded).hexdigest(),
+            ),
+        )
+
+    plain = companion("2")
+    faceted = companion("3")
+    changed_authority = dataclasses.replace(
+        authority,
+        provision_scoped_commencements=(plain, faceted),
+    )
+    object.__setattr__(faceted.provision, "root", "body")
+    object.__setattr__(faceted.provision, "special", FacetKind.BODY)
+    changed_qualification = dataclasses.replace(qualification, authority=changed_authority)
+    return _replace_first_fact(
+        plan_input,
+        dataclasses.replace(first, qualification=changed_qualification),
+    )
+
+
 def _phase_a_coverage_inputs(
     primary_input: FinlandActualEnactedFixedDatePlanInput,
     replication_input: FinlandActualEnactedFixedDatePlanInput,
@@ -613,6 +663,7 @@ def _phase_a_coverage_inputs(
     return (
         primary_input,
         mixed_input,
+        _input_with_provision_scoped_commencements(primary_input),
         _input_with_exclusion_value(primary_input, "phase-a-matrix"),
         _cross_act_plan_input(replication_input),
         cross_act_with_facets,
