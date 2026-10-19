@@ -79,7 +79,7 @@ from lawvm.finland.expression_lane import (
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.metadata import get_johtolause
-from lawvm.finland.ops import OpType, AmendmentOp
+from lawvm.finland.ops import OpType, AmendmentOp, ReplayProfile
 from lawvm.finland.apply_loop_state import admit_final_timeline_candidates
 from lawvm.finland.uncovered_kumotaan_recovery import (
     KumotaanRecoveryRequest,
@@ -144,7 +144,13 @@ def _drill_replay_plan() -> ReplayPlan:
     return ReplayPlan(
         parent_id="guard-liveness/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=ReplayProfile(
+            mode="legal_pit",
+            synthesize_repeal_placeholders=False,
+            replace_same_numbered_section_insert=False,
+            replace_same_numbered_container_insert=False,
+            normalize_replay_text=False,
+        ),
         ctx=StatuteContext(
             id="guard-liveness/1",
             title="Guard Liveness Drill",
@@ -152,7 +158,12 @@ def _drill_replay_plan() -> ReplayPlan:
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[{
+            "statute_id": "1991/1",
+            "effective_date": "1991-01-01",
+            "source_parent_id": "guard-liveness/1",
+            "edge_kind": "oracle_amendedBy",
+        }],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
