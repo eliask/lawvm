@@ -60,6 +60,12 @@ from lawvm.finland.metadata import (
 )
 from lawvm.finland.johtolause.meta_parse import (
     ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID,
+    PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
+    PENDING_MATTER_PRIOR_RULES_RULE_ID,
+    PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
+    REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
+    SPECIAL_RIGHT_CONTINUATION_RULE_ID,
+    SPECIAL_RIGHT_GRANT_RULE_ID,
     extract_meta_surface_clauses,
 )
 from lawvm.finland.process_temporal_authority import (
@@ -4402,51 +4408,172 @@ def test_2019_505_attaches_the_provision_companion_beside_2020() -> None:
     )
 
 
-def test_vesilaki_multi_paragraph_containers_stay_deferred() -> None:
-    expected_reasons = {
-        "2017/257": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
-        "2017/611": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
-        "2017/975": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
-        "2022/1145": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
-    }
+def _assert_law_wide_ordering_date(
+    source_ref: str,
+    expected_date: dt.date,
+) -> FixedEntryIntoForceAuthority:
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.reason_code == FI_FIXED_ENTRY_INTO_FORCE_RULE_ID
+    assert qualification.reason_code != (
+        "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+    )
+    authority = qualification.authority
+    assert authority is not None
+    assert authority.effective_date == expected_date
+    assert authority.surface_rule_id == "meta_parse:commencement"
+    assert authority.provision_scoped_commencements == ()
+    assert qualification.cross_source_commencement_trigger is None
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+    assert model.effective_date_with_step() == (
+        expected_date,
+        FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    )
+    return authority
+
+
+def _witness_ids(paragraph: str) -> tuple[str, ...]:
+    return tuple(
+        clause.witness.rule_id
+        for clause in extract_meta_surface_clauses(paragraph)
+        if clause.witness is not None
+    )
+
+
+def test_accounted_transition_tails_qualify_with_the_law_wide_date() -> None:
+    _assert_law_wide_ordering_date("2017/257", dt.date(2017, 5, 16))
+    _assert_law_wide_ordering_date("2017/611", dt.date(2018, 1, 1))
+    _assert_law_wide_ordering_date("2017/975", dt.date(2018, 1, 1))
+
     store = get_corpus_store()
-    for source_ref, reason_code in expected_reasons.items():
-        source_bytes = store.read_source(source_ref)
-        assert source_bytes is not None
-        qualification = qualify_fixed_entry_into_force_authority(
-            etree.fromstring(source_bytes),
-            source_ref=source_ref,
-            source_bytes=source_bytes,
-        )
-        assert qualification.qualification_status is (
-            FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
-        )
-        assert qualification.authority is None
-        assert qualification.reason_code == reason_code
+    savings_bytes = store.read_source("2017/257")
+    assert savings_bytes is not None
+    savings_paragraphs = _entry_paragraph_texts(etree.fromstring(savings_bytes))
+    assert _witness_ids(savings_paragraphs[1]) == (
+        PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
+    )
+
+    pending_bytes = store.read_source("2017/611")
+    assert pending_bytes is not None
+    pending_paragraphs = _entry_paragraph_texts(etree.fromstring(pending_bytes))
+    assert _witness_ids(pending_paragraphs[1]) == (
+        PENDING_MATTER_PRIOR_RULES_RULE_ID,
+    )
+    assert _witness_ids(pending_paragraphs[2]) == (
+        REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
+    )
+    assert _witness_ids(pending_paragraphs[3]) == (
+        SPECIAL_RIGHT_GRANT_RULE_ID,
+        SPECIAL_RIGHT_CONTINUATION_RULE_ID,
+    )
 
     remand_bytes = store.read_source("2017/975")
     assert remand_bytes is not None
     remand_paragraphs = _entry_paragraph_texts(etree.fromstring(remand_bytes))
     assert len(remand_paragraphs) == 4
-    for paragraph in remand_paragraphs[1:3]:
-        clauses = extract_meta_surface_clauses(paragraph)
-        assert clauses
-        assert {
-            clause.witness.rule_id
-            for clause in clauses
-            if clause.witness is not None
-        } == {"meta_parse:precommencement_applicability_transition"}
-    assert extract_meta_surface_clauses(remand_paragraphs[3]) == []
+    assert _witness_ids(remand_paragraphs[1]) == (
+        "meta_parse:precommencement_applicability_transition",
+    )
+    assert set(_witness_ids(remand_paragraphs[2])) == {
+        "meta_parse:precommencement_applicability_transition",
+    }
+    assert len(_witness_ids(remand_paragraphs[2])) == 2
+    assert _witness_ids(remand_paragraphs[3]) == (
+        REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
+    )
 
-    sunset_bytes = store.read_source("2022/1145")
-    assert sunset_bytes is not None
-    sunset_paragraphs = _entry_paragraph_texts(etree.fromstring(sunset_bytes))
-    sunset_clauses = extract_meta_surface_clauses(sunset_paragraphs[0])
+
+def test_remand_tail_is_admitted_without_the_broad_transition_cue() -> None:
+    commencement = "Tämä laki tulee voimaan 1 päivänä tammikuuta 2018."
+    remand = (
+        "Jos muutoksenhakutuomioistuin kumoaa päätöksen, johon on sovellettava "
+        "tämän lain voimaan tullessa voimassa olleita säännöksiä ja palauttaa "
+        "asian kokonaisuudessaan uudelleen käsiteltäväksi, asia käsitellään ja "
+        "ratkaistaan tämän lain säännösten mukaisesti."
+    )
+    qualification = _qualify(_xml(f"<p>{commencement}</p><p>{remand}</p>"))
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    authority = qualification.authority
+    assert authority is not None
+    assert authority.effective_date == dt.date(2018, 1, 1)
+    assert authority.clause_text == commencement
+    assert "sovelletaan" not in remand
+    assert "voimaantuloa" not in remand
+
+    continuation = (
+        "Oikeus voidaan myöntää myös, jos oikeus käyttää määräajan toiselle "
+        "kuuluvaa vesivoimaa on perustunut asianosaisten väliseen sopimukseen."
+    )
+    deferred = _qualify(_xml(f"<p>{commencement}</p><p>{continuation}</p>"))
+    assert deferred.authority is None
+    assert deferred.reason_code == (
+        "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+    )
+
+    heading = _qualify(
+        _xml(f"<p>{commencement}</p><p>Siirtymäsäännös.</p>")
+    )
+    assert heading.authority is None
+    assert heading.reason_code == (
+        "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+    )
+
+
+def test_fused_sunset_container_stays_deferred() -> None:
+    source_bytes = get_corpus_store().read_source("2022/1145")
+    assert source_bytes is not None
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2022/1145",
+        source_bytes=source_bytes,
+    )
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert qualification.authority is None
+    assert qualification.reason_code == (
+        "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+    )
+    paragraphs = _entry_paragraph_texts(etree.fromstring(source_bytes))
+    sunset_clauses = extract_meta_surface_clauses(paragraphs[0])
     assert len(sunset_clauses) == 1
     assert sunset_clauses[0].kind.value == "expiry"
     assert sunset_clauses[0].witness is not None
     assert sunset_clauses[0].witness.rule_id == "meta_parse:expiry"
-    assert extract_meta_surface_clauses(sunset_paragraphs[1]) == []
+    appeal_clauses = extract_meta_surface_clauses(paragraphs[1])
+    assert len(appeal_clauses) == 1
+    assert appeal_clauses[0].witness is not None
+    assert appeal_clauses[0].witness.rule_id == PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID
+    assert appeal_clauses[0].effective_date == ""
+
+    fused = (
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2023 ja on voimassa "
+        "31 päivään joulukuuta 2028."
+    )
+    appeal = (
+        "Tämän lain voimaan tullessa tuomioistuimessa vireillä olevat "
+        "valitukset ratkaistaan noudattaen tätä lakia."
+    )
+    synthetic = _qualify(_xml(f"<p>{fused}</p><p>{appeal}</p>"))
+    assert synthetic.authority is None
+    assert synthetic.reason_code == (
+        "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+    )
 
 
 def test_typed_seed_step_requires_exact_qualification_carrier() -> None:

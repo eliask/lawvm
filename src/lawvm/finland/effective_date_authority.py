@@ -28,6 +28,12 @@ from lawvm.core.provenance import (
 from lawvm.core.temporal import ActivationKind, ActivationRule
 from lawvm.finland.johtolause.meta_parse import (
     ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID,
+    PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
+    PENDING_MATTER_PRIOR_RULES_RULE_ID,
+    PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
+    REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
+    SPECIAL_RIGHT_CONTINUATION_RULE_ID,
+    SPECIAL_RIGHT_GRANT_RULE_ID,
     _SENTENCE_SPLIT as _META_SENTENCE_SPLIT,
     EnactingFormulaOpeningKind,
     extract_meta_surface_clauses,
@@ -1282,7 +1288,8 @@ def _typed_commencement_across_paragraphs(
     every non-empty paragraph and finds exactly one law-wide fixed date.  A
     competing commencement, an unparsed sentence, or any other meta family
     keeps the legacy residual visible. The closed provision-scoped
-    commencement is admitted beside that date.
+    commencement and the closed transition tails are admitted beside
+    that date. A generic transition label is not one of those tails.
     """
 
     if len(paragraphs) < 2:
@@ -1340,6 +1347,12 @@ def _typed_commencement_across_paragraphs(
             "meta_parse:precommencement_implementation_transition",
             "meta_parse:precommencement_implementation_transition_for_clause",
             "meta_parse:precommencement_applicability_transition",
+            PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
+            PENDING_MATTER_PRIOR_RULES_RULE_ID,
+            REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
+            SPECIAL_RIGHT_GRANT_RULE_ID,
+            SPECIAL_RIGHT_CONTINUATION_RULE_ID,
+            PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
         }:
             continue
         # The broad transition classifier also recognizes a bare heading such

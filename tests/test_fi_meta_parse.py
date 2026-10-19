@@ -13,6 +13,12 @@ import pytest
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.finland.johtolause.meta_parse import (
+    PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
+    PENDING_MATTER_PRIOR_RULES_RULE_ID,
+    PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
+    REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
+    SPECIAL_RIGHT_CONTINUATION_RULE_ID,
+    SPECIAL_RIGHT_GRANT_RULE_ID,
     CommencementCue,
     EnactingFormulaOpeningKind,
     SplitTargetProvisionFrame,
@@ -839,6 +845,143 @@ def test_extract_transition_clause():
     clauses = extract_meta_surface_clauses(text)
     transition = [c for c in clauses if c.kind == MetaClauseKind.TRANSITION]
     assert len(transition) == 1
+    assert transition[0].witness is not None
+    assert transition[0].witness.rule_id == "meta_parse:transition"
+
+
+_PRIOR_ACT_ASSESSMENT_SAVINGS = (
+    "Hankkeeseen, jonka ympäristövaikutukset on arvioitu "
+    "ympäristövaikutusten arviointimenettelystä annetun lain (468/1994) "
+    "mukaisesti, sovelletaan tämän lain voimaan tullessa voimassa ollutta "
+    "11 luvun 3 ja 21 §:ää."
+)
+_PENDING_MATTER_PRIOR_RULES = (
+    "Hallintoviranomaisessa tai tuomioistuimessa tämän lain voimaan "
+    "tullessa vireillä olevaan asiaan sovelletaan lain voimaan tullessa "
+    "voimassa olleita säännöksiä."
+)
+_REMAND_DECIDED_UNDER_NEW_LAW = (
+    "Jos muutoksenhakutuomioistuin kumoaa päätöksen, johon on sovellettava "
+    "tämän lain voimaan tullessa voimassa olleita säännöksiä ja palauttaa "
+    "asian kokonaisuudessaan uudelleen käsiteltäväksi, asia käsitellään ja "
+    "ratkaistaan tämän lain säännösten mukaisesti."
+)
+_SPECIAL_RIGHT_GRANT = (
+    "Hankkeesta vastaavalle, jolle on myönnetty ennen tämän lain "
+    "voimaantuloa voimassa olleiden säännösten nojalla lupa voimalaitoksen "
+    "rakentamiseen ja oikeus käyttää määräajan toiselle kuuluvaa vesivoimaa, "
+    "voidaan myöntää 8 luvun 5 §:ssä tarkoitettu oikeus siinäkin tapauksessa, "
+    "että hanketta ei ole pidettävä energiahuollon turvaamisen kannalta "
+    "yleisen tarpeen vaatimana."
+)
+_SPECIAL_RIGHT_CONTINUATION = (
+    "Oikeus voidaan myöntää myös, jos oikeus käyttää määräajan toiselle "
+    "kuuluvaa vesivoimaa on perustunut asianosaisten väliseen sopimukseen."
+)
+_PENDING_APPEAL_UNDER_NEW_LAW = (
+    "Tämän lain voimaan tullessa tuomioistuimessa vireillä olevat "
+    "valitukset ratkaistaan noudattaen tätä lakia."
+)
+_PRECOMMENCEMENT_APPLICABILITY = (
+    "Muutoksenhaussa ennen tämän lain voimaantuloa annettuun "
+    "hallintopäätökseen sovelletaan tämän lain voimaan tullessa voimassa "
+    "olleita säännöksiä."
+)
+
+
+def _assert_dateless_transition(text: str, rule_id: str) -> None:
+    clauses = extract_meta_surface_clauses(text)
+    assert len(clauses) == 1
+    clause = clauses[0]
+    assert clause.text == text
+    assert clause.kind is MetaClauseKind.TRANSITION
+    assert clause.witness is not None
+    assert clause.witness.rule_id == rule_id
+    assert clause.effective_date == ""
+    assert clause.target_instrument_id == ""
+    assert clause.target_instrument_version_ids == ()
+    assert clause.scope is MetaClauseScope.UNRESOLVED
+    assert clause.temporal_shape is MetaClauseTemporalShape.UNRESOLVED
+
+
+@pytest.mark.parametrize(
+    ("text", "rule_id"),
+    (
+        (_PRIOR_ACT_ASSESSMENT_SAVINGS, PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID),
+        (_PENDING_MATTER_PRIOR_RULES, PENDING_MATTER_PRIOR_RULES_RULE_ID),
+        (_REMAND_DECIDED_UNDER_NEW_LAW, REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID),
+        (_SPECIAL_RIGHT_GRANT, SPECIAL_RIGHT_GRANT_RULE_ID),
+        (_PENDING_APPEAL_UNDER_NEW_LAW, PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID),
+    ),
+)
+def test_closed_transition_tail_owns_its_sentence(
+    text: str,
+    rule_id: str,
+) -> None:
+    _assert_dateless_transition(text, rule_id)
+
+
+def test_special_right_continuation_requires_the_preceding_grant() -> None:
+    assert extract_meta_surface_clauses(_SPECIAL_RIGHT_CONTINUATION) == []
+    followed = extract_meta_surface_clauses(
+        f"{_SPECIAL_RIGHT_GRANT} {_SPECIAL_RIGHT_CONTINUATION}"
+    )
+    assert [clause.witness.rule_id for clause in followed if clause.witness is not None] == [
+        SPECIAL_RIGHT_GRANT_RULE_ID,
+        SPECIAL_RIGHT_CONTINUATION_RULE_ID,
+    ]
+    assert all(clause.effective_date == "" for clause in followed)
+    interrupted = extract_meta_surface_clauses(
+        f"{_SPECIAL_RIGHT_GRANT} Muu lause. {_SPECIAL_RIGHT_CONTINUATION}"
+    )
+    assert [clause.witness.rule_id for clause in interrupted if clause.witness is not None] == [
+        SPECIAL_RIGHT_GRANT_RULE_ID,
+    ]
+    after_commencement = extract_meta_surface_clauses(
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2018. "
+        f"{_SPECIAL_RIGHT_CONTINUATION}"
+    )
+    assert len(after_commencement) == 1
+    assert after_commencement[0].witness is not None
+    assert after_commencement[0].witness.rule_id == "meta_parse:commencement"
+
+
+def test_closed_transition_tails_do_not_take_neighbouring_sentences() -> None:
+    applicability = extract_meta_surface_clauses(_PRECOMMENCEMENT_APPLICABILITY)
+    assert len(applicability) == 1
+    assert applicability[0].witness is not None
+    assert applicability[0].witness.rule_id == (
+        "meta_parse:precommencement_applicability_transition"
+    )
+    pending_near_miss = _PENDING_MATTER_PRIOR_RULES.replace(
+        "vireillä",
+        "vireille",
+    )
+    remand_near_miss = _REMAND_DECIDED_UNDER_NEW_LAW.replace(
+        "palauttaa asian kokonaisuudessaan",
+        "palauttaa asian",
+    )
+    savings_near_miss = _PRIOR_ACT_ASSESSMENT_SAVINGS.replace(
+        "sovelletaan",
+        "koskee",
+    )
+    closed_ids = {
+        PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
+        PENDING_MATTER_PRIOR_RULES_RULE_ID,
+        REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
+        SPECIAL_RIGHT_GRANT_RULE_ID,
+        SPECIAL_RIGHT_CONTINUATION_RULE_ID,
+        PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
+    }
+    for text in (pending_near_miss, remand_near_miss, savings_near_miss):
+        assert all(
+            clause.witness is None or clause.witness.rule_id not in closed_ids
+            for clause in extract_meta_surface_clauses(text)
+        )
+    appeal = extract_meta_surface_clauses(_PENDING_APPEAL_UNDER_NEW_LAW)
+    matter = extract_meta_surface_clauses(_PENDING_MATTER_PRIOR_RULES)
+    assert appeal[0].witness is not None and matter[0].witness is not None
+    assert appeal[0].witness.rule_id != matter[0].witness.rule_id
 
 
 @pytest.mark.parametrize("owner", ("sen", "lain"))

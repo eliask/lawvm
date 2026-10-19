@@ -59,6 +59,18 @@ _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s*(?=[A-ZÄÖÅ])")
 ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID = (
     "meta_parse:entry_into_force_repeal_tail"
 )
+PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID = (
+    "meta_parse:prior_act_assessment_savings"
+)
+PENDING_MATTER_PRIOR_RULES_RULE_ID = "meta_parse:pending_matter_prior_rules"
+REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID = (
+    "meta_parse:remand_decided_under_new_law"
+)
+SPECIAL_RIGHT_GRANT_RULE_ID = "meta_parse:special_right_grant"
+SPECIAL_RIGHT_CONTINUATION_RULE_ID = "meta_parse:special_right_continuation"
+PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID = (
+    "meta_parse:pending_appeal_under_new_law"
+)
 
 # ---------------------------------------------------------------------------
 # Meta-clause sentence patterns
@@ -153,6 +165,111 @@ _META_PATTERNS: list[
             ),
         ),
         "meta_parse:precommencement_implementation_transition",
+    ),
+    # Closed transition sentences, tried before the broad transition
+    # classifier. A later generic label is not their witness. Each one
+    # owns one full sentence and stores no date and no instrument id.
+    # The continuation is admitted only for the sentence that immediately
+    # follows the special-right grant in the same extraction.
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^Hankkeeseen,\s{1,8}jonka\s{1,8}ympäristövaikutukset"
+            r"\s{1,8}on\s{1,8}arvioitu\s{1,8}ympäristövaikutusten"
+            r"\s{1,8}arviointimenettelystä\s{1,8}annetun\s{1,8}lain"
+            r"\s{1,8}\(\d{1,4}/\d{2,4}\)\s{1,8}mukaisesti,\s{1,8}"
+            r"sovelletaan\s{1,8}tämän\s{1,8}lain\s{1,8}voimaan"
+            r"\s{1,8}tullessa\s{1,8}voimassa\s{1,8}ollutta"
+            r"\s{1,8}\d{1,3}\s{1,8}luvun\s{1,8}\d{1,3}\s{1,8}ja"
+            r"\s{1,8}\d{1,3}\s{1,8}§:ää\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse.prior_act_assessment_savings"
+            ),
+        ),
+        PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^Hallintoviranomaisessa\s{1,8}tai\s{1,8}tuomioistuimessa"
+            r"\s{1,8}tämän\s{1,8}lain\s{1,8}voimaan\s{1,8}tullessa"
+            r"\s{1,8}vireillä\s{1,8}olevaan\s{1,8}asiaan\s{1,8}"
+            r"sovelletaan\s{1,8}lain\s{1,8}voimaan\s{1,8}tullessa"
+            r"\s{1,8}voimassa\s{1,8}olleita\s{1,8}säännöksiä\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse.pending_matter_prior_rules"
+            ),
+        ),
+        PENDING_MATTER_PRIOR_RULES_RULE_ID,
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^Jos\s{1,8}muutoksenhakutuomioistuin\s{1,8}kumoaa"
+            r"\s{1,8}päätöksen,\s{1,8}johon\s{1,8}on\s{1,8}sovellettava"
+            r"\s{1,8}tämän\s{1,8}lain\s{1,8}voimaan\s{1,8}tullessa"
+            r"\s{1,8}voimassa\s{1,8}olleita\s{1,8}säännöksiä\s{1,8}ja"
+            r"\s{1,8}palauttaa\s{1,8}asian\s{1,8}kokonaisuudessaan"
+            r"\s{1,8}uudelleen\s{1,8}käsiteltäväksi,\s{1,8}asia"
+            r"\s{1,8}käsitellään\s{1,8}ja\s{1,8}ratkaistaan\s{1,8}tämän"
+            r"\s{1,8}lain\s{1,8}säännösten\s{1,8}mukaisesti\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse.remand_decided_under_new_law"
+            ),
+        ),
+        REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^Hankkeesta\s{1,8}vastaavalle,\s{1,8}jolle\s{1,8}on"
+            r"\s{1,8}myönnetty\s{1,8}ennen\s{1,8}tämän\s{1,8}lain"
+            r"\s{1,8}voimaantuloa\s{1,8}voimassa\s{1,8}olleiden"
+            r"\s{1,8}säännösten\s{1,8}nojalla\s{1,8}lupa\s{1,8}"
+            r"voimalaitoksen\s{1,8}rakentamiseen\s{1,8}ja\s{1,8}oikeus"
+            r"\s{1,8}käyttää\s{1,8}määräajan\s{1,8}toiselle\s{1,8}"
+            r"kuuluvaa\s{1,8}vesivoimaa,\s{1,8}voidaan\s{1,8}myöntää"
+            r"\s{1,8}\d{1,2}\s{1,8}luvun\s{1,8}\d{1,2}\s{1,8}§:ssä"
+            r"\s{1,8}tarkoitettu\s{1,8}oikeus\s{1,8}siinäkin"
+            r"\s{1,8}tapauksessa,\s{1,8}että\s{1,8}hanketta\s{1,8}ei"
+            r"\s{1,8}ole\s{1,8}pidettävä\s{1,8}energiahuollon"
+            r"\s{1,8}turvaamisen\s{1,8}kannalta\s{1,8}yleisen"
+            r"\s{1,8}tarpeen\s{1,8}vaatimana\.$",
+            re.IGNORECASE,
+            classifier_id="fi.johtolause.meta_parse.special_right_grant",
+        ),
+        SPECIAL_RIGHT_GRANT_RULE_ID,
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^Oikeus\s{1,8}voidaan\s{1,8}myöntää\s{1,8}myös,\s{1,8}jos"
+            r"\s{1,8}oikeus\s{1,8}käyttää\s{1,8}määräajan\s{1,8}toiselle"
+            r"\s{1,8}kuuluvaa\s{1,8}vesivoimaa\s{1,8}on\s{1,8}perustunut"
+            r"\s{1,8}asianosaisten\s{1,8}väliseen\s{1,8}sopimukseen\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse.special_right_continuation"
+            ),
+        ),
+        SPECIAL_RIGHT_CONTINUATION_RULE_ID,
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^Tämän\s{1,8}lain\s{1,8}voimaan\s{1,8}tullessa"
+            r"\s{1,8}tuomioistuimessa\s{1,8}vireillä\s{1,8}olevat"
+            r"\s{1,8}valitukset\s{1,8}ratkaistaan\s{1,8}noudattaen"
+            r"\s{1,8}tätä\s{1,8}lakia\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse.pending_appeal_under_new_law"
+            ),
+        ),
+        PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
     ),
     # Transition/applicability clauses — check before voimaantulo to avoid
     # "ennen lain voimaantuloa" matching as a commencement/expiry pattern.
@@ -1545,84 +1662,96 @@ def extract_meta_surface_clauses(
 
     sentences = _SENTENCE_SPLIT.split(text)
     result: list[SurfaceMetaClause] = []
+    previous_rule_id = ""
 
     for sentence in sentences:
         sentence = sentence.strip()
         if not sentence:
             continue
+        matched = False
         for meta_kind, pattern, pattern_rule_id in _META_PATTERNS:
-            if pattern.search(sentence):
-                # meta_kind is a MetaClauseKind enum from _META_PATTERNS
-                anaphoric = (
-                    _recognize_anaphoric_provision_commencement(sentence)
+            if not pattern.search(sentence):
+                continue
+            if (
+                pattern_rule_id == SPECIAL_RIGHT_CONTINUATION_RULE_ID
+                and previous_rule_id != SPECIAL_RIGHT_GRANT_RULE_ID
+            ):
+                continue
+            # meta_kind is a MetaClauseKind enum from _META_PATTERNS
+            anaphoric = (
+                _recognize_anaphoric_provision_commencement(sentence)
+                if meta_kind is MetaClauseKind.COMMENCEMENT
+                else None
+            )
+            cue = (
+                anaphoric.cue
+                if anaphoric is not None
+                else (
+                    recognize_commencement_cue(
+                        sentence,
+                        source_year=source_year,
+                    )
                     if meta_kind is MetaClauseKind.COMMENCEMENT
                     else None
                 )
-                cue = (
-                    anaphoric.cue
-                    if anaphoric is not None
-                    else (
-                        recognize_commencement_cue(
-                            sentence,
-                            source_year=source_year,
-                        )
-                        if meta_kind is MetaClauseKind.COMMENCEMENT
+            )
+            if (
+                meta_kind is MetaClauseKind.COMMENCEMENT
+                and cue is None
+                and any(
+                    token.text == "tulevat"
+                    for token in _surface_tokens(sentence)
+                )
+            ):
+                # Plural ``tulevat voimaan`` sentences are only admitted
+                # through a closed subject production.  Generic plural
+                # schedules (for example enumerated later laws) remain
+                # outside this parser's authority and retain their legacy
+                # owner instead of becoming a blocking unresolved clause.
+                continue
+            scope = _meta_clause_scope(meta_kind, cue)
+            witness_rule_id = (
+                cue.rule_id
+                if cue is not None
+                else pattern_rule_id
+            )
+            witness = SurfaceWitness(rule_id=witness_rule_id)
+            temporal = _meta_clause_temporal_analysis(
+                meta_kind,
+                sentence,
+                cue,
+            )
+            result.append(
+                SurfaceMetaClause(
+                    kind=meta_kind,
+                    text=sentence,
+                    witness=witness,
+                    scope=scope,
+                    temporal_shape=temporal.shape,
+                    effective_date=temporal.effective_date,
+                    target_instrument_id=(
+                        cue.target_instrument_id
+                        if cue is not None
+                        else ""
+                    ),
+                    target_instrument_version_ids=(
+                        cue.target_instrument_version_ids
+                        if cue is not None
+                        else ()
+                    ),
+                    provision=(
+                        anaphoric.provision
+                        if anaphoric is not None
                         else None
-                    )
+                    ),
+                    temporal_qualifier=temporal.temporal_qualifier,
                 )
-                if (
-                    meta_kind is MetaClauseKind.COMMENCEMENT
-                    and cue is None
-                    and any(
-                        token.text == "tulevat"
-                        for token in _surface_tokens(sentence)
-                    )
-                ):
-                    # Plural ``tulevat voimaan`` sentences are only admitted
-                    # through a closed subject production.  Generic plural
-                    # schedules (for example enumerated later laws) remain
-                    # outside this parser's authority and retain their legacy
-                    # owner instead of becoming a blocking unresolved clause.
-                    continue
-                scope = _meta_clause_scope(meta_kind, cue)
-                witness_rule_id = (
-                    cue.rule_id
-                    if cue is not None
-                    else pattern_rule_id
-                )
-                witness = SurfaceWitness(rule_id=witness_rule_id)
-                temporal = _meta_clause_temporal_analysis(
-                    meta_kind,
-                    sentence,
-                    cue,
-                )
-                result.append(
-                    SurfaceMetaClause(
-                        kind=meta_kind,
-                        text=sentence,
-                        witness=witness,
-                        scope=scope,
-                        temporal_shape=temporal.shape,
-                        effective_date=temporal.effective_date,
-                        target_instrument_id=(
-                            cue.target_instrument_id
-                            if cue is not None
-                            else ""
-                        ),
-                        target_instrument_version_ids=(
-                            cue.target_instrument_version_ids
-                            if cue is not None
-                            else ()
-                        ),
-                        provision=(
-                            anaphoric.provision
-                            if anaphoric is not None
-                            else None
-                        ),
-                        temporal_qualifier=temporal.temporal_qualifier,
-                    )
-                )
-                break  # one classification per sentence
+            )
+            previous_rule_id = witness_rule_id
+            matched = True
+            break  # one classification per sentence
+        if not matched:
+            previous_rule_id = ""
 
     return result
 
