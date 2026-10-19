@@ -2920,15 +2920,10 @@ def test_requested_process_caller_label_mismatch_is_profile_mismatch(
     assert "does not match the original validated caller request" in (
         formula_results[0].account.detail
     )
-    assert len(member_populations) == 1
-    population = member_populations[0]
-    assert population.request.source_expression_request.expected_labels == ("3", "4")
-    assert population.formula_account is not None
-    assert population.formula_account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
-    assert population.source_expression_observation_root is not None
-    assert population.coordinate_observation_root is not None
-    assert population.coverage_total == 2
-    assert population.coverage_owned + population.coverage_residual == 2
+    assert formula_results[0].account.occurrence is None
+    # A member-effect population is the sealed Replace spine entry.
+    # Caller near-miss publishes the formula refusal and leaves it empty.
+    assert member_populations == []
 
 
 def test_requested_process_receiving_disagreement_withholds_without_checked_helper(
