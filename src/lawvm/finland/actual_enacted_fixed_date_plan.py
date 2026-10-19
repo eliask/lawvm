@@ -53,6 +53,7 @@ from lawvm.finland.effective_date_authority import (
     CrossSourceCommencementTrigger,
     ExcludedTargetStateCommencement,
     FixedEntryIntoForceAuthority,
+    OwnLawProvisionScopedCommencement,
     FixedEntryIntoForceQualification,
     FixedEntryIntoForceQualificationStatus,
 )
@@ -314,6 +315,160 @@ def _activation_evidence(
     }
 
 
+def _provision_scoped_commencement_evidence(
+    companion_values: tuple[object, ...] | None,
+    *,
+    failures: list[str],
+) -> list[dict[str, JsonValue]]:
+    companions: list[dict[str, JsonValue]] = []
+    if companion_values is None:
+        return companions
+    for index, companion_value in enumerate(companion_values):
+        path = (
+            "date_fact.qualification.authority.provision_scoped_commencements"
+            f"[{index}]"
+        )
+        companion = _phase_a_exact(
+            companion_value,
+            None,
+            OwnLawProvisionScopedCommencement,
+            path,
+            failures,
+        )
+        if companion is None:
+            continue
+        clause = _phase_a_exact(companion, "clause_text", str, f"{path}.clause_text", failures)
+        scope = _phase_a_exact(companion, "scope", MetaClauseScope, f"{path}.scope", failures)
+        qualifier = _phase_a_exact(
+            companion,
+            "temporal_qualifier",
+            CommencementTemporalQualifier,
+            f"{path}.temporal_qualifier",
+            failures,
+        )
+        effective = _phase_a_exact(companion, "effective_date", date, f"{path}.effective_date", failures)
+        provision = _phase_a_exact(companion, "provision", LegalAddress, f"{path}.provision", failures)
+        provision_path = (
+            _phase_a_exact(provision, "path", tuple, f"{path}.provision.path", failures)
+            if provision is not None
+            else None
+        )
+        path_projection: list[list[str | None]] = []
+        if provision_path is not None:
+            for segment_index, segment_value in enumerate(provision_path):
+                segment = _phase_a_exact(
+                    segment_value,
+                    None,
+                    tuple,
+                    f"{path}.provision.path[{segment_index}]",
+                    failures,
+                )
+                if segment is None or len(segment) != 2:
+                    failures.append(f"{path}.provision.path[{segment_index}].shape")
+                    continue
+                path_projection.append(
+                    [
+                        _phase_a_exact(
+                            segment[0],
+                            None,
+                            str,
+                            f"{path}.provision.path[{segment_index}][0]",
+                            failures,
+                        ),
+                        _phase_a_exact(
+                            segment[1],
+                            None,
+                            str,
+                            f"{path}.provision.path[{segment_index}][1]",
+                            failures,
+                        ),
+                    ]
+                )
+        anchor = _phase_a_exact(companion, "source_anchor", SourceAnchor, f"{path}.source_anchor", failures)
+        companions.append(
+            {
+                "source_locator": _phase_a_exact(
+                    companion, "source_locator", str, f"{path}.source_locator", failures
+                ),
+                "surface_rule_id": _phase_a_exact(
+                    companion, "surface_rule_id", str, f"{path}.surface_rule_id", failures
+                ),
+                "scope": (
+                    _phase_a_exact(scope, "value", str, f"{path}.scope.value", failures)
+                    if scope is not None
+                    else None
+                ),
+                "target_statute_id": _phase_a_exact(
+                    companion, "target_statute_id", str, f"{path}.target_statute_id", failures
+                ),
+                "provision_path": path_projection,
+                "provision_ordinals": _phase_a_exact(
+                    provision, "ordinals", tuple, f"{path}.provision.ordinals", failures
+                )
+                if provision is not None
+                else None,
+                "provision_root": _phase_a_exact(
+                    provision,
+                    "root",
+                    str,
+                    f"{path}.provision.root",
+                    failures,
+                    allow_none=True,
+                )
+                if provision is not None
+                else None,
+                "provision_special": _phase_a_exact(
+                    provision,
+                    "special",
+                    FacetKind,
+                    f"{path}.provision.special",
+                    failures,
+                    allow_none=True,
+                )
+                if provision is not None
+                else None,
+                "effective_date": date.isoformat(effective) if effective is not None else None,
+                "temporal_qualifier": (
+                    _phase_a_exact(qualifier, "value", str, f"{path}.temporal_qualifier.value", failures)
+                    if qualifier is not None
+                    else None
+                ),
+                "rule_id": _phase_a_exact(companion, "rule_id", str, f"{path}.rule_id", failures),
+                "source_anchor": _anchor_evidence(
+                    source_id=_phase_a_exact(
+                        anchor,
+                        "source_artifact_id",
+                        str,
+                        f"{path}.source_anchor.source_artifact_id",
+                        failures,
+                    )
+                    if anchor is not None
+                    else None,
+                    quote_hash=_phase_a_exact(
+                        anchor, "quote_hash", str, f"{path}.source_anchor.quote_hash", failures
+                    )
+                    if anchor is not None
+                    else None,
+                    offset=_phase_a_exact(
+                        anchor, "byte_offset", int, f"{path}.source_anchor.byte_offset", failures
+                    )
+                    if anchor is not None
+                    else None,
+                    length=_phase_a_exact(
+                        anchor, "byte_len", int, f"{path}.source_anchor.byte_len", failures
+                    )
+                    if anchor is not None
+                    else None,
+                    witness_text=clause,
+                    include_span=True,
+                    failures=failures,
+                    mismatch_path=f"{path}.source_anchor.clause_anchor_coherence",
+                ),
+            }
+        )
+    return companions
+
+
 def _decide_fixed_authority(
     authority_value: FixedEntryIntoForceAuthority,
     *,
@@ -376,10 +531,12 @@ def _decide_fixed_authority(
                     "rule_id": _phase_a_exact(exclusion, 'rule_id', str, f'date_fact.qualification.authority.excluded_target_state_commencements[{index}].rule_id', failures),
                 }
             ]
+    companion_values = _phase_a_exact(authority, 'provision_scoped_commencements', tuple, 'date_fact.qualification.authority.provision_scoped_commencements', failures)
+    companions = _provision_scoped_commencement_evidence(companion_values, failures=failures)
     coherent = scope is MetaClauseScope.LAW_WIDE and temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE and clause is not None and activation["kind"] == "fixed_date" and activation["effective_date"] == (date.isoformat(effective_date) if effective_date is not None else None) and activation["raw_text_digest"] == _text_digest(clause)
     if not coherent and not failures:
         failures += ["date_fact.qualification.authority.activation_rule.coherence"]
-    authority_root = _phase_a_commit(_FIXED_AUTHORITY_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.fixed_authority.v1', {'source_ref': source_ref, 'source_locator': source_locator, 'surface_rule_id': surface_rule, 'scope': _phase_a_exact(scope, 'value', str, 'date_fact.qualification.authority.scope.value', failures) if scope is not None else None, 'temporal_shape': _phase_a_exact(temporal_shape, 'value', str, 'date_fact.qualification.authority.temporal_shape.value', failures) if temporal_shape is not None else None, 'effective_date': date.isoformat(effective_date) if effective_date is not None else None, 'rule_id': rule_id, 'activation': activation, 'source_anchor': anchor, 'exclusions': exclusions, 'failed_field_paths': sorted(set(failures))})
+    authority_root = _phase_a_commit(_FIXED_AUTHORITY_DOMAIN, 'lawvm.fi.actual_enacted_fixed_date.fixed_authority.v1', {'source_ref': source_ref, 'source_locator': source_locator, 'surface_rule_id': surface_rule, 'scope': _phase_a_exact(scope, 'value', str, 'date_fact.qualification.authority.scope.value', failures) if scope is not None else None, 'temporal_shape': _phase_a_exact(temporal_shape, 'value', str, 'date_fact.qualification.authority.temporal_shape.value', failures) if temporal_shape is not None else None, 'effective_date': date.isoformat(effective_date) if effective_date is not None else None, 'rule_id': rule_id, 'activation': activation, 'source_anchor': anchor, 'exclusions': exclusions, 'provision_scoped_commencements': companions, 'failed_field_paths': sorted(set(failures))})
     reason = FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT if coherent and source_ref == anchor_subject else FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_EVIDENCE_MISMATCH
     return _phase_a_observation(proposition=FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE, reason=reason, domain=_FIXED_AUTHORITY_EVIDENCE_DOMAIN, schema=_FIXED_AUTHORITY_EVIDENCE_SCHEMA, values={'authority_evidence_root': authority_root, 'source_ref': source_ref, 'effective_date': date.isoformat(effective_date) if effective_date is not None else None}, failures=failures)
 

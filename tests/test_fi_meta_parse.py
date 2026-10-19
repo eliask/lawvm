@@ -10,6 +10,7 @@ Covers:
 
 import pytest
 
+from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.finland.johtolause.meta_parse import (
     CommencementCue,
@@ -178,6 +179,11 @@ def test_anaphoric_provision_commencement_cue_stores_jo_date() -> None:
     assert clauses[0].witness is not None
     assert clauses[0].witness.rule_id == "meta_parse:commencement_target_provision"
     assert clauses[0].target_instrument_id == ""
+    assert clauses[0].target_statute_id == ""
+    assert clauses[0].temporal_qualifier == "jo"
+    assert clauses[0].provision == LegalAddress(
+        path=(("chapter", "18"), ("section", "19"))
+    )
 
 
 def test_anaphoric_provision_commencement_vasta_stores_no_date() -> None:
@@ -196,6 +202,11 @@ def test_anaphoric_provision_commencement_vasta_stores_no_date() -> None:
     assert clauses[0].witness.rule_id == "meta_parse:commencement_target_provision"
     assert clauses[0].temporal_shape is MetaClauseTemporalShape.COMPLEX_OR_PHASED
     assert clauses[0].effective_date == ""
+    assert clauses[0].temporal_qualifier == ""
+    assert clauses[0].target_statute_id == ""
+    assert clauses[0].provision == LegalAddress(
+        path=(("chapter", "18"), ("section", "19"))
+    )
 
 
 def test_law_wide_jo_infix_stays_complex() -> None:

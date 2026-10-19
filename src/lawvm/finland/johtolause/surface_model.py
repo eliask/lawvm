@@ -34,6 +34,7 @@ from enum import Enum
 from typing import Literal, assert_never
 
 from lawvm.core.elaboration_context import TargetUnitKind
+from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind, MetaClauseKind
 from lawvm.finland.source_language import (
     TargetVersionConstruction,
@@ -482,6 +483,31 @@ class SurfaceRenumberTail:
     witness: SurfaceWitness | None = None
 
 
+def _chapter_section_provision(address: object) -> bool:
+    """True when ``address`` is a body chapter/section path of cue digits."""
+
+    if type(address) is not LegalAddress:
+        return False
+    if address.special is not None or address.ordinals != () or address.root is not None:
+        return False
+    path = address.path
+    if len(path) != 2:
+        return False
+    chapter, section = path
+    if len(chapter) != 2 or len(section) != 2:
+        return False
+    chapter_kind, chapter_label = chapter
+    section_kind, section_label = section
+    return (
+        chapter_kind == "chapter"
+        and section_kind == "section"
+        and chapter_label.isdigit()
+        and 1 <= len(chapter_label) <= 4
+        and section_label.isdigit()
+        and 1 <= len(section_label) <= 4
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class SurfaceMetaClause:
     """A meta/effect clause: temporal markers, commencement clauses, etc.
@@ -494,6 +520,13 @@ class SurfaceMetaClause:
               or Finnish equivalents voimaantulo, siirtyma, valtuutus, other).
         text:      The raw text of the meta clause.
         witness:   Source span provenance.
+        provision: Chapter/section address from the anaphoric commencement cue.
+        target_statute_id:
+                   Affected statute selected for that provision. Empty until
+                   the insertion writer stores it. Not a target-instrument id.
+        temporal_qualifier:
+                   ``jo`` when the jo-only fixed-date predicate admitted the
+                   clause, otherwise empty.
     """
 
     kind: MetaClauseKind
@@ -504,6 +537,9 @@ class SurfaceMetaClause:
     effective_date: str = ""
     target_instrument_id: str = ""
     target_instrument_version_ids: tuple[str, ...] = ()
+    provision: LegalAddress | None = None
+    target_statute_id: str = ""
+    temporal_qualifier: str = ""
 
     def __post_init__(self) -> None:
         if type(self.target_instrument_id) is not str:
@@ -549,6 +585,37 @@ class SurfaceMetaClause:
         ):
             raise ValueError(
                 "simple fixed commencement requires its parser-owned effective date"
+            )
+        if type(self.target_statute_id) is not str:
+            raise TypeError("surface meta target statute id must be exactly str")
+        if self.temporal_qualifier not in ("", "jo"):
+            raise ValueError("surface meta temporal qualifier must be empty or jo")
+        if self.provision is not None and not _chapter_section_provision(self.provision):
+            raise ValueError("surface meta provision must be a chapter/section address")
+        if self.provision is not None and (
+            self.kind is not MetaClauseKind.COMMENCEMENT
+            or self.scope is not MetaClauseScope.TARGET_PROVISION
+            or self.witness is None
+            or self.witness.rule_id != "meta_parse:commencement_target_provision"
+        ):
+            raise ValueError(
+                "chapter/section provision requires the target-provision commencement"
+            )
+        if self.temporal_qualifier == "jo" and (
+            self.kind is not MetaClauseKind.COMMENCEMENT
+            or self.scope is not MetaClauseScope.TARGET_PROVISION
+            or self.temporal_shape is not MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+            or not self.effective_date
+            or self.witness is None
+            or self.witness.rule_id != "meta_parse:commencement_target_provision"
+            or not _chapter_section_provision(self.provision)
+        ):
+            raise ValueError(
+                "jo temporal qualifier requires the closed provision commencement"
+            )
+        if self.target_statute_id and self.temporal_qualifier != "jo":
+            raise ValueError(
+                "target statute id requires the jo provision commencement"
             )
 
 

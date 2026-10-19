@@ -3,11 +3,17 @@
 import datetime as dt
 import hashlib
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import Any, cast
 
 import lxml.etree as etree
 import pytest
 
+from lawvm.core.ir import LegalAddress
+from lawvm.finland.actual_enacted_fixed_date_plan import (
+    FinlandActualEnactedFixedDateClosureReason,
+    _decide_fixed_authority,
+)
 from lawvm.finland.amendment_selection import (
     AmendmentSelectionCandidate,
     _read_amendment_candidates,
@@ -19,14 +25,18 @@ from lawvm.finland.effective_date_authority import (
     FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID,
     FI_ENACTING_CLAUSE_EMBEDDED_FIXED_DATE_RULE_ID,
     FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
+    FI_OWN_LAW_PROVISION_SCOPED_COMMENCEMENT_RULE_ID,
     FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID,
     FI_TYPED_ENTRY_INTO_FORCE_STEP,
     FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
     EffectiveDateAuthorityProjectionError,
+    CrossSourceCommencementTrigger,
     EffectiveDateAuthoritySourceBindingError,
+    ExcludedTargetStateCommencement,
     FixedEntryIntoForceAuthority,
     FixedEntryIntoForceQualification,
     FixedEntryIntoForceQualificationStatus,
+    OwnLawProvisionScopedCommencement,
     _bounded_failure_snippet,
     project_fixed_entry_into_force_authority,
     project_fixed_entry_into_force_qualification,
@@ -41,6 +51,12 @@ from lawvm.finland.johtolause.surface_model import (
 from lawvm.finland.johtolause import parse_clause
 from lawvm.finland.johtolause.affected_statute import (
     parse_insertion_affected_statute,
+    parse_routing_surface,
+)
+from lawvm.finland.metadata import (
+    CommencementTemporalQualifier,
+    ExactAddressCommencementOverride,
+    _section_commencement_effective_override,
 )
 from lawvm.finland.johtolause.meta_parse import (
     ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID,
@@ -4132,12 +4148,265 @@ def _named_elements(
     )
 
 
-def test_vesilaki_entry_into_force_family_stays_deferred() -> None:
+_LAW_WIDE_2020 = "Tämä laki tulee voimaan 1 päivänä tammikuuta 2020."
+_CLOSED_PROVISION_SENTENCE = (
+    "Sen 18 luvun 19 § tulee kuitenkin voimaan jo 1 päivänä toukokuuta 2019."
+)
+_INSERTION_ENACTING_CLAUSE = (
+    "muutetaan 2 §, sellaisina kuin ne ovat laissa (611/2017), "
+    "ja lisätään vesilain (587/2011) 18 lukuun uusi 19 § seuraavasti:"
+)
+
+
+def _own_law_xml(
+    paragraphs: str,
+    *,
+    enacting: str = _INSERTION_ENACTING_CLAUSE,
+) -> bytes:
+    return (
+        "<akomaNtoso><act><preamble>"
+        f'<formula name="enactingClause"><p>{enacting}</p></formula>'
+        "</preamble><body>"
+        '<hcontainer name="entryIntoForce"><content>'
+        f"{paragraphs}</content></hcontainer>"
+        "</body></act></akomaNtoso>"
+    ).encode()
+
+
+def _qualify_own_law(source_bytes: bytes) -> FixedEntryIntoForceQualification:
+    return qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2019/505",
+        source_bytes=source_bytes,
+    )
+
+
+def _assert_vesilaki_companion(authority: FixedEntryIntoForceAuthority) -> None:
+    assert authority.effective_date == dt.date(2020, 1, 1)
+    assert authority.rule_id == FI_FIXED_ENTRY_INTO_FORCE_RULE_ID
+    assert authority.surface_rule_id == "meta_parse:commencement"
+    assert authority.excluded_target_state_commencements == ()
+    assert len(authority.provision_scoped_commencements) == 1
+    companion = authority.provision_scoped_commencements[0]
+    assert type(companion) is OwnLawProvisionScopedCommencement
+    assert type(companion) is not ExcludedTargetStateCommencement
+    assert type(companion) is not CrossSourceCommencementTrigger
+    assert type(companion) is not ExactAddressCommencementOverride
+    assert companion.target_statute_id == "2011/587"
+    assert companion.provision == LegalAddress(
+        path=(("chapter", "18"), ("section", "19"))
+    )
+    assert companion.effective_date == dt.date(2019, 5, 1)
+    assert companion.effective_date < authority.effective_date
+    assert companion.temporal_qualifier is CommencementTemporalQualifier.JO
+    assert companion.rule_id == FI_OWN_LAW_PROVISION_SCOPED_COMMENCEMENT_RULE_ID
+    assert companion.surface_rule_id == "meta_parse:commencement_target_provision"
+    assert companion.scope is MetaClauseScope.TARGET_PROVISION
+    assert companion.source_locator.startswith("hcontainer:name=entryIntoForce/")
+    assert not companion.source_locator.startswith(
+        "hcontainer:name=statuteTextWrapper"
+    )
+
+
+def test_provision_scoped_commencement_qualifies_beside_ordering_date() -> None:
+    routing = parse_routing_surface(_INSERTION_ENACTING_CLAUSE, source_year=2019)
+    assert all(
+        citation.normalized_id != "2011/587" for citation in routing.target_citations
+    )
+    one_paragraph = _qualify_own_law(
+        _own_law_xml(
+            f"<p>{_LAW_WIDE_2020} {_CLOSED_PROVISION_SENTENCE}</p>"
+        )
+    )
+    across_paragraphs = _qualify_own_law(
+        _own_law_xml(
+            f"<p>{_LAW_WIDE_2020}</p><p>{_CLOSED_PROVISION_SENTENCE}</p>"
+        )
+    )
+    for qualification in (one_paragraph, across_paragraphs):
+        assert qualification.qualification_status is (
+            FixedEntryIntoForceQualificationStatus.QUALIFIED
+        )
+        assert qualification.reason_code == FI_FIXED_ENTRY_INTO_FORCE_RULE_ID
+        assert qualification.cross_source_commencement_trigger is None
+        assert qualification.cross_act_commencement_change is None
+        authority = qualification.authority
+        assert authority is not None
+        _assert_vesilaki_companion(authority)
+        projected = project_fixed_entry_into_force_authority(authority)
+        assert projected is not None
+        assert restore_fixed_entry_into_force_authority(projected) == authority
+        missing_key = dict(projected)
+        del missing_key["provision_scoped_commencements"]
+        with pytest.raises(EffectiveDateAuthorityProjectionError):
+            restore_fixed_entry_into_force_authority(missing_key)
+        companion = authority.provision_scoped_commencements[0]
+        with pytest.raises(ValueError, match="statuteTextWrapper"):
+            replace(
+                companion,
+                source_locator=(
+                    "hcontainer:name=statuteTextWrapper/content/p"
+                    "[provision-scoped@byte:0]"
+                ),
+            )
+        failures: list[str] = []
+        walked = _decide_fixed_authority(authority, failures=failures)
+        assert failures == []
+        assert walked["reason_code"] is (
+            FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT
+        )
+        empty_failures: list[str] = []
+        without_companion = replace(authority, provision_scoped_commencements=())
+        empty_walk = _decide_fixed_authority(
+            without_companion,
+            failures=empty_failures,
+        )
+        assert empty_failures == []
+        assert empty_walk["evidence_commitment_root"] != walked["evidence_commitment_root"]
+
+
+@pytest.mark.parametrize(
+    "tail",
+    (
+        "Sen 18 luvun 19 § tulee kuitenkin voimaan vasta 1 päivänä toukokuuta 2019.",
+        "Sen 18 luvun 19 § tulee kuitenkin voimaan jo heti 1 päivänä toukokuuta 2019.",
+        "Sen 18 luvun 19 § tulee kuitenkin voimaan jo 1 päivänä toukokuuta 2019 ja sovelletaan.",
+        "Tämä laki tulee voimaan jo 1 päivänä toukokuuta 2019.",
+        "Sen 18 luvun 19 § tulee kuitenkin voimaan 1 päivänä toukokuuta 2019.",
+    ),
+)
+def test_provision_commencement_outside_the_closed_production_stays_deferred(
+    tail: str,
+) -> None:
+    if tail.startswith("Sen 18") or tail.startswith("Tämä laki tulee voimaan jo"):
+        clauses = extract_meta_surface_clauses(tail)
+        if tail.startswith("Tämä laki tulee voimaan jo"):
+            assert clauses[0].temporal_shape is MetaClauseTemporalShape.COMPLEX_OR_PHASED
+            assert clauses[0].effective_date == ""
+        elif " vasta " in tail or "jo heti" in tail or tail.endswith("sovelletaan."):
+            assert clauses[0].effective_date == ""
+            assert clauses[0].temporal_qualifier == ""
+        else:
+            assert clauses[0].effective_date == "2019-05-01"
+            assert clauses[0].temporal_qualifier == ""
+    qualification = _qualify_own_law(
+        _own_law_xml(f"<p>{_LAW_WIDE_2020} {tail}</p>")
+    )
+    assert qualification.authority is None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+
+
+def test_second_law_wide_date_and_later_companion_stay_deferred() -> None:
+    second_law_wide = _qualify_own_law(
+        _own_law_xml(
+            "<p>Tämä laki tulee voimaan 1 päivänä tammikuuta 2020. "
+            "Tämä laki tulee voimaan 2 päivänä tammikuuta 2020. "
+            f"{_CLOSED_PROVISION_SENTENCE}</p>"
+        )
+    )
+    later_companion = _qualify_own_law(
+        _own_law_xml(
+            "<p>Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+            f"{_CLOSED_PROVISION_SENTENCE}</p>"
+        )
+    )
+    assert second_law_wide.authority is None
+    assert second_law_wide.reason_code == "fi_entry_into_force_legacy_family_conflict"
+    assert later_companion.authority is None
+    assert later_companion.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+
+
+@pytest.mark.parametrize(
+    "enacting",
+    (
+        (
+            "muutetaan 2 §, sellaisina kuin se on laissa 611/2017, "
+            "ja lisätään 18 lukuun uusi 19 § seuraavasti:"
+        ),
+        (
+            "muutetaan vesilain (587/2011) ja maankäyttö- ja rakennuslain "
+            "(132/1999) 3 §, sellaisina kuin ne ovat laissa 611/2017, "
+            "ja lisätään 18 lukuun uusi 19 § seuraavasti:"
+        ),
+        "muutetaan vesilain (587/2011) 2 § seuraavasti:",
+    ),
+)
+def test_missing_insertion_statute_keeps_the_container_deferred(enacting: str) -> None:
+    assert parse_insertion_affected_statute(enacting, 2019) is None
+    qualification = _qualify_own_law(
+        _own_law_xml(
+            f"<p>{_LAW_WIDE_2020} {_CLOSED_PROVISION_SENTENCE}</p>",
+            enacting=enacting,
+        )
+    )
+    assert qualification.authority is None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+
+
+def test_unparsed_paragraph_blocks_the_provision_companion() -> None:
+    qualification = _qualify_own_law(
+        _own_law_xml(
+            f"<p>{_LAW_WIDE_2020}</p><p>Toinen kappale.</p>"
+            f"<p>{_CLOSED_PROVISION_SENTENCE}</p>"
+        )
+    )
+    assert qualification.authority is None
+    assert qualification.reason_code == (
+        "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+    )
+
+
+def _entry_paragraph_texts(tree: etree._Element) -> tuple[str, ...]:
+    return tuple(
+        _element_text(paragraph)
+        for container in _named_elements(tree, "hcontainer")
+        if container.get("name") == "entryIntoForce"
+        for paragraph in container.iter()
+        if type(paragraph.tag) is str and etree.QName(paragraph).localname == "p"
+    )
+
+
+def test_2019_505_attaches_the_provision_companion_beside_2020() -> None:
+    source_bytes = get_corpus_store().read_source("2019/505")
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="2019/505",
+        source_bytes=source_bytes,
+    )
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.reason_code == FI_FIXED_ENTRY_INTO_FORCE_RULE_ID
+    authority = qualification.authority
+    assert authority is not None
+    _assert_vesilaki_companion(authority)
+    override = _section_commencement_effective_override(tree, "2019/505")
+    assert override == ("2019/505", {"18": {"19"}}, dt.date(2019, 5, 1))
+    assert authority.provision_scoped_commencements[0].target_statute_id != override[0]
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2019/505",
+        source_bytes=source_bytes,
+    )
+    assert model.effective_date_with_step() == (
+        dt.date(2020, 1, 1),
+        FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    )
+
+
+def test_vesilaki_multi_paragraph_containers_stay_deferred() -> None:
     expected_reasons = {
         "2017/257": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
         "2017/611": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
         "2017/975": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
-        "2019/505": "fi_entry_into_force_unrecognized_clause_legacy_family_deferred",
         "2022/1145": "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
     }
     store = get_corpus_store()
@@ -4155,36 +4424,29 @@ def test_vesilaki_entry_into_force_family_stays_deferred() -> None:
         assert qualification.authority is None
         assert qualification.reason_code == reason_code
 
-    source_bytes = store.read_source("2019/505")
-    assert source_bytes is not None
-    tree = etree.fromstring(source_bytes)
-    entry_paragraphs = tuple(
-        _element_text(paragraph)
-        for container in _named_elements(tree, "hcontainer")
-        if container.get("name") == "entryIntoForce"
-        for paragraph in container.iter()
-        if type(paragraph.tag) is str and etree.QName(paragraph).localname == "p"
-    )
-    assert len(entry_paragraphs) == 1
-    clauses = extract_meta_surface_clauses(entry_paragraphs[0])
-    assert [clause.effective_date for clause in clauses] == [
-        "2020-01-01",
-        "2019-05-01",
-    ]
-    assert clauses[0].scope is MetaClauseScope.LAW_WIDE
-    assert clauses[0].witness is not None
-    assert clauses[0].witness.rule_id == "meta_parse:commencement"
-    assert clauses[1].scope is MetaClauseScope.TARGET_PROVISION
-    assert clauses[1].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
-    assert clauses[1].witness is not None
-    assert clauses[1].witness.rule_id == "meta_parse:commencement_target_provision"
-    enacting_clauses = tuple(
-        _element_text(formula)
-        for formula in _named_elements(tree, "formula")
-        if formula.get("name") == "enactingClause"
-    )
-    assert len(enacting_clauses) == 1
-    assert parse_insertion_affected_statute(enacting_clauses[0], 2019) == "2011/587"
+    remand_bytes = store.read_source("2017/975")
+    assert remand_bytes is not None
+    remand_paragraphs = _entry_paragraph_texts(etree.fromstring(remand_bytes))
+    assert len(remand_paragraphs) == 4
+    for paragraph in remand_paragraphs[1:3]:
+        clauses = extract_meta_surface_clauses(paragraph)
+        assert clauses
+        assert {
+            clause.witness.rule_id
+            for clause in clauses
+            if clause.witness is not None
+        } == {"meta_parse:precommencement_applicability_transition"}
+    assert extract_meta_surface_clauses(remand_paragraphs[3]) == []
+
+    sunset_bytes = store.read_source("2022/1145")
+    assert sunset_bytes is not None
+    sunset_paragraphs = _entry_paragraph_texts(etree.fromstring(sunset_bytes))
+    sunset_clauses = extract_meta_surface_clauses(sunset_paragraphs[0])
+    assert len(sunset_clauses) == 1
+    assert sunset_clauses[0].kind.value == "expiry"
+    assert sunset_clauses[0].witness is not None
+    assert sunset_clauses[0].witness.rule_id == "meta_parse:expiry"
+    assert extract_meta_surface_clauses(sunset_paragraphs[1]) == []
 
 
 def test_typed_seed_step_requires_exact_qualification_carrier() -> None:

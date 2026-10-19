@@ -3,13 +3,15 @@
 This module does not parse a second temporal language.  It structurally selects
 one exact ``entryIntoForce/content/p`` source unit, then delegates classification
 and date lowering to the existing johtolause meta parser and temporal lowering.
-Only the narrow, fully witnessed law-wide fixed-date family is admitted.
+Only the narrow, fully witnessed law-wide fixed-date family is admitted
+as the ordering date. A closed earlier provision commencement may sit
+beside that date.
 """
 
 import datetime as dt
 import hashlib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TypedDict, cast
 
@@ -38,12 +40,14 @@ from lawvm.finland.johtolause.meta_parse import (
 from lawvm.finland.johtolause.api import prepare_clause_parser_evidence
 from lawvm.finland.johtolause.affected_statute import (
     normalize_source_citation_id,
+    parse_insertion_affected_statute,
     parse_routing_surface,
 )
 from lawvm.finland.johtolause.surface_model import (
     MetaClauseScope,
     MetaClauseTemporalShape,
     SurfaceMetaClause,
+    _chapter_section_provision,
 )
 from lawvm.finland.metadata import (
     CommencementTemporalQualifier,
@@ -59,6 +63,10 @@ from lawvm.finland.temporal_lowering import (
 )
 
 FI_FIXED_ENTRY_INTO_FORCE_RULE_ID = "fi_entry_into_force_fixed_date_v1"
+FI_OWN_LAW_PROVISION_SCOPED_COMMENCEMENT_RULE_ID = (
+    "fi_own_law_provision_scoped_commencement_v1"
+)
+_PROVISION_COMMENCEMENT_WITNESS = "meta_parse:commencement_target_provision"
 FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID = (
     "fi_statute_text_wrapper_fixed_entry_into_force_v1"
 )
@@ -85,6 +93,13 @@ FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP = (
     "typed_cross_source_commencement_trigger"
 )
 _ENTRY_INTO_FORCE_SOURCE_LOCATOR = "hcontainer:name=entryIntoForce/content/p[1]"
+
+
+def _provision_scoped_commencement_locator(byte_offset: int) -> str:
+    return (
+        "hcontainer:name=entryIntoForce/content/p"
+        f"[provision-scoped@byte:{byte_offset}]"
+    )
 _STATUTE_TEXT_WRAPPER_SOURCE_LOCATOR = (
     "hcontainer:name=statuteTextWrapper/content/p[unique-law-wide-fixed-date]"
 )
@@ -139,6 +154,23 @@ class ExcludedTargetStateCommencementProjection(TypedDict):
     anchor_quote_hash: str
 
 
+class OwnLawProvisionScopedCommencementProjection(TypedDict):
+    """Typed projection of one earlier provision-scoped commencement."""
+
+    rule_id: str
+    source_locator: str
+    clause_text: str
+    surface_rule_id: str
+    scope: str
+    target_statute_id: str
+    provision_path: tuple[tuple[str, str], ...]
+    effective_date: str
+    temporal_qualifier: str
+    anchor_byte_offset: int
+    anchor_byte_len: int
+    anchor_quote_hash: str
+
+
 class FixedEntryIntoForceAuthorityProjection(TypedDict):
     """Typed JSON projection of one source-qualified temporal authority."""
 
@@ -159,6 +191,9 @@ class FixedEntryIntoForceAuthorityProjection(TypedDict):
     anchor_quote_hash: str
     excluded_target_state_commencements: tuple[
         ExcludedTargetStateCommencementProjection, ...
+    ]
+    provision_scoped_commencements: tuple[
+        OwnLawProvisionScopedCommencementProjection, ...
     ]
 
 
@@ -730,6 +765,69 @@ class ExcludedTargetStateCommencement:
 
 
 @dataclass(frozen=True, slots=True)
+class OwnLawProvisionScopedCommencement:
+    """Earlier commencement of one chapter/section in the affected statute.
+
+    The ordering date stays on the law-wide authority. This companion copies
+    the jo-only surface date, the cue's chapter/section address, and the
+    statute id the insertion writer stored.
+    """
+
+    source_locator: str
+    clause_text: str
+    surface_rule_id: str
+    scope: MetaClauseScope
+    target_statute_id: str
+    provision: LegalAddress
+    effective_date: dt.date
+    temporal_qualifier: CommencementTemporalQualifier
+    source_anchor: SourceAnchor
+    rule_id: str = FI_OWN_LAW_PROVISION_SCOPED_COMMENCEMENT_RULE_ID
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.source_locator) is not str
+            or self.source_locator.startswith("hcontainer:name=statuteTextWrapper")
+        ):
+            raise ValueError(
+                "provision-scoped commencement cannot use a statuteTextWrapper locator"
+            )
+        if type(self.clause_text) is not str or not self.clause_text:
+            raise ValueError("provision-scoped commencement requires clause text")
+        if self.surface_rule_id != _PROVISION_COMMENCEMENT_WITNESS:
+            raise ValueError(
+                "provision-scoped commencement requires the target-provision witness"
+            )
+        if self.scope is not MetaClauseScope.TARGET_PROVISION:
+            raise ValueError("provision-scoped commencement requires target-provision scope")
+        if type(self.target_statute_id) is not str or not self.target_statute_id:
+            raise ValueError("provision-scoped commencement requires a target statute id")
+        if not _chapter_section_provision(self.provision):
+            raise ValueError("provision-scoped commencement requires a chapter/section address")
+        if type(self.effective_date) is not dt.date:
+            raise TypeError("provision-scoped commencement date must be exactly date")
+        if self.temporal_qualifier is not CommencementTemporalQualifier.JO:
+            raise ValueError("provision-scoped commencement temporal qualifier must be jo")
+        if self.rule_id != FI_OWN_LAW_PROVISION_SCOPED_COMMENCEMENT_RULE_ID:
+            raise ValueError("provision-scoped commencement has an unknown rule id")
+        if type(self.source_anchor) is not SourceAnchor:
+            raise TypeError("provision-scoped commencement requires exact SourceAnchor")
+        if self.source_locator != _provision_scoped_commencement_locator(
+            self.source_anchor.byte_offset
+        ):
+            raise ValueError(
+                "provision-scoped commencement locator disagrees with its anchor"
+            )
+        clause_bytes = self.clause_text.encode("utf-8")
+        if (
+            self.source_anchor.byte_len != len(clause_bytes)
+            or self.source_anchor.quote_hash
+            != "sha256:" + hashlib.sha256(clause_bytes).hexdigest()
+        ):
+            raise ValueError("provision-scoped commencement anchor disagrees with clause")
+
+
+@dataclass(frozen=True, slots=True)
 class FixedEntryIntoForceAuthority:
     """A fixed date proved by one parser-owned, byte-anchored source clause."""
 
@@ -744,6 +842,9 @@ class FixedEntryIntoForceAuthority:
     source_anchor: SourceAnchor
     excluded_target_state_commencements: tuple[
         ExcludedTargetStateCommencement, ...
+    ] = ()
+    provision_scoped_commencements: tuple[
+        OwnLawProvisionScopedCommencement, ...
     ] = ()
     rule_id: str = FI_FIXED_ENTRY_INTO_FORCE_RULE_ID
 
@@ -813,6 +914,44 @@ class FixedEntryIntoForceAuthority:
         expected_hash = "sha256:" + hashlib.sha256(clause_bytes).hexdigest()
         if self.source_anchor.quote_hash != expected_hash:
             raise ValueError("source anchor hash disagrees with fixed entry-into-force clause")
+        if type(self.provision_scoped_commencements) is not tuple or any(
+            type(companion) is not OwnLawProvisionScopedCommencement
+            for companion in self.provision_scoped_commencements
+        ):
+            raise TypeError(
+                "provision-scoped commencements must be exact typed carriers"
+            )
+        seen_provisions: set[tuple[str, LegalAddress]] = set()
+        for companion in self.provision_scoped_commencements:
+            if not companion.target_statute_id:
+                raise ValueError(
+                    "provision-scoped commencement requires a target statute id"
+                )
+            if companion.source_locator.startswith(
+                "hcontainer:name=statuteTextWrapper"
+            ):
+                raise ValueError(
+                    "provision-scoped commencement cannot use a statuteTextWrapper locator"
+                )
+            if companion.surface_rule_id == "meta_parse:commencement":
+                raise ValueError(
+                    "provision-scoped commencement cannot share the law-wide witness"
+                )
+            if companion.effective_date >= self.effective_date:
+                raise ValueError(
+                    "provision-scoped commencement must be strictly earlier "
+                    "than the ordering date"
+                )
+            if companion.source_anchor.source_artifact_id != self.source_ref:
+                raise ValueError(
+                    "provision-scoped commencement artifact disagrees with authority"
+                )
+            identity = (companion.target_statute_id, companion.provision)
+            if identity in seen_provisions:
+                raise ValueError(
+                    "provision-scoped commencements require distinct statute and address"
+                )
+            seen_provisions.add(identity)
 
 
 @dataclass(frozen=True, slots=True)
@@ -944,17 +1083,151 @@ def _qualification(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _AccountedFixedCommencement:
+    """Law-wide ordering clause plus admitted provision companions."""
+
+    clause: SurfaceMetaClause
+    provision_clauses: tuple[SurfaceMetaClause, ...]
+
+
+def _is_closed_own_law_provision_commencement(clause: SurfaceMetaClause) -> bool:
+    """The jo-only provision production, including the stored statute id."""
+
+    witness = clause.witness
+    return (
+        clause.kind is MetaClauseKind.COMMENCEMENT
+        and clause.scope is MetaClauseScope.TARGET_PROVISION
+        and witness is not None
+        and witness.rule_id == _PROVISION_COMMENCEMENT_WITNESS
+        and clause.temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+        and bool(clause.effective_date)
+        and clause.temporal_qualifier == "jo"
+        and _chapter_section_provision(clause.provision)
+        and bool(clause.target_statute_id)
+    )
+
+
+def _own_law_provision_surface_ready(clause: SurfaceMetaClause) -> bool:
+    """The same production before the insertion writer stores the statute id."""
+
+    if clause.target_statute_id:
+        return False
+    witness = clause.witness
+    return (
+        clause.kind is MetaClauseKind.COMMENCEMENT
+        and clause.scope is MetaClauseScope.TARGET_PROVISION
+        and witness is not None
+        and witness.rule_id == _PROVISION_COMMENCEMENT_WITNESS
+        and clause.temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+        and bool(clause.effective_date)
+        and clause.temporal_qualifier == "jo"
+        and _chapter_section_provision(clause.provision)
+    )
+
+
+def _amending_act_source_year(source_ref: str) -> int | None:
+    year_text, separator, number_text = source_ref.partition("/")
+    if separator != "/" or len(year_text) != 4 or not year_text.isdigit() or not number_text:
+        return None
+    return int(year_text)
+
+
+def _enacting_clause_text(act: etree._Element) -> str | None:
+    formulas = tuple(act.findall('.//{*}formula[@name="enactingClause"]'))
+    if len(formulas) != 1:
+        return None
+    parts = tuple(formulas[0].itertext())
+    if any(type(part) is not str for part in parts):
+        raise TypeError("enacting clause text must contain exact strings")
+    return "".join(cast(tuple[str, ...], parts))
+
+
+def _bind_own_law_provision_statute(
+    act: etree._Element,
+    clauses: tuple[SurfaceMetaClause, ...],
+    *,
+    source_ref: str,
+) -> tuple[SurfaceMetaClause, ...]:
+    """Copy the insertion writer's statute id onto ready provision clauses.
+
+    A missing id leaves those clauses unbound. The tail then fails and the
+    container stays deferred. No other function fills the id.
+    """
+
+    if not any(_own_law_provision_surface_ready(clause) for clause in clauses):
+        return clauses
+    source_year = _amending_act_source_year(source_ref)
+    enacting_clause = (
+        _enacting_clause_text(act) if source_year is not None else None
+    )
+    statute_id = (
+        parse_insertion_affected_statute(enacting_clause, source_year)
+        if source_year is not None and enacting_clause is not None
+        else None
+    )
+    if statute_id is None:
+        return clauses
+    return tuple(
+        replace(clause, target_statute_id=statute_id)
+        if _own_law_provision_surface_ready(clause)
+        else clause
+        for clause in clauses
+    )
+
+
+def _provision_companions_fit_ordering(
+    selected: SurfaceMetaClause,
+    provision_clauses: tuple[SurfaceMetaClause, ...],
+) -> bool:
+    try:
+        ordering = dt.date.fromisoformat(selected.effective_date)
+    except ValueError:
+        return False
+    seen: set[tuple[str, tuple[tuple[str, str], ...]]] = set()
+    for clause in provision_clauses:
+        provision = clause.provision
+        if provision is None:
+            return False
+        try:
+            companion_date = dt.date.fromisoformat(clause.effective_date)
+        except ValueError:
+            return False
+        if companion_date >= ordering:
+            return False
+        identity = (clause.target_statute_id, provision.path)
+        if identity in seen:
+            return False
+        seen.add(identity)
+    return True
+
+
+def _accounted_fixed_commencement(
+    selected: SurfaceMetaClause,
+    clauses: tuple[SurfaceMetaClause, ...],
+) -> _AccountedFixedCommencement | None:
+    provision_clauses = tuple(
+        clause
+        for clause in clauses
+        if clause is not selected and _is_closed_own_law_provision_commencement(clause)
+    )
+    if not _provision_companions_fit_ordering(selected, provision_clauses):
+        return None
+    return _AccountedFixedCommencement(selected, provision_clauses)
+
+
 def _typed_commencement_with_accounted_tail(
     clauses: tuple[SurfaceMetaClause, ...],
     paragraph_text: str,
-) -> SurfaceMetaClause | None:
+) -> _AccountedFixedCommencement | None:
     """Select one fixed commencement when every compound tail is typed.
 
     Some Finlex entry-into-force paragraphs put a law-wide fixed date next to
     a separate pre-commencement transition sentence.  The date authority may
     bind the commencement sentence only when the parser owns every sentence
-    in the paragraph and the remaining clauses are explicit transitions.
-    Unknown or competing prose remains on the legacy/unresolved path.
+    in the paragraph and the remaining clauses are explicit transitions or
+    the closed provision-scoped commencement. Unknown or competing prose
+    remains on the legacy/unresolved path.
     """
 
     fixed_commencements = tuple(
@@ -981,6 +1254,8 @@ def _typed_commencement_with_accounted_tail(
             and clause.witness.rule_id == ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID
         ):
             continue
+        if _is_closed_own_law_provision_commencement(clause):
+            continue
         return None
     normalized_source = " ".join(paragraph_text.split())
     normalized_clauses = " ".join(
@@ -988,12 +1263,15 @@ def _typed_commencement_with_accounted_tail(
     )
     if normalized_source != normalized_clauses:
         return None
-    return selected
+    return _accounted_fixed_commencement(selected, clauses)
 
 
 def _typed_commencement_across_paragraphs(
     paragraphs: tuple[etree._Element, ...],
-) -> SurfaceMetaClause | None:
+    *,
+    act: etree._Element,
+    source_ref: str,
+) -> _AccountedFixedCommencement | None:
     """Select one fixed commencement from a fully accounted paragraph group.
 
     Finlex has a second, structurally equivalent layout for the narrow
@@ -1003,7 +1281,8 @@ def _typed_commencement_across_paragraphs(
     so this helper admits the layout only after the canonical meta parser owns
     every non-empty paragraph and finds exactly one law-wide fixed date.  A
     competing commencement, an unparsed sentence, or any other meta family
-    keeps the legacy residual visible.
+    keeps the legacy residual visible. The closed provision-scoped
+    commencement is admitted beside that date.
     """
 
     if len(paragraphs) < 2:
@@ -1021,6 +1300,13 @@ def _typed_commencement_across_paragraphs(
         if normalized_source != normalized_clauses:
             return None
         clauses.extend(paragraph_clauses)
+    clauses = list(
+        _bind_own_law_provision_statute(
+            act,
+            tuple(clauses),
+            source_ref=source_ref,
+        )
+    )
 
     fixed_commencements = tuple(
         clause
@@ -1046,6 +1332,8 @@ def _typed_commencement_across_paragraphs(
             and witness.rule_id == ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID
         ):
             continue
+        if _is_closed_own_law_provision_commencement(clause):
+            continue
         if clause.kind is not MetaClauseKind.TRANSITION:
             return None
         if witness.rule_id in {
@@ -1065,7 +1353,7 @@ def _typed_commencement_across_paragraphs(
             for cue in ("sovelletaan", "voimaantuloa")
         ):
             return None
-    return selected
+    return _accounted_fixed_commencement(selected, tuple(clauses))
 
 
 def _attach_cross_act_commencement_residual(
@@ -1159,6 +1447,71 @@ def admit_cross_source_commencement_trigger(
     )
 
 
+def _build_own_law_provision_commencements(
+    *,
+    provision_clauses: tuple[SurfaceMetaClause, ...],
+    source_ref: str,
+    source_bytes: bytes,
+) -> tuple[OwnLawProvisionScopedCommencement, ...] | FixedEntryIntoForceQualification:
+    """Copy stored provision facts onto companions. Do not re-read the sentence."""
+
+    companions: list[OwnLawProvisionScopedCommencement] = []
+    for clause in provision_clauses:
+        if not _is_closed_own_law_provision_commencement(clause):
+            return _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                "fi_entry_into_force_unrecognized_clause_legacy_family_deferred",
+                clause_snippet=clause.text,
+            )
+        source_anchor = compute_source_anchor(
+            source_artifact_id=source_ref,
+            raw_bytes=source_bytes,
+            clause_text=clause.text,
+        )
+        if source_anchor is None:
+            occurrence_count = source_bytes.count(clause.text.encode("utf-8"))
+            return _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                (
+                    "fi_entry_into_force_anchor_nonunique_legacy_deferred"
+                    if occurrence_count > 1
+                    else "fi_entry_into_force_anchor_noncontiguous_legacy_deferred"
+                ),
+                clause_snippet=clause.text,
+            )
+        provision = clause.provision
+        if provision is None:
+            return _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                "fi_entry_into_force_unrecognized_clause_legacy_family_deferred",
+                clause_snippet=clause.text,
+            )
+        try:
+            companion_date = dt.date.fromisoformat(clause.effective_date)
+        except ValueError:
+            return _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                "fi_entry_into_force_unrecognized_clause_legacy_family_deferred",
+                clause_snippet=clause.text,
+            )
+        companions.append(
+            OwnLawProvisionScopedCommencement(
+                source_locator=_provision_scoped_commencement_locator(
+                    source_anchor.byte_offset
+                ),
+                clause_text=clause.text,
+                surface_rule_id=_PROVISION_COMMENCEMENT_WITNESS,
+                scope=MetaClauseScope.TARGET_PROVISION,
+                target_statute_id=clause.target_statute_id,
+                provision=provision,
+                effective_date=companion_date,
+                temporal_qualifier=CommencementTemporalQualifier.JO,
+                source_anchor=source_anchor,
+            )
+        )
+    return tuple(companions)
+
+
 def _qualify_validated_fixed_clause(
     *,
     clause: SurfaceMetaClause,
@@ -1171,8 +1524,13 @@ def _qualify_validated_fixed_clause(
     excluded_target_state_commencements: tuple[
         ExcludedTargetStateCommencement, ...
     ] = (),
+    provision_clauses: tuple[SurfaceMetaClause, ...] = (),
 ) -> FixedEntryIntoForceQualification:
-    """Lower and byte-bind one parser-validated fixed commencement clause."""
+    """Lower and byte-bind one parser-validated fixed commencement clause.
+
+    Only the selected law-wide clause is lowered. Provision companions are
+    copied from the admitted sibling clauses.
+    """
 
     lowering = activation_rules_from_meta_clauses_with_findings((clause,))
     if lowering.findings or len(lowering.activation_rules) != 1:
@@ -1211,6 +1569,13 @@ def _qualify_validated_fixed_clause(
             ),
             clause_snippet=clause_text,
         )
+    built_companions = _build_own_law_provision_commencements(
+        provision_clauses=provision_clauses,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+    if type(built_companions) is FixedEntryIntoForceQualification:
+        return built_companions
     authority = FixedEntryIntoForceAuthority(
         source_ref=source_ref,
         source_locator=source_locator,
@@ -1228,6 +1593,7 @@ def _qualify_validated_fixed_clause(
         excluded_target_state_commencements=(
             excluded_target_state_commencements
         ),
+        provision_scoped_commencements=built_companions,
         rule_id=rule_id,
     )
     return _qualification(
@@ -4405,16 +4771,21 @@ def qualify_fixed_entry_into_force_authority(
                 ),
                 reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
-        multi_paragraph_clause = _typed_commencement_across_paragraphs(paragraphs)
-        if multi_paragraph_clause is not None:
+        multi_paragraph = _typed_commencement_across_paragraphs(
+            paragraphs,
+            act=act,
+            source_ref=source_ref,
+        )
+        if multi_paragraph is not None:
             return with_cross_act_residual(
                 _qualify_validated_fixed_clause(
-                    clause=multi_paragraph_clause,
-                    clause_text=multi_paragraph_clause.text,
+                    clause=multi_paragraph.clause,
+                    clause_text=multi_paragraph.clause.text,
                     source_ref=source_ref,
                     source_bytes=source_bytes,
                     source_locator=_ENTRY_INTO_FORCE_SOURCE_LOCATOR,
                     rule_id=FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
+                    provision_clauses=multi_paragraph.provision_clauses,
                 ),
                 reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
@@ -4431,13 +4802,17 @@ def qualify_fixed_entry_into_force_authority(
     if any(type(part) is not str for part in text_parts):
         raise TypeError("entry-into-force paragraph text must contain exact strings")
     clause_text = "".join(cast(tuple[str, ...], text_parts)).strip()
-    clauses = tuple(extract_meta_surface_clauses(clause_text))
-    clause = (
-        clauses[0]
+    clauses = _bind_own_law_provision_statute(
+        act,
+        tuple(extract_meta_surface_clauses(clause_text)),
+        source_ref=source_ref,
+    )
+    accounted = (
+        _AccountedFixedCommencement(clauses[0], ())
         if len(clauses) == 1
         else _typed_commencement_with_accounted_tail(clauses, clause_text)
     )
-    if clause is None:
+    if accounted is None:
         if _legacy_family_has_conflicting_law_wide_rules(paragraphs):
             return with_cross_act_residual(
                 _qualification(
@@ -4455,6 +4830,7 @@ def qualify_fixed_entry_into_force_authority(
             ),
             reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
+    clause = accounted.clause
     if (
         clause.kind is not MetaClauseKind.COMMENCEMENT
         or clause.scope is not MetaClauseScope.LAW_WIDE
@@ -4489,6 +4865,7 @@ def qualify_fixed_entry_into_force_authority(
             source_locator=_ENTRY_INTO_FORCE_SOURCE_LOCATOR,
             rule_id=FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
             excluded_target_state_commencements=cross_layout_exclusions,
+            provision_clauses=accounted.provision_clauses,
         ),
         reason_code="fi_cross_act_commencement_wrapper_unqualified",
     )
@@ -4556,6 +4933,23 @@ def project_fixed_entry_into_force_authority(
                 anchor_quote_hash=exclusion.source_anchor.quote_hash,
             )
             for exclusion in authority.excluded_target_state_commencements
+        ),
+        "provision_scoped_commencements": tuple(
+            OwnLawProvisionScopedCommencementProjection(
+                rule_id=companion.rule_id,
+                source_locator=companion.source_locator,
+                clause_text=companion.clause_text,
+                surface_rule_id=companion.surface_rule_id,
+                scope=companion.scope.value,
+                target_statute_id=companion.target_statute_id,
+                provision_path=companion.provision.path,
+                effective_date=companion.effective_date.isoformat(),
+                temporal_qualifier=companion.temporal_qualifier.value,
+                anchor_byte_offset=companion.source_anchor.byte_offset,
+                anchor_byte_len=companion.source_anchor.byte_len,
+                anchor_quote_hash=companion.source_anchor.quote_hash,
+            )
+            for companion in authority.provision_scoped_commencements
         ),
     }
 
@@ -4641,6 +5035,95 @@ def _restore_target_state_exclusions(
     return tuple(exclusions)
 
 
+def _restore_provision_path(value: object) -> tuple[tuple[str, str], ...]:
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise EffectiveDateAuthorityProjectionError(
+            "provision path must be a chapter/section pair"
+        )
+    path: list[tuple[str, str]] = []
+    for segment in value:
+        if (
+            not isinstance(segment, (list, tuple))
+            or len(segment) != 2
+            or type(segment[0]) is not str
+            or type(segment[1]) is not str
+        ):
+            raise EffectiveDateAuthorityProjectionError(
+                "provision path segment must be a kind/label pair"
+            )
+        path.append((segment[0], segment[1]))
+    return tuple(path)
+
+
+def _restore_provision_scoped_commencements(
+    value: object,
+    *,
+    source_ref: str,
+) -> tuple[OwnLawProvisionScopedCommencement, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise EffectiveDateAuthorityProjectionError(
+            "provision-scoped commencements must be an exact sequence"
+        )
+    companions: list[OwnLawProvisionScopedCommencement] = []
+    expected_keys = {
+        "rule_id",
+        "source_locator",
+        "clause_text",
+        "surface_rule_id",
+        "scope",
+        "target_statute_id",
+        "provision_path",
+        "effective_date",
+        "temporal_qualifier",
+        "anchor_byte_offset",
+        "anchor_byte_len",
+        "anchor_quote_hash",
+    }
+    for item in value:
+        if not isinstance(item, Mapping):
+            raise EffectiveDateAuthorityProjectionError(
+                "provision-scoped commencement must be a mapping"
+            )
+        record = cast(Mapping[str, object], item)
+        if set(record.keys()) != expected_keys:
+            raise EffectiveDateAuthorityProjectionError(
+                "provision-scoped commencement has missing or surplus fields"
+            )
+        try:
+            companions.append(
+                OwnLawProvisionScopedCommencement(
+                    rule_id=_required_str(record, "rule_id"),
+                    source_locator=_required_str(record, "source_locator"),
+                    clause_text=_required_str(record, "clause_text"),
+                    surface_rule_id=_required_str(record, "surface_rule_id"),
+                    scope=MetaClauseScope(_required_str(record, "scope")),
+                    target_statute_id=_required_str(record, "target_statute_id"),
+                    provision=LegalAddress(
+                        path=_restore_provision_path(record["provision_path"])
+                    ),
+                    effective_date=dt.date.fromisoformat(
+                        _required_str(record, "effective_date")
+                    ),
+                    temporal_qualifier=CommencementTemporalQualifier(
+                        _required_str(record, "temporal_qualifier")
+                    ),
+                    source_anchor=SourceAnchor(
+                        source_artifact_id=source_ref,
+                        byte_offset=_required_int(record, "anchor_byte_offset"),
+                        byte_len=_required_int(record, "anchor_byte_len"),
+                        quote_hash=_required_str(record, "anchor_quote_hash"),
+                    ),
+                )
+            )
+        except EffectiveDateAuthorityProjectionError:
+            raise
+        except (TypeError, ValueError) as exc:
+            raise EffectiveDateAuthorityProjectionError(
+                "provision-scoped commencement fields fail carrier validation"
+            ) from exc
+    return tuple(companions)
+
+
 def restore_fixed_entry_into_force_authority(
     value: JsonValue,
 ) -> FixedEntryIntoForceAuthority | None:
@@ -4670,6 +5153,7 @@ def restore_fixed_entry_into_force_authority(
         "anchor_byte_len",
         "anchor_quote_hash",
         "excluded_target_state_commencements",
+        "provision_scoped_commencements",
     }
     actual_keys = tuple(record.keys())
     if any(type(key) is not str for key in actual_keys):
@@ -4717,6 +5201,12 @@ def restore_fixed_entry_into_force_authority(
             excluded_target_state_commencements=(
                 _restore_target_state_exclusions(
                     record["excluded_target_state_commencements"],
+                    source_ref=source_ref,
+                )
+            ),
+            provision_scoped_commencements=(
+                _restore_provision_scoped_commencements(
+                    record["provision_scoped_commencements"],
                     source_ref=source_ref,
                 )
             ),

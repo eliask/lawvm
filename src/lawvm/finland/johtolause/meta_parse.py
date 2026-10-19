@@ -33,6 +33,7 @@ import re
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
+from lawvm.core.ir import LegalAddress
 from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.finland.fi_dates import FiDateForm, match_fi_date
@@ -348,6 +349,7 @@ class _ExplicitCitedInstrumentSubject:
 class _MetaClauseTemporalAnalysis:
     shape: MetaClauseTemporalShape
     effective_date: str = ""
+    temporal_qualifier: str = ""
 
     def __post_init__(self) -> None:
         if self.effective_date and (
@@ -947,14 +949,23 @@ def _explicit_cited_instrument_subject(
     )
 
 
-def _anaphoric_provision_commencement_cue(
+@dataclass(frozen=True, slots=True)
+class _AnaphoricProvisionCommencement:
+    """Cue plus the chapter/section digits that cue already matched."""
+
+    cue: CommencementCue
+    provision: LegalAddress
+
+
+def _recognize_anaphoric_provision_commencement(
     sentence: str,
-) -> CommencementCue | None:
+) -> _AnaphoricProvisionCommencement | None:
     """Recognize ``Sen <chapter> luvun <section> § tulee kuitenkin voimaan``.
 
     The cue ends at ``voimaan``. ``kuitenkin`` is inside that span. The
     chapter and section are digit tokens of one to four characters.
-    ``vasta`` is a later temporal infix, not part of the cue.
+    Those digits become the provision address. They are not stored on
+    the cue. ``vasta`` is a later temporal infix, not part of the cue.
     """
 
     tokens = _surface_tokens(sentence)
@@ -978,12 +989,29 @@ def _anaphoric_provision_commencement_cue(
         for left, right in zip(tokens[:7], tokens[1:8], strict=True)
     ):
         return None
-    return CommencementCue(
-        char_start=tokens[0].char_start,
-        char_end=voimaan.char_end,
-        scope=MetaClauseScope.TARGET_PROVISION,
-        rule_id="meta_parse:commencement_target_provision",
+    return _AnaphoricProvisionCommencement(
+        cue=CommencementCue(
+            char_start=tokens[0].char_start,
+            char_end=voimaan.char_end,
+            scope=MetaClauseScope.TARGET_PROVISION,
+            rule_id="meta_parse:commencement_target_provision",
+        ),
+        provision=LegalAddress(
+            path=(
+                ("chapter", chapter.text),
+                ("section", section.text),
+            )
+        ),
     )
+
+
+def _anaphoric_provision_commencement_cue(
+    sentence: str,
+) -> CommencementCue | None:
+    recognized = _recognize_anaphoric_provision_commencement(sentence)
+    if recognized is None:
+        return None
+    return recognized.cue
 
 
 def _cue_is_anaphoric_provision_commencement(
@@ -1483,6 +1511,7 @@ def _meta_clause_temporal_analysis(
         return _MetaClauseTemporalAnalysis(
             MetaClauseTemporalShape.SIMPLE_FIXED_DATE,
             date_match.value.isoformat(),
+            temporal_qualifier="jo",
         )
     return _MetaClauseTemporalAnalysis(
         MetaClauseTemporalShape.COMPLEX_OR_PHASED
@@ -1524,13 +1553,22 @@ def extract_meta_surface_clauses(
         for meta_kind, pattern, pattern_rule_id in _META_PATTERNS:
             if pattern.search(sentence):
                 # meta_kind is a MetaClauseKind enum from _META_PATTERNS
-                cue = (
-                    recognize_commencement_cue(
-                        sentence,
-                        source_year=source_year,
-                    )
+                anaphoric = (
+                    _recognize_anaphoric_provision_commencement(sentence)
                     if meta_kind is MetaClauseKind.COMMENCEMENT
                     else None
+                )
+                cue = (
+                    anaphoric.cue
+                    if anaphoric is not None
+                    else (
+                        recognize_commencement_cue(
+                            sentence,
+                            source_year=source_year,
+                        )
+                        if meta_kind is MetaClauseKind.COMMENCEMENT
+                        else None
+                    )
                 )
                 if (
                     meta_kind is MetaClauseKind.COMMENCEMENT
@@ -1576,6 +1614,12 @@ def extract_meta_surface_clauses(
                             if cue is not None
                             else ()
                         ),
+                        provision=(
+                            anaphoric.provision
+                            if anaphoric is not None
+                            else None
+                        ),
+                        temporal_qualifier=temporal.temporal_qualifier,
                     )
                 )
                 break  # one classification per sentence
