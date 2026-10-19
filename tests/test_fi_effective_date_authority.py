@@ -56,12 +56,15 @@ from lawvm.finland.johtolause.affected_statute import (
 from lawvm.finland.metadata import (
     CommencementTemporalQualifier,
     ExactAddressCommencementOverride,
+    _amendment_expiry_date,
     _section_commencement_effective_override,
+    parse_whole_law_validity,
 )
 from lawvm.finland.johtolause.meta_parse import (
     ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID,
     PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
     PENDING_MATTER_PRIOR_RULES_RULE_ID,
+    PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
     PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
     REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
     SPECIAL_RIGHT_CONTINUATION_RULE_ID,
@@ -4395,6 +4398,7 @@ def test_2019_505_attaches_the_provision_companion_beside_2020() -> None:
     assert authority is not None
     _assert_vesilaki_companion(authority)
     override = _section_commencement_effective_override(tree, "2019/505")
+    assert override is not None
     assert override == ("2019/505", {"18": {"19"}}, dt.date(2019, 5, 1))
     assert authority.provision_scoped_commencements[0].target_statute_id != override[0]
     model = AmendmentSourceModel.from_tree(
@@ -4471,6 +4475,9 @@ def test_accounted_transition_tails_qualify_with_the_law_wide_date() -> None:
     pending_paragraphs = _entry_paragraph_texts(etree.fromstring(pending_bytes))
     assert _witness_ids(pending_paragraphs[1]) == (
         PENDING_MATTER_PRIOR_RULES_RULE_ID,
+    )
+    assert PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID not in _witness_ids(
+        pending_paragraphs[1]
     )
     assert _witness_ids(pending_paragraphs[2]) == (
         REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
@@ -4568,6 +4575,23 @@ _NAMED_PENDING_MATTER_TAIL = (
 _NAMED_PENDING_APPEAL_TAIL = (
     "Tämän lain voimaan tullessa tuomioistuimessa vireillä olevat "
     "valitukset ratkaistaan noudattaen tätä lakia."
+)
+_NAMED_PENDING_PERMIT_TAIL = (
+    "Ennen tämän lain voimaantuloa vireille tullut lupa-asia käsitellään "
+    "noudattaen tämän lain voimaan tullessa voimassa olleita säännöksiä."
+)
+_NAMED_PENDING_MATTERS_TAIL = (
+    "Ennen tämän lain voimaantuloa vireille tulleet asiat käsitellään "
+    "lain voimaan tullessa voimassa olleiden säännösten mukaisesti."
+)
+_NAMED_PENDING_APPLICATIONS_TAIL = (
+    "Ennen lain voimaantuloa vireille tulleet lupahakemukset käsitellään "
+    "lain voimaan tullessa voimassa olleiden säännösten mukaisesti."
+)
+_NAMED_PENDING_EXCEPTION_TAIL = (
+    "Ennen lain voimaantuloa vireille pantu hakemus poikkeuksen saamiseksi "
+    "käsitellään kuitenkin tämän lain voimaantullessa voimassa olleiden "
+    "säännösten mukaan."
 )
 _SPECIAL_RIGHT_GRANT_SENTENCE = (
     "Hankkeesta vastaavalle, jolle on myönnetty ennen tämän lain "
@@ -4674,6 +4698,22 @@ def test_bare_heading_and_generic_applicability_defer_in_both_layouts() -> None:
         (_NAMED_PENDING_MATTER_TAIL, PENDING_MATTER_PRIOR_RULES_RULE_ID),
         (_NAMED_REMAND_TAIL, REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID),
         (_NAMED_PENDING_APPEAL_TAIL, PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID),
+        (
+            _NAMED_PENDING_PERMIT_TAIL,
+            PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+        ),
+        (
+            _NAMED_PENDING_MATTERS_TAIL,
+            PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+        ),
+        (
+            _NAMED_PENDING_APPLICATIONS_TAIL,
+            PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+        ),
+        (
+            _NAMED_PENDING_EXCEPTION_TAIL,
+            PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+        ),
     ),
 )
 def test_named_transition_tail_qualifies_in_both_layouts(
@@ -4818,6 +4858,12 @@ def test_fused_sunset_container_stays_deferred() -> None:
     assert appeal_clauses[0].witness is not None
     assert appeal_clauses[0].witness.rule_id == PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID
     assert appeal_clauses[0].effective_date == ""
+    assert PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID not in _witness_ids(
+        paragraphs[0]
+    )
+    assert PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID not in _witness_ids(
+        paragraphs[1]
+    )
 
     fused = (
         "Tämä laki tulee voimaan 1 päivänä tammikuuta 2023 ja on voimassa "
@@ -4832,6 +4878,137 @@ def test_fused_sunset_container_stays_deferred() -> None:
     assert synthetic.reason_code == (
         "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
     )
+
+
+_PENDING_PRIOR_RULES_MEMBERS = (
+    ("2019/765", dt.date(2020, 9, 1)),
+    ("2019/766", dt.date(2020, 9, 1)),
+    ("2019/769", dt.date(2020, 9, 1)),
+    ("2019/770", dt.date(2020, 9, 1)),
+    ("2019/771", dt.date(2020, 9, 1)),
+    ("2019/772", dt.date(2020, 9, 1)),
+    ("2014/410", dt.date(2014, 7, 15)),
+    ("2015/1510", dt.date(2016, 5, 1)),
+    ("2009/928", dt.date(2009, 12, 3)),
+    ("1991/1510", dt.date(1992, 1, 1)),
+)
+
+
+@pytest.mark.parametrize(
+    ("source_ref", "expected_date"),
+    _PENDING_PRIOR_RULES_MEMBERS,
+)
+def test_pending_prior_rules_savings_qualifies_beside_the_fixed_date(
+    source_ref: str,
+    expected_date: dt.date,
+) -> None:
+    authority = _assert_law_wide_ordering_date(source_ref, expected_date)
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    paragraphs = _entry_paragraph_texts(tree)
+    assert authority.clause_text == paragraphs[0]
+    assert _witness_ids(paragraphs[0]) == ("meta_parse:commencement",)
+    assert _witness_ids(paragraphs[1]) == (
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+    )
+    savings = extract_meta_surface_clauses(paragraphs[1])
+    assert len(savings) == 1
+    assert savings[0].effective_date == ""
+    assert savings[0].target_instrument_id == ""
+    assert _amendment_expiry_date(tree) is None
+    assert parse_whole_law_validity(paragraphs[1]) is None
+    if source_ref == "2009/928":
+        assert _witness_ids(paragraphs[2]) == (
+            "meta_parse:precommencement_implementation_transition",
+        )
+
+
+def test_identical_savings_sentence_leaves_an_unowned_sibling_deferred() -> None:
+    source_ref = "2010/1112"
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+    assert qualification.authority is None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert qualification.reason_code == _SEPARATE_PARAGRAPH_UNACCOUNTED_TAIL
+    paragraphs = _entry_paragraph_texts(tree)
+    assert _witness_ids(paragraphs[1]) == (
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+    )
+    assert extract_meta_surface_clauses(paragraphs[2]) == []
+    assert _witness_ids(paragraphs[3]) == (
+        "meta_parse:precommencement_implementation_transition",
+    )
+    assert _amendment_expiry_date(tree) is None
+
+
+@pytest.mark.parametrize(
+    "source_ref",
+    (
+        "2009/377",
+        "1995/1711",
+        "2015/423",
+        "2013/1190",
+        "2021/481",
+        "2019/768",
+        "1998/228",
+    ),
+)
+def test_pending_prior_rules_hostile_containers_stay_deferred(
+    source_ref: str,
+) -> None:
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+    assert qualification.authority is None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert qualification.reason_code == _SEPARATE_PARAGRAPH_UNACCOUNTED_TAIL
+    paragraphs = _entry_paragraph_texts(tree)
+    assert all(
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID not in _witness_ids(paragraph)
+        for paragraph in paragraphs
+    )
+
+
+def test_2019_766_leaves_the_2011_587_selection_residual() -> None:
+    candidates, residuals = _read_amendment_candidates(
+        "2011/587",
+        get_corpus_store(),
+    )
+    assert all(residual.amendment_id != "2019/766" for residual in residuals)
+    candidate = next(
+        item for item in candidates if item.amendment_id == "2019/766"
+    )
+    assert candidate.effective_date == dt.date(2020, 9, 1)
+    qualification = candidate.effective_date_qualification
+    assert qualification is not None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.reason_code == FI_FIXED_ENTRY_INTO_FORCE_RULE_ID
+    fused = next(
+        residual
+        for residual in residuals
+        if residual.amendment_id == "2022/1145"
+    )
+    assert fused.blocking is False
+    assert fused.family == "temporal_recovery"
+    assert fused.rule_id == _SEPARATE_PARAGRAPH_UNACCOUNTED_TAIL
 
 
 def test_typed_seed_step_requires_exact_qualification_carrier() -> None:

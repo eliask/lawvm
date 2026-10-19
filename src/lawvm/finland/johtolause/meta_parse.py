@@ -71,6 +71,9 @@ SPECIAL_RIGHT_CONTINUATION_RULE_ID = "meta_parse:special_right_continuation"
 PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID = (
     "meta_parse:pending_appeal_under_new_law"
 )
+PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID = (
+    "meta_parse:precommencement_pending_prior_rules"
+)
 
 # ---------------------------------------------------------------------------
 # Meta-clause sentence patterns
@@ -270,6 +273,78 @@ _META_PATTERNS: list[
             ),
         ),
         PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
+    ),
+    # A matter that became pending before commencement is handled under
+    # the rules in force at commencement. Four exact sentences, one
+    # dateless transition witness, no instrument id. Tried before the
+    # broad transition classifier.
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^Ennen\s{1,8}tämän\s{1,8}lain\s{1,8}voimaantuloa"
+            r"\s{1,8}vireille\s{1,8}tullut\s{1,8}lupa-asia"
+            r"\s{1,8}käsitellään\s{1,8}noudattaen"
+            r"\s{1,8}tämän\s{1,8}lain\s{1,8}voimaan\s{1,8}tullessa"
+            r"\s{1,8}voimassa\s{1,8}olleita\s{1,8}säännöksiä\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse."
+                "precommencement_pending_prior_rules"
+            ),
+        ),
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^Ennen\s{1,8}tämän\s{1,8}lain\s{1,8}voimaantuloa"
+            r"\s{1,8}vireille\s{1,8}tulleet\s{1,8}asiat"
+            r"\s{1,8}käsitellään"
+            r"\s{1,8}lain\s{1,8}voimaan\s{1,8}tullessa"
+            r"\s{1,8}voimassa\s{1,8}olleiden\s{1,8}säännösten"
+            r"\s{1,8}mukaisesti\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse."
+                "precommencement_pending_prior_rules"
+            ),
+        ),
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^Ennen\s{1,8}lain\s{1,8}voimaantuloa"
+            r"\s{1,8}vireille\s{1,8}tulleet\s{1,8}lupahakemukset"
+            r"\s{1,8}käsitellään"
+            r"\s{1,8}lain\s{1,8}voimaan\s{1,8}tullessa"
+            r"\s{1,8}voimassa\s{1,8}olleiden\s{1,8}säännösten"
+            r"\s{1,8}mukaisesti\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse."
+                "precommencement_pending_prior_rules"
+            ),
+        ),
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^Ennen\s{1,8}lain\s{1,8}voimaantuloa"
+            r"\s{1,8}vireille\s{1,8}pantu\s{1,8}hakemus"
+            r"\s{1,8}poikkeuksen\s{1,8}saamiseksi"
+            r"\s{1,8}käsitellään\s{1,8}kuitenkin"
+            r"\s{1,8}tämän\s{1,8}lain\s{1,8}voimaantullessa"
+            r"\s{1,8}voimassa\s{1,8}olleiden\s{1,8}säännösten"
+            r"\s{1,8}mukaan\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse."
+                "precommencement_pending_prior_rules"
+            ),
+        ),
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
     ),
     # Transition/applicability clauses — check before voimaantulo to avoid
     # "ennen lain voimaantuloa" matching as a commencement/expiry pattern.

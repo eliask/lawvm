@@ -15,6 +15,7 @@ from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.finland.johtolause.meta_parse import (
     PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
     PENDING_MATTER_PRIOR_RULES_RULE_ID,
+    PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
     PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
     REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
     SPECIAL_RIGHT_CONTINUATION_RULE_ID,
@@ -882,6 +883,23 @@ _PENDING_APPEAL_UNDER_NEW_LAW = (
     "Tämän lain voimaan tullessa tuomioistuimessa vireillä olevat "
     "valitukset ratkaistaan noudattaen tätä lakia."
 )
+_PRECOMMENCEMENT_PENDING_PERMIT = (
+    "Ennen tämän lain voimaantuloa vireille tullut lupa-asia käsitellään "
+    "noudattaen tämän lain voimaan tullessa voimassa olleita säännöksiä."
+)
+_PRECOMMENCEMENT_PENDING_MATTERS = (
+    "Ennen tämän lain voimaantuloa vireille tulleet asiat käsitellään "
+    "lain voimaan tullessa voimassa olleiden säännösten mukaisesti."
+)
+_PRECOMMENCEMENT_PENDING_APPLICATIONS = (
+    "Ennen lain voimaantuloa vireille tulleet lupahakemukset käsitellään "
+    "lain voimaan tullessa voimassa olleiden säännösten mukaisesti."
+)
+_PRECOMMENCEMENT_PENDING_EXCEPTION = (
+    "Ennen lain voimaantuloa vireille pantu hakemus poikkeuksen saamiseksi "
+    "käsitellään kuitenkin tämän lain voimaantullessa voimassa olleiden "
+    "säännösten mukaan."
+)
 _PRECOMMENCEMENT_APPLICABILITY = (
     "Muutoksenhaussa ennen tämän lain voimaantuloa annettuun "
     "hallintopäätökseen sovelletaan tämän lain voimaan tullessa voimassa "
@@ -912,6 +930,22 @@ def _assert_dateless_transition(text: str, rule_id: str) -> None:
         (_REMAND_DECIDED_UNDER_NEW_LAW, REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID),
         (_SPECIAL_RIGHT_GRANT, SPECIAL_RIGHT_GRANT_RULE_ID),
         (_PENDING_APPEAL_UNDER_NEW_LAW, PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID),
+        (
+            _PRECOMMENCEMENT_PENDING_PERMIT,
+            PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+        ),
+        (
+            _PRECOMMENCEMENT_PENDING_MATTERS,
+            PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+        ),
+        (
+            _PRECOMMENCEMENT_PENDING_APPLICATIONS,
+            PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+        ),
+        (
+            _PRECOMMENCEMENT_PENDING_EXCEPTION,
+            PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+        ),
     ),
 )
 def test_closed_transition_tail_owns_its_sentence(
@@ -972,6 +1006,7 @@ def test_closed_transition_tails_do_not_take_neighbouring_sentences() -> None:
         SPECIAL_RIGHT_GRANT_RULE_ID,
         SPECIAL_RIGHT_CONTINUATION_RULE_ID,
         PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
     }
     for text in (pending_near_miss, remand_near_miss, savings_near_miss):
         assert all(
@@ -982,6 +1017,89 @@ def test_closed_transition_tails_do_not_take_neighbouring_sentences() -> None:
     matter = extract_meta_surface_clauses(_PENDING_MATTER_PRIOR_RULES)
     assert appeal[0].witness is not None and matter[0].witness is not None
     assert appeal[0].witness.rule_id != matter[0].witness.rule_id
+    assert matter[0].witness.rule_id != PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        (
+            "Ennen lain voimaantuloa vireille tulleisiin asioihin "
+            "ei sovelleta tätä lakia."
+        ),
+        (
+            "Ennen tämän lain voimaantuloa vireille tulleet asiat "
+            "ratkaistaan hakemuksen vireilletulohetkellä voimassa olleen "
+            "lain mukaisesti."
+        ),
+        (
+            "Ennen tämän lain voimaantuloa vireille tulleet asiat "
+            "käsitellään ja ratkaistaan tämän lain voimaan tullessa "
+            "voimassa olleiden säännösten mukaisesti."
+        ),
+        (
+            "Ennen tämän lain voimaantuloa vireille tulleet lupahakemukset "
+            "käsitellään lain voimaan tullessa voimassa olleiden "
+            "säännösten mukaisesti."
+        ),
+        (
+            "Ennen tämän lain voimaantuloa vireille tullut lupa-asia "
+            "käsitellään noudattaen ennen tämän lain voimaantuloa voimassa "
+            "olleita säännöksiä, ei kuitenkaan kumottavaa 71 §:ää."
+        ),
+        "Tätä lakia sovelletaan 1 päivästä tammikuuta 1998.",
+        (
+            "Tätä lakia sovelletaan eläkehakemuksiin, jotka tulevat "
+            "vireille lain tultua voimaan."
+        ),
+        (
+            "Tätä lakia ei sovelleta ennen tämän lain voimaantuloa "
+            "vireille tulleessa riita-asiassa."
+        ),
+        (
+            "Ennen tämän lain voimaantuloa vireille tulleen asian käsittely "
+            "siirtyy tämän lain mukaan toimivaltaiselle viranomaiselle."
+        ),
+        (
+            "Mitä tässä laissa säädetään taksinkuljettajan ajoluvasta, "
+            "koskee myös ennen lain voimaantuloa myönnettyä henkilöauton "
+            "ammattiajolupaa."
+        ),
+        _PRECOMMENCEMENT_PENDING_PERMIT.replace(
+            "käsitellään noudattaen ",
+            "käsitellään ",
+        ),
+        _PRECOMMENCEMENT_PENDING_PERMIT.removesuffix(".") + " ja muuta.",
+    ),
+)
+def test_precommencement_pending_prior_rules_rejects_near_misses(
+    text: str,
+) -> None:
+    clauses = extract_meta_surface_clauses(text)
+    assert len(clauses) == 1
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == "meta_parse:transition"
+    assert clauses[0].kind is MetaClauseKind.TRANSITION
+
+
+def test_precommencement_pending_prior_rules_stops_at_its_period() -> None:
+    text = f"{_PRECOMMENCEMENT_PENDING_PERMIT} Toinen lause."
+    clauses = extract_meta_surface_clauses(text)
+    assert len(clauses) == 1
+    assert clauses[0].text == _PRECOMMENCEMENT_PENDING_PERMIT
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == (
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID
+    )
+    assert clauses[0].kind is not MetaClauseKind.EXPIRY
+
+
+def test_precommencement_pending_prior_rules_matches_one_nbsp() -> None:
+    text = _PRECOMMENCEMENT_PENDING_PERMIT.replace(" ", "\u00a0", 1)
+    _assert_dateless_transition(
+        text,
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
+    )
 
 
 @pytest.mark.parametrize("owner", ("sen", "lain"))

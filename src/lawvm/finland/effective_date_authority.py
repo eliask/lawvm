@@ -30,6 +30,7 @@ from lawvm.finland.johtolause.meta_parse import (
     ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID,
     PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
     PENDING_MATTER_PRIOR_RULES_RULE_ID,
+    PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
     PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
     REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
     SPECIAL_RIGHT_CONTINUATION_RULE_ID,
@@ -1235,6 +1236,7 @@ _ACCOUNTED_TRANSITION_TAIL_WITNESSES = frozenset(
         SPECIAL_RIGHT_GRANT_RULE_ID,
         SPECIAL_RIGHT_CONTINUATION_RULE_ID,
         PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
+        PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
     }
 )
 
@@ -1590,6 +1592,11 @@ def _qualify_validated_fixed_clause(
     )
     if type(built_companions) is FixedEntryIntoForceQualification:
         return built_companions
+    # The branch above returned the qualification carrier.
+    companions = cast(
+        tuple[OwnLawProvisionScopedCommencement, ...],
+        built_companions,
+    )
     authority = FixedEntryIntoForceAuthority(
         source_ref=source_ref,
         source_locator=source_locator,
@@ -1607,7 +1614,7 @@ def _qualify_validated_fixed_clause(
         excluded_target_state_commencements=(
             excluded_target_state_commencements
         ),
-        provision_scoped_commencements=built_companions,
+        provision_scoped_commencements=companions,
         rule_id=rule_id,
     )
     return _qualification(
