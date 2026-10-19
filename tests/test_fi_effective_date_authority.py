@@ -4534,6 +4534,264 @@ def test_remand_tail_is_admitted_without_the_broad_transition_cue() -> None:
     )
 
 
+_ORDERING_DATE_SENTENCE = "Tämä laki tulee voimaan 1 päivänä tammikuuta 2027."
+_NAMED_IMPLEMENTATION_TAIL = (
+    "Ennen tämän lain voimaantuloa voidaan ryhtyä lain "
+    "täytäntöönpanon edellyttämiin toimenpiteisiin."
+)
+_NAMED_IMPLEMENTATION_FOR_CLAUSE_TAIL = (
+    "Ennen tämän lain voimaantuloa voidaan ryhtyä sen "
+    "täytäntöönpanoa varten tarvittaviin toimenpiteisiin."
+)
+_NAMED_APPLICABILITY_TAIL = (
+    "Muutoksenhaussa ennen tämän lain voimaantuloa annettuun "
+    "hallintopäätökseen sovelletaan tämän lain voimaan tullessa voimassa "
+    "olleita säännöksiä."
+)
+_NAMED_REMAND_TAIL = (
+    "Jos muutoksenhakutuomioistuin kumoaa päätöksen, johon on sovellettava "
+    "tämän lain voimaan tullessa voimassa olleita säännöksiä ja palauttaa "
+    "asian kokonaisuudessaan uudelleen käsiteltäväksi, asia käsitellään ja "
+    "ratkaistaan tämän lain säännösten mukaisesti."
+)
+_NAMED_SAVINGS_TAIL = (
+    "Hankkeeseen, jonka ympäristövaikutukset on arvioitu "
+    "ympäristövaikutusten arviointimenettelystä annetun lain (468/1994) "
+    "mukaisesti, sovelletaan tämän lain voimaan tullessa voimassa ollutta "
+    "11 luvun 3 ja 21 §:ää."
+)
+_NAMED_PENDING_MATTER_TAIL = (
+    "Hallintoviranomaisessa tai tuomioistuimessa tämän lain voimaan "
+    "tullessa vireillä olevaan asiaan sovelletaan lain voimaan tullessa "
+    "voimassa olleita säännöksiä."
+)
+_NAMED_PENDING_APPEAL_TAIL = (
+    "Tämän lain voimaan tullessa tuomioistuimessa vireillä olevat "
+    "valitukset ratkaistaan noudattaen tätä lakia."
+)
+_SPECIAL_RIGHT_GRANT_SENTENCE = (
+    "Hankkeesta vastaavalle, jolle on myönnetty ennen tämän lain "
+    "voimaantuloa voimassa olleiden säännösten nojalla lupa voimalaitoksen "
+    "rakentamiseen ja oikeus käyttää määräajan toiselle kuuluvaa vesivoimaa, "
+    "voidaan myöntää 8 luvun 5 §:ssä tarkoitettu oikeus siinäkin tapauksessa, "
+    "että hanketta ei ole pidettävä energiahuollon turvaamisen kannalta "
+    "yleisen tarpeen vaatimana."
+)
+_SPECIAL_RIGHT_CONTINUATION_SENTENCE = (
+    "Oikeus voidaan myöntää myös, jos oikeus käyttää määräajan toiselle "
+    "kuuluvaa vesivoimaa on perustunut asianosaisten väliseen sopimukseen."
+)
+_GENERIC_APPLICABILITY_TAIL = (
+    "Tätä lakia sovelletaan, kun Euroopan komissio on hyväksynyt järjestelmän."
+)
+_BARE_TRANSITION_HEADING = "Siirtymäsäännös."
+_ONE_PARAGRAPH_UNACCOUNTED_TAIL = (
+    "fi_entry_into_force_unrecognized_clause_legacy_family_deferred"
+)
+_SEPARATE_PARAGRAPH_UNACCOUNTED_TAIL = (
+    "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+)
+_COMPOUND_CLAUSE_DEFERRED = (
+    "fi_entry_into_force_compound_clause_legacy_family_deferred"
+)
+
+
+def _qualify_sentence_layouts(
+    sentences: tuple[str, ...],
+) -> tuple[FixedEntryIntoForceQualification, FixedEntryIntoForceQualification]:
+    separate = "".join(f"<p>{sentence}</p>" for sentence in sentences)
+    return (
+        _qualify(_xml(f"<p>{' '.join(sentences)}</p>")),
+        _qualify(_xml(separate)),
+    )
+
+
+def _assert_ordering_date_qualified(
+    qualification: FixedEntryIntoForceQualification,
+) -> None:
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.reason_code == FI_FIXED_ENTRY_INTO_FORCE_RULE_ID
+    authority = qualification.authority
+    assert authority is not None
+    assert authority.effective_date == dt.date(2027, 1, 1)
+    assert authority.clause_text == _ORDERING_DATE_SENTENCE
+
+
+def _assert_both_layouts_deferred(
+    one_paragraph: FixedEntryIntoForceQualification,
+    separate_paragraphs: FixedEntryIntoForceQualification,
+    *,
+    one_paragraph_reason: str = _ONE_PARAGRAPH_UNACCOUNTED_TAIL,
+) -> None:
+    assert one_paragraph.authority is None
+    assert one_paragraph.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert one_paragraph.reason_code == one_paragraph_reason
+    assert separate_paragraphs.authority is None
+    assert separate_paragraphs.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert separate_paragraphs.reason_code == _SEPARATE_PARAGRAPH_UNACCOUNTED_TAIL
+
+
+def test_bare_heading_and_generic_applicability_defer_in_both_layouts() -> None:
+    assert _witness_ids(_BARE_TRANSITION_HEADING) == ("meta_parse:transition",)
+    assert _witness_ids(_GENERIC_APPLICABILITY_TAIL) == ("meta_parse:transition",)
+    for tail in (_BARE_TRANSITION_HEADING, _GENERIC_APPLICABILITY_TAIL):
+        one_paragraph, separate_paragraphs = _qualify_sentence_layouts(
+            (_ORDERING_DATE_SENTENCE, tail)
+        )
+        _assert_both_layouts_deferred(one_paragraph, separate_paragraphs)
+    heading_first = _qualify(
+        _xml(f"<p>{_BARE_TRANSITION_HEADING} {_ORDERING_DATE_SENTENCE}</p>")
+    )
+    assert heading_first.authority is None
+    assert heading_first.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert heading_first.reason_code == _ONE_PARAGRAPH_UNACCOUNTED_TAIL
+
+
+@pytest.mark.parametrize(
+    ("tail", "rule_id"),
+    (
+        (
+            _NAMED_IMPLEMENTATION_TAIL,
+            "meta_parse:precommencement_implementation_transition",
+        ),
+        (
+            _NAMED_IMPLEMENTATION_FOR_CLAUSE_TAIL,
+            "meta_parse:precommencement_implementation_transition_for_clause",
+        ),
+        (
+            _NAMED_APPLICABILITY_TAIL,
+            "meta_parse:precommencement_applicability_transition",
+        ),
+        (_NAMED_SAVINGS_TAIL, PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID),
+        (_NAMED_PENDING_MATTER_TAIL, PENDING_MATTER_PRIOR_RULES_RULE_ID),
+        (_NAMED_REMAND_TAIL, REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID),
+        (_NAMED_PENDING_APPEAL_TAIL, PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID),
+    ),
+)
+def test_named_transition_tail_qualifies_in_both_layouts(
+    tail: str,
+    rule_id: str,
+) -> None:
+    assert _witness_ids(tail) == (rule_id,)
+    one_paragraph, separate_paragraphs = _qualify_sentence_layouts(
+        (_ORDERING_DATE_SENTENCE, tail)
+    )
+    _assert_ordering_date_qualified(one_paragraph)
+    _assert_ordering_date_qualified(separate_paragraphs)
+
+
+def test_unaccounted_conditions_defer_beside_the_implementation_tail() -> None:
+    base = (_ORDERING_DATE_SENTENCE, _NAMED_IMPLEMENTATION_TAIL)
+    second_commencement = "Tämä laki tulee voimaan 2 päivänä helmikuuta 2027."
+    one_paragraph, separate_paragraphs = _qualify_sentence_layouts(
+        (*base, second_commencement)
+    )
+    for qualification in (one_paragraph, separate_paragraphs):
+        assert qualification.authority is None
+        assert qualification.qualification_status is (
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED
+        )
+        assert qualification.reason_code == (
+            "fi_entry_into_force_legacy_family_conflict"
+        )
+
+    expiry = "Tämä laki on voimassa 31 päivään joulukuuta 2028."
+    assert _witness_ids(expiry) == ("meta_parse:expiry",)
+    one_paragraph, separate_paragraphs = _qualify_sentence_layouts((*base, expiry))
+    _assert_both_layouts_deferred(one_paragraph, separate_paragraphs)
+
+    for sentence in (
+        "Tätä lakia sovelletaan vain Ahvenanmaan maakunnassa.",
+        (
+            "Ennen lain voimaantuloa vireille tulleisiin asioihin "
+            "ei sovelleta tätä lakia."
+        ),
+        (
+            "Poikkeuksena edellisestä tätä lakia sovelletaan vain, "
+            "jos valtioneuvosto niin päättää."
+        ),
+    ):
+        assert _witness_ids(sentence) == ("meta_parse:transition",)
+        one_paragraph, separate_paragraphs = _qualify_sentence_layouts(
+            (*base, sentence)
+        )
+        _assert_both_layouts_deferred(one_paragraph, separate_paragraphs)
+
+    rewritten = (
+        "Ennen tämän lain voimaantuloa voidaan ryhtyä lain "
+        "täytäntöönpanon edellyttämiin toimenpiteisiin, paitsi Ahvenanmaalla."
+    )
+    assert extract_meta_surface_clauses(rewritten) == []
+    one_paragraph, separate_paragraphs = _qualify_sentence_layouts(
+        (_ORDERING_DATE_SENTENCE, rewritten)
+    )
+    _assert_both_layouts_deferred(
+        one_paragraph,
+        separate_paragraphs,
+        one_paragraph_reason=_COMPOUND_CLAUSE_DEFERRED,
+    )
+
+
+def test_special_right_continuation_stays_inside_one_extraction() -> None:
+    one_paragraph, successive = _qualify_sentence_layouts(
+        (
+            _ORDERING_DATE_SENTENCE,
+            _SPECIAL_RIGHT_GRANT_SENTENCE,
+            _SPECIAL_RIGHT_CONTINUATION_SENTENCE,
+        )
+    )
+    _assert_ordering_date_qualified(one_paragraph)
+    together = _qualify(
+        _xml(
+            f"<p>{_ORDERING_DATE_SENTENCE}</p>"
+            f"<p>{_SPECIAL_RIGHT_GRANT_SENTENCE} "
+            f"{_SPECIAL_RIGHT_CONTINUATION_SENTENCE}</p>"
+        )
+    )
+    _assert_ordering_date_qualified(together)
+    assert _witness_ids(
+        f"{_SPECIAL_RIGHT_GRANT_SENTENCE} {_SPECIAL_RIGHT_CONTINUATION_SENTENCE}"
+    ) == (
+        SPECIAL_RIGHT_GRANT_RULE_ID,
+        SPECIAL_RIGHT_CONTINUATION_RULE_ID,
+    )
+
+    bare_continuation = _qualify_sentence_layouts(
+        (_ORDERING_DATE_SENTENCE, _SPECIAL_RIGHT_CONTINUATION_SENTENCE)
+    )
+    assert extract_meta_surface_clauses(_SPECIAL_RIGHT_CONTINUATION_SENTENCE) == []
+    _assert_both_layouts_deferred(
+        *bare_continuation,
+        one_paragraph_reason=_COMPOUND_CLAUSE_DEFERRED,
+    )
+
+    interrupted = (
+        f"{_ORDERING_DATE_SENTENCE} {_SPECIAL_RIGHT_GRANT_SENTENCE} "
+        f"Muu lause. {_SPECIAL_RIGHT_CONTINUATION_SENTENCE}"
+    )
+    assert SPECIAL_RIGHT_CONTINUATION_RULE_ID not in _witness_ids(interrupted)
+    interrupted_qualification = _qualify(_xml(f"<p>{interrupted}</p>"))
+    assert interrupted_qualification.authority is None
+    assert interrupted_qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert interrupted_qualification.reason_code == _ONE_PARAGRAPH_UNACCOUNTED_TAIL
+
+    assert successive.authority is None
+    assert successive.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert successive.reason_code == _SEPARATE_PARAGRAPH_UNACCOUNTED_TAIL
+
+
 def test_fused_sunset_container_stays_deferred() -> None:
     source_bytes = get_corpus_store().read_source("2022/1145")
     assert source_bytes is not None

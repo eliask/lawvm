@@ -1222,6 +1222,23 @@ def _accounted_fixed_commencement(
     return _AccountedFixedCommencement(selected, provision_clauses)
 
 
+# Transition witnesses that may sit beside one law-wide ordering date.
+# ``meta_parse:transition`` is the broad classifier and is not an account.
+_ACCOUNTED_TRANSITION_TAIL_WITNESSES = frozenset(
+    {
+        "meta_parse:precommencement_implementation_transition",
+        "meta_parse:precommencement_implementation_transition_for_clause",
+        "meta_parse:precommencement_applicability_transition",
+        PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
+        PENDING_MATTER_PRIOR_RULES_RULE_ID,
+        REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
+        SPECIAL_RIGHT_GRANT_RULE_ID,
+        SPECIAL_RIGHT_CONTINUATION_RULE_ID,
+        PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
+    }
+)
+
+
 def _typed_commencement_with_accounted_tail(
     clauses: tuple[SurfaceMetaClause, ...],
     paragraph_text: str,
@@ -1229,11 +1246,11 @@ def _typed_commencement_with_accounted_tail(
     """Select one fixed commencement when every compound tail is typed.
 
     Some Finlex entry-into-force paragraphs put a law-wide fixed date next to
-    a separate pre-commencement transition sentence.  The date authority may
-    bind the commencement sentence only when the parser owns every sentence
-    in the paragraph and the remaining clauses are explicit transitions or
-    the closed provision-scoped commencement. Unknown or competing prose
-    remains on the legacy/unresolved path.
+    a separate named transition sentence.  The date authority may bind the
+    commencement sentence only when the parser owns every sentence in the
+    paragraph and each remaining clause is a named transition production, the
+    repeal tail, or the closed provision-scoped commencement. A broad
+    transition witness stays on the legacy/unresolved path.
     """
 
     fixed_commencements = tuple(
@@ -1252,12 +1269,17 @@ def _typed_commencement_with_accounted_tail(
     for clause in clauses:
         if clause is selected:
             continue
-        if clause.kind is MetaClauseKind.TRANSITION:
+        witness = clause.witness
+        if (
+            clause.kind is MetaClauseKind.TRANSITION
+            and witness is not None
+            and witness.rule_id in _ACCOUNTED_TRANSITION_TAIL_WITNESSES
+        ):
             continue
         if (
             clause.kind is MetaClauseKind.OTHER
-            and clause.witness is not None
-            and clause.witness.rule_id == ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID
+            and witness is not None
+            and witness.rule_id == ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID
         ):
             continue
         if _is_closed_own_law_provision_commencement(clause):
@@ -1289,7 +1311,7 @@ def _typed_commencement_across_paragraphs(
     competing commencement, an unparsed sentence, or any other meta family
     keeps the legacy residual visible. The closed provision-scoped
     commencement and the closed transition tails are admitted beside
-    that date. A generic transition label is not one of those tails.
+    that date. A broad transition witness is not one of those tails.
     """
 
     if len(paragraphs) < 2:
@@ -1343,28 +1365,7 @@ def _typed_commencement_across_paragraphs(
             continue
         if clause.kind is not MetaClauseKind.TRANSITION:
             return None
-        if witness.rule_id in {
-            "meta_parse:precommencement_implementation_transition",
-            "meta_parse:precommencement_implementation_transition_for_clause",
-            "meta_parse:precommencement_applicability_transition",
-            PRIOR_ACT_ASSESSMENT_SAVINGS_RULE_ID,
-            PENDING_MATTER_PRIOR_RULES_RULE_ID,
-            REMAND_DECIDED_UNDER_NEW_LAW_RULE_ID,
-            SPECIAL_RIGHT_GRANT_RULE_ID,
-            SPECIAL_RIGHT_CONTINUATION_RULE_ID,
-            PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID,
-        }:
-            continue
-        # The broad transition classifier also recognizes a bare heading such
-        # as ``Siirtymäsäännös.``.  That label is not an owned transition
-        # clause.  Admit the broad family only when its typed text contains
-        # the operative applicability/commencement cue that the recognizer
-        # actually models.
-        normalized_text = " ".join(clause.text.casefold().split())
-        if not any(
-            cue in normalized_text
-            for cue in ("sovelletaan", "voimaantuloa")
-        ):
+        if witness.rule_id not in _ACCOUNTED_TRANSITION_TAIL_WITNESSES:
             return None
     return _accounted_fixed_commencement(selected, tuple(clauses))
 
