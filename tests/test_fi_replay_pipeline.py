@@ -15,11 +15,13 @@ from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.tree_ops import check_invariants
 from lawvm.finland.chapter_seed import ChapterSeedDiagnostic
+from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.fi_fi_checkpoints import (
     FiFiReplayTransitionArtifactResidual,
     FiFiTransitionAccountRootResolution,
 )
 from lawvm.finland.op_provenance import serialized_provenance_from_bags
+from lawvm.finland.ops import ReplayProfile
 from lawvm.finland.future_repeal_prescan import (
     PRESCAN_REPEAL_TARGET_DIAGNOSTIC_RULE_ID,
     PreScanRepealDiagnostic,
@@ -52,6 +54,30 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 def _corpus_stub() -> CorpusStore:
     return cast(CorpusStore, object())
+
+
+def _replay_profile() -> ReplayProfile:
+    return ReplayProfile(
+        mode="legal_pit",
+        synthesize_repeal_placeholders=False,
+        replace_same_numbered_section_insert=False,
+        replace_same_numbered_container_insert=False,
+        normalize_replay_text=False,
+    )
+
+
+def _source_record(
+    statute_id: str,
+    parent_id: str,
+    *,
+    effective_date: str = "1991-01-01",
+) -> dict[str, str]:
+    return {
+        "statute_id": statute_id,
+        "effective_date": effective_date,
+        "source_parent_id": parent_id,
+        "edge_kind": "oracle_amendedBy",
+    }
 
 
 def _base_source_xml(statute_id: str) -> bytes:
@@ -109,7 +135,7 @@ def test_sv_gap_mode_records_missing_payload_and_continues() -> None:
     plan = ReplayPlan(
         parent_id="2009/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="2009/1",
             title="Test",
@@ -118,8 +144,8 @@ def test_sv_gap_mode_records_missing_payload_and_continues() -> None:
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
         amendment_records=[
-            {"statute_id": "2010/1", "effective_date": "2010-01-01"},
-            {"statute_id": "2011/1", "effective_date": "2011-01-01"},
+            _source_record("2010/1", "2009/1", effective_date="2010-01-01"),
+            _source_record("2011/1", "2009/1", effective_date="2011-01-01"),
         ],
         amendment_ids=["2010/1", "2011/1"],
         cutoff_date=None,
@@ -240,7 +266,7 @@ def test_prepare_replay_plan_carries_base_source_body_patch_ids(monkeypatch) -> 
         ),
         stop_before="",
         label_postprocessor=lambda _sid, label: label,
-        get_replay_profile=lambda _mode: SimpleNamespace(normalize_replay_text=False),
+        get_replay_profile=lambda _mode: _replay_profile(),
         resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: ([], None, ""),
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
         extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
@@ -287,7 +313,7 @@ def test_prepare_replay_plan_keeps_paired_base_sources_separate(monkeypatch) -> 
         stop_before="",
         label_postprocessor=lambda _kind, label: label,
         expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
-        get_replay_profile=lambda _mode: SimpleNamespace(normalize_replay_text=False),
+        get_replay_profile=lambda _mode: _replay_profile(),
         resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: ([], None, ""),
         get_consolidated_oracle_suspect=lambda *_args, **_kwargs: None,
         extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
@@ -322,7 +348,7 @@ def test_prepare_replay_plan_can_exclude_non_loadbearing_attachment_projection(
         ),
         stop_before="",
         label_postprocessor=lambda _sid, label: label,
-        get_replay_profile=lambda _mode: SimpleNamespace(normalize_replay_text=False),
+        get_replay_profile=lambda _mode: _replay_profile(),
         resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: (
             [],
             None,
@@ -362,9 +388,7 @@ def test_prepare_replay_plan_uses_same_source_correction_lane_for_selection() ->
         ),
         stop_before="",
         label_postprocessor=lambda _sid, label: label,
-        get_replay_profile=lambda _mode: SimpleNamespace(
-            normalize_replay_text=False
-        ),
+        get_replay_profile=lambda _mode: _replay_profile(),
         resolve_applicable_amendment_records=resolve_records,
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
         extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
@@ -377,7 +401,7 @@ def test_execute_replay_plan_emits_base_source_correction_finding() -> None:
     plan = ReplayPlan(
         parent_id="1989/354",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="1989/354",
             title="Test",
@@ -423,7 +447,7 @@ def test_execute_replay_plan_records_post_amendment_tree_invariant_findings() ->
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -431,7 +455,7 @@ def test_execute_replay_plan_records_post_amendment_tree_invariant_findings() ->
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -485,7 +509,7 @@ def test_execute_replay_plan_checkpoint_is_emitted_after_step_signals() -> None:
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -493,7 +517,7 @@ def test_execute_replay_plan_checkpoint_is_emitted_after_step_signals() -> None:
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -563,7 +587,7 @@ def test_execute_replay_plan_collects_phase_result_findings() -> None:
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -571,7 +595,7 @@ def test_execute_replay_plan_collects_phase_result_findings() -> None:
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -624,7 +648,7 @@ def test_execute_replay_plan_records_chapter_seed_repair_findings() -> None:
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -632,7 +656,7 @@ def test_execute_replay_plan_records_chapter_seed_repair_findings() -> None:
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -713,7 +737,7 @@ def test_execute_replay_plan_records_chapter_seed_source_pathology_findings() ->
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -721,7 +745,7 @@ def test_execute_replay_plan_records_chapter_seed_source_pathology_findings() ->
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -771,7 +795,7 @@ def test_execute_replay_plan_records_abridged_base_chapter_findings() -> None:
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -779,7 +803,7 @@ def test_execute_replay_plan_records_abridged_base_chapter_findings() -> None:
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -827,7 +851,7 @@ def test_execute_replay_plan_projects_vts_prescan_skipped_targets_as_findings() 
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Parent Law",
@@ -835,7 +859,7 @@ def test_execute_replay_plan_projects_vts_prescan_skipped_targets_as_findings() 
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -896,7 +920,7 @@ def test_execute_replay_plan_projects_vts_prescan_source_diagnostics_as_findings
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Parent Law",
@@ -904,7 +928,7 @@ def test_execute_replay_plan_projects_vts_prescan_source_diagnostics_as_findings
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -955,7 +979,7 @@ def test_execute_replay_plan_projects_prescan_diagnostics_as_findings() -> None:
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Parent Law",
@@ -963,7 +987,7 @@ def test_execute_replay_plan_projects_prescan_diagnostics_as_findings() -> None:
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1052,7 +1076,7 @@ def test_prepare_replay_plan_dedupes_consecutive_identical_amendment_records() -
         ),
         stop_before="",
         label_postprocessor=lambda _sid, label: label,
-        get_replay_profile=lambda _mode: SimpleNamespace(normalize_replay_text=False),
+        get_replay_profile=lambda _mode: _replay_profile(),
         resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: (records, None, ""),
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
         extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
@@ -1066,7 +1090,7 @@ def test_execute_replay_plan_does_not_pass_internal_adjudication_sink() -> None:
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1074,7 +1098,7 @@ def test_execute_replay_plan_does_not_pass_internal_adjudication_sink() -> None:
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1104,7 +1128,7 @@ def test_execute_replay_plan_passes_mutation_events_sink_to_process_muutoslaki()
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1112,7 +1136,7 @@ def test_execute_replay_plan_passes_mutation_events_sink_to_process_muutoslaki()
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1128,7 +1152,14 @@ def test_execute_replay_plan_passes_mutation_events_sink_to_process_muutoslaki()
         assert sinks.mutation_events_out is not mutation_events
         assert sinks.mutation_events_out is not None
         cast(Any, sinks.mutation_events_out).append(
-            {"mid": request.amendment_id, "kind": "fake"}
+            ApplyMutationEvent(
+                op_id="sink-pass-through",
+                source_statute=request.amendment_id,
+                action="replace",
+                helper="test_mutation_sink",
+                outcome="applied",
+                resolved_target_path=(("section", "1"),),
+            )
         )
         return PhaseResult(output=request.state)
 
@@ -1145,14 +1176,17 @@ def test_execute_replay_plan_passes_mutation_events_sink_to_process_muutoslaki()
     )
 
     assert final_state.ir.kind == IRNodeKind.BODY
-    assert mutation_events == [{"mid": "1991/1", "kind": "fake"}]
+    assert len(mutation_events) == 1
+    assert type(mutation_events[0]) is ApplyMutationEvent
+    assert mutation_events[0].op_id == "sink-pass-through"
+    assert mutation_events[0].source_statute == "1991/1"
 
 
 def test_execute_replay_plan_uses_replay_signal_buffers_for_process_sinks() -> None:
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1160,7 +1194,7 @@ def test_execute_replay_plan_uses_replay_signal_buffers_for_process_sinks() -> N
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1209,7 +1243,7 @@ def test_execute_replay_plan_passes_sparse_leftovers_sink_to_process_muutoslaki(
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1217,7 +1251,7 @@ def test_execute_replay_plan_passes_sparse_leftovers_sink_to_process_muutoslaki(
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1255,7 +1289,7 @@ def test_execute_replay_plan_passes_regex_coverage_sink_to_process_muutoslaki() 
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1263,7 +1297,7 @@ def test_execute_replay_plan_passes_regex_coverage_sink_to_process_muutoslaki() 
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1303,7 +1337,7 @@ def test_execute_replay_plan_passes_sparse_slot_bindings_sink_to_process_muutosl
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1311,7 +1345,7 @@ def test_execute_replay_plan_passes_sparse_slot_bindings_sink_to_process_muutosl
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1354,7 +1388,7 @@ def test_execute_replay_plan_collects_temporal_events_from_phase_result() -> Non
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1362,7 +1396,7 @@ def test_execute_replay_plan_collects_temporal_events_from_phase_result() -> Non
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1403,7 +1437,7 @@ def test_execute_replay_plan_handles_empty_temporal_events_without_side_channels
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1411,7 +1445,7 @@ def test_execute_replay_plan_handles_empty_temporal_events_without_side_channels
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1444,7 +1478,7 @@ def test_execute_replay_plan_collapses_exact_duplicate_source_effect_ids() -> No
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1452,7 +1486,10 @@ def test_execute_replay_plan_collapses_exact_duplicate_source_effect_ids() -> No
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}, {"statute_id": "1991/2"}],
+        amendment_records=[
+            _source_record("1991/1", "test/1"),
+            _source_record("1991/2", "test/1"),
+        ],
         amendment_ids=["1991/1", "1991/2"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1490,7 +1527,7 @@ def test_execute_replay_plan_rejects_conflicting_duplicate_source_effect_ids() -
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1498,7 +1535,10 @@ def test_execute_replay_plan_rejects_conflicting_duplicate_source_effect_ids() -
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}, {"statute_id": "1991/2"}],
+        amendment_records=[
+            _source_record("1991/1", "test/1"),
+            _source_record("1991/2", "test/1"),
+        ],
         amendment_ids=["1991/1", "1991/2"],
         cutoff_date=None,
         oracle_version_amendment_id="",
@@ -1536,7 +1576,7 @@ def test_execute_replay_plan_uses_phase_result_contract_without_optional_side_ba
     plan = ReplayPlan(
         parent_id="test/1",
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=_replay_profile(),
         ctx=StatuteContext(
             id="test/1",
             title="Test",
@@ -1544,7 +1584,7 @@ def test_execute_replay_plan_uses_phase_result_contract_without_optional_side_ba
             base_xml_bytes=b"<body/>",
         ),
         initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
-        amendment_records=[{"statute_id": "1991/1"}],
+        amendment_records=[_source_record("1991/1", "test/1")],
         amendment_ids=["1991/1"],
         cutoff_date=None,
         oracle_version_amendment_id="",
