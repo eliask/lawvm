@@ -2,12 +2,12 @@
 
 import dataclasses
 import datetime as dt
-from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from farchive import Farchive
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
 from lawvm.core.ir import LegalOperation
 from lawvm.core.phase_result import PhaseResult
@@ -50,7 +50,7 @@ from lawvm.finland.transparent_store import TransparentCorpusStore
 
 
 def _archive_available() -> bool:
-    return (Path(__file__).resolve().parents[1] / "data/finlex.farchive").exists()
+    return resolve_farchive_path("finlex.farchive")[0].exists()
 
 
 def _require_archive() -> None:
@@ -76,7 +76,8 @@ def _run_outside_parent_replay(
     """
 
     _require_archive()
-    archive = Farchive(str(Path(__file__).resolve().parents[1] / "data/finlex.farchive"), readonly=True)
+    archive_path = resolve_farchive_path("finlex.farchive")[0]
+    archive = Farchive(str(archive_path), readonly=True)
     real_adapt = ingress_check.adapt_finland_parent_receiving_to_core_input
     real_compile = timeline_module.compile_timelines_ex
 

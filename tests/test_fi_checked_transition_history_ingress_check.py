@@ -170,7 +170,7 @@ from lawvm.finland.checked_transition_history_ingress_check import (
     FiNeutralMemberEmissionBinding,
     check_finland_checked_transition_history_ingress,
 )
-from lawvm.corpus_store import statute_url
+from lawvm.corpus_store import resolve_farchive_path, statute_url
 from lawvm.finland.corpus import get_consolidated_oracle_context, get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor, fi_label_norm
 from lawvm.finland.process_pipeline import (
@@ -1184,7 +1184,7 @@ def _run_parent_receiving_replay(
         or oracle_selector is not None
     ):
         raise ValueError("the synthetic source adapter is pinned to its retained parent inputs")
-    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
     try:
         base_source = archive.get(statute_url(parent_id))
         real_amendment_source = archive.get(statute_url(archived_amendment_work_id))
@@ -3439,7 +3439,7 @@ def _require_archived_exact_embedded_oracle_context(
         pytest.skip(
             "data/finlex.farchive not present; skipping live parent receiving path"
         )
-    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
     try:
         corpus = TransparentCorpusStore(archive, cache_only=True)
         ctx = get_consolidated_oracle_context(parent_id, corpus, selector)
@@ -3604,7 +3604,7 @@ def _run_route_free_automatic_replay_with_fixed_selection(
         version_tag=selector_value,
         oracle_version_amendment_id=amendment_id,
     )
-    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
     resolver_calls: list[AmendmentSelectionResolution] = []
     resolver_selectors: list[ConsolidatedArtifactSelector | None] = []
     compilation_results: list[TimelineCompilationResult] = []
@@ -4321,7 +4321,7 @@ def test_parent_formula_route_rejects_reduced_replay_before_source_work(
 def test_replay_xml_without_parent_routes_keeps_ordinary_reduced_products() -> None:
     """No-parent reduced replay still returns through its ordinary product path."""
 
-    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
     try:
         corpus = TransparentCorpusStore(archive, cache_only=True)
         result = replay_entrypoint_module.replay_xml(
@@ -8050,7 +8050,7 @@ def two_wave_composition() -> _TwoWaveCompositionFixture:
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
     initial_state = ReplayState(ir=context.base_ir)
-    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
     source_store = TransparentCorpusStore(
         _SyntheticTransitionArchive(archive),
         cache_only=True,
@@ -8271,7 +8271,7 @@ def test_parent_replay_retention_request_preserves_checked_process_custody() -> 
     parent_xml = get_corpus().read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
     source_store = TransparentCorpusStore(archive, cache_only=True)
     initial_state = ReplayState(ir=context.base_ir)
     plan = ReplayPlan(
@@ -8433,7 +8433,7 @@ def composition_with_absent_section_effect(
     parent_xml = corpus.read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
     source_store = TransparentCorpusStore(
         _SyntheticAbsentSectionArchive(archive),
         cache_only=True,
@@ -8604,7 +8604,7 @@ def composition_with_blocked_private_positive(
     parent_xml = corpus.read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
     source_store = TransparentCorpusStore(
         _SyntheticBlockedPositiveArchive(archive),
         cache_only=True,
@@ -8781,7 +8781,7 @@ def composition_with_unchanged_consumer(
     parent_xml = corpus.read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
     source_store = TransparentCorpusStore(
         _SyntheticWaveControlArchive(archive),
         cache_only=True,
@@ -8949,7 +8949,7 @@ def _build_dependent_wave_after_blocked(
     parent_xml = corpus.read_source("2023/127")
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    archive = Farchive(str(_FINLEX_ARCHIVE_PATH), readonly=True)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
     source_store = TransparentCorpusStore(
         _SyntheticWaveControlArchive(archive),
         cache_only=True,
@@ -21645,8 +21645,9 @@ def test_parent_same_date_checked_waves_refuse_at_core_date_order_guard(
     ) == ()
 
 
-_FINLEX_ARCHIVE_PATH = (Path(__file__).resolve().parents[1] / "data/finlex.farchive")
-_AMENDMENT_INDEX_CSV = (Path(__file__).resolve().parents[1] / ".cache/finland/amendment_parents.csv")
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
+_FINLEX_ARCHIVE_PATH = _FINLEX_ARCHIVE
+_AMENDMENT_INDEX_CSV = amendment_index._default_cache_csv()
 _AMENDMENT_INDEX_META = _AMENDMENT_INDEX_CSV.with_suffix(".meta.json")
 _INDEX_MUTATION_OWNERS = (
     "_amendment_index_cache_lock",

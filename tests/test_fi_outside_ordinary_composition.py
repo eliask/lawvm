@@ -4,12 +4,12 @@ import dataclasses
 import datetime as dt
 import inspect
 import json
-from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
 from farchive import Farchive
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core import timeline as timeline_module
 from lawvm.core.ir import LegalOperation
 from lawvm.core.timeline import (
@@ -460,7 +460,7 @@ def _run_production_with_retained_accounts(
 ) -> _ProductionRun:
     """Drive real replay; accounts are retained inside the real process builder."""
 
-    archive_path = (Path(__file__).resolve().parents[1] / "data/finlex.farchive")
+    archive_path = resolve_farchive_path("finlex.farchive")[0]
     if not archive_path.exists():
         pytest.skip("data/finlex.farchive not present")
 
