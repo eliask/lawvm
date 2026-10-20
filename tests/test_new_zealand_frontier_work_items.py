@@ -2,6 +2,10 @@ import argparse
 import dataclasses
 import json
 
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
+
 from lawvm.core.frontier_work_item import FrontierWorkItem, validate_frontier_work_item
 from lawvm.new_zealand.effect_readiness import (
     NZInstructionSemanticCandidateFamily,
@@ -31,6 +35,7 @@ from lawvm.new_zealand.payload_surface import (
 )
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.tools.cli import _build_parser
+
 
 def _blocked_schedule_indirection_row() -> NZInstructionWorkQueueRow:
     return NZInstructionWorkQueueRow(
@@ -102,9 +107,7 @@ def test_adapter_maps_blocked_row_to_frontier_work_item_with_witnesses_options_a
     # Source witness carries the amending provision + payload snippet witnesses.
     assert item.source_witness["amending_work_id"] == "act_public_2025_4"
     assert item.source_witness["amending_provision_hrefs"] == ("A7",)
-    assert item.source_witness["payload_text_snippets"] == (
-        "The Schedule amends the principal Act.",
-    )
+    assert item.source_witness["payload_text_snippets"] == ("The Schedule amends the principal Act.",)
     assert item.source_witness["preview_digest"]
 
     # Target candidate witness + candidate target.
@@ -112,16 +115,11 @@ def test_adapter_maps_blocked_row_to_frontier_work_item_with_witnesses_options_a
     assert item.candidate_targets == ("section:12/subsection:3",)
 
     # Payload (latest-oracle) compare witness present and flagged non-authoritative.
-    assert (
-        item.compare_witness["latest_oracle_text_status"]
-        == "not_applicable_not_direct_text_substitution"
-    )
+    assert item.compare_witness["latest_oracle_text_status"] == "not_applicable_not_direct_text_substitution"
     assert item.compare_witness["latest_oracle_text_not_payload_authority"] is True
 
     # Options + guidance + adjudication prompt + next action.
-    assert tuple(item.detail["probable_options"]) == (
-        "resolve_schedule_indirection_to_direct_instructions",
-    )
+    assert tuple(item.detail["probable_options"]) == ("resolve_schedule_indirection_to_direct_instructions",)
     assert item.detail["exhaustive_options_available"] is False
     assert "schedule" in item.detail["adjudication_prompt"].lower()
     assert item.detail["next_action"]
@@ -215,9 +213,7 @@ def test_review_row_from_real_surfaces_projects_a_frontier_item() -> None:
 
 def test_cli_frontier_emit_text_and_json(capsys, monkeypatch) -> None:
     parser = _build_parser()
-    args = parser.parse_args(
-        ["nz-corpus", "frontier", "--work-id", "act_public_2020_1", "--json"]
-    )
+    args = parser.parse_args(["nz-corpus", "frontier", "--work-id", "act_public_2020_1", "--json"])
     assert args.command == "nz-corpus"
     assert args.nz_corpus_command == "frontier"
 
@@ -231,7 +227,7 @@ def test_cli_frontier_emit_text_and_json(capsys, monkeypatch) -> None:
     )
 
     json_args = argparse.Namespace(
-        db="data/nz_legislation.farchive",
+        db=str(_NZ_ARCHIVE),
         work_id="act_public_2020_1",
         limit=40,
         summary_only=False,
@@ -252,7 +248,7 @@ def test_cli_frontier_emit_text_and_json(capsys, monkeypatch) -> None:
     assert payload["rows"][0]["detail"]["next_action"]
 
     text_args = argparse.Namespace(
-        db="data/nz_legislation.farchive",
+        db=str(_NZ_ARCHIVE),
         work_id="act_public_2020_1",
         limit=40,
         summary_only=False,

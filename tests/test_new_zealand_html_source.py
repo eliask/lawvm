@@ -14,9 +14,11 @@ exist; the hand-authored pair is the equivalence oracle, and a real-corpus smoke
 test asserts the structural invariants over live archived HTML blobs.
 """
 
-import os
 from dataclasses import replace
-from pathlib import Path
+
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -161,10 +163,7 @@ def _normative_shape(document: NZSourceDocument) -> list[tuple[str, tuple[str, .
     identities that legitimately differ between manifestations, so they are not
     part of the equivalence.
     """
-    return [
-        (node.kind, node.path, node.label, node.heading, node.source_zone, node.text)
-        for node in document.nodes
-    ]
+    return [(node.kind, node.path, node.label, node.heading, node.source_zone, node.text) for node in document.nodes]
 
 
 def test_html_and_xml_manifestations_yield_equivalent_source_tree() -> None:
@@ -193,11 +192,7 @@ def test_html_source_recovers_full_hierarchy() -> None:
 
 def test_html_source_strips_parenthesized_subitem_labels() -> None:
     html_doc = parse_nz_html_source_document(_ACT_HTML, html_locator="html")
-    labels = {
-        node.path[-1]
-        for node in html_doc.nodes
-        if node.kind in {"subprov", "label-para"}
-    }
+    labels = {node.path[-1] for node in html_doc.nodes if node.kind in {"subprov", "label-para"}}
     # Bare labels, not the rendered "(1)"/"(a)" forms.
     assert "subprov:1" in labels
     assert "subprov:2" in labels
@@ -220,28 +215,16 @@ def test_html_parse_is_pure_and_repeatable() -> None:
 
 
 def test_parse_by_format_routes_html_and_xml() -> None:
-    html_doc = parse_nz_source_document_by_format(
-        _ACT_HTML, source_format=NZ_SOURCE_FORMAT_HTML, locator="html"
-    )
-    xml_doc = parse_nz_source_document_by_format(
-        _ACT_XML, source_format=NZ_SOURCE_FORMAT_XML, locator="xml"
-    )
+    html_doc = parse_nz_source_document_by_format(_ACT_HTML, source_format=NZ_SOURCE_FORMAT_HTML, locator="html")
+    xml_doc = parse_nz_source_document_by_format(_ACT_XML, source_format=NZ_SOURCE_FORMAT_XML, locator="xml")
     assert _normative_shape(html_doc) == _normative_shape(xml_doc)
     # An unknown/empty format falls through to the XML path (never HTML), so an
     # XML-present work is byte-identical to a direct parse.
     fallthrough = parse_nz_source_document_by_format(_ACT_XML, source_format="", locator="xml")
-    assert _normative_shape(fallthrough) == _normative_shape(
-        parse_nz_source_document(_ACT_XML, xml_locator="xml")
-    )
+    assert _normative_shape(fallthrough) == _normative_shape(parse_nz_source_document(_ACT_XML, xml_locator="xml"))
 
 
 # --- Real-corpus smoke (archive-gated) --------------------------------------
-
-_REAL_DB = (
-    Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
 
 
 def _sample_html_only_works(archive, *, limit: int) -> list[str]:
@@ -254,9 +237,7 @@ def _sample_html_only_works(archive, *, limit: int) -> list[str]:
     import re
 
     www = archive.locators("https://www.legislation.govt.nz/%")
-    pattern = re.compile(
-        r"https://www\.legislation\.govt\.nz/([a-z]+)/([a-z]+)/(\d+)/([0-9A-Za-z]+)/"
-    )
+    pattern = re.compile(r"https://www\.legislation\.govt\.nz/([a-z]+)/([a-z]+)/(\d+)/([0-9A-Za-z]+)/")
     xml_works: set[tuple[str, ...]] = set()
     html_works: dict[tuple[str, ...], str] = {}
     for loc in www:
@@ -277,9 +258,9 @@ def _sample_html_only_works(archive, *, limit: int) -> list[str]:
     return work_ids
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 def test_html_only_works_become_replayable_source_documents() -> None:
-    archive = open_farchive(_REAL_DB)
+    archive = open_farchive(_NZ_ARCHIVE)
     try:
         work_ids = _sample_html_only_works(archive, limit=25)
         assert work_ids, "expected HTML-only works in the archive"
@@ -293,7 +274,7 @@ def test_html_only_works_become_replayable_source_documents() -> None:
         archive.close()
 
     for work_id in work_ids:
-        document = parse_archived_work_latest(_REAL_DB, work_id)
+        document = parse_archived_work_latest(_NZ_ARCHIVE, work_id)
         # A real Act must lower into a non-empty, well-formed node tree with the
         # normative fields populated on the structural leaves.
         assert document.nodes, work_id

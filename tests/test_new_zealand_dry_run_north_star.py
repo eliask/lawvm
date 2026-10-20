@@ -1,6 +1,3 @@
-import os
-from pathlib import Path
-
 import pytest
 
 from lawvm.corpus_store import resolve_farchive_path
@@ -12,6 +9,7 @@ from lawvm.new_zealand.dry_run_north_star import (
 
 
 _NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
+
 
 def _census(
     work_id: str,
@@ -47,7 +45,7 @@ def test_denominator_is_history_witness_count_partitioned_into_pinned_buckets() 
         agreeing={"repeal": ("nz-opw-1", "nz-opw-2"), "text_replace": ("nz-opw-3",)},
     )
     report = NZDryRunNorthStarReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_censuses=(work,),
         selected_work_ids=("act_public_2010_1",),
     )
@@ -80,7 +78,7 @@ def test_per_family_coverage_is_agreeing_over_pinned_denominator() -> None:
         agreeing={"repeal": ("nz-opw-1", "nz-opw-2"), "text_replace": ("nz-opw-3",)},
     )
     report = NZDryRunNorthStarReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_censuses=(work,),
         selected_work_ids=("act_public_2010_1",),
     )
@@ -110,7 +108,7 @@ def test_combined_north_star_is_supported_agreeing_over_supported_total() -> Non
         },
     )
     report = NZDryRunNorthStarReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_censuses=(work,),
         selected_work_ids=("act_public_2010_1",),
     )
@@ -133,7 +131,7 @@ def test_denominator_is_stable_under_candidate_extraction_growth() -> None:
     history = {"repealed": 100, "amended": 200}
 
     cycle_n = NZDryRunNorthStarReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_censuses=(
             _census(
                 "w",
@@ -146,7 +144,7 @@ def test_denominator_is_stable_under_candidate_extraction_growth() -> None:
         ),
     )
     cycle_n_plus_1 = NZDryRunNorthStarReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_censuses=(
             _census(
                 "w",
@@ -179,7 +177,7 @@ def test_non_executable_bucket_is_separated_not_a_coverage_miss() -> None:
         history={"brought into force": 3, "editorial change": 2, "expired": 1},
     )
     report = NZDryRunNorthStarReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_censuses=(work,),
         selected_work_ids=("act_public_2010_1",),
     )
@@ -211,7 +209,7 @@ def test_all_known_executable_families_are_supported_no_frontier() -> None:
         },
     )
     report = NZDryRunNorthStarReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_censuses=(work,),
         selected_work_ids=("act_public_2010_1",),
     )
@@ -228,7 +226,7 @@ def test_unbucketed_real_family_surfaces_as_frontier_loudly() -> None:
         history={"repealed": 5, "some_future_executable_family": 7},
     )
     report = NZDryRunNorthStarReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_censuses=(work,),
         selected_work_ids=("act_public_2010_1",),
     )
@@ -248,7 +246,7 @@ def test_aggregation_sums_across_works_and_dedupes_witness_rows() -> None:
         agreeing={"text_replace": ("nz-opw-5",)},
     )
     report = NZDryRunNorthStarReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_censuses=(work_a, work_b),
         selected_work_ids=("act_public_2010_1", "act_public_2011_2"),
     )
@@ -264,7 +262,7 @@ def test_aggregation_sums_across_works_and_dedupes_witness_rows() -> None:
 
 def test_measurement_only_never_claims_replay() -> None:
     report = NZDryRunNorthStarReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_censuses=(_census("act_public_2010_1", history={"repealed": 1}),),
     )
     summary = report.summary()
@@ -392,13 +390,6 @@ def test_parse_uncached_when_locator_empty() -> None:
         assert calls == [b"AAA", b"BBB"]
 
 
-_REAL_DB = (
-    Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
-
-
 _DETERMINISM_WORK_IDS = (
     "act_public_1871_23",
     "act_public_1872_13",
@@ -407,7 +398,7 @@ _DETERMINISM_WORK_IDS = (
 )
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_run_cache_produces_identical_report_to_uncached_path(monkeypatch: pytest.MonkeyPatch) -> None:
     # The run-scoped parse/archive cache is a pure performance layer: the report
@@ -419,7 +410,7 @@ def test_run_cache_produces_identical_report_to_uncached_path(monkeypatch: pytes
     import lawvm.new_zealand.corpus_cache as cache_mod
 
     # The cached path is the default builder.
-    cached = build_nz_dry_run_north_star_report(_REAL_DB, work_ids=_DETERMINISM_WORK_IDS)
+    cached = build_nz_dry_run_north_star_report(_NZ_ARCHIVE, work_ids=_DETERMINISM_WORK_IDS)
 
     # Disable the cache everywhere it is consulted, then rebuild.
     @contextmanager
@@ -433,14 +424,14 @@ def test_run_cache_produces_identical_report_to_uncached_path(monkeypatch: pytes
     monkeypatch.setattr(ns_mod, "corpus_run_cache", _noop_cache)
     monkeypatch.setattr(ns_mod, "active_corpus_run_cache", lambda: None)
 
-    uncached = build_nz_dry_run_north_star_report(_REAL_DB, work_ids=_DETERMINISM_WORK_IDS)
+    uncached = build_nz_dry_run_north_star_report(_NZ_ARCHIVE, work_ids=_DETERMINISM_WORK_IDS)
 
     assert _json.dumps(cached.to_jsonable(), ensure_ascii=False, sort_keys=True) == _json.dumps(
         uncached.to_jsonable(), ensure_ascii=False, sort_keys=True
     )
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_north_star_over_real_work_matches_pinned_ground_truth() -> None:
     # The pinned denominator must equal the operation surface's ground-truth
@@ -448,10 +439,10 @@ def test_north_star_over_real_work_matches_pinned_ground_truth() -> None:
     from lawvm.new_zealand.operation_surface import build_archived_work_operation_surface
 
     work_id = "act_public_2005_87"
-    report = build_nz_dry_run_north_star_report(_REAL_DB, work_ids=(work_id,))
+    report = build_nz_dry_run_north_star_report(_NZ_ARCHIVE, work_ids=(work_id,))
     summary = report.summary()
 
-    surface = build_archived_work_operation_surface(_REAL_DB, work_id)
+    surface = build_archived_work_operation_surface(_NZ_ARCHIVE, work_id)
     repealed = sum(1 for row in surface.rows if row.operation_family == "repealed")
     amended = sum(1 for row in surface.rows if row.operation_family == "amended")
 

@@ -1,6 +1,8 @@
 import json
-import os
-from pathlib import Path
+
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -240,9 +242,7 @@ def test_actual_replay_materializes_verified_transition_and_slice_agrees() -> No
 
 
 def test_actual_replay_surface_is_labeled_actual_replay_not_dry_run() -> None:
-    report = build_actual_replay(
-        _archive(), work_id=_WORK_ID, preflight=_preflight((_repeal_row(),))
-    )
+    report = build_actual_replay(_archive(), work_id=_WORK_ID, preflight=_preflight((_repeal_row(),)))
     payload = report.to_jsonable()
 
     assert payload["report_kind"] == "actual_replay"
@@ -349,17 +349,13 @@ def test_actual_replay_fails_closed_on_target_recovered_op() -> None:
         repeal_payload_corroboration_status=recovered.repeal_payload_corroboration_status,
         latest_oracle_target_resolution_status="recovered_by_label",
     )
-    report = build_actual_replay(
-        _archive(), work_id=_WORK_ID, preflight=_preflight((recovered,))
-    )
+    report = build_actual_replay(_archive(), work_id=_WORK_ID, preflight=_preflight((recovered,)))
     summary = report.summary()
     assert summary["transitions_replayed"] == 0
     assert summary["transitions_refused"] >= 1
     assert summary["replay_claims"] is False
     # Distinct named diagnostic, not a silent drop.
-    assert NZ_ACTUAL_REPLAY_REFUSED_OP_NOT_DRY_RUN_VERIFIED_RULE_ID in {
-        refusal.rule_id for refusal in report.refusals
-    }
+    assert NZ_ACTUAL_REPLAY_REFUSED_OP_NOT_DRY_RUN_VERIFIED_RULE_ID in {refusal.rule_id for refusal in report.refusals}
 
 
 # --- 5. Non-promotable family is rejected -----------------------------------
@@ -393,19 +389,12 @@ def test_actual_replay_repeal_only_family_subset() -> None:
 # --- 6. Real archive canary -------------------------------------------------
 
 
-_REAL_DB = (
-    Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
-
-
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_actual_replay_canary_replays_transitions_against_archived_oracle() -> None:
     from lawvm.new_zealand.actual_replay import build_archived_work_actual_replay
 
-    report = build_archived_work_actual_replay(_REAL_DB, _WORK_ID)
+    report = build_archived_work_actual_replay(_NZ_ARCHIVE, _WORK_ID)
     summary = report.summary()
 
     # The canary actually replays its verified repeal transitions from archived
@@ -447,7 +436,7 @@ _COMPOSITE_BLOCK_INSERT_OP_IDS = frozenset(
 )
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_actual_replay_confirms_block_insert_composite_transition() -> None:
     # Defence-in-depth regresssion: a dry-run-verified composite transition (3
@@ -462,16 +451,13 @@ def test_actual_replay_confirms_block_insert_composite_transition() -> None:
         build_archived_work_actual_replay,
     )
 
-    report = build_archived_work_actual_replay(_REAL_DB, _COMPOSITE_BLOCK_INSERT_WORK_ID)
+    report = build_archived_work_actual_replay(_NZ_ARCHIVE, _COMPOSITE_BLOCK_INSERT_WORK_ID)
     summary = report.summary()
 
     # The 2011-05-01 transition must be present as a replayed transition (not a
     # fail-closed refusal). It carries 3 replace + 1 insert ops and a target
     # slice that fully agrees with the archived on-or-after oracle.
-    matching = [
-        t for t in report.transitions
-        if t.amendment_date_iso == _COMPOSITE_BLOCK_INSERT_DATE
-    ]
+    matching = [t for t in report.transitions if t.amendment_date_iso == _COMPOSITE_BLOCK_INSERT_DATE]
     assert matching, "expected the 2011-05-01 transition to materialize (not be refused)"
     assert len(matching) == 1
     transition = matching[0]
@@ -642,17 +628,12 @@ def test_family_level_dry_run_refusal_is_carried_as_non_blocking_receipt() -> No
 
     # The carry rule_id lives ONLY in family_level_dry_run_refusals -- not
     # in `refusals` (which would inflate transitions_refused).
-    assert all(
-        ref.rule_id != NZ_ACTUAL_REPLAY_CARRIED_FAMILY_LEVEL_DRY_RUN_REFUSAL_RULE_ID
-        for ref in report.refusals
-    )
+    assert all(ref.rule_id != NZ_ACTUAL_REPLAY_CARRIED_FAMILY_LEVEL_DRY_RUN_REFUSAL_RULE_ID for ref in report.refusals)
 
     # The receipt is observable on the agreement-residual projection (typed
     # accepted_non_executable_frontier: family declared nothing -> no mutation
     # -> not a replay_bug / temporal_mismatch / source_footing_gap).
-    families = {
-        residual.family for residual in report.agreement_residuals()
-    }
+    families = {residual.family for residual in report.agreement_residuals()}
     assert "accepted_non_executable_frontier" in families
     assert "replay_bug" not in families
 

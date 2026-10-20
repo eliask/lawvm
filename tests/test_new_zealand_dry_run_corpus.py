@@ -1,5 +1,6 @@
-import os
-from pathlib import Path
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -22,6 +23,7 @@ from lawvm.new_zealand.dry_run_corpus import (
     NZDryRunRepealCorpusReport,
     build_nz_dry_run_repeal_corpus_report,
 )
+
 
 def _proof(
     *,
@@ -99,7 +101,7 @@ def test_corpus_aggregates_agreement_rate_across_multiple_works() -> None:
         preflight_status="ready_for_dry_run_replay",
     )
     report = NZDryRunRepealCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_reports=(work_a, work_b),
         selected_work_ids=("act_public_2010_1", "act_public_2011_2"),
         available_work_count=1577,
@@ -152,7 +154,7 @@ def test_corpus_residual_family_tallying_separates_families() -> None:
         preflight_status="ready_for_dry_run_replay",
     )
     report = NZDryRunRepealCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_reports=(work,),
         selected_work_ids=("act_public_2012_3",),
         available_work_count=1,
@@ -201,7 +203,7 @@ def test_corpus_refusal_tallying_by_rule_id() -> None:
         preflight_status="ready_for_dry_run_replay",
     )
     report = NZDryRunRepealCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_reports=(not_ready, missing_window),
         selected_work_ids=("act_public_2013_4", "act_public_2014_5"),
         available_work_count=2,
@@ -227,7 +229,7 @@ def test_corpus_refusal_tallying_by_rule_id() -> None:
 def test_corpus_discloses_cap_truncation() -> None:
     # The cap bit: selected_work_count < available_work_count under --max-works.
     report = NZDryRunRepealCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_reports=(_agree_report("act_public_2015_6", op_ids=("op-1",)),),
         selected_work_ids=("act_public_2015_6",),
         available_work_count=1577,
@@ -241,7 +243,7 @@ def test_corpus_discloses_cap_truncation() -> None:
 
     # No cap: not truncated.
     full = NZDryRunRepealCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_reports=(_agree_report("act_public_2016_7", op_ids=("op-1",)),),
         selected_work_ids=("act_public_2016_7",),
         available_work_count=1,
@@ -257,7 +259,7 @@ def test_corpus_exemplar_cap_is_bounded() -> None:
         op_ids=tuple(f"op-{index}" for index in range(8)),
     )
     report = NZDryRunRepealCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_reports=(work,),
         selected_work_ids=("act_public_2017_8",),
         available_work_count=1,
@@ -290,7 +292,7 @@ def test_complete_set_scope_reports_no_repeal_witness_census() -> None:
     # Without per-work census (complete_set scope), the loop fraction is
     # unavailable rather than misleadingly computed from proofs alone.
     report = NZDryRunRepealCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_reports=(_agree_report("act_public_2010_1", op_ids=("op-1",)),),
         selected_work_ids=("act_public_2010_1",),
         available_work_count=1,
@@ -351,7 +353,7 @@ def test_selected_family_scope_reports_repeal_witness_coverage_scoreboard() -> N
         ),
     )
     report = NZDryRunRepealCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_reports=(work_a, work_b),
         selected_work_ids=("act_public_2010_1", "act_public_2011_2"),
         available_work_count=2,
@@ -372,9 +374,7 @@ def test_selected_family_scope_reports_repeal_witness_coverage_scoreboard() -> N
     assert coverage["per_op_refused"] == 1
     assert coverage["not_in_scope"] == 2
     assert coverage["blocked_or_unready"] == 0
-    assert coverage["not_in_scope_reason_counts"] == {
-        NZ_DRY_RUN_NOT_IN_SCOPE_BLOCKED_OPERATION_WITNESS: 2
-    }
+    assert coverage["not_in_scope_reason_counts"] == {NZ_DRY_RUN_NOT_IN_SCOPE_BLOCKED_OPERATION_WITNESS: 2}
     # The loop metric: dry-run-agreeing fraction of all repeal witnesses.
     assert coverage["dry_run_agreeing_fraction"] == pytest.approx(1 / 5)
 
@@ -402,7 +402,7 @@ def test_repeal_witness_coverage_excludes_whole_work_no_candidate_refusal() -> N
         ),
     )
     report = NZDryRunRepealCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         work_reports=(work,),
         selected_work_ids=("act_public_2012_3",),
         available_work_count=1,
@@ -416,20 +416,13 @@ def test_repeal_witness_coverage_excludes_whole_work_no_candidate_refusal() -> N
     assert coverage["dry_run_agreeing_fraction"] == pytest.approx(0.0)
 
 
-_REAL_DB = (
-    Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
-
-
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_corpus_builder_runs_over_real_canary_and_neighbour() -> None:
     # The hand-picked canary plus a sampled modern act, run end to end against
     # the archive. The canary must contribute agreeing repeal proofs.
     report = build_nz_dry_run_repeal_corpus_report(
-        _REAL_DB,
+        _NZ_ARCHIVE,
         work_ids=("act_public_2005_87",),
     )
     summary = report.summary()
@@ -442,20 +435,20 @@ def test_corpus_builder_runs_over_real_canary_and_neighbour() -> None:
     assert summary["neighbors_unchanged_all"] is True
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_corpus_selected_family_scope_unblocks_incomplete_work() -> None:
     # act_public_1955_37 is blocked_incomplete_candidate_set, so complete_set
     # scope yields zero proofs. Selected-family scope dry-runs its ready repeal
     # candidates and publishes a honest repeal-witness coverage scoreboard.
     work_id = "act_public_1955_37"
-    complete = build_nz_dry_run_repeal_corpus_report(_REAL_DB, work_ids=(work_id,))
+    complete = build_nz_dry_run_repeal_corpus_report(_NZ_ARCHIVE, work_ids=(work_id,))
     complete_summary = complete.summary()
     assert complete_summary["works_with_ready_preflight"] == 0
     assert complete_summary["total_repeal_ops_dry_run"] == 0
 
     partial = build_nz_dry_run_repeal_corpus_report(
-        _REAL_DB,
+        _NZ_ARCHIVE,
         work_ids=(work_id,),
         scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPEAL,
     )
@@ -480,7 +473,7 @@ def test_corpus_selected_family_scope_unblocks_incomplete_work() -> None:
     assert summary["replay_claims"] is False
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_corpus_run_cache_produces_identical_report_to_uncached_path(
     monkeypatch: pytest.MonkeyPatch,
@@ -495,7 +488,7 @@ def test_corpus_run_cache_produces_identical_report_to_uncached_path(
 
     work_ids = ("act_public_1871_23", "act_public_1872_13", "act_public_2005_87")
     cached = build_nz_dry_run_repeal_corpus_report(
-        _REAL_DB, work_ids=work_ids, scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPEAL
+        _NZ_ARCHIVE, work_ids=work_ids, scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPEAL
     )
 
     @contextmanager
@@ -510,7 +503,7 @@ def test_corpus_run_cache_produces_identical_report_to_uncached_path(
     monkeypatch.setattr(dc_mod, "active_corpus_run_cache", lambda: None)
 
     uncached = build_nz_dry_run_repeal_corpus_report(
-        _REAL_DB, work_ids=work_ids, scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPEAL
+        _NZ_ARCHIVE, work_ids=work_ids, scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPEAL
     )
 
     assert _json.dumps(cached.to_jsonable(), ensure_ascii=False, sort_keys=True) == _json.dumps(

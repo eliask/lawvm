@@ -22,18 +22,18 @@ key corpus-scale invariants hold against the documented post-merge state
 @slow because it runs the full NZ bench on the smoke corpus (~21s after the
 _localname EAFP speedup landed 2026-06-27).
 """
+
 import json
 import subprocess
 from pathlib import Path
 
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
+
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_REAL_DB = (
-    Path(__import__("os").environ.get("LAWVM_CANONICAL_DATA_ROOT") or _REPO_ROOT)
-    / "data"
-    / "nz_legislation.farchive"
-)
 
 _BASELINE_PATH = _REPO_ROOT / "scripts" / "baselines" / "nz_smoke_2026-06-28.json"
 
@@ -52,18 +52,15 @@ def _run_nz_smoke_bench() -> dict:
     )
     if result.returncode != 0:
         raise RuntimeError(
-            f"bench -j nz --smoke --json failed (exit={result.returncode}); "
-            f"stderr[:400]={result.stderr[:400]}"
+            f"bench -j nz --smoke --json failed (exit={result.returncode}); stderr[:400]={result.stderr[:400]}"
         )
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as exc:
-        raise RuntimeError(
-            f"bench output is not valid JSON: {exc}; stdout[:400]={result.stdout[:400]}"
-        )
+        raise RuntimeError(f"bench output is not valid JSON: {exc}; stdout[:400]={result.stdout[:400]}")
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="NZ farchive not present")
 @pytest.mark.skipif(not _BASELINE_PATH.exists(), reason="NZ baseline JSON not present")
 @pytest.mark.slow
 def test_nz_bench_smoke_structural_invariants_held_post_merge() -> None:
@@ -82,8 +79,7 @@ def test_nz_bench_smoke_structural_invariants_held_post_merge() -> None:
 
     # Invariant 1: all works OK.
     assert all(w.get("work_status") == "OK" for w in works), (
-        f"smoke bench: at least one work failed. Statuses: "
-        f"{set(w.get('work_status', '?') for w in works)}"
+        f"smoke bench: at least one work failed. Statuses: {set(w.get('work_status', '?') for w in works)}"
     )
 
     # Invariant 2: at least 9 works cleanly replay.
@@ -105,9 +101,7 @@ def test_nz_bench_smoke_structural_invariants_held_post_merge() -> None:
     )
 
     # Invariant 4: replay_bug bounded.
-    residual_family = bench.get("summary", {}).get(
-        "oracle_agreement_residual_family_counts", {}
-    ) or {}
+    residual_family = bench.get("summary", {}).get("oracle_agreement_residual_family_counts", {}) or {}
     n_bug = int(residual_family.get("replay_bug", 0))
     assert n_bug <= _REPLAY_BUG_CEILING, (
         f"smoke bench: {n_bug} replay_bug residuals (expected "
@@ -124,9 +118,7 @@ def test_nz_bench_smoke_structural_invariants_held_post_merge() -> None:
     # Invariant 6: baseline cross-check.
     baseline = json.loads(_BASELINE_PATH.read_text())
     baseline_summary = baseline.get("summary", {})
-    assert baseline_summary.get("transitions_replayed", 0) <= bench.get(
-        "summary", {}
-    ).get("transitions_replayed", 0), (
+    assert baseline_summary.get("transitions_replayed", 0) <= bench.get("summary", {}).get("transitions_replayed", 0), (
         f"smoke bench: aggregate transitions_replayed decreased from "
         f"{baseline_summary.get('transitions_replayed', '?')} to "
         f"{bench.get('summary', {}).get('transitions_replayed', '?')}"

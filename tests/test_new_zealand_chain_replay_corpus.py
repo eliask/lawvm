@@ -3,12 +3,13 @@
 Pure-logic tests build synthetic per-work results so the distribution
 arithmetic, histogram binning, skip-cap census tallying, per-family
 aggregation, and error/no-final accounting are exercised without the archive.
-A small ``_REAL_DB``-gated integration block proves the parallel runner
+A small ``_NZ_ARCHIVE``-gated integration block proves the parallel runner
 aggregates real multi-work output deterministically and discloses its slice.
 """
 
-import os
-from pathlib import Path
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -25,6 +26,7 @@ from lawvm.new_zealand.chain_replay_corpus import (
     summarize_distribution,
     tally_skip_caps,
 )
+
 
 def _result(
     work_id: str,
@@ -153,7 +155,7 @@ def test_tally_skip_caps_sums_counts_and_collects_exemplars() -> None:
 
 def test_skip_cap_census_is_ranked_by_descending_count() -> None:
     report = NZChainReplayCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         families_requested=("repeal",),
         results=(
             _result("w_a", stable=0.9, skips={"rare": 1, "dominant": 10}),
@@ -204,7 +206,7 @@ def test_aggregate_per_family_sums_family_counts_in_canonical_order() -> None:
 
 def test_errored_and_no_final_works_are_counted_but_excluded_from_distribution() -> None:
     report = NZChainReplayCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         families_requested=("repeal",),
         results=(
             _result("w_scored", stable=0.9),
@@ -224,7 +226,7 @@ def test_errored_and_no_final_works_are_counted_but_excluded_from_distribution()
 
 def test_selection_context_discloses_max_works_cap() -> None:
     report = NZChainReplayCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         families_requested=("repeal",),
         results=(_result("w_a", stable=0.9),),
         selected_work_ids=("w_a",),
@@ -241,7 +243,7 @@ def test_selection_context_discloses_max_works_cap() -> None:
 
 def test_summary_never_claims_replay() -> None:
     report = NZChainReplayCorpusReport(
-        db_path="data/nz_legislation.farchive",
+        db_path=str(_NZ_ARCHIVE),
         families_requested=("repeal",),
         results=(_result("w_a", stable=0.9),),
     )
@@ -255,20 +257,13 @@ def test_summary_never_claims_replay() -> None:
 # --- real-archive integration (gated on the corpus being present) ---
 
 
-_REAL_DB = (
-    Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
-
-
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_corpus_runner_aggregates_real_multi_work_population() -> None:
     # Two real works run end to end through the parallel runner; the canary must
     # contribute a scored final similarity and the slice is disclosed.
     report = build_nz_chain_replay_corpus_report(
-        _REAL_DB,
+        _NZ_ARCHIVE,
         work_ids=("act_public_2005_87", "act_public_2009_38"),
         workers=2,
     )
@@ -284,15 +279,15 @@ def test_corpus_runner_aggregates_real_multi_work_population() -> None:
     assert summary["selection_context"]["selected_work_count"] == 2
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_corpus_runner_is_deterministic_across_worker_counts() -> None:
     # The aggregate must be byte-identical regardless of worker count: serial
     # (workers=1) and parallel (workers=2) produce the same summary (modulo the
     # wall clock + worker-count fields, which are runtime metadata).
     work_ids = ("act_public_2005_87", "act_public_2009_38", "act_public_1993_110")
-    serial = build_nz_chain_replay_corpus_report(_REAL_DB, work_ids=work_ids, workers=1)
-    parallel = build_nz_chain_replay_corpus_report(_REAL_DB, work_ids=work_ids, workers=2)
+    serial = build_nz_chain_replay_corpus_report(_NZ_ARCHIVE, work_ids=work_ids, workers=1)
+    parallel = build_nz_chain_replay_corpus_report(_NZ_ARCHIVE, work_ids=work_ids, workers=2)
 
     def _strip(summary: dict) -> dict:
         out = dict(summary)

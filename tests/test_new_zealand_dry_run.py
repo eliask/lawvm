@@ -1,8 +1,10 @@
 import json
-import os
 import xml.etree.ElementTree as ET
-from pathlib import Path
 from typing import Literal
+
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -402,9 +404,7 @@ def test_selected_family_repeal_dry_runs_ready_repeal_despite_blocked_sibling() 
     assert completeness.family == "repeal"
     assert completeness.in_scope_operation_witnesses == 1
     assert completeness.not_in_scope_operation_witnesses == 1
-    assert completeness.not_in_scope_reason_counts == {
-        NZ_DRY_RUN_NOT_IN_SCOPE_BLOCKED_OPERATION_WITNESS: 1
-    }
+    assert completeness.not_in_scope_reason_counts == {NZ_DRY_RUN_NOT_IN_SCOPE_BLOCKED_OPERATION_WITNESS: 1}
     # Repeal-witness census: 2 repeal witnesses (1 dry-run, 1 blocked).
     assert completeness.total_repeal_operation_witnesses == 2
     assert completeness.repeal_witnesses_in_scope == 1
@@ -477,9 +477,7 @@ def test_selected_family_repeal_counts_non_repeal_family_as_not_in_scope() -> No
     assert report.summary()["operations_dry_run"] == 1
     completeness = report.scope_completeness
     assert completeness is not None
-    assert completeness.not_in_scope_reason_counts == {
-        NZ_DRY_RUN_NOT_IN_SCOPE_NON_REPEAL_FAMILY: 1
-    }
+    assert completeness.not_in_scope_reason_counts == {NZ_DRY_RUN_NOT_IN_SCOPE_NON_REPEAL_FAMILY: 1}
     # The text-replace is not a repeal witness, so it is not in the repeal census.
     assert completeness.total_repeal_operation_witnesses == 1
     assert completeness.repeal_witnesses_in_scope == 1
@@ -494,19 +492,12 @@ def test_scope_from_arg_normalizes_and_rejects_unknown() -> None:
         scope_from_arg("everything")
 
 
-_REAL_DB = (
-    Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
-
-
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_dry_run_canary_agrees_against_archived_oracle() -> None:
     from lawvm.new_zealand.dry_run import build_archived_work_dry_run_repeal
 
-    report = build_archived_work_dry_run_repeal(_REAL_DB, _WORK_ID)
+    report = build_archived_work_dry_run_repeal(_NZ_ARCHIVE, _WORK_ID)
     summary = report.summary()
 
     assert summary["preflight_status"] == "ready_for_dry_run_replay"
@@ -576,9 +567,7 @@ def _def_version_detail(version_id: str, date: str) -> bytes:
     return json.dumps(
         {
             "version_id": version_id,
-            "formats": [
-                {"type": "xml", "url": f"https://www.legislation.govt.nz/act/public/1992/1/en/{date}.xml"}
-            ],
+            "formats": [{"type": "xml", "url": f"https://www.legislation.govt.nz/act/public/1992/1/en/{date}.xml"}],
         }
     ).encode()
 

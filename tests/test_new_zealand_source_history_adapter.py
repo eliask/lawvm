@@ -1,7 +1,10 @@
 from dataclasses import replace
 import json
-from pathlib import Path
 from typing import Protocol, cast
+
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -26,8 +29,7 @@ from lawvm.substrate.source_history import (
     SourceCorrectionEvent,
 )
 
-_ROOT = Path(__file__).resolve().parents[1]
-_ARCHIVE = _ROOT / "data" / "nz_legislation.farchive"
+
 _WORK_ID = "act_public_1908_196"
 _CORPUS_VERSION = "nz:archive:act_public_1908_196:v1"
 _OLDEST_VERSION = "act_public_1908_196_en_2007-09-03"
@@ -35,12 +37,8 @@ _OLDEST_VERSION = "act_public_1908_196_en_2007-09-03"
 # Independent census committed from the archive's source-account population.
 # These are deliberately not computed from the adapter result: the checker must
 # compare producer output with an external population and head commitment.
-_SOURCE_RECORD_IDS = (
-    "sha256:3ed190c923e004100dd33136b57e4fc50e15423c8ca98cddb25ad75172c05290",
-)
-_COORDINATE_IDS = (
-    "sha256:98ec68a2a9af778871d742b04f6dfe15aaf99ca2f7aba290ddc61f4002468b5d",
-)
+_SOURCE_RECORD_IDS = ("sha256:3ed190c923e004100dd33136b57e4fc50e15423c8ca98cddb25ad75172c05290",)
+_COORDINATE_IDS = ("sha256:98ec68a2a9af778871d742b04f6dfe15aaf99ca2f7aba290ddc61f4002468b5d",)
 _MANIFESTATION_IDS = (
     "sha256:947c70c34d1827def9a11190fdc0eff09a6bb8efdeee5aa880eca6af81f60c64",
     "sha256:18a1f5866cbb08ee7d665a76ae5ef4b0ac20f42826439ff8b9af8e8d9431e34a",
@@ -125,18 +123,17 @@ def _expected() -> SourceAccountExpectedUniverse:
         delta_account_ids=_DELTA_IDS,
         correction_event_ids=_CORRECTION_IDS,
         events=tuple(
-            SourceAccountExpectedEvent(sequence, event_id)
-            for sequence, event_id in enumerate(_EVENT_IDS, start=1)
+            SourceAccountExpectedEvent(sequence, event_id) for sequence, event_id in enumerate(_EVENT_IDS, start=1)
         ),
         expected_head=_EXPECTED_HEAD,
     )
 
 
 def _report(*, strict: bool = False, historical_version_id: str | None = None):
-    if not _ARCHIVE.exists():
+    if not _NZ_ARCHIVE.exists():
         pytest.skip("real NZ farchive is not present in this checkout")
     return build_nz_source_history_from_archive(
-        _ARCHIVE,
+        _NZ_ARCHIVE,
         work_id=_WORK_ID,
         expected=_expected(),
         corpus_version=_CORPUS_VERSION,
@@ -168,9 +165,7 @@ def test_nz_real_archive_source_account_has_independent_head_and_correction_owne
         and not item.replay_authorized
         for item in report.correction_evidence
     )
-    correction_events = tuple(
-        event for event in report.account.events if isinstance(event, SourceCorrectionEvent)
-    )
+    correction_events = tuple(event for event in report.account.events if isinstance(event, SourceCorrectionEvent))
     assert len(correction_events) == 4
     assert all(
         event.correction_kind == "source_correction"
@@ -206,9 +201,7 @@ def test_nz_transition_codec_roundtrip_legacy_read_and_integrity_guards() -> Non
 
     assert encoded == codec.encode_transition(evidence)
     assert codec.decode_transition(encoded) == evidence
-    assert codec.decode_transition(
-        json.dumps(evidence.to_canonical_dict(), sort_keys=True).encode()
-    ) == evidence
+    assert codec.decode_transition(json.dumps(evidence.to_canonical_dict(), sort_keys=True).encode()) == evidence
 
     envelope = json.loads(encoded)
     assert envelope["schema"] == "lawvm.nz.source_history.codec.v1"
@@ -247,9 +240,7 @@ def test_nz_source_account_checker_detects_tampered_event_against_committed_head
         report.account,
         events=(tampered_event, *report.account.events[1:]),
     )
-    checked = check_source_account(
-        SourceAccountCheckInput(account=tampered_account, expected=_expected())
-    )
+    checked = check_source_account(SourceAccountCheckInput(account=tampered_account, expected=_expected()))
 
     assert checked.status is SourceAccountCheckStatus.MISMATCH
     assert checked.valid is False
@@ -259,7 +250,7 @@ def test_nz_source_account_checker_detects_tampered_event_against_committed_head
 
 
 def test_nz_production_path_rejects_tampered_archived_xml_digest(monkeypatch: pytest.MonkeyPatch) -> None:
-    if not _ARCHIVE.exists():
+    if not _NZ_ARCHIVE.exists():
         pytest.skip("real NZ farchive is not present in this checkout")
 
     class _TamperedArchive:
@@ -284,13 +275,11 @@ def test_nz_production_path_rejects_tampered_archived_xml_digest(monkeypatch: py
     monkeypatch.setattr(
         adapter_module,
         "open_farchive",
-        lambda path, readonly=True: _TamperedArchive(
-            cast(_ArchiveHandle, open_real_farchive(path, readonly=readonly))
-        ),
+        lambda path, readonly=True: _TamperedArchive(cast(_ArchiveHandle, open_real_farchive(path, readonly=readonly))),
     )
     with pytest.raises(NZSourceHistoryAdapterError, match="digest does not match"):
         build_nz_source_history_from_archive(
-            _ARCHIVE,
+            _NZ_ARCHIVE,
             work_id=_WORK_ID,
             expected=_expected(),
             corpus_version=_CORPUS_VERSION,
@@ -298,7 +287,7 @@ def test_nz_production_path_rejects_tampered_archived_xml_digest(monkeypatch: py
 
 
 def test_nz_source_history_rejects_missing_expected_population_without_guessing() -> None:
-    if not _ARCHIVE.exists():
+    if not _NZ_ARCHIVE.exists():
         pytest.skip("real NZ farchive is not present in this checkout")
     expected = _expected()
     missing_manifestation = replace(
@@ -306,7 +295,7 @@ def test_nz_source_history_rejects_missing_expected_population_without_guessing(
         manifestation_ids=expected.manifestation_ids[:-1],
     )
     report = build_nz_source_history_from_archive(
-        _ARCHIVE,
+        _NZ_ARCHIVE,
         work_id=_WORK_ID,
         expected=missing_manifestation,
         corpus_version=_CORPUS_VERSION,
@@ -320,7 +309,7 @@ def test_nz_source_history_rejects_missing_expected_population_without_guessing(
 
 
 def test_nz_source_history_strict_mode_rejects_tampered_expected_head() -> None:
-    if not _ARCHIVE.exists():
+    if not _NZ_ARCHIVE.exists():
         pytest.skip("real NZ farchive is not present in this checkout")
     expected = replace(
         _expected(),
@@ -329,7 +318,7 @@ def test_nz_source_history_strict_mode_rejects_tampered_expected_head() -> None:
 
     with pytest.raises(NZSourceHistoryStrictError) as caught:
         build_nz_source_history_from_archive(
-            _ARCHIVE,
+            _NZ_ARCHIVE,
             work_id=_WORK_ID,
             expected=expected,
             corpus_version=_CORPUS_VERSION,

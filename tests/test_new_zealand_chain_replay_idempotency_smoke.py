@@ -24,11 +24,16 @@ archived oracle of their respective works. The contract is HONEST.
 33-work smoke set (~5-7 min on the dev clone). Pure measurement; never
 mutates the archive.
 """
+
 import csv
 import json
 import os
 import subprocess
 from pathlib import Path
+
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -38,10 +43,10 @@ from lawvm.new_zealand.version_diff import archived_xml_versions_for_work
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DATA_ROOT = Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or _REPO_ROOT)
-_REAL_DB = _DATA_ROOT / "data" / "nz_legislation.farchive"
 _SMOKE_CORPUS = _DATA_ROOT / "data" / "nz" / "bench_corpus_smoke.csv"
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.skipif(not _SMOKE_CORPUS.exists(), reason="NZ smoke corpus CSV not present")
 @pytest.mark.slow
 def test_chain_replay_insert_already_present_skips_are_in_final_oracle() -> None:
@@ -66,7 +71,7 @@ def test_chain_replay_insert_already_present_skips_are_in_final_oracle() -> None
     works = [row["work_id"] for row in csv.DictReader(_SMOKE_CORPUS.open())]
     assert works, "smoke corpus CSV present but had no work rows"
 
-    archive = open_farchive(_REAL_DB)
+    archive = open_farchive(_NZ_ARCHIVE)
     not_in_oracle: list[tuple[str, str, tuple[str, ...], str]] = []
     total_already_present_skips = 0
     try:
@@ -76,14 +81,13 @@ def test_chain_replay_insert_already_present_skips_are_in_final_oracle() -> None
             # the contract. The subprocess approach mirrors the same path a human
             # operator would invoke, so a regression in the CLI path also surfaces.
             result = subprocess.run(
-                ["uv", "run", "lawvm", "nz-corpus", "replay-chain",
-                 "--work-id", work_id, "--json"],
-                capture_output=True, text=True, cwd=str(_REPO_ROOT),
+                ["uv", "run", "lawvm", "nz-corpus", "replay-chain", "--work-id", work_id, "--json"],
+                capture_output=True,
+                text=True,
+                cwd=str(_REPO_ROOT),
             )
             if result.returncode != 0:
-                pytest.fail(
-                    f"chain-replay failed for {work_id}: stderr={result.stderr[:400]}"
-                )
+                pytest.fail(f"chain-replay failed for {work_id}: stderr={result.stderr[:400]}")
             report = json.loads(result.stdout)
             versions = archived_xml_versions_for_work(archive, work_id)
             if not versions:
@@ -123,7 +127,7 @@ def test_chain_replay_insert_already_present_skips_are_in_final_oracle() -> None
     )
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.skipif(not _SMOKE_CORPUS.exists(), reason="NZ smoke corpus CSV not present")
 @pytest.mark.slow
 def test_chain_replay_already_tombstoned_skips_no_section_repeal_mismatch() -> None:
@@ -152,19 +156,18 @@ def test_chain_replay_already_tombstoned_skips_no_section_repeal_mismatch() -> N
     would be a real §1.0 mutation-boundary regression.
     """
     works = [row["work_id"] for row in csv.DictReader(_SMOKE_CORPUS.open())]
-    archive = open_farchive(_REAL_DB)
+    archive = open_farchive(_NZ_ARCHIVE)
     section_mismatches: list[tuple[str, str, tuple[str, ...], str]] = []
     try:
         for work_id in works:
             result = subprocess.run(
-                ["uv", "run", "lawvm", "nz-corpus", "replay-chain",
-                 "--work-id", work_id, "--json"],
-                capture_output=True, text=True, cwd=str(_REPO_ROOT),
+                ["uv", "run", "lawvm", "nz-corpus", "replay-chain", "--work-id", work_id, "--json"],
+                capture_output=True,
+                text=True,
+                cwd=str(_REPO_ROOT),
             )
             if result.returncode != 0:
-                pytest.fail(
-                    f"chain-replay failed for {work_id}: stderr={result.stderr[:400]}"
-                )
+                pytest.fail(f"chain-replay failed for {work_id}: stderr={result.stderr[:400]}")
             report = json.loads(result.stdout)
             versions = archived_xml_versions_for_work(archive, work_id)
             if not versions:
@@ -191,6 +194,7 @@ def test_chain_replay_already_tombstoned_skips_no_section_repeal_mismatch() -> N
                 occupancy = None
                 # _occupancy returns "tombstone" / "substantive" / etc.
                 from lawvm.new_zealand.dry_run import _occupancy
+
                 occupancy = _occupancy(matches[0])
                 if occupancy == "substantive":
                     section_mismatches.append(
@@ -276,7 +280,7 @@ def test_resolve_target_nodes_rejects_part_at_xml_id_leading_segment() -> None:
     assert matches[0].path == ("part@DLM888", "prov:21")
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.skipif(not _SMOKE_CORPUS.exists(), reason="NZ smoke corpus CSV not present")
 @pytest.mark.slow
 def test_chain_replay_target_absent_no_in_oracle_prov_level_after_part_at_xml_id_widening() -> None:
@@ -318,17 +322,16 @@ def test_chain_replay_target_absent_no_in_oracle_prov_level_after_part_at_xml_id
     AGENTS §2.9: a structural invariant (zero, not a fragile count).
     """
     work_id = "act_public_1981_23"
-    archive = open_farchive(_REAL_DB)
+    archive = open_farchive(_NZ_ARCHIVE)
     try:
         result = subprocess.run(
-            ["uv", "run", "lawvm", "nz-corpus", "replay-chain",
-             "--work-id", work_id, "--json"],
-            capture_output=True, text=True, cwd=str(_REPO_ROOT),
+            ["uv", "run", "lawvm", "nz-corpus", "replay-chain", "--work-id", work_id, "--json"],
+            capture_output=True,
+            text=True,
+            cwd=str(_REPO_ROOT),
         )
         if result.returncode != 0:
-            pytest.fail(
-                f"chain-replay failed for {work_id}: stderr={result.stderr[:400]}"
-            )
+            pytest.fail(f"chain-replay failed for {work_id}: stderr={result.stderr[:400]}")
         report = json.loads(result.stdout)
         versions = archived_xml_versions_for_work(archive, work_id)
         assert versions, f"no archived versions for {work_id}"
@@ -347,18 +350,14 @@ def test_chain_replay_target_absent_no_in_oracle_prov_level_after_part_at_xml_id
             # Prov-level section path: topmost is `prov:N`, OR a single
             # leading `part:N` / `part@xml_id` wrapper with `prov:N` next.
             if head.split(":", 1)[0] == "prov" and not any(
-                p.split(":", 1)[0] in ("subprov", "para", "def-para", "item")
-                for p in src_path[1:]
+                p.split(":", 1)[0] in ("subprov", "para", "def-para", "item") for p in src_path[1:]
             ):
                 is_prov_level = True
             elif (
                 (head.split(":", 1)[0] == "part" or head.startswith("part@"))
                 and len(src_path) >= 2
                 and src_path[1].split(":", 1)[0] == "prov"
-                and not any(
-                    p.split(":", 1)[0] in ("subprov", "para", "def-para", "item")
-                    for p in src_path[2:]
-                )
+                and not any(p.split(":", 1)[0] in ("subprov", "para", "def-para", "item") for p in src_path[2:])
             ):
                 is_prov_level = True
             else:
@@ -367,9 +366,7 @@ def test_chain_replay_target_absent_no_in_oracle_prov_level_after_part_at_xml_id
                 continue
             saw_prov_level_absent = True
             if _resolve_target_nodes(oracle_doc, src_path):
-                in_oracle_section.append(
-                    (skip.get("amendment_date_iso", ""), src_path)
-                )
+                in_oracle_section.append((skip.get("amendment_date_iso", ""), src_path))
     finally:
         archive.close()
 
@@ -390,7 +387,7 @@ def test_chain_replay_target_absent_no_in_oracle_prov_level_after_part_at_xml_id
     )
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.skipif(not _SMOKE_CORPUS.exists(), reason="NZ smoke corpus CSV not present")
 @pytest.mark.slow
 def test_chain_replay_in_oracle_prov_level_target_absent_has_structural_residue_cause() -> None:
@@ -449,14 +446,15 @@ def test_chain_replay_in_oracle_prov_level_target_absent_has_structural_residue_
     §2.9 (a new invariant becomes a failing regression test with a witness).
     """
     works = [row["work_id"] for row in csv.DictReader(_SMOKE_CORPUS.open())]
-    archive = open_farchive(_REAL_DB)
+    archive = open_farchive(_NZ_ARCHIVE)
     try:
         unexplained: list[tuple[str, str, str, tuple[str, ...], str]] = []
         for work_id in works:
             result = subprocess.run(
-                ["uv", "run", "lawvm", "nz-corpus", "replay-chain",
-                 "--work-id", work_id, "--json"],
-                capture_output=True, text=True, cwd=str(_REPO_ROOT),
+                ["uv", "run", "lawvm", "nz-corpus", "replay-chain", "--work-id", work_id, "--json"],
+                capture_output=True,
+                text=True,
+                cwd=str(_REPO_ROOT),
             )
             if result.returncode != 0:
                 continue
@@ -469,13 +467,8 @@ def test_chain_replay_in_oracle_prov_level_target_absent_has_structural_residue_
                 continue
             # versions newest-first; archive-walk both ways
             versions_asc = tuple(reversed(versions))
-            docs_asc_with_date = [
-                (v.version_date, _parse_archived_version(archive, v, {}))
-                for v in versions_asc
-            ]
-            docs_asc_with_date = [
-                (d, doc) for d, doc in docs_asc_with_date if doc is not None
-            ]
+            docs_asc_with_date = [(v.version_date, _parse_archived_version(archive, v, {})) for v in versions_asc]
+            docs_asc_with_date = [(d, doc) for d, doc in docs_asc_with_date if doc is not None]
             latest_doc = docs_asc_with_date[-1][1] if docs_asc_with_date else None
             if latest_doc is None:
                 continue
@@ -506,9 +499,7 @@ def test_chain_replay_in_oracle_prov_level_target_absent_has_structural_residue_
                     cnt > 0
                     for vdate, doc in docs_asc_with_date
                     if vdate <= op_date
-                    for cnt in [sum(
-                        1 for n in doc.nodes if n.kind == "prov" and n.label == label
-                    )]
+                    for cnt in [sum(1 for n in doc.nodes if n.kind == "prov" and n.label == label)]
                 )
 
                 # (B) Family B -- Omnibus-reparent: the section's leading
@@ -518,26 +509,36 @@ def test_chain_replay_in_oracle_prov_level_target_absent_has_structural_residue_
                 for i in range(1, len(docs_asc_with_date)):
                     _, prev_doc = docs_asc_with_date[i - 1]
                     _, curr_doc = docs_asc_with_date[i]
-                    parts_prev = {n.path[0] for n in prev_doc.nodes
-                                  if n.kind == "prov" and n.label == label
-                                  and n.path and (n.path[0].split(":", 1)[0] == "part"
-                                                  or n.path[0].startswith("part@"))}
-                    parts_curr = {n.path[0] for n in curr_doc.nodes
-                                  if n.kind == "prov" and n.label == label
-                                  and n.path and (n.path[0].split(":", 1)[0] == "part"
-                                                  or n.path[0].startswith("part@"))}
+                    parts_prev = {
+                        n.path[0]
+                        for n in prev_doc.nodes
+                        if n.kind == "prov"
+                        and n.label == label
+                        and n.path
+                        and (n.path[0].split(":", 1)[0] == "part" or n.path[0].startswith("part@"))
+                    }
+                    parts_curr = {
+                        n.path[0]
+                        for n in curr_doc.nodes
+                        if n.kind == "prov"
+                        and n.label == label
+                        and n.path
+                        and (n.path[0].split(":", 1)[0] == "part" or n.path[0].startswith("part@"))
+                    }
                     if parts_prev and parts_curr and parts_prev != parts_curr:
                         family_b = True
                         break
 
                 if not (family_a or family_b):
-                    unexplained.append((
-                        work_id,
-                        skip.get("amendment_date_iso", ""),
-                        skip.get("amending_work_id", ""),
-                        src_path,
-                        f"family_a={family_a} family_b={family_b}",
-                    ))
+                    unexplained.append(
+                        (
+                            work_id,
+                            skip.get("amendment_date_iso", ""),
+                            skip.get("amending_work_id", ""),
+                            src_path,
+                            f"family_a={family_a} family_b={family_b}",
+                        )
+                    )
     finally:
         archive.close()
 
@@ -558,18 +559,14 @@ def test_chain_replay_in_oracle_prov_level_target_absent_has_structural_residue_
 def _is_prov_level_path(path: tuple[str, ...]) -> bool:
     head = path[0]
     if head.split(":", 1)[0] == "prov" and not any(
-        p.split(":", 1)[0] in ("subprov", "para", "def-para", "item")
-        for p in path[1:]
+        p.split(":", 1)[0] in ("subprov", "para", "def-para", "item") for p in path[1:]
     ):
         return True
     if (
         (head.split(":", 1)[0] == "part" or head.startswith("part@"))
         and len(path) >= 2
         and path[1].split(":", 1)[0] == "prov"
-        and not any(
-            p.split(":", 1)[0] in ("subprov", "para", "def-para", "item")
-            for p in path[2:]
-        )
+        and not any(p.split(":", 1)[0] in ("subprov", "para", "def-para", "item") for p in path[2:])
     ):
         return True
     return False

@@ -20,8 +20,13 @@ count without lowering any invariant here. The sweep diagnostic
 The smoke corpus is the curated dev slice pinned by `nz-corpus build-corpus`
 under `data/nz/bench_corpus_smoke.csv`; skip if absent.
 """
+
 import csv
 from pathlib import Path
+
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -36,11 +41,6 @@ from lawvm.new_zealand.actual_replay import (
     build_archived_work_actual_replay,
 )
 
-_REAL_DB = (
-    Path(__import__("os").environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
 _SMOKE_CORPUS = (
     Path(__import__("os").environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
     / "data"
@@ -58,6 +58,7 @@ _KNOWN_REFUSAL_RULES = frozenset(
     }
 )
 
+
 def test_module_imports_eagerly() -> None:
     """Non-slow import sentinel (always runs under the bounded ``-m "not slow"``
     filter; AGENTS §2.9 -- a test file should have at least one quickly-
@@ -70,7 +71,7 @@ def test_module_imports_eagerly() -> None:
     assert NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES  # imports load cleanly
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.skipif(not _SMOKE_CORPUS.exists(), reason="NZ smoke corpus CSV not present")
 @pytest.mark.slow
 def test_replay_actual_smoke_corpus_pins_structural_invariants() -> None:
@@ -86,7 +87,7 @@ def test_replay_actual_smoke_corpus_pins_structural_invariants() -> None:
 
     for work_id in works:
         report = build_archived_work_actual_replay(
-            _REAL_DB, work_id=work_id, families=NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES
+            _NZ_ARCHIVE, work_id=work_id, families=NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES
         )
         summary = report.summary()
 
@@ -168,7 +169,7 @@ def test_replay_actual_smoke_corpus_pins_structural_invariants() -> None:
         "divergence_class" in (ref.detail or {})
         for work_id in works
         for ref in build_archived_work_actual_replay(
-            _REAL_DB, work_id=work_id, families=NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES
+            _NZ_ARCHIVE, work_id=work_id, families=NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES
         ).refusals
         if ref.rule_id == NZ_ACTUAL_REPLAY_REFUSED_OP_DRY_RUN_RESIDUAL_RULE_ID
     )
@@ -180,7 +181,7 @@ def test_replay_actual_smoke_corpus_pins_structural_invariants() -> None:
     )
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.skipif(not _SMOKE_CORPUS.exists(), reason="NZ smoke corpus CSV not present")
 @pytest.mark.slow
 def test_replay_actual_surfaces_family_level_dry_run_refusals_as_receipt() -> None:
@@ -233,7 +234,7 @@ def test_replay_actual_surfaces_family_level_dry_run_refusals_as_receipt() -> No
     any_family_level_receipt_emitted = False
     for work_id in works:
         report = build_archived_work_actual_replay(
-            _REAL_DB, work_id=work_id, families=NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES
+            _NZ_ARCHIVE, work_id=work_id, families=NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES
         )
 
         # Invariant B (per-op refusal-rule_id isolation): the carry rule_id
@@ -301,7 +302,7 @@ def test_replay_actual_surfaces_family_level_dry_run_refusals_as_receipt() -> No
     )
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.skipif(not _SMOKE_CORPUS.exists(), reason="NZ smoke corpus CSV not present")
 @pytest.mark.slow
 def test_chain_replay_divergences_have_cross_plane_classifiability_intersections() -> None:
@@ -363,36 +364,38 @@ def test_chain_replay_divergences_have_cross_plane_classifiability_intersections
     # new family of chain-only divergences must be classified before
     # this whitelist is extended (AGENTS §3.4 divergence work is family
     # discovery).
-    KNOWN_CHAIN_ONLY = frozenset({
-        # Family-E: duplicate-label prov:15 at same path. The on-or-after
-        # oracle carries TWO prov:15 nodes at the SAME path
-        # ('part@DLM44688', 'prov:15') -- a §2.8 editorial-consolidation
-        # identity collision (base Juries Act 1981's real s.15 + amending
-        # act's s.15 "Amendment incorporated in the principal Act" editorially
-        # merged into the base act's XML as a separate <prov>). The chain's
-        # op-local divergence check refuses to pick one of two ambiguous
-        # candidates (single-match enforcement per §1.1), so the divergence
-        # fires. The actual-replay's dry-run proof's isolated before-tree vs
-        # oracle comparison did not see the duplication -- a chain-plane
-        # evolving-tree-drift find. Settled closed-as-frontier 2026-06-27.
-        ("act_public_1981_23", "nz-opw-121"),
-        ("act_public_1981_23", "nz-effect-candidate-124"),
-        # Family-F (act_public_1956_47 nz-opw-81/82) WAS on this whitelist
-        # but was CLOSED 2026-06-27 by the Family-F "or X" suffix stripping
-        # typed skip receipt (commit landed alongside this whitelist update).
-        # Those ops now SKIP (SKIP_INSERT_DEF_TERM_OR_SUFFIX_COLLISION)
-        # instead of diverging -- they no longer appear in the chain's
-        # divergence array, so they do NOT need to be on the whitelist.
-    })
+    KNOWN_CHAIN_ONLY = frozenset(
+        {
+            # Family-E: duplicate-label prov:15 at same path. The on-or-after
+            # oracle carries TWO prov:15 nodes at the SAME path
+            # ('part@DLM44688', 'prov:15') -- a §2.8 editorial-consolidation
+            # identity collision (base Juries Act 1981's real s.15 + amending
+            # act's s.15 "Amendment incorporated in the principal Act" editorially
+            # merged into the base act's XML as a separate <prov>). The chain's
+            # op-local divergence check refuses to pick one of two ambiguous
+            # candidates (single-match enforcement per §1.1), so the divergence
+            # fires. The actual-replay's dry-run proof's isolated before-tree vs
+            # oracle comparison did not see the duplication -- a chain-plane
+            # evolving-tree-drift find. Settled closed-as-frontier 2026-06-27.
+            ("act_public_1981_23", "nz-opw-121"),
+            ("act_public_1981_23", "nz-effect-candidate-124"),
+            # Family-F (act_public_1956_47 nz-opw-81/82) WAS on this whitelist
+            # but was CLOSED 2026-06-27 by the Family-F "or X" suffix stripping
+            # typed skip receipt (commit landed alongside this whitelist update).
+            # Those ops now SKIP (SKIP_INSERT_DEF_TERM_OR_SUFFIX_COLLISION)
+            # instead of diverging -- they no longer appear in the chain's
+            # divergence array, so they do NOT need to be on the whitelist.
+        }
+    )
 
     works = [row["work_id"] for row in csv.DictReader(_SMOKE_CORPUS.open())]
     assert works, "smoke corpus CSV present but had no work rows"
 
     unclassified: list[tuple[str, str, str]] = []
     for work_id in works:
-        chain_rep = build_archived_work_chain_replay(_REAL_DB, work_id, families="all")
+        chain_rep = build_archived_work_chain_replay(_NZ_ARCHIVE, work_id, families="all")
         actual_rep = build_archived_work_actual_replay(
-            _REAL_DB, work_id=work_id, families=NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES
+            _NZ_ARCHIVE, work_id=work_id, families=NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES
         )
         # Collect actual-replay refusal op_ids that carry the residual
         # rule_id (the "dry_run_oracle_residual_not_agreement" class --

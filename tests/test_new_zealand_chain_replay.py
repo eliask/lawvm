@@ -1,6 +1,8 @@
-import os
-from pathlib import Path
 from typing import cast
+
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -52,6 +54,7 @@ from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode
 from lawvm.new_zealand.version_diff import NZArchivedVersion
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools.cli import _build_parser
+
 
 def _node(
     path: tuple[str, ...],
@@ -146,9 +149,7 @@ def test_build_nz_repeal_chain_orders_transitions_by_iso_date(monkeypatch: pytes
     monkeypatch.setattr(mod, "_replayable_repeal_rows", lambda _pf: rows)
     monkeypatch.setattr(mod, "_source_path_for_address", lambda op: path_by_op[op])
 
-    transitions = build_nz_repeal_chain(
-        cast(NZEffectCandidatePreflightReport, _FakePreflightReport())
-    )
+    transitions = build_nz_repeal_chain(cast(NZEffectCandidatePreflightReport, _FakePreflightReport()))
 
     # Transitions are ISO-date ordered.
     assert [t.amendment_date_iso for t in transitions] == [
@@ -166,16 +167,10 @@ def test_build_nz_repeal_chain_orders_transitions_by_iso_date(monkeypatch: pytes
 
 
 def test_apply_transition_tombstones_exact_target_on_evolving_tree() -> None:
-    tree = _EvolvingTree(
-        _doc((_node(("prov:1",), text="alpha"), _node(("prov:2",), text="beta")))
-    )
-    transition = NZChainTransition(
-        amendment_date_iso="2010-01-01", ops=(_op("r1", "2010-01-01", ("prov:2",)),)
-    )
+    tree = _EvolvingTree(_doc((_node(("prov:1",), text="alpha"), _node(("prov:2",), text="beta"))))
+    transition = NZChainTransition(amendment_date_iso="2010-01-01", ops=(_op("r1", "2010-01-01", ("prov:2",)),))
 
-    applied, skips, applied_ops = _apply_transition(
-        tree, transition, latest_version_date="2024-01-01"
-    )
+    applied, skips, applied_ops = _apply_transition(tree, transition, latest_version_date="2024-01-01")
 
     assert applied == 1
     assert skips == []
@@ -218,9 +213,7 @@ def test_evolving_tree_indexes_conserve_every_emitted_node_after_mutations() -> 
         expected_first: dict[tuple[str, ...], NZSourceNode] = {}
         expected_duplicates: dict[tuple[str, ...], list[NZSourceNode]] = {}
         expected_leading: dict[tuple[str, ...], NZSourceNode] = {}
-        expected_leading_duplicates: dict[
-            tuple[str, ...], list[NZSourceNode]
-        ] = {}
+        expected_leading_duplicates: dict[tuple[str, ...], list[NZSourceNode]] = {}
         for node in current.document.nodes:
             if node.path in expected_first:
                 expected_duplicates.setdefault(node.path, []).append(node)
@@ -233,9 +226,7 @@ def test_evolving_tree_indexes_conserve_every_emitted_node_after_mutations() -> 
                 else:
                     expected_leading[suffix] = node
         assert current.node_index() == expected_first
-        assert current._duplicate_nodes_by_path == {
-            path: tuple(nodes) for path, nodes in expected_duplicates.items()
-        }
+        assert current._duplicate_nodes_by_path == {path: tuple(nodes) for path, nodes in expected_duplicates.items()}
         assert current._leading_part_nodes_by_suffix == expected_leading
         assert current._duplicate_leading_part_nodes_by_suffix == {
             path: tuple(nodes) for path, nodes in expected_leading_duplicates.items()
@@ -289,9 +280,7 @@ def test_unique_insert_patches_indexes_and_collisions_rebuild(
         "_rebuild_indexes",
         counted_rebuild,
     )
-    tree = _EvolvingTree(
-        _doc((_node(("prov:1",), text="one"), _node(("prov:2",), text="two")))
-    )
+    tree = _EvolvingTree(_doc((_node(("prov:1",), text="one"), _node(("prov:2",), text="two"))))
     assert rebuild_calls == 1
 
     tree.insert_node(
@@ -323,16 +312,10 @@ def test_unique_insert_patches_indexes_and_collisions_rebuild(
 
 
 def test_apply_transition_emits_write_receipt_for_landed_repeal() -> None:
-    tree = _EvolvingTree(
-        _doc((_node(("prov:1",), text="alpha"), _node(("prov:2",), text="beta")))
-    )
-    transition = NZChainTransition(
-        amendment_date_iso="2010-01-01", ops=(_op("r1", "2010-01-01", ("prov:2",)),)
-    )
+    tree = _EvolvingTree(_doc((_node(("prov:1",), text="alpha"), _node(("prov:2",), text="beta"))))
+    transition = NZChainTransition(amendment_date_iso="2010-01-01", ops=(_op("r1", "2010-01-01", ("prov:2",)),))
 
-    applied, skips, applied_ops = _apply_transition(
-        tree, transition, latest_version_date="2024-01-01"
-    )
+    applied, skips, applied_ops = _apply_transition(tree, transition, latest_version_date="2024-01-01")
 
     assert applied == 1
     assert skips == []
@@ -364,9 +347,7 @@ def test_apply_nz_transition_conserved_accounts_for_every_op() -> None:
         ),
     )
 
-    result = apply_nz_transition_conserved(
-        tree, transition, latest_version_date="2024-01-01"
-    )
+    result = apply_nz_transition_conserved(tree, transition, latest_version_date="2024-01-01")
 
     assert isinstance(result, NZApplyTransitionConservedResult)
     assert result.input_count == 3
@@ -422,9 +403,7 @@ def test_apply_transition_types_every_unapplicable_op() -> None:
     )
     transition = NZChainTransition("2010-01-01", ops)
 
-    applied, skips, applied_ops = _apply_transition(
-        tree, transition, latest_version_date="2024-01-01"
-    )
+    applied, skips, applied_ops = _apply_transition(tree, transition, latest_version_date="2024-01-01")
 
     assert applied == 0
     assert applied_ops == []
@@ -557,10 +536,7 @@ def test_similarity_memo_reuses_integer_pair_keys_without_changing_score(
     assert first == second
     assert calls == 1
     assert len(memo.ratios) == 1
-    assert all(
-        isinstance(key, tuple) and all(isinstance(part, int) for part in key)
-        for key in memo.ratios
-    )
+    assert all(isinstance(key, tuple) and all(isinstance(part, int) for part in key) for key in memo.ratios)
 
 
 def test_cached_best_similarity_prunes_without_caching_cutoff_sentinel(
@@ -595,12 +571,15 @@ def test_cached_best_similarity_prunes_without_caching_cutoff_sentinel(
     assert ("same", "same", None) not in calls
 
     cache.clear()
-    assert _cached_section_similarity_cleaned(
-        "abcdefghij",
-        "abcdefghik",
-        cache,
-        score_cutoff=0.99,
-    ) == 0.0
+    assert (
+        _cached_section_similarity_cleaned(
+            "abcdefghij",
+            "abcdefghik",
+            cache,
+            score_cutoff=0.99,
+        )
+        == 0.0
+    )
     assert ("abcdefghij", "abcdefghik") not in cache
     exact = _cached_section_similarity_cleaned("abcdefghij", "abcdefghik", cache)
     assert exact == original("abcdefghij", "abcdefghik")
@@ -677,9 +656,7 @@ def test_op_local_divergence_reuses_materialized_path_index(
 ) -> None:
     materialized = _doc((_node(("prov:1",), text="wrong"),), version_id="m")
     oracle = _doc((_node(("prov:1",), text="right"),), version_id="o")
-    version = NZArchivedVersion(
-        version_id="o", xml_locator="o", version_date="2011-01-01"
-    )
+    version = NZArchivedVersion(version_id="o", xml_locator="o", version_date="2011-01-01")
     applied = _AppliedOp(
         family="replace",
         row_id="row-1",
@@ -715,9 +692,7 @@ def test_op_local_divergence_reuses_similarity_caches(
 ) -> None:
     materialized = _doc((_node(("prov:1",), text="wrong"),), version_id="m")
     oracle = _doc((_node(("prov:1",), text="right"),), version_id="o")
-    version = NZArchivedVersion(
-        version_id="o", xml_locator="o", version_date="2011-01-01"
-    )
+    version = NZArchivedVersion(version_id="o", xml_locator="o", version_date="2011-01-01")
     applied = _AppliedOp(
         family="replace",
         row_id="row-1",
@@ -742,12 +717,8 @@ def test_op_local_divergence_reuses_similarity_caches(
     monkeypatch.setattr(chain_replay_module, "section_similarity_cleaned", count_ratio)
     cleaned_text_cache: dict[tuple[str, str, str], str] = {}
     ratio_cache: dict[tuple[str, str], float] = {}
-    materialized_index: dict[tuple[str, ...], NZSourceNode] = {
-        ("prov:1",): materialized.nodes[0]
-    }
-    oracle_index_cache: dict[str, dict[tuple[str, ...], NZSourceNode]] = {
-        "o": {("prov:1",): oracle.nodes[0]}
-    }
+    materialized_index: dict[tuple[str, ...], NZSourceNode] = {("prov:1",): materialized.nodes[0]}
+    oracle_index_cache: dict[str, dict[tuple[str, ...], NZSourceNode]] = {"o": {("prov:1",): oracle.nodes[0]}}
 
     first = _op_local_divergence(
         materialized,
@@ -816,9 +787,7 @@ def test_stable_track_ignores_id_churn_that_raw_track_penalizes() -> None:
     oracle = _doc((_node(("prov:1", "subprov#11"), text="body text"),), version_id="o")
     version = NZArchivedVersion(version_id="o", xml_locator="o", version_date="2010-01-01")
 
-    point = _similarity_point(
-        replayed, oracle, version, transitions_applied=0, repeals_applied=0, repeals_skipped=0
-    )
+    point = _similarity_point(replayed, oracle, version, transitions_applied=0, repeals_applied=0, repeals_skipped=0)
 
     assert point.path_jaccard == pytest.approx(0.0)  # raw: #10 != #11
     assert point.path_jaccard_stable == pytest.approx(1.0)  # stable: both -> subprov
@@ -845,9 +814,7 @@ def test_stable_similarity_scores_duplicate_raw_path_nodes() -> None:
     )
     version = NZArchivedVersion(version_id="o", xml_locator="o", version_date="2010-01-01")
 
-    point = _similarity_point(
-        replayed, oracle, version, transitions_applied=0, repeals_applied=0, repeals_skipped=0
-    )
+    point = _similarity_point(replayed, oracle, version, transitions_applied=0, repeals_applied=0, repeals_skipped=0)
 
     assert point.path_jaccard == pytest.approx(1.0)
     assert point.path_jaccard_stable == pytest.approx(1.0)
@@ -880,9 +847,7 @@ class _FakeArchive:
         for date in self._dates:
             version_id = f"{self._work_id}_en_{date}"
             if locator == f"https://api.legislation.govt.nz/v0/versions/{version_id}/":
-                return json.dumps(
-                    {"formats": [{"type": "xml", "url": f"xml://{version_id}"}]}
-                ).encode("utf-8")
+                return json.dumps({"formats": [{"type": "xml", "url": f"xml://{version_id}"}]}).encode("utf-8")
             if locator == f"xml://{version_id}":
                 return b"<placeholder/>"
         return None
@@ -916,9 +881,7 @@ def test_build_chain_replay_over_fixture_chain(monkeypatch: pytest.MonkeyPatch) 
 
     # One authorized repeal on prov:2 effective on the V1 date.
     transition = NZChainTransition("2011-01-01", (_op("r1", "2011-01-01", ("prov:2",)),))
-    monkeypatch.setattr(
-        mod, "build_nz_chain", lambda _pf, _surface, families=None: ((transition,), ())
-    )
+    monkeypatch.setattr(mod, "build_nz_chain", lambda _pf, _surface, families=None: ((transition,), ()))
     index_calls: list[str] = []
     original_index_builder = mod._node_and_stable_text_indexes
 
@@ -996,9 +959,7 @@ def test_build_chain_replay_carries_same_moment_findings_to_report_boundary(
         "2026-01-01",
         (_op("r1", "2026-01-01", ("prov:2",)),),
     )
-    monkeypatch.setattr(
-        mod, "build_nz_chain", lambda _pf, _surface, families=None: ((transition,), (finding,))
-    )
+    monkeypatch.setattr(mod, "build_nz_chain", lambda _pf, _surface, families=None: ((transition,), (finding,)))
 
     report = build_chain_replay(
         _FakeArchive("act_no_versions", []),
@@ -1065,9 +1026,7 @@ def test_chain_report_conserves_withheld_ops_without_an_archived_base(
 
     transition_payload = report.to_jsonable()["transitions"][0]
     assert [row["row_id"] for row in transition_payload["ops"]] == ["ordinary"]
-    assert [
-        row["row_id"] for row in transition_payload["same_moment_rejected_ops"]
-    ] == ["withheld"]
+    assert [row["row_id"] for row in transition_payload["same_moment_rejected_ops"]] == ["withheld"]
 
 
 # --- CLI wiring ---
@@ -1075,9 +1034,7 @@ def test_chain_report_conserves_withheld_ops_without_an_archived_base(
 
 def test_cli_exposes_nz_corpus_replay_chain() -> None:
     parser = _build_parser()
-    args = parser.parse_args(
-        ["nz-corpus", "replay-chain", "--work-id", "act_public_1989_157", "--json"]
-    )
+    args = parser.parse_args(["nz-corpus", "replay-chain", "--work-id", "act_public_1989_157", "--json"])
     assert args.command == "nz-corpus"
     assert args.nz_corpus_command == "replay-chain"
     assert args.work_id == "act_public_1989_157"
@@ -1104,19 +1061,10 @@ def test_cli_replay_chain_families_flag() -> None:
 # --- Real-archive regression on the canary ---
 
 
-_REAL_DB = (
-    Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
-
-
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_chain_replay_repeal_only_canary_act_public_1989_157() -> None:
-    report = build_archived_work_chain_replay(
-        _REAL_DB, "act_public_1989_157", families="repeal"
-    )
+    report = build_archived_work_chain_replay(_NZ_ARCHIVE, "act_public_1989_157", families="repeal")
     summary = report.summary()
 
     # The canary has a real 33-version chain.
@@ -1149,15 +1097,11 @@ def test_chain_replay_repeal_only_canary_act_public_1989_157() -> None:
     assert report.similarity_curve[-1].combined_similarity < report.similarity_curve[0].combined_similarity
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_chain_replay_all_families_beats_repeal_only_canary() -> None:
-    repeal_only = build_archived_work_chain_replay(
-        _REAL_DB, "act_public_1989_157", families="repeal"
-    )
-    all_families = build_archived_work_chain_replay(
-        _REAL_DB, "act_public_1989_157", families="all"
-    )
+    repeal_only = build_archived_work_chain_replay(_NZ_ARCHIVE, "act_public_1989_157", families="repeal")
+    all_families = build_archived_work_chain_replay(_NZ_ARCHIVE, "act_public_1989_157", families="all")
 
     repeal_final = repeal_only.final_similarity()
     all_final = all_families.final_similarity()
@@ -1245,9 +1189,7 @@ def test_text_replace_op_substitutes_single_occurrence_on_evolving_tree() -> Non
         (_text_op("t1", "2010-01-01", ("prov:1",), match_text="quick", replacement="slow"),),
     )
 
-    applied, skips, applied_ops = _apply_transition(
-        tree, transition, latest_version_date="2024-01-01"
-    )
+    applied, skips, applied_ops = _apply_transition(tree, transition, latest_version_date="2024-01-01")
 
     assert applied == 1
     assert skips == []
@@ -1263,9 +1205,7 @@ def test_text_replace_op_skips_when_old_text_not_single_occurrence() -> None:
         (_text_op("t1", "2010-01-01", ("prov:1",), match_text="ab", replacement="cd"),),
     )
 
-    applied, skips, _applied_ops = _apply_transition(
-        tree, transition, latest_version_date="2024-01-01"
-    )
+    applied, skips, _applied_ops = _apply_transition(tree, transition, latest_version_date="2024-01-01")
 
     assert applied == 0
     assert [s.bucket for s in skips] == [SKIP_TEXT_OCCURRENCE_MISMATCH]
@@ -1335,9 +1275,7 @@ def test_evolving_tree_insert_node_after_anchor_keeps_neighbours() -> None:
 
 
 def test_evolving_tree_insert_node_before_anchor() -> None:
-    tree = _EvolvingTree(
-        _doc((_node(("prov:a",), text="a body"), _node(("prov:b",), text="b body")))
-    )
+    tree = _EvolvingTree(_doc((_node(("prov:a",), text="a body"), _node(("prov:b",), text="b body"))))
     payload = _struct_payload(("amend",), root_text="inserted before b")
 
     tree.insert_node(("prov:b",), "before", ("prov:aa",), payload.root, payload.descendants)
@@ -1388,9 +1326,7 @@ def test_structural_op_skips_when_archive_absent() -> None:
         ),
     )
 
-    applied, skips, _applied = _apply_transition(
-        tree, transition, latest_version_date="2024-01-01", archive=None
-    )
+    applied, skips, _applied = _apply_transition(tree, transition, latest_version_date="2024-01-01", archive=None)
 
     assert applied == 0
     assert [s.bucket for s in skips] == [SKIP_AMENDING_UNRESOLVED]
@@ -1413,9 +1349,7 @@ def test_insert_op_skips_when_target_already_present() -> None:
     )
 
     # A non-None archive sentinel: the already-present check runs before any XML.
-    applied, skips, _applied = _apply_transition(
-        tree, transition, latest_version_date="2024-01-01", archive=object()
-    )
+    applied, skips, _applied = _apply_transition(tree, transition, latest_version_date="2024-01-01", archive=object())
 
     assert applied == 0
     assert [s.bucket for s in skips] == [SKIP_INSERT_ALREADY_PRESENT]
@@ -1470,9 +1404,7 @@ def test_build_nz_chain_orders_families_within_a_transition(monkeypatch: pytest.
 def test_build_nz_chain_respects_family_filter(monkeypatch: pytest.MonkeyPatch) -> None:
     import lawvm.new_zealand.chain_replay as mod
 
-    monkeypatch.setattr(
-        mod, "_enumerate_repeal_ops", lambda _pf: [_op("rep", "2010-01-01", ("prov:1",))]
-    )
+    monkeypatch.setattr(mod, "_enumerate_repeal_ops", lambda _pf: [_op("rep", "2010-01-01", ("prov:1",))])
     monkeypatch.setattr(
         mod,
         "_enumerate_text_replace_ops",
@@ -1546,9 +1478,7 @@ def test_build_chain_replay_multi_family_transition(monkeypatch: pytest.MonkeyPa
             _op("ins", "2011-01-01", ("prov:18A",), family="insert", amending_provision_href="h"),
         ),
     )
-    monkeypatch.setattr(
-        mod, "build_nz_chain", lambda _pf, _surface, families=None: ((transition,), ())
-    )
+    monkeypatch.setattr(mod, "build_nz_chain", lambda _pf, _surface, families=None: ((transition,), ()))
 
     report = build_chain_replay(
         archive,
@@ -1602,9 +1532,7 @@ def test_divergence_flagged_when_op_produces_wrong_content(monkeypatch: pytest.M
         "2011-01-01",
         (_op("rpl", "2011-01-01", ("prov:3",), family="replace", amending_provision_href="h"),),
     )
-    monkeypatch.setattr(
-        mod, "build_nz_chain", lambda _pf, _surface, families=None: ((transition,), ())
-    )
+    monkeypatch.setattr(mod, "build_nz_chain", lambda _pf, _surface, families=None: ((transition,), ()))
 
     report = build_chain_replay(
         archive,
@@ -1737,9 +1665,7 @@ def test_resolve_oracle_node_for_target_admits_part_wrapper_shape_churn() -> Non
     # ('prov:22',)), the lookup uses the exact-match fast path and does NOT
     # widen to drop a different-segment (per AGENTS §1.1 -- only the part-
     # wrapper-shape-churn family is tolerated, never arbitrary-segment-stripping).
-    no_wrapper_no_part_target = _resolve_oracle_node_for_target(
-        oracle_no_wrapper, ("prov:22",)
-    )
+    no_wrapper_no_part_target = _resolve_oracle_node_for_target(oracle_no_wrapper, ("prov:22",))
     assert no_wrapper_no_part_target is not None
     assert no_wrapper_no_part_target.label == "22"
 
@@ -1834,9 +1760,7 @@ def test_def_term_case_fold_collision_recognised_and_inhibits_duplicate_insert()
     )
 
     # (A) Collision present (cap-and-lowercase variant of the same def-term).
-    assert _def_term_case_fold_collision_exists(
-        carried_tree, parent_path, leaf_label
-    ) is True
+    assert _def_term_case_fold_collision_exists(carried_tree, parent_path, leaf_label) is True
 
     # (B) Negative: a DIFFERENT def-term at the same parent path is NOT a
     # collision (different def-term content, not just case).
@@ -1852,9 +1776,7 @@ def test_def_term_case_fold_collision_recognised_and_inhibits_duplicate_insert()
         ),
         document_history=(),
     )
-    assert _def_term_case_fold_collision_exists(
-        different_term_carried, parent_path, leaf_label
-    ) is False
+    assert _def_term_case_fold_collision_exists(different_term_carried, parent_path, leaf_label) is False
 
     # (C) Negative: the Family-F "content difference not just case-touch"
     # shape (carried tree carries 'Government Superannuation Fund Authority
@@ -1887,9 +1809,7 @@ def test_def_term_case_fold_collision_recognised_and_inhibits_duplicate_insert()
     )
 
     # (D) The bucket constant's value is stable (cataloged rule_id invariant).
-    assert SKIP_INSERT_DEF_TERM_CASE_FOLD_COLLISION == (
-        "amendment_skipped_insert_def_term_case_fold_collision"
-    )
+    assert SKIP_INSERT_DEF_TERM_CASE_FOLD_COLLISION == ("amendment_skipped_insert_def_term_case_fold_collision")
 
 
 def test_def_term_or_suffix_collision_recognised_and_inhibits_duplicate_insert() -> None:
@@ -1952,16 +1872,13 @@ def test_def_term_or_suffix_collision_recognised_and_inhibits_duplicate_insert()
         metadata={},
         nodes=(
             _node(
-                ("part:1", "prov:2", "subprov:1",
-                 "def-para:Government Superannuation Fund Authority or Authority"),
+                ("part:1", "prov:2", "subprov:1", "def-para:Government Superannuation Fund Authority or Authority"),
                 "Government Superannuation Fund Authority or Authority",
             ),
         ),
         document_history=(),
     )
-    assert _def_term_or_suffix_collision_exists(
-        carried_tree, parent_path, leaf_label
-    ) is True
+    assert _def_term_or_suffix_collision_exists(carried_tree, parent_path, leaf_label) is True
 
     # (B) Negative: genuinely-different def-term ("Investment Manager or
     # Trustee" -- "Trustee" != preceding "Manager") does NOT collide.
@@ -1971,19 +1888,13 @@ def test_def_term_or_suffix_collision_recognised_and_inhibits_duplicate_insert()
         metadata={},
         nodes=(
             _node(
-                ("part:1", "prov:2", "subprov:1",
-                 "def-para:Investment Manager or Trustee"),
+                ("part:1", "prov:2", "subprov:1", "def-para:Investment Manager or Trustee"),
                 "Investment Manager or Trustee",
             ),
         ),
         document_history=(),
     )
-    assert (
-        _def_term_or_suffix_collision_exists(
-            different_term_carried, parent_path, "Investment Manager"
-        )
-        is False
-    )
+    assert _def_term_or_suffix_collision_exists(different_term_carried, parent_path, "Investment Manager") is False
 
     # (C) Negative: the Family-D case-fold pattern (different case, no "or"
     # suffix) does NOT fire Family-F's check (returns False; Family-D's own
@@ -2000,14 +1911,7 @@ def test_def_term_or_suffix_collision_recognised_and_inhibits_duplicate_insert()
         ),
         document_history=(),
     )
-    assert (
-        _def_term_or_suffix_collision_exists(
-            case_fold_carried, parent_path, "subsidiary"
-        )
-        is False
-    )
+    assert _def_term_or_suffix_collision_exists(case_fold_carried, parent_path, "subsidiary") is False
 
     # (D) Bucket constant's value is stable.
-    assert SKIP_INSERT_DEF_TERM_OR_SUFFIX_COLLISION == (
-        "amendment_skipped_insert_def_term_or_suffix_collision"
-    )
+    assert SKIP_INSERT_DEF_TERM_OR_SUFFIX_COLLISION == ("amendment_skipped_insert_def_term_or_suffix_collision")

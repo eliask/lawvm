@@ -16,7 +16,8 @@ from lawvm.new_zealand.bench_corpus import (
     write_corpus_csv,
 )
 
-_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_ARCHIVE_DB")[0]
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
+
 
 def _row(work_id: str, *, families: dict[str, int]) -> NZBenchCorpusRow:
     n = sum(families.values())
@@ -77,10 +78,7 @@ def test_write_is_deterministic(tmp_path: Path) -> None:
 def test_reader_dedupes_preserving_first_seen_order(tmp_path: Path) -> None:
     path = tmp_path / "dupe.csv"
     path.write_text(
-        "work_id,work_type\n"
-        "act_public_2010_1,act_public\n"
-        "act_public_2011_2,act_public\n"
-        "act_public_2010_1,act_public\n",
+        "work_id,work_type\nact_public_2010_1,act_public\nact_public_2011_2,act_public\nact_public_2010_1,act_public\n",
         encoding="utf-8",
     )
     assert read_corpus_work_ids(path) == ("act_public_2010_1", "act_public_2011_2")
@@ -219,9 +217,7 @@ def test_build_corpus_cli_parse_defaults() -> None:
 def test_dry_run_corpus_cli_accepts_corpus_flag() -> None:
     from lawvm.tools.cli import _build_parser
 
-    args = _build_parser().parse_args(
-        ["nz-corpus", "dry-run-corpus", "--corpus", "data/nz/bench_corpus_smoke.csv"]
-    )
+    args = _build_parser().parse_args(["nz-corpus", "dry-run-corpus", "--corpus", "data/nz/bench_corpus_smoke.csv"])
     assert args.corpus == "data/nz/bench_corpus_smoke.csv"
 
 

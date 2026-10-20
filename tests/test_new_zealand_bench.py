@@ -16,6 +16,10 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
+
 import pytest
 
 from lawvm.new_zealand.actual_replay import (
@@ -210,9 +214,7 @@ def _ok_work(work_id: str = "w1") -> nz_bench._WorkResult:
 def test_progress_line_is_informative_for_replayed_work() -> None:
     # The per-work progress line streams the work_id AND its key result (the
     # multi-lane signal), in the uk_bench house style, not a bare counter.
-    line = nz_bench._format_progress_line(
-        done=7, total=33, elapsed=12.0, result=_ok_work("act_public_1992_122")
-    )
+    line = nz_bench._format_progress_line(done=7, total=33, elapsed=12.0, result=_ok_work("act_public_1992_122"))
     assert line.startswith("  [7/33] act_public_1992_122")
     assert "repl=3" in line
     assert "refused=2" in line
@@ -283,11 +285,6 @@ def test_unified_summary_renders_worst_of_dual_axes(capsys) -> None:
 # --- real-archive canary ----------------------------------------------------
 
 
-_REAL_DB = (
-    Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
 _CANARY_WORK = "act_public_1992_122"
 _REAL_CORPUS = (
     Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
@@ -305,11 +302,7 @@ def test_load_corpus_with_size_reads_proxy_and_respects_max_works(tmp_path) -> N
     # the CSV (file) order BEFORE any reordering, so the selected set is stable.
     corpus = tmp_path / "c.csv"
     corpus.write_text(
-        "work_id,n_amendment_operations,n_history_witnesses\n"
-        "a,5,5\n"
-        "b,40,40\n"
-        "c,1,1\n"
-        "d,99,99\n",
+        "work_id,n_amendment_operations,n_history_witnesses\na,5,5\nb,40,40\nc,1,1\nd,99,99\n",
         encoding="utf-8",
     )
     pairs = nz_bench._load_corpus_with_size(corpus, max_works=3)
@@ -341,7 +334,7 @@ def test_resolve_workers_semantics() -> None:
     assert nz_bench._resolve_workers(10_000) == nz_bench._MAX_WORKERS
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_nz_bench_canary_scores_high_similarity_on_replayed_transitions(capsys, tmp_path) -> None:
     corpus = tmp_path / "canary_corpus.csv"
@@ -349,7 +342,7 @@ def test_nz_bench_canary_scores_high_similarity_on_replayed_transitions(capsys, 
     out_json = tmp_path / "out.json"
 
     args = SimpleNamespace(
-        db=str(_REAL_DB),
+        db=str(_NZ_ARCHIVE),
         corpus=str(corpus),
         smoke=False,
         max_works=None,
@@ -418,7 +411,7 @@ def _run_bench_json(*, db, corpus, parallel, out_json) -> dict:
 
 
 @pytest.mark.skipif(
-    not (_REAL_DB.exists() and _REAL_CORPUS.exists()),
+    not (_NZ_ARCHIVE.exists() and _REAL_CORPUS.exists()),
     reason="archived NZ farchive / corpus not present",
 )
 @pytest.mark.slow
@@ -438,32 +431,22 @@ def test_parallel_aggregate_is_byte_identical_to_serial(tmp_path) -> None:
         writer.writeheader()
         writer.writerows(rows)
 
-    serial = _run_bench_json(
-        db=_REAL_DB, corpus=slice_csv, parallel=1, out_json=tmp_path / "serial.json"
-    )
-    parallel = _run_bench_json(
-        db=_REAL_DB, corpus=slice_csv, parallel=4, out_json=tmp_path / "parallel.json"
-    )
+    serial = _run_bench_json(db=_NZ_ARCHIVE, corpus=slice_csv, parallel=1, out_json=tmp_path / "serial.json")
+    parallel = _run_bench_json(db=_NZ_ARCHIVE, corpus=slice_csv, parallel=4, out_json=tmp_path / "parallel.json")
 
     # Aggregate numbers are byte-identical.
     assert serial["summary"] == parallel["summary"]
     # Per-work payloads are emitted in CSV order in both runs and identical.
-    assert [w["work_id"] for w in serial["works"]] == [
-        w["work_id"] for w in parallel["works"]
-    ]
-    assert _json.dumps(serial["works"], sort_keys=True) == _json.dumps(
-        parallel["works"], sort_keys=True
-    )
+    assert [w["work_id"] for w in serial["works"]] == [w["work_id"] for w in parallel["works"]]
+    assert _json.dumps(serial["works"], sort_keys=True) == _json.dumps(parallel["works"], sort_keys=True)
 
 
 @pytest.mark.skipif(
-    not (_REAL_DB.exists() and _REAL_CORPUS.exists()),
+    not (_NZ_ARCHIVE.exists() and _REAL_CORPUS.exists()),
     reason="archived NZ farchive / corpus not present",
 )
 @pytest.mark.slow
-def test_run_scoped_parse_cache_is_byte_identical_to_uncached(
-    tmp_path, monkeypatch
-) -> None:
+def test_run_scoped_parse_cache_is_byte_identical_to_uncached(tmp_path, monkeypatch) -> None:
     # The run-scoped parse/archive cache (corpus_run_cache) the bench activates is
     # a PURE performance layer: it must produce a byte-identical report to a run
     # with the cache forcibly disabled. This pins the safe-win invariant — the
@@ -482,9 +465,7 @@ def test_run_scoped_parse_cache_is_byte_identical_to_uncached(
         writer.writerows(rows)
 
     # Cache ON: the bench's normal (now cached) serial path.
-    cached = _run_bench_json(
-        db=_REAL_DB, corpus=slice_csv, parallel=1, out_json=tmp_path / "cached.json"
-    )
+    cached = _run_bench_json(db=_NZ_ARCHIVE, corpus=slice_csv, parallel=1, out_json=tmp_path / "cached.json")
 
     # Cache OFF: replace corpus_run_cache with a no-op context that never
     # activates a cache, so every parse/archive call falls through to the
@@ -496,11 +477,7 @@ def test_run_scoped_parse_cache_is_byte_identical_to_uncached(
 
     monkeypatch.setattr(nz_bench, "corpus_run_cache", _no_cache)
     monkeypatch.setattr(nz_bench, "active_corpus_run_cache", lambda: None)
-    uncached = _run_bench_json(
-        db=_REAL_DB, corpus=slice_csv, parallel=1, out_json=tmp_path / "uncached.json"
-    )
+    uncached = _run_bench_json(db=_NZ_ARCHIVE, corpus=slice_csv, parallel=1, out_json=tmp_path / "uncached.json")
 
     assert cached["summary"] == uncached["summary"]
-    assert _json.dumps(cached["works"], sort_keys=True) == _json.dumps(
-        uncached["works"], sort_keys=True
-    )
+    assert _json.dumps(cached["works"], sort_keys=True) == _json.dumps(uncached["works"], sort_keys=True)

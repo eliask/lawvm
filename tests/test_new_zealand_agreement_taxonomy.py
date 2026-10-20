@@ -6,8 +6,9 @@ split, and (3) the ``--from-actual-replay`` feed that consumes ACTUAL replay
 output (the materialized after-tree) instead of a hand-picked candidate XML.
 """
 
-import os
-from pathlib import Path
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -40,11 +41,6 @@ from lawvm.new_zealand.dry_run_oracle import (
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 
 _WORK_ID = "act_public_1992_122"
-_REAL_DB = (
-    Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
 
 
 # --- 1. Comparator-status typing -------------------------------------------
@@ -114,14 +110,9 @@ def test_compare_source_documents_surface_types_every_row() -> None:
 def test_refusal_family_replay_bug_is_kernel_divergence() -> None:
     # A dry-run proof that did not agree (a materialized candidate disagreed with
     # the oracle), and a composited slice divergence, are genuine replay bugs.
+    assert classify_refusal_family(refusal_rule_id=NZ_ACTUAL_REPLAY_REFUSED_OP_DRY_RUN_RESIDUAL_RULE_ID) == "replay_bug"
     assert (
-        classify_refusal_family(refusal_rule_id=NZ_ACTUAL_REPLAY_REFUSED_OP_DRY_RUN_RESIDUAL_RULE_ID)
-        == "replay_bug"
-    )
-    assert (
-        classify_refusal_family(
-            refusal_rule_id=NZ_ACTUAL_REPLAY_REFUSED_MATERIALIZED_SLICE_DIVERGES_RULE_ID
-        )
+        classify_refusal_family(refusal_rule_id=NZ_ACTUAL_REPLAY_REFUSED_MATERIALIZED_SLICE_DIVERGES_RULE_ID)
         == "replay_bug"
     )
 
@@ -237,27 +228,22 @@ def test_classify_refusal_family_is_total_over_declared_refusal_reasons() -> Non
     # The carried family-level dry-run refusal receipt also reaches the classifier
     # and must be typed (never 'unknown').
     assert (
-        classify_refusal_family(
-            refusal_rule_id=ar.NZ_ACTUAL_REPLAY_CARRIED_FAMILY_LEVEL_DRY_RUN_REFUSAL_RULE_ID
-        )
+        classify_refusal_family(refusal_rule_id=ar.NZ_ACTUAL_REPLAY_CARRIED_FAMILY_LEVEL_DRY_RUN_REFUSAL_RULE_ID)
         != "unknown"
     )
 
     # BITE: an unmapped / bogus rule id fails CLOSED to the CTSF-failing family.
-    assert (
-        classify_refusal_family(refusal_rule_id="nz_actual_replay_refused_totally_new_unmapped_reason")
-        == "unknown"
-    )
+    assert classify_refusal_family(refusal_rule_id="nz_actual_replay_refused_totally_new_unmapped_reason") == "unknown"
     assert classify_refusal_family(refusal_rule_id="") == "unknown"
 
 
 # --- 3. ``--from-actual-replay`` feed on the real canary --------------------
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_from_actual_replay_feeds_materialized_after_tree_against_oracle() -> None:
-    report = compare_actual_replay_to_oracle(db_path=_REAL_DB, work_id=_WORK_ID)
+    report = compare_actual_replay_to_oracle(db_path=_NZ_ARCHIVE, work_id=_WORK_ID)
     summary = report.summary()
 
     # The agreement consumes ACTUAL replay output: one comparison per replayed
@@ -278,10 +264,10 @@ def test_from_actual_replay_feeds_materialized_after_tree_against_oracle() -> No
         assert "replay_bug" not in {r.family for r in transition.report.agreement_residuals()}
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_from_actual_replay_refusal_lane_splits_source_honest_from_replay_bug() -> None:
-    report = compare_actual_replay_to_oracle(db_path=_REAL_DB, work_id=_WORK_ID)
+    report = compare_actual_replay_to_oracle(db_path=_NZ_ARCHIVE, work_id=_WORK_ID)
     refusal_families = report.summary()["refusal_residual_family_counts"]
 
     # The canary exercises both lanes: genuine replay bugs (a materialized
@@ -294,10 +280,10 @@ def test_from_actual_replay_refusal_lane_splits_source_honest_from_replay_bug() 
     assert all(row["family"] for row in report.refusal_residuals)
 
 
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_from_actual_replay_report_is_jsonable_and_claims_replay() -> None:
-    report = compare_actual_replay_to_oracle(db_path=_REAL_DB, work_id=_WORK_ID)
+    report = compare_actual_replay_to_oracle(db_path=_NZ_ARCHIVE, work_id=_WORK_ID)
     jsonable = report.to_jsonable()
     assert jsonable["report_kind"] == "actual_replay_materialized_after_vs_oracle_agreement"
     assert jsonable["replay_claims"] is True

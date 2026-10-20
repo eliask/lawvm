@@ -1,6 +1,8 @@
 import json
-import os
-from pathlib import Path
+
+from lawvm.corpus_store import resolve_farchive_path
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 import pytest
 
@@ -223,11 +225,7 @@ def test_whole_tree_separates_repeal_agreement_from_unapplied_non_repeal_change(
     assert summary["residual_core_family_counts"]["accepted_non_executable_frontier"] == 2
 
     # The unapplied-non-repeal residual carries the exact node path.
-    unapplied = [
-        residual
-        for residual in report.all_residuals()
-        if residual.family == _FAMILY_UNAPPLIED_NON_REPEAL
-    ]
+    unapplied = [residual for residual in report.all_residuals() if residual.family == _FAMILY_UNAPPLIED_NON_REPEAL]
     assert [residual.path for residual in unapplied] == [("prov:110",)]
 
 
@@ -287,21 +285,14 @@ def test_whole_tree_flags_genuine_divergence_when_oracle_not_tombstone() -> None
 # --- Real archive canary ----------------------------------------------------
 
 
-_REAL_DB = (
-    Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or Path(__file__).resolve().parents[1])
-    / "data"
-    / "nz_legislation.farchive"
-)
-
-
-@pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
 def test_dry_run_oracle_canary_repeal_slice_agrees_against_archived_oracle() -> None:
     from lawvm.new_zealand.dry_run_oracle import (
         build_archived_work_dry_run_oracle_comparison,
     )
 
-    report = build_archived_work_dry_run_oracle_comparison(_REAL_DB, _WORK_ID)
+    report = build_archived_work_dry_run_oracle_comparison(_NZ_ARCHIVE, _WORK_ID)
     summary = report.summary()
 
     assert summary["preflight_status"] == "ready_for_dry_run_replay"
