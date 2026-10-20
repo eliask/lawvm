@@ -63,7 +63,10 @@ from lawvm.finland.johtolause.surface_model import (
     MetaClauseScope,
     MetaClauseTemporalShape,
 )
-from lawvm.finland.metadata import CommencementTemporalQualifier
+from lawvm.finland.metadata import (
+    CommencementTemporalQualifier,
+    WholeLawValidityParse,
+)
 from lawvm.finland.process_acquisition import (
     FI_SOURCE_WITNESS_PROJECTION_RULE_ID,
     FiSourceWitnessProjection,
@@ -607,7 +610,7 @@ def _same_sentence_whole_act_validity_evidence(
     parse = _phase_a_exact(
         companion,
         "validity_parse",
-        object,
+        WholeLawValidityParse,
         "date_fact.qualification.same_sentence_whole_act_validity.validity_parse",
         failures,
     )
@@ -618,8 +621,30 @@ def _same_sentence_whole_act_validity_evidence(
         "date_fact.qualification.same_sentence_whole_act_validity.source_anchor",
         failures,
     )
-    valid_until = getattr(parse, "valid_until", None) if parse is not None else None
-    effective_from = getattr(parse, "effective_from", None) if parse is not None else None
+    valid_until = (
+        _phase_a_exact(
+            parse,
+            "valid_until",
+            date,
+            "date_fact.qualification.same_sentence_whole_act_validity.validity_parse.valid_until",
+            failures,
+            allow_none=True,
+        )
+        if parse is not None
+        else None
+    )
+    effective_from = (
+        _phase_a_exact(
+            parse,
+            "effective_from",
+            date,
+            "date_fact.qualification.same_sentence_whole_act_validity.validity_parse.effective_from",
+            failures,
+            allow_none=True,
+        )
+        if parse is not None
+        else None
+    )
     if authority is not None and effective_from is not None:
         authority_date = _phase_a_exact(
             authority,
@@ -633,9 +658,9 @@ def _same_sentence_whole_act_validity_evidence(
             and effective_from != authority_date
             and not failures
         ):
-            failures.append(
+            failures += [
                 "date_fact.qualification.same_sentence_whole_act_validity.effective_from.coherence"
-            )
+            ]
     return {
         "rule_id": _phase_a_exact(
             companion,
@@ -1911,17 +1936,17 @@ def _decide_qualification(
                 and fused_evidence is None
                 and not failures
             ):
-                failures.append(
+                failures += [
                     "date_fact.qualification.same_sentence_whole_act_validity.required"
-                )
+                ]
             if (
                 reason_code != FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID
                 and fused_validity is not None
                 and not failures
             ):
-                failures.append(
+                failures += [
                     "date_fact.qualification.same_sentence_whole_act_validity.unexpected"
-                )
+                ]
             values = {
                 **values,
                 "qualification_status": _phase_a_exact(status, 'value', str, 'date_fact.qualification.qualification_status', failures) if status is not None else None,

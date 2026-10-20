@@ -4971,6 +4971,22 @@ def test_fused_same_sentence_rejects_sunset_before_commencement() -> None:
     )
 
 
+def test_fused_same_sentence_rejects_unknown_paragraph_remainder() -> None:
+    fused = (
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2023 ja on voimassa "
+        "31 päivään joulukuuta 2028."
+    )
+    qualification = _qualify(_xml(f"<p>{fused} Lisätekstiä.</p>"))
+    assert qualification.authority is None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert qualification.reason_code == (
+        "fi_entry_into_force_compound_clause_legacy_family_deferred"
+    )
+    assert qualification.same_sentence_whole_act_validity is None
+
+
 def test_separated_commencement_and_expiry_paragraphs_stay_deferred() -> None:
     commencement = "Tämä laki tulee voimaan 1 päivänä tammikuuta 2023."
     expiry = "Tämä laki on voimassa 31 päivään joulukuuta 2028."
