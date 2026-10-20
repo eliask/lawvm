@@ -3742,6 +3742,214 @@ def finland_parent_original_member_emission_profile_supported(
     return True
 
 
+def finland_parent_original_subsection_member_emission_profile_supported(
+    resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
+) -> bool:
+    """Sibling closure for whole-subsection REPLACE member emission.
+
+    Same discipline as ``finland_parent_original_member_emission_profile_supported``,
+    but requires a chapter/section/subsection target path and
+    ``targets_whole_unit("subsection")``.
+    """
+
+    from lawvm.core.canonical_intent import CoverageMode, ExecutionContract, NodeTarget, Replace
+    from lawvm.core.occupancy import OccupancyClass
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.ops import (
+        ResolvedOp,
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+        normalize_scope_confidence,
+    )
+    from lawvm.finland.scope import (
+        SourceDescendantScopeDisposition,
+        _source_descendant_scope_text_hash,
+    )
+
+    if resolved_op is None:
+        return False
+    if type(resolved_op) is not ResolvedOp:
+        return False
+    if resolved_op.extraction_provenance_tags or resolved_op.target_guessing_provenance_tags:
+        return False
+    if resolved_op._stamped_recognizers or resolved_op._from_fallback:
+        return False
+    if resolved_op.provenance is not None:
+        return False
+    stored_scope = resolved_op.scope_confidence
+    if stored_scope is None:
+        if resolved_op.scope_provenance_tags:
+            return False
+    elif (
+        type(stored_scope) is not ScopeConfidence
+        or stored_scope.tag != "chapter_scope_from_explicit_chunk"
+        or stored_scope.source is not ScopeResolutionSource.EXPLICIT_CHUNK
+        or stored_scope.confidence is not ScopeResolutionConfidence.EXPLICIT
+        or stored_scope.fallback_reason is not None
+        or resolved_op.scope_provenance_tags
+        not in ((), ("chapter_scope_from_explicit_chunk",))
+    ):
+        return False
+
+    legal_operation = resolved_op.op.lo
+    if legal_operation is None:
+        return False
+    resolved_target = resolved_op.resolved_target_address
+    original_scope = legal_operation.scope_confidence
+    if stored_scope is None:
+        if original_scope is not None:
+            return False
+    elif type(original_scope) is not ScopeConfidence or original_scope != stored_scope:
+        return False
+    if (
+        resolved_target is not None
+        and any(kind == "chapter" for kind, _label in resolved_target.path)
+        and stored_scope is None
+    ):
+        return False
+    if stored_scope is not None:
+        intent = resolved_op.intent
+        if type(intent) is not Replace or type(intent.target) is not NodeTarget:
+            return False
+        if resolved_target is None:
+            return False
+        stored_target_path = tuple(resolved_target.path)
+        if (
+            len(stored_target_path) != 3
+            or stored_target_path[0][0] != "chapter"
+            or stored_target_path[1][0] != "section"
+            or stored_target_path[2][0] != "subsection"
+        ):
+            return False
+        chapter_label = stored_target_path[0][1]
+        if (
+            stored_scope.resolved_chapter != chapter_label
+            or tuple(intent.target.address.path) != stored_target_path
+            or tuple(legal_operation.target.path) != stored_target_path
+        ):
+            return False
+
+    parity = resolved_op.scope_authority_parity
+    if stored_scope is None:
+        if not (
+            parity.matches is True
+            and parity.runtime is None
+            and parity.projection is None
+            and parity.mismatch_kind is None
+            and resolved_op.resolved_scope_confidence is None
+        ):
+            return False
+    elif (
+        resolved_op.resolved_scope_confidence
+        != normalize_scope_confidence(
+            stored_scope,
+            resolved_chapter=resolved_op.resolved_target_scope_chapter_label,
+        )
+        or parity.matches is not True
+        or parity.runtime != resolved_op.resolved_scope_confidence
+        or parity.projection != resolved_op.resolved_scope_confidence
+        or parity.mismatch_kind is not None
+    ):
+        return False
+    if type(resolved_op.intent) is not Replace:
+        return False
+    descendant_scope = resolved_op._source_descendant_scope_result
+    if (
+        descendant_scope is None
+        or descendant_scope.disposition
+        is not SourceDescendantScopeDisposition.CLEAN_NEGATIVE
+    ):
+        return False
+    if resolved_op.is_temporary or resolved_op.temporal_activation is not None:
+        return False
+    witness = resolved_op.payload_completeness
+    if (
+        type(witness) is not PayloadCompletenessWitness
+        or witness.kind != "complete"
+        or witness.tail_policy != "replace_if_target_scope_requires"
+    ):
+        return False
+    if resolved_op.resolved_action_type != "REPLACE":
+        return False
+    if legal_operation.action is not StructuralAction.REPLACE:
+        return False
+    if not resolved_op.targets_whole_unit("subsection"):
+        return False
+    intent = resolved_op.intent
+    if type(intent.target) is not NodeTarget:
+        return False
+    if resolved_target is None or intent.target.address != resolved_target:
+        return False
+    if intent.target.address != legal_operation.target:
+        return False
+    if intent.payload != legal_operation.payload:
+        return False
+    if type(intent.contract) is not ExecutionContract:
+        return False
+    if intent.contract.placeholder is not None:
+        return False
+    if intent.contract.insert_order is not None:
+        return False
+    if intent.contract.coverage is not CoverageMode.EXACT:
+        return False
+    occupancy = intent.contract.occupancy
+    if occupancy.primary_expected_from != frozenset({OccupancyClass.SUBSTANTIVE}):
+        return False
+    if occupancy.allowed_from != frozenset(
+        {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+    ):
+        return False
+    if occupancy.result is not OccupancyClass.SUBSTANTIVE:
+        return False
+    operation_source = legal_operation.source
+    if operation_source is None:
+        return False
+    if descendant_scope.source_statute != operation_source.statute_id:
+        return False
+    if (
+        resolved_op.resolved_source_statute
+        and resolved_op.resolved_source_statute != operation_source.statute_id
+    ):
+        return False
+    if descendant_scope.target_address != resolved_target:
+        return False
+    if descendant_scope.source_text_hash != _source_descendant_scope_text_hash(
+        operation_source.raw_text
+    ):
+        return False
+    if (
+        resolved_op.move_clause_target_unit_kind is not None
+        or resolved_op.move_clause_target_chapter is not None
+        or resolved_op.move_clause_target_part is not None
+        or resolved_op.body_chapter_move_from is not None
+        or resolved_op.post_repeal_item_shift_label is not None
+        or resolved_op.post_repeal_item_shift_effect is not None
+    ):
+        return False
+    if (
+        legal_operation.text_patch is not None
+        or legal_operation.move_destination is not None
+        or legal_operation.text_split is not None
+        or legal_operation.range_migration is not None
+        or legal_operation.parameter_update is not None
+    ):
+        return False
+    return True
+
+
+def _finland_parent_original_member_emission_profile_supported_either(
+    resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
+) -> bool:
+    return (
+        finland_parent_original_member_emission_profile_supported(resolved_op)
+        or finland_parent_original_subsection_member_emission_profile_supported(
+            resolved_op
+        )
+    )
+
+
 def _finland_parent_member_emission_correspondence_from_capture(
     capture: "FiAppliedMemberEmissionCapture",
 ) -> (
@@ -4144,11 +4352,11 @@ def adapt_finland_parent_receiving_to_core_input(
                 normalized_rop = capture.applied_member.rop
                 if source_rop is None:
                     continue
-                if not finland_parent_original_member_emission_profile_supported(
+                if not _finland_parent_original_member_emission_profile_supported_either(
                     source_rop
                 ):
                     continue
-                if not finland_parent_original_member_emission_profile_supported(
+                if not _finland_parent_original_member_emission_profile_supported_either(
                     normalized_rop
                 ):
                     continue
@@ -5933,10 +6141,10 @@ def check_finland_parent_neutral_original_copy(
                 captured_member = capture.applied_member
                 if (
                     captured_member.source_rop is None
-                    or not finland_parent_original_member_emission_profile_supported(
+                    or not _finland_parent_original_member_emission_profile_supported_either(
                         captured_member.source_rop
                     )
-                    or not finland_parent_original_member_emission_profile_supported(
+                    or not _finland_parent_original_member_emission_profile_supported_either(
                         captured_member.rop
                     )
                 ):
@@ -6160,14 +6368,14 @@ def check_finland_parent_neutral_original_copy(
                             f"{binding_path}.original_profile.source_rop",
                             "binding lacks the original source ResolvedOp",
                         )
-                    elif not finland_parent_original_member_emission_profile_supported(
+                    elif not _finland_parent_original_member_emission_profile_supported_either(
                         source_rop
                     ):
                         refuse(
                             f"{binding_path}.original_profile",
                             "binding retains a capture outside the live FI original emission profile",
                         )
-                    if not finland_parent_original_member_emission_profile_supported(
+                    if not _finland_parent_original_member_emission_profile_supported_either(
                         capture.applied_member.rop
                     ):
                         refuse(
