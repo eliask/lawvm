@@ -6939,6 +6939,194 @@ def drill_drop_redundant_item_ops_in_sparse_slot_payload_elaboration() -> None:
     )
 
 
+def drill_split_sparse_omission_consecutive_payload_elaboration() -> None:
+    """ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` splits consecutive sparse
+    omission-backed replaces when live sentence anchors diverge (witness:
+    ``test_normalize_group_payload_splits_sparse_replaces_on_changed_live_sentence_anchor``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="7",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Vanha ensimmäinen momentti."),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text=(
+                            "Verotoimisto antaa verovelvolliselle todistuksen "
+                            "investointitalletuksen nosto-oikeudesta 18 §:n 1 momentissa "
+                            "ja 21 §:ssä tarkoitetuissa tapauksissa."
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("7", live_sec)
+    group_ops = [
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="7",
+            target_paragraph=1,
+        ),
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="7",
+            target_paragraph=2,
+        ),
+    ]
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="7",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text=(
+                            "Uusi ensimmäinen momentti. "
+                            "Verotoimisto antaa verovelvolliselle todistuksen "
+                            "investointitalletuksen nosto-oikeudesta 21 §:ssä "
+                            "tarkoitetuissa tapauksissa."
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(kind=IRNodeKind.OMISSION),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, group_ops, muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE"
+    ]
+    assert hits, (
+        "sparse consecutive omission payload did not surface "
+        "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE on the payload elaboration ledger"
+    )
+
+
+def drill_split_target_subsection_intro_list_tail_payload_elaboration() -> None:
+    """ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` folds a split-target
+    payload whose intro and list tail belong to one legal moment (witness:
+    ``test_normalize_group_payload_folds_split_target_subsection_intro_list_tail``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="34",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Vanha vahingonkorvausintro:"),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="1)"),
+                            IRNode(kind=IRNodeKind.CONTENT, text="vanha ensimmainen kohta;"),
+                        ),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="2)"),
+                            IRNode(kind=IRNodeKind.CONTENT, text="vanha toinen kohta."),
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Erillinen toinen momentti."),),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("34", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="34",
+        target_paragraph=1,
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="34",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="34 §"),
+            IRNode(kind=IRNodeKind.HEADING, text="Korvattava vahinko"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Uusi korvauspaalause."),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Vahingonkorvausta ei kuitenkaan suoriteta:"),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="1)"),
+                            IRNode(kind=IRNodeKind.CONTENT, text="valtiolle aiheutuneesta vahingosta;"),
+                        ),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="2)"),
+                            IRNode(kind=IRNodeKind.CONTENT, text="muusta vahingosta."),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL"
+    ]
+    assert hits, (
+        "split-target intro/list tail payload did not surface "
+        "ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL on the payload elaboration ledger"
+    )
+    detail = hits[0].detail or {}
+    assert detail.get("prefix_payload_slot_label") == "1"
+    assert detail.get("tail_payload_slot_label") == "2"
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -6992,6 +7180,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE": (
         drill_named_row_compound_expression_bridge_payload_elaboration
+    ),
+    "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE": (
+        drill_split_sparse_omission_consecutive_payload_elaboration
+    ),
+    "ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL": (
+        drill_split_target_subsection_intro_list_tail_payload_elaboration
     ),
     "ELAB.REBASE_REPLACED_RENUMBER_SOURCE": drill_rebase_replaced_renumber_source_inspect_bundle,
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
@@ -7676,24 +7870,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "it reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
         "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-23",
-    ),
-    "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE from its live emit "
-        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL from its live "
-        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
     ),
     "ELAB.STRICT_REJECTED_OPERATION": GuardLivenessDebtEntry(
         owner="lawvm.finland.compile_group_elaboration",
