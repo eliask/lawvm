@@ -21,7 +21,11 @@ from lawvm.core.observed_write_audit import (
     build_observed_write_audit,
 )
 from lawvm.core.mutation_boundary import TreePath, paths_related
-from lawvm.core.mutation_events import MutationEvent, mutation_event_touched_paths
+from lawvm.core.mutation_events import (
+    MutationEvent,
+    mutation_event_declared_allowance_paths,
+    mutation_event_touched_paths,
+)
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent, OperationSource
@@ -78,6 +82,13 @@ class PrefixMigrationEvidenceStatus(StrEnum):
     CHECKED_EMPTY = "checked_empty"
     RETAINED_NONEMPTY = "retained_nonempty"
     UNAVAILABLE = "unavailable"
+
+
+# Closed action vocabulary for prefix subject ↔ receipt ↔ event pairing.
+# Unknown strings are residuals, not lowercased into an implicit action.
+_PREFIX_OWNED_MEMBER_ACTIONS: frozenset[str] = frozenset(
+    {"replace", "repeal", "insert", "move", "renumber"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -621,6 +632,14 @@ def _prefix_member_action_from_evidence(
         )
     name = getattr(op_type, "name", None) or getattr(op_type, "value", None) or str(op_type)
     member_action = str(name).lower()
+    if member_action not in _PREFIX_OWNED_MEMBER_ACTIONS:
+        return _residual(
+            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+            "prefix member action is outside the owned action vocabulary",
+            member_ref=str(op_id),
+            observed=member_action,
+            missing_evidence="member_action",
+        )
     if not mutations:
         return member_action
     actions = {str(event.action or "") for event in mutations}
@@ -1695,6 +1714,14 @@ def _ancestor_selector_spine(root: IRNode, path: TreePath) -> tuple[IRNode, ...]
     return tuple(spine)
 
 
+def _receipt_paths_related(left: TreePath, right: TreePath) -> bool:
+    """Compare effect paths after stripping FI body-wrapper spelling."""
+    return paths_related(
+        _normalize_receipt_path_for_comparison(left),
+        _normalize_receipt_path_for_comparison(right),
+    )
+
+
 def _effects_touch_section(
     *,
     receipt: WriteReceipt,
@@ -1710,7 +1737,7 @@ def _effects_touch_section(
     for path in paths:
         if path is None:
             return True
-        if paths_related(path, section_path):
+        if _receipt_paths_related(path, section_path):
             return True
     return False
 
@@ -1722,17 +1749,20 @@ def _mutation_events_touch_section(
 ) -> bool:
     for event in mutation_events:
         for path in mutation_event_touched_paths(event):
-            if paths_related(path, section_path):
+            if _receipt_paths_related(path, section_path):
                 return True
         # replaced_coordinates are additive evidence not yet in
         # mutation_event_touched_paths; still protect the dependency section.
         for coordinate in event.replaced_coordinates:
-            if paths_related(coordinate.path, section_path):
+            if _receipt_paths_related(coordinate.path, section_path):
                 return True
-        if event.parent_path is not None and paths_related(
+        if event.parent_path is not None and _receipt_paths_related(
             event.parent_path, section_path
         ):
             return True
+        for allowance_path in mutation_event_declared_allowance_paths(event):
+            if _receipt_paths_related(allowance_path, section_path):
+                return True
     return False
 
 
@@ -2394,6 +2424,20 @@ def check_fresh_preparation_transport(
         # Ground member_action / member_source on retained receipt + preparation
         # even when mutation_events is CHECKED_EMPTY (event loop would skip).
         receipt_action = str(step.write_receipt.action or "").lower()
+        if (
+            step.member_action not in _PREFIX_OWNED_MEMBER_ACTIONS
+            or receipt_action not in _PREFIX_OWNED_MEMBER_ACTIONS
+        ):
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                    "prefix member_action or receipt action is outside the owned action vocabulary",
+                    member_ref=step.op_id,
+                    expected=str(sorted(_PREFIX_OWNED_MEMBER_ACTIONS)),
+                    observed=f"{step.member_action!r}/{receipt_action!r}",
+                    missing_evidence="member_action",
+                ),
+            )
         if step.member_action != receipt_action:
             return (
                 _residual(
@@ -2552,6 +2596,26 @@ def check_fresh_preparation_transport(
                         ),
                     )
             for coordinate in event.replaced_coordinates:
+                if coordinate.root is not None and coordinate.root != "":
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event replaced coordinate root is unsupported on the initial transport arm",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.replaced_coordinates.root",
+                            observed=str(coordinate.root),
+                        ),
+                    )
+                if coordinate.ordinals:
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event replaced coordinate ordinals are unsupported on the initial transport arm",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.replaced_coordinates.ordinals",
+                            observed=str(coordinate.ordinals),
+                        ),
+                    )
                 if not _mutation_event_path_resolves(
                     step.full_tree_after, coordinate.path
                 ):
@@ -2562,6 +2626,34 @@ def check_fresh_preparation_transport(
                             member_ref=step.op_id,
                             missing_evidence="mutation_event.replaced_coordinates",
                             observed=str(coordinate.path),
+                        ),
+                    )
+            if event.parent_path is not None and not _mutation_event_path_resolves(
+                step.full_tree_before, event.parent_path
+            ):
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                        "prefix mutation event parent_path is unresolved in the member before tree",
+                        member_ref=step.op_id,
+                        missing_evidence="mutation_event.parent_path",
+                        observed=str(event.parent_path),
+                    ),
+                )
+            for allowance_path in mutation_event_declared_allowance_paths(event):
+                if not (
+                    _mutation_event_path_resolves(step.full_tree_before, allowance_path)
+                    or _mutation_event_path_resolves(
+                        step.full_tree_after, allowance_path
+                    )
+                ):
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event declared allowance path is unresolved in the member trees",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.declared_allowances",
+                            observed=str(allowance_path),
                         ),
                     )
             if (event.action or "") != step.member_action:
@@ -2588,10 +2680,7 @@ def check_fresh_preparation_transport(
                             observed=str(resolved_target),
                         ),
                     )
-                if (
-                    resolved_target == section_path
-                    or resolved_target[: len(section_path)] == section_path
-                ):
+                if _receipt_paths_related(resolved_target, section_path):
                     return (
                         _residual(
                             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,

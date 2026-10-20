@@ -3013,14 +3013,21 @@ def test_fresh_rejects_prefix_unknown_resolved_target() -> None:
 
 
 def test_fresh_rejects_prefix_ancestor_resolved_target() -> None:
+    """Ancestor of the protected section is a relevant touch, not a free miss."""
     _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
     ancestor = (("chapter", "17"),)
     event = _honest_foreign_applied_event(
         step, other_path, resolved_target_path=ancestor
     )
     residuals = _fresh_prefix_residuals_for_event(event)
-    _assert_preparation_dependency_unaccounted(
-        residuals, missing_evidence="mutation_event.resolved_target_path"
+    assert residuals
+    assert any(
+        r.code
+        in {
+            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+        }
+        for r in residuals
     )
 
 
@@ -3533,6 +3540,141 @@ def test_fresh_rejects_prefix_protected_replaced_coordinate() -> None:
             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
         }
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_prefix_wrapped_protected_replaced_coordinate() -> None:
+    """Body-wrapper spelling of the protected path must still count as a touch."""
+    from lawvm.core.mutation_events import MutationEventCoordinate
+
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    wrapped = (
+        ("hcontainer", ""),
+        ("chapter", "17"),
+        ("section", "6"),
+        ("subsection", "1"),
+    )
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        replaced_coordinates=(
+            MutationEventCoordinate(root=None, path=wrapped),
+        ),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_prefix_wrapped_protected_created_path() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    wrapped = (
+        ("hcontainer", ""),
+        ("chapter", "17"),
+        ("section", "6"),
+        ("subsection", "1"),
+    )
+    event = _honest_foreign_applied_event(
+        step, other_path, created_paths=(wrapped,)
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_prefix_coordinate_unknown_root() -> None:
+    from lawvm.core.mutation_events import MutationEventCoordinate
+
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        replaced_coordinates=(
+            MutationEventCoordinate(root="absent-compartment", path=other_path),
+        ),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.replaced_coordinates.root"
+    )
+
+
+def test_fresh_rejects_prefix_coordinate_unknown_ordinals() -> None:
+    from lawvm.core.mutation_events import MutationEventCoordinate
+
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        replaced_coordinates=(
+            MutationEventCoordinate(
+                root=None, path=other_path, ordinals=((2, 999),)
+            ),
+        ),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.replaced_coordinates.ordinals"
+    )
+
+
+def test_fresh_rejects_prefix_unknown_parent_path() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    unknown = (("chapter", "999"), ("section", "1"))
+    event = _honest_foreign_applied_event(
+        step, other_path, parent_path=unknown
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.parent_path"
+    )
+
+
+def test_fresh_rejects_prefix_unknown_declared_allowance() -> None:
+    from lawvm.core.mutation_events import DeclaredMutationAllowance
+
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    unknown = (("chapter", "999"), ("section", "1"))
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        declared_allowances=(
+            DeclaredMutationAllowance(
+                kind="migration", paths=(unknown,), rule_id="probe"
+            ),
+        ),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.declared_allowances"
+    )
+
+
+def test_fresh_rejects_prefix_protected_declared_allowance() -> None:
+    from lawvm.core.mutation_events import DeclaredMutationAllowance
+
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    protected = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        declared_allowances=(
+            DeclaredMutationAllowance(
+                kind="migration", paths=(protected,), rule_id="probe"
+            ),
+        ),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED
         for r in residuals
     )
 
