@@ -1478,6 +1478,51 @@ def _receipt_footprint_hashes_align_with_covering_state(
     return pre_trace == pre_cov and post_trace == post_cov
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _LoOpTraceLookups:
+    """Per-op and per-source-statute effective dates for trace emission."""
+
+    eff_date_by_sid: Dict[str, str]
+    eff_date_by_op_id: Dict[str, str]
+    source_artifact_by_op_id: Dict[str, str]
+
+
+def _lo_op_trace_lookups(
+    lo_ops: Sequence[Any],
+    artifact_id_by_engine_sid: Mapping[str, str],
+) -> _LoOpTraceLookups:
+    """Build effective-date and source-artifact maps from landed lo_ops.
+
+    Footprint-only typed transitions consume ``eff_date_by_op_id`` (per driving
+    op). Verified-anchor typed transitions consume ``eff_date_by_sid`` (source
+    statute's first-seen effective date in the replay stream).
+    """
+    eff_date_by_sid: Dict[str, str] = {}
+    eff_date_by_op_id: Dict[str, str] = {}
+    source_artifact_by_op_id: Dict[str, str] = {}
+    for _lo_op in lo_ops:
+        if _lo_op.source is None:
+            continue
+        _sid_raw = _lo_op.source.statute_id or ""
+        _eff = _lo_op.source.effective or _lo_op.source.enacted or ""
+        if _sid_raw and _eff:
+            _sid = _engine_statute_id(_sid_raw)
+            if _sid not in eff_date_by_sid:
+                eff_date_by_sid[_sid] = _eff
+        if _lo_op.op_id and _eff:
+            eff_date_by_op_id.setdefault(_lo_op.op_id, _eff)
+        if _lo_op.op_id and _sid_raw:
+            _sid = _engine_statute_id(_sid_raw)
+            _aid = artifact_id_by_engine_sid.get(_sid)
+            if _aid is not None:
+                source_artifact_by_op_id.setdefault(_lo_op.op_id, _aid)
+    return _LoOpTraceLookups(
+        eff_date_by_sid=eff_date_by_sid,
+        eff_date_by_op_id=eff_date_by_op_id,
+        source_artifact_by_op_id=source_artifact_by_op_id,
+    )
+
+
 def cross_check_transitions_against_receipts(
     *,
     transition_rows: Sequence[Mapping[str, Any]],
@@ -2296,25 +2341,10 @@ def build_certificate_bundle(
     # that op takes effect). Keyed on the engine-statute id so the lookup below
     # matches anchor.source_artifact_id (which is the canonical statute id)
     # after the same normalizer.
-    eff_date_by_sid: Dict[str, str] = {}
-    eff_date_by_op_id: Dict[str, str] = {}
-    source_artifact_by_op_id: Dict[str, str] = {}
-    for _lo_op in bundle.lo_ops:
-        if _lo_op.source is None:
-            continue
-        _sid_raw = _lo_op.source.statute_id or ""
-        _eff = _lo_op.source.effective or _lo_op.source.enacted or ""
-        if _sid_raw and _eff:
-            _sid = _engine_statute_id(_sid_raw)
-            if _sid not in eff_date_by_sid:
-                eff_date_by_sid[_sid] = _eff
-        if _lo_op.op_id and _eff:
-            eff_date_by_op_id.setdefault(_lo_op.op_id, _eff)
-        if _lo_op.op_id and _sid_raw:
-            _sid = _engine_statute_id(_sid_raw)
-            _aid = artifact_id_by_engine_sid.get(_sid)
-            if _aid is not None:
-                source_artifact_by_op_id.setdefault(_lo_op.op_id, _aid)
+    _trace_lookups = _lo_op_trace_lookups(bundle.lo_ops, artifact_id_by_engine_sid)
+    eff_date_by_sid = _trace_lookups.eff_date_by_sid
+    eff_date_by_op_id = _trace_lookups.eff_date_by_op_id
+    source_artifact_by_op_id = _trace_lookups.source_artifact_by_op_id
 
     # --- covering-state snapshots per boundary date (shared by typed + diff) ---
     prev_state: Dict[str, str] = {}

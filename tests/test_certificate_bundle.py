@@ -18,19 +18,22 @@ import json
 import shutil
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 import pytest
 
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.api.domain import check_state_payload_status_relations
+from lawvm.core.certified_transition import certified_tree_transitions_from_receipt
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
     LegalAddress,
+    LegalOperation,
     ProvisionTimeline,
     ProvisionVersion,
     ScopePredicate,
+    StructuralAction,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
@@ -60,6 +63,8 @@ from lawvm.tools.certificate_bundle import (
     check_seam_row_state_payload,
     compute_certificate_status,
     cross_check_transitions_against_receipts,
+    residual_effect,
+    _lo_op_trace_lookups,
     _receipt_footprint_hashes_align_with_covering_state,
     disposition_matrix_root,
     leaf_hash,
@@ -1780,6 +1785,189 @@ def test_receipt_footprint_alignment_rejects_hash_mismatch() -> None:
     assert not _receipt_footprint_hashes_align_with_covering_state(
         receipt, "section:7", prev, cur
     )
+
+
+# ---------------------------------------------------------------------------
+# Footprint-only typed-transition writer qualification (external review §7)
+# ---------------------------------------------------------------------------
+
+
+def _source_anchor_unavailable_pairs(
+    transition_rows: Sequence[Mapping[str, Any]],
+    anchored_refs: set[tuple[str, str]],
+) -> set[tuple[str, str]]:
+    """Mirror trace spec §7 residual pairing for qualification tests."""
+    pairs: set[tuple[str, str]] = set()
+    for row in transition_rows:
+        for ref in row.get("source_refs", ()):
+            key = (row["transition_id"], ref)
+            if key not in anchored_refs:
+                pairs.add(key)
+    return pairs
+
+
+def _lo_op_with_source(
+    op_id: str,
+    statute_id: str,
+    effective: str,
+    *,
+    enacted: str = "",
+) -> LegalOperation:
+    return LegalOperation(
+        op_id=op_id,
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        source=OperationSource(
+            statute_id=statute_id,
+            effective=effective,
+            enacted=enacted or effective,
+        ),
+    )
+
+
+def test_footprint_typed_projection_does_not_upgrade_source_grounding() -> None:
+    """Aligned footprint hashes may emit typed transitions without byte anchors.
+
+    The projection must keep ``source_anchors`` empty and every source_ref must
+    still require an explicit ``source_anchor_unavailable`` obligation — never
+    stronger grounding or implied execution authority.
+    """
+    receipt = dataclasses.replace(
+        _receipt("op_footprint", "section:7"),
+        pre_hashes={"hcontainer:/section:7": _HASH_A},
+        post_hashes={"hcontainer:/section:7": _HASH_B},
+    )
+    rows = certified_tree_transitions_from_receipt(
+        receipt,
+        effective_date="2025-06-01",
+        source_refs=("fi.finlex.alkup.2025.368",),
+        source_anchors=(),
+    )
+    assert rows
+    assert all(row.source_anchors == () for row in rows)
+
+    typed_row = {
+        "transition_id": rows[0].transition_id,
+        "effective_date": "2025-06-01",
+        "target_address": "section:7",
+        "source_refs": list(rows[0].source_refs),
+        "source_anchors": [],
+        "flags": {"typed_producer": True},
+    }
+    unavailable = _source_anchor_unavailable_pairs([typed_row], anchored_refs=set())
+    assert unavailable == {
+        (rows[0].transition_id, "fi.finlex.alkup.2025.368"),
+    }
+    anchor_residual: JsonObj = {
+        "diagnostic_code": SOURCE_ANCHOR_UNAVAILABLE_CODE,
+        "kind": "source_anchor_unavailable",
+        "profile_effect": {PROFILE_ID: "qualifies"},
+        "scope": {
+            "address": "section:7",
+            "date_range": ["2025-06-01", None],
+        },
+    }
+    typed_core = rows[0].to_jsonable_dict()
+    assert typed_core["source_anchors"] == []
+    assert "effect_execution_authorization" not in typed_core
+    assert residual_effect(anchor_residual, PROFILE_ID) == "qualifies"
+    assert (
+        build_disposition_matrix({})[SOURCE_ANCHOR_UNAVAILABLE_CODE][PROFILE_ID]
+        == "qualifies"
+    )
+    assert (
+        certification_status_for_row(
+            "selected",
+            row_address="section:7",
+            row_interval=("2025-06-01", None),
+            residual_rows=[anchor_residual],
+        )
+        == "qualified"
+    )
+
+
+def test_same_date_distinct_ops_keep_individual_transition_attribution() -> None:
+    """Multiple writes on one boundary date keep per-op receipt accounting."""
+    transitions = [
+        {
+            **_transition("t_sec1", "section:1"),
+            "effective_date": "2020-06-01",
+        },
+        {
+            **_transition("t_sec2", "section:2"),
+            "effective_date": "2020-06-01",
+        },
+    ]
+    op_transitions = {"op_alpha": ["t_sec1"], "op_beta": ["t_sec2"]}
+    receipts = [
+        _receipt("op_alpha", "section:1"),
+        _receipt("op_beta", "section:2"),
+    ]
+    divergences, notes = cross_check_transitions_against_receipts(
+        transition_rows=transitions,
+        op_transitions=op_transitions,
+        write_receipts=receipts,
+    )
+    assert divergences == []
+    assert "0 diff-vs-receipt divergence" in notes[0]
+
+    merge_candidates = [
+        {
+            "effective_date": "2020-06-01",
+            "target_address": "section:1",
+            "flags": {"typed_producer": True},
+        },
+        {
+            "effective_date": "2020-06-01",
+            "target_address": "section:2",
+            "flags": {"typed_producer": True},
+        },
+    ]
+    merged = sorted(
+        merge_candidates,
+        key=lambda r: (
+            r["effective_date"],
+            r["target_address"],
+            0 if r.get("flags", {}).get("typed_producer") else 1,
+        ),
+    )
+    assert [row["target_address"] for row in merged] == ["section:1", "section:2"]
+
+
+def test_lo_op_trace_lookups_are_per_op_not_first_row_wins() -> None:
+    """Ambiguous source joins must not collapse to whichever lo_op appeared first."""
+    artifact_map = {"2025/368": "fi.finlex.alkup.2025.368"}
+    op_late = _lo_op_with_source("op_late", "2025/368", "2025-12-01")
+    op_early = _lo_op_with_source("op_early", "2025/368", "2025-06-01")
+    forward = _lo_op_trace_lookups((op_late, op_early), artifact_map)
+    reverse = _lo_op_trace_lookups((op_early, op_late), artifact_map)
+    assert forward.eff_date_by_op_id == reverse.eff_date_by_op_id == {
+        "op_late": "2025-12-01",
+        "op_early": "2025-06-01",
+    }
+    assert forward.source_artifact_by_op_id == reverse.source_artifact_by_op_id == {
+        "op_late": "fi.finlex.alkup.2025.368",
+        "op_early": "fi.finlex.alkup.2025.368",
+    }
+
+
+def test_footprint_effective_date_uses_per_op_not_source_statute_first_seen() -> None:
+    """Footprint-only emission must not substitute the source statute's first date."""
+    artifact_map = {"2025/368": "fi.finlex.alkup.2025.368"}
+    lookups = _lo_op_trace_lookups(
+        (
+            _lo_op_with_source("op_early", "2025/368", "2025-06-01"),
+            _lo_op_with_source("op_future", "2025/368", "2026-03-01"),
+        ),
+        artifact_map,
+    )
+    assert lookups.eff_date_by_sid["2025/368"] == "2025-06-01"
+    assert lookups.eff_date_by_op_id["op_future"] == "2026-03-01"
+    footprint_date = lookups.eff_date_by_op_id.get("op_future")
+    source_statute_date = lookups.eff_date_by_sid.get("2025/368")
+    assert footprint_date == "2026-03-01"
+    assert footprint_date != source_statute_date
 
 
 # ---------------------------------------------------------------------------
