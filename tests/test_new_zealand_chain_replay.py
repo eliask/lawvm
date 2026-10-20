@@ -928,6 +928,71 @@ def test_build_chain_replay_over_fixture_chain(monkeypatch: pytest.MonkeyPatch) 
     assert payload["write_receipts"][0]["op_id"] == "r1"
 
 
+def test_build_chain_replay_amending_act_root_swallow_reaches_report_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production chain replay retains amending-act archive-boundary swallow evidence."""
+
+    import lawvm.new_zealand.chain_replay as mod
+    import lawvm.new_zealand.dependencies as dependencies
+
+    work_id = "act_swallow_chain"
+    base = _doc(
+        (_node(("prov:3",), text="old body"),),
+        version_id="act_swallow_chain_en_2010-01-01",
+    )
+    oracle_v1 = _doc(
+        (_node(("prov:3",), text="new body"),),
+        version_id="act_swallow_chain_en_2011-01-01",
+    )
+    archive = _FakeArchive(work_id, ["2010-01-01", "2011-01-01"])
+    docs_by_version = {base.version_id: base, oracle_v1.version_id: oracle_v1}
+    monkeypatch.setattr(
+        mod,
+        "_parse_archived_version",
+        lambda _archive, version, _cache: docs_by_version[version.version_id],
+    )
+
+    def _boom(*_args: object, **_kwargs: object) -> object:
+        raise ValueError("simulated amending-work locator failure")
+
+    monkeypatch.setattr(dependencies, "latest_xml_locator_for_work", _boom)
+
+    transition = NZChainTransition(
+        "2011-01-01",
+        (
+            _op(
+                "rpl",
+                "2011-01-01",
+                ("prov:3",),
+                family="replace",
+                amending="amend_act_swallow",
+                amending_provision_href="#prov-1",
+            ),
+        ),
+    )
+    monkeypatch.setattr(mod, "build_nz_chain", lambda _pf, _surface, families=None: ((transition,), ()))
+
+    report = build_chain_replay(
+        archive,
+        work_id=work_id,
+        preflight=cast(NZEffectCandidatePreflightReport, object()),
+        surface=object(),
+        families="replace",
+    )
+
+    assert report.repeals_applied == 0
+    assert report.repeals_skipped == 1
+    assert len(report.findings) == 1
+    finding = report.findings[0]
+    assert finding.kind == "UNEXPECTED_PHASE_FAILURE"
+    assert finding.blocking is True
+    assert finding.detail["rule_id"] == "nz_dry_run_amending_act_root"
+    assert finding.detail["op_id"] == "rpl"
+    assert report.summary()["findings"] == 1
+    assert report.to_jsonable()["findings"][0]["detail"]["rule_id"] == "nz_dry_run_amending_act_root"
+
+
 def test_build_chain_replay_carries_same_moment_findings_to_report_boundary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

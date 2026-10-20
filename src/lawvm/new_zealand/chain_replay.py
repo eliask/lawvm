@@ -63,6 +63,7 @@ from lawvm.core.cross_act_same_moment import (
 )
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import LegalOperation
+from lawvm.core.phase_result import Finding
 from lawvm.core.op_ordering import OrderingProfile
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.replay_adjudication import CompileAdjudication
@@ -70,6 +71,8 @@ from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.dry_run import (
     _amending_act_root,
     _amending_node_by_href,
+    _counts,
+    _finding_to_jsonable,
     _child_nodes_of_kind,
     _derive_insert_anchor,
     _derive_nested_insert_anchor,
@@ -447,6 +450,16 @@ class NZChainReplayReport:
     # cross-act incompatible-payload collision so strict mode can reject it. Empty
     # on today's corpus (latent no-op guarantee — see ``nz_ordering_profile``).
     same_moment_findings: tuple[CompileAdjudication, ...] = ()
+    # Findings emitted by named recovery/swallow boundaries while building this
+    # report. They are evidence only; a finding never authorizes replay.
+    findings: tuple[Finding, ...] = ()
+
+    def __post_init__(self) -> None:
+        resolved_findings = tuple(self.findings)
+        for finding in resolved_findings:
+            if not isinstance(finding, Finding):
+                raise TypeError("NZChainReplayReport.findings must contain Finding instances")
+        object.__setattr__(self, "findings", resolved_findings)
 
     def skip_bucket_counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}
@@ -494,6 +507,8 @@ class NZChainReplayReport:
             "n_divergences": len(self.divergences),
             "n_same_moment_findings": len(self.same_moment_findings),
             "n_write_receipts": len(self.write_receipts),
+            "findings": len(self.findings),
+            "finding_kind_counts": _counts(finding.kind for finding in self.findings),
         }
 
     def to_jsonable(self, *, summary_only: bool = False) -> dict[str, Any]:
@@ -514,6 +529,8 @@ class NZChainReplayReport:
             ],
         }
         if not summary_only:
+            payload["findings"] = [_finding_to_jsonable(finding) for finding in self.findings]
+
             def _op_row(op: NZChainOp) -> dict[str, Any]:
                 return {
                     "family": op.family,
@@ -654,6 +671,10 @@ def nz_ordering_profile() -> OrderingProfile:
     return OrderingProfile(finder_kind_prefix="nz")
 
 
+def _op_id(op: NZChainOp) -> str:
+    return op.operation.op_id if op.operation is not None else op.row_id
+
+
 def _admit_nz_same_moment_ops(
     by_date: dict[str, list[NZChainOp]],
 ) -> tuple[tuple[CompileAdjudication, ...], frozenset[int]]:
@@ -663,9 +684,6 @@ def _admit_nz_same_moment_ops(
 
     def _target(op: NZChainOp) -> str:
         return "/".join(op.source_path or ())
-
-    def _op_id(op: NZChainOp) -> str:
-        return op.operation.op_id if op.operation is not None else op.row_id
 
     def _incompatible(left: NZChainOp, right: NZChainOp) -> bool:
         actions = {left.family, right.family}
@@ -1380,6 +1398,7 @@ def apply_nz_transition_conserved(
     amending_root_cache: dict[str, Any] | None = None,
     base_work_year: str = "",
     base_work_number: str = "",
+    findings_out: list[Finding] | None = None,
 ) -> NZApplyTransitionConservedResult:
     """Apply one transition and return its accepted/rejected op partition.
 
@@ -1419,11 +1438,13 @@ def apply_nz_transition_conserved(
             result = _apply_replace_op(
                 tree, op, archive, amending_root_cache,
                 base_work_year=base_work_year, base_work_number=base_work_number,
+                findings_out=findings_out,
             )
         elif op.family == "insert":
             result = _apply_insert_op(
                 tree, op, archive, amending_root_cache,
                 base_work_year=base_work_year, base_work_number=base_work_number,
+                findings_out=findings_out,
             )
         else:
             skips.append(_skip(SKIP_UNEXTRACTABLE, op))
@@ -1451,6 +1472,7 @@ def _apply_transition(
     amending_root_cache: dict[str, Any] | None = None,
     base_work_year: str = "",
     base_work_number: str = "",
+    findings_out: list[Finding] | None = None,
 ) -> tuple[int, list[NZChainSkip], list[_AppliedOp]]:
     """Compatibility tuple wrapper around the named conserved transition result."""
     result = apply_nz_transition_conserved(
@@ -1461,6 +1483,7 @@ def _apply_transition(
         amending_root_cache=amending_root_cache,
         base_work_year=base_work_year,
         base_work_number=base_work_number,
+        findings_out=findings_out,
     )
     assert result.is_conserved
     return result.applied_count, list(result.skipped_items), list(result.applied_ops)
@@ -1561,6 +1584,7 @@ def _apply_replace_op(
     *,
     base_work_year: str = "",
     base_work_number: str = "",
+    findings_out: list[Finding] | None = None,
 ) -> _AppliedOp | NZChainSkip:
     assert op.source_path is not None
     if not op.amending_work_id or not op.amending_provision_href or archive is None:
@@ -1575,6 +1599,7 @@ def _apply_replace_op(
     replacement = _extract_replacement_payload(
         op, archive, amending_root_cache,
         base_work_year=base_work_year, base_work_number=base_work_number,
+        findings_out=findings_out,
     )
     if replacement is None:
         return _skip(SKIP_PAYLOAD_NOT_EXTRACTABLE, op)
@@ -1768,6 +1793,7 @@ def _apply_insert_op(
     *,
     base_work_year: str = "",
     base_work_number: str = "",
+    findings_out: list[Finding] | None = None,
 ) -> _AppliedOp | NZChainSkip:
     assert op.source_path is not None
     if not op.amending_work_id or not op.amending_provision_href or archive is None:
@@ -1815,6 +1841,7 @@ def _apply_insert_op(
     payload = _extract_insertion_payload(
         op, leaf_kind, leaf_label, archive, amending_root_cache,
         base_work_year=base_work_year, base_work_number=base_work_number,
+        findings_out=findings_out,
     )
     if payload is None:
         return _skip(SKIP_PAYLOAD_NOT_EXTRACTABLE, op)
@@ -1885,6 +1912,7 @@ def _extract_replacement_payload(
     *,
     base_work_year: str = "",
     base_work_number: str = "",
+    findings_out: list[Finding] | None = None,
 ) -> Any:
     """Re-extract the one-to-one structural replacement payload for ``op``.
 
@@ -1898,7 +1926,13 @@ def _extract_replacement_payload(
     assert op.source_path is not None
     leaf_kind = _leaf_source_kind(op.source_path)
     leaf_label = _leaf_source_label(op.source_path)
-    amending_root = _amending_act_root(archive, op.amending_work_id, amending_root_cache)
+    amending_root = _amending_act_root(
+        archive,
+        op.amending_work_id,
+        amending_root_cache,
+        op_id=_op_id(op),
+        findings_out=findings_out,
+    )
     if amending_root is None:
         return None
     amending_node = _amending_node_by_href(amending_root, op.amending_provision_href)
@@ -1928,6 +1962,7 @@ def _extract_insertion_payload(
     *,
     base_work_year: str = "",
     base_work_number: str = "",
+    findings_out: list[Finding] | None = None,
 ) -> Any:
     """Re-extract the single new-node insertion payload for ``op`` (or ``None``).
 
@@ -1935,7 +1970,13 @@ def _extract_insertion_payload(
     resolve its payload from the schedule amendment group keyed to the base act.
     """
 
-    amending_root = _amending_act_root(archive, op.amending_work_id, amending_root_cache)
+    amending_root = _amending_act_root(
+        archive,
+        op.amending_work_id,
+        amending_root_cache,
+        op_id=_op_id(op),
+        findings_out=findings_out,
+    )
     if amending_root is None:
         return None
     amending_node = _amending_node_by_href(amending_root, op.amending_provision_href)
@@ -2757,6 +2798,7 @@ def build_chain_replay(
         ),
         families_requested=tuple(f for f in CHAIN_FAMILY_ORDER if f in resolved),
         same_moment_findings=same_moment_findings,
+        findings=(),
     )
     if not versions_asc:
         return empty_report
@@ -2808,6 +2850,7 @@ def build_chain_replay(
     applied_count_by_family: dict[str, int] = {family: 0 for family in CHAIN_FAMILY_ORDER}
     ops_applied = 0
     transitions_applied = 0
+    findings: list[Finding] = []
 
     def _run_transition(transition: NZChainTransition) -> list[_AppliedOp]:
         nonlocal ops_applied, transitions_applied
@@ -2819,6 +2862,7 @@ def build_chain_replay(
             amending_root_cache=amending_root_cache,
             base_work_year=base_work_year,
             base_work_number=base_work_number,
+            findings_out=findings,
         )
         assert conserved.is_conserved
         applied_ops = list(conserved.applied_ops)
@@ -2949,6 +2993,7 @@ def build_chain_replay(
         write_receipts=tuple(write_receipts),
         families_requested=tuple(f for f in CHAIN_FAMILY_ORDER if f in resolved),
         same_moment_findings=same_moment_findings,
+        findings=tuple(findings),
     )
 
 
