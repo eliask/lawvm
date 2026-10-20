@@ -2248,9 +2248,12 @@ def process_muutoslaki_resolved(
     composition_member_emission_captures: list[
         FiAppliedMemberEmissionCapture
     ] | None = ([] if retain_composition_process_evidence else None)
+    from lawvm.finland.subsection_context_account import (
+        SubsectionReplaceCompileEvidenceBundle,
+    )
     # Main-fold only: process-local preparation evidence for the Approach A
     # carried-context account. Observer compiles must not populate this.
-    subsection_context_compile_evidence: list[object] = []
+    subsection_context_compile_evidence: list[SubsectionReplaceCompileEvidenceBundle] = []
     ctx = process_call.ctx
     replay_mode = process_call.replay_mode
     compiled_ops_out = process_call.compiled_ops_out

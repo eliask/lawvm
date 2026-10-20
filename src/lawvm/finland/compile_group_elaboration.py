@@ -1,7 +1,7 @@
 """Stage 2 payload elaboration for Finland compile groups."""
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from collections.abc import Iterable
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -43,6 +43,11 @@ from lawvm.finland.replay_findings import _strict_rejected_source_pathology_find
 from lawvm.finland.subsection_context_account import (
     check_subsection_replace_context_preparation,
 )
+
+if TYPE_CHECKING:
+    from lawvm.finland.subsection_context_account import (
+        SubsectionReplacePreparationFrame,
+    )
 
 _PAYLOAD_NORMALIZATION_RULE_ATTR = "lawvm_payload_normalization_rule"
 _RESTORE_HEADING_FOR_EXPLICIT_FACET = "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET"
@@ -562,7 +567,7 @@ def _capture_subsection_replace_preparation(
     group_ops: list[AmendmentOp],
     target_norm: str,
     target_chapter: str,
-) -> object | None:
+) -> "SubsectionReplacePreparationFrame | None":
     """Retain a process-local preparation frame when the bounded domain matches.
 
     Returns None outside the domain or when the compile anchor was not

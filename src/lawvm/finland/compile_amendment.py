@@ -55,6 +55,9 @@ from lawvm.finland.temporal_lowering import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.subsection_context_account import (
+        SubsectionReplaceCompileEvidenceBundle,
+    )
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
         FinlandMemberEffectCompileInputs,
@@ -369,7 +372,7 @@ def compile_amendment_ops(
     compile_group_observation: FinlandCompileGroupObservationRequest | None = None,
     member_effect_inputs: "FinlandMemberEffectCompileInputs | None" = None,
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None,
-    subsection_context_compile_evidence_out: list[object] | None = None,
+    subsection_context_compile_evidence_out: list["SubsectionReplaceCompileEvidenceBundle"] | None = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
 

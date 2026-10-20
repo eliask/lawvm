@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import SourcePathology
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.ir import LegalAddress, OperationSource
 from lawvm.core.phase_result import Finding
 from lawvm.core.recovery_kind import RecoveryKind
@@ -33,8 +34,12 @@ from lawvm.finland.apply_loop_state import (
     AmendmentOpIdPopulationAccount,
     ApplyGroupState,
     PrimaryTimelineOwnership,
+    AppliedGroupMemberEvidence,
 )
 from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+from lawvm.finland.subsection_context_account import (
+    SubsectionReplaceContextAccount,
+)
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
@@ -394,10 +399,10 @@ def _maybe_check_subsection_replace_context_account(
     process_before_revision: int,
     process_after_revision: int,
     landed_evidence: object | None,
-    bound_migration_events: tuple[object, ...],
-    group_member_evidence_out: list[object] | None,
+    bound_migration_events: tuple[MigrationEvent, ...],
+    group_member_evidence_out: list[AppliedGroupMemberEvidence] | None,
     findings_out: list[Finding] | None,
-) -> object | None:
+) -> SubsectionReplaceContextAccount | None:
     """Invoke the Approach A transition checker before member attachment.
 
     Runs only for the bounded sparse-REPLACE domain. Absence of owner-retained
@@ -466,7 +471,7 @@ def _maybe_check_subsection_replace_context_account(
         write_receipt=receipt,
         write_audit=audit,
         boundary_clear=boundary_clear,
-        migration_events=tuple(bound_migration_events),  # type: ignore[arg-type]
+        migration_events=bound_migration_events,
     )
     if findings_out is not None:
         findings_out.append(account_finding(account))
