@@ -30,6 +30,7 @@ from lawvm.finland.effect_terminal_account import (
 from lawvm.finland.effect_lifecycle_signals import EffectLifecycleOverride
 from lawvm.finland.ops import (
     AmendmentOp,
+    ReplayProfile,
     _apply_law_level_text_patches_with_observations,
 )
 from lawvm.finland.corpus import (
@@ -113,6 +114,8 @@ class ReplayProductAssemblyRequest:
 
 def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayProducts:
     """Build, normalize, patch, and optionally validate replay products."""
+    if type(request.profile) is not ReplayProfile:
+        raise TypeError("parent population requires the exact maintained ReplayProfile")
     plan = request.plan
     expression_language = (
         plan.expression_lane.payload_language.value

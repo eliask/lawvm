@@ -275,6 +275,41 @@ def test_prepare_replay_plan_carries_base_source_body_patch_ids(monkeypatch) -> 
     assert plan.base_source_correction_op_ids == ("body_patch/1989/354/0",)
 
 
+def test_assemble_replay_products_requires_exact_replay_profile() -> None:
+    from lawvm.finland.replay_capture import ReplayCaptureSinks
+    from lawvm.finland.replay_pipeline import ReplaySignalBuffers
+    from lawvm.finland.replay_product_assembly import (
+        ReplayProductAssemblyRequest,
+        assemble_replay_products,
+    )
+
+    with pytest.raises(TypeError, match="exact maintained ReplayProfile"):
+        assemble_replay_products(
+            ReplayProductAssemblyRequest(
+                parent_id="1989/354",
+                mode="legal_pit",
+                as_of=None,
+                profile=SimpleNamespace(synthesize_repeal_placeholders=False),
+                plan=cast(Any, None),
+                corpus=cast(Any, None),
+                oracle_selector=None,
+                replay_fold_state=cast(Any, None),
+                capture_sinks=ReplayCaptureSinks(
+                    compiled_ops=None,
+                    legal_operations=None,
+                    failed_ops=None,
+                ),
+                signals=ReplaySignalBuffers.empty(),
+                build_full_products=False,
+                strict_johto_temporal=False,
+                replay_meta_out=None,
+                replay_print=lambda _message: None,
+                debug_enabled=False,
+                debug_log=lambda _label, _value: None,
+            )
+        )
+
+
 def test_prepare_replay_plan_requires_exact_replay_profile() -> None:
     with pytest.raises(TypeError, match="exact maintained ReplayProfile"):
         prepare_replay_plan(

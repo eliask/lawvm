@@ -4758,6 +4758,7 @@ def drill_timeline_execution_issue_replay_products_stage() -> None:
     from lawvm.finland._compile import compile_fi_facade_from_replay
     from lawvm.finland.replay_capture import ReplayCaptureSinks
     from lawvm.finland.replay_pipeline import ReplaySignalBuffers
+    from lawvm.finland.ops import get_replay_profile
     from lawvm.finland.replay_product_assembly import (
         ReplayProductAssemblyRequest,
         assemble_replay_products,
@@ -4827,7 +4828,7 @@ def drill_timeline_execution_issue_replay_products_stage() -> None:
         parent_id=ctx.id,
         mode="legal_pit",
         as_of="2021-01-01",
-        profile=SimpleNamespace(synthesize_repeal_placeholders=False),
+        profile=get_replay_profile("legal_pit"),
         plan=plan,
         corpus=_WeakrefableCorpus(),
         oracle_selector=None,
