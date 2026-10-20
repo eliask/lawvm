@@ -1914,29 +1914,25 @@ def test_parent_disagreement_findings_refuse_without_composition_clear_exemption
 
 
 def test_sv_2011_587_official_refuses_unresolved_parent_with_prepared_membership() -> None:
-    """2011/587 official_consolidation must not blank-bypass parent disagreement.
+    """2011/587 official_consolidation stays EXPECTED-REFUSE on tip.
 
-    The 2025/572 scoped-proof SV binding remains covered by synthetic fixtures
-    using FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID. Overflow Outside
-    forward can clear terminal UNRESOLVED into receiving agreement; composition
-    construction must still refuse (COMPOSITION_UNREPRESENTABLE) rather than
-    blank-bypass. OutcomeRefusal conserves that account.
+    After fused sunset qualification emptied selection_residuals, Outside-
+    ordinary eligibility is true and the first published refuse is Core
+    TimelineCheckedHistoryCompositionRefusal / PROCESS_JOIN on
+    source_terminals[0] (2013/910) unresolved_member_emission_population —
+    not receiving zero-wave OutcomeRefusal. Still not RECEIVE / success.
+    Conserves 2025/572 and 2025/827 among parent terminals.
     """
-
 
     from farchive import Farchive
 
-    from lawvm.finland.checked_transition_history_ingress import (
-        FinlandParentReceivingFindingCode,
-    )
+    from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
+    from lawvm.core.timeline_results import TimelineParentCompositionRefusalCode
     from lawvm.finland.expression_lane import (
         ExpressionLaneSourceMissing,
         FinlandExpressionLane,
     )
-    from lawvm.finland.replay_entrypoint import (
-        FinlandParentCompositionReceivingOutcomeRefusal,
-        replay_xml,
-    )
+    from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
@@ -1953,7 +1949,7 @@ def test_sv_2011_587_official_refuses_unresolved_parent_with_prepared_membership
             lane.source_pair(store, "2025/572")
         except ExpressionLaneSourceMissing:
             pytest.skip("the local archive lacks the 2025/572 FI/SV expression pair")
-        with pytest.raises(FinlandParentCompositionReceivingOutcomeRefusal) as refused:
+        with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as refused:
             replay_xml(
                 request=ReplayXmlRequest(
                     parent_id="2011/587",
@@ -1964,31 +1960,27 @@ def test_sv_2011_587_official_refuses_unresolved_parent_with_prepared_membership
                     expression_lane=lane,
                 )
             )
-        codes = {
-            finding.code for finding in refused.value.finland_disagreement.findings
+        disagreement = refused.value.evidence.disagreement
+        assert disagreement.code is TimelineParentCompositionRefusalCode.PROCESS_JOIN
+        assert (
+            disagreement.path
+            == "source_terminals[0].execution_evidence.unresolved_member_emission_population"
+        )
+        assert (
+            "unmatched member or emission population remains unqualified"
+            in disagreement.detail
+        )
+        parent_receiving_input = refused.value.evidence.parent_receiving_input
+        assert parent_receiving_input is not None
+        by_work_id = {
+            terminal.source_work_id: terminal
+            for terminal in parent_receiving_input.source_terminals
         }
-        assert (
-            FinlandParentReceivingFindingCode.COMPOSITION_UNREPRESENTABLE in codes
-            or FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in codes
-        )
-        assert (
-            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN not in codes
-        )
-        terminals = refused.value.parent_receiving_input.source_terminals
-        by_work_id = {terminal.source_work_id: terminal for terminal in terminals}
+        assert "2013/910" in by_work_id
+        assert by_work_id["2013/910"].order_index == 0
         assert "2025/572" in by_work_id
         assert "2025/827" in by_work_id
         assert by_work_id["2025/827"].order_index == 20
-        membership_paths = {
-            finding.path
-            for finding in refused.value.finland_disagreement.findings
-            if finding.code is FinlandParentReceivingFindingCode.COMPILER_INPUT_MEMBERSHIP
-        }
-        assert not any(
-            path.startswith("prepared_input_relation.temporal")
-            or path == "prepared_input_relation.source_temporal_events"
-            for path in membership_paths
-        )
     finally:
         store.close()
 

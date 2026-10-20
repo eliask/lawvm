@@ -33663,11 +33663,11 @@
       "historical_corpus_witness",
       "production_path_liveness"
     ],
-    "basis": "real 2011/587 official_consolidation replay expects parent-composition refusal when disagreement stays unresolved beside prepared membership",
-    "source_or_reviewer": "current production witness inspected for the FI test-evidence manifest",
-    "proposition": "2011/587 official consolidation refuses unresolved parent composition instead of blank-bypassing disagreement; scoped-proof SV binding stays on the synthetic terminal-account fixture",
-    "independence": "the production refusal and finding codes are inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
-    "reviewed_on": "2026-10-18"
+    "basis": "real 2011/587 official_consolidation replay expects Core TimelineCheckedHistoryCompositionRefusal / PROCESS_JOIN on source_terminals[0] unresolved_member_emission_population after fused qualification emptied selection residuals",
+    "source_or_reviewer": "§E pin disposition review 2026-10-20 (Cursor substitute after Sol quota exhaustion); W_P2 post-fused measure",
+    "proposition": "2011/587 official consolidation stays EXPECTED-REFUSE via Core parent process-join on 2013/910 unresolved member-emission; conserves 2025/572 and 2025/827 among parent terminals; not RECEIVE",
+    "independence": "the production Core refusal code/path/detail and parent_receiving_input terminals are inspected directly; archive unavailability remains an explicit skip and no oracle text authorizes mutation",
+    "reviewed_on": "2026-10-20"
   },
     {
     "test_id": "tests/test_fi_effect_terminal_account.py::test_sv_replay_terminal_account_proves_uncovered_body_payload",
