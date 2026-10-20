@@ -1,12 +1,12 @@
 import hashlib
 import json
 import subprocess
-from pathlib import Path
 from types import SimpleNamespace
 
 from lxml import etree
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import (
     CommittedContributionWriteOrigin,
     IRNode,
@@ -31,6 +31,9 @@ from lawvm.tools.provision_state import (
     resolve_address,
     resolve_address_for_query,
 )
+
+
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 
 def _section(text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label="1", text=text)
@@ -2338,7 +2341,7 @@ def test_provision_state_materializes_later_child_overlay_under_temporary_parent
 # the response must be marked; without evidence it must be clean.
 
 _FINLEX_CORPUS_AVAILABLE = (
-    Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
+    _FINLEX_ARCHIVE
 ).exists()
 
 

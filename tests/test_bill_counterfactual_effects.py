@@ -13,10 +13,9 @@ tier 1 AND tier 2 are non-empty and correctly provenance-tagged.  It skips when
 the Finland corpus is not present.
 """
 
-from pathlib import Path
-
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.reference_mention import SourceSpan
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.references.defined_terms import (
@@ -29,15 +28,12 @@ from lawvm.finland.references.term_use import STATUS_RESOLVED, RULE_MORPH, TermU
 from lawvm.tools import bill_counterfactual_effects as cf
 from lawvm.tools.transition_graph_interlinks import LawvmInterlinkRow
 
-_FINLEX_CORPUS_AVAILABLE = (
-    Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
-).exists()
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
+_FINLEX_CORPUS_AVAILABLE = _FINLEX_ARCHIVE.exists()
 
 # ---------------------------------------------------------------------------
 # Synthetic fixture factories (corpus-free)
 # ---------------------------------------------------------------------------
-
-
 def _op(verb: str, number: str, *, chapter: str = "", momentti: int = 0, item: str = "") -> ParsedOp:
     return ParsedOp(
         verb=verb,
@@ -48,7 +44,6 @@ def _op(verb: str, number: str, *, chapter: str = "", momentti: int = 0, item: s
         item=item,
         raw=f"{verb} P {number}",
     )
-
 
 def _row(
     *,
@@ -94,11 +89,9 @@ def _row(
         detail_json="{}",
     )
 
-
 # ---------------------------------------------------------------------------
 # Synthetic definition-graph fixtures (corpus-free) for the definition-user arm
 # ---------------------------------------------------------------------------
-
 
 def _binding(term: str, *, offset: int) -> DefinedTermBinding:
     """A minimal synthetic ``tarkoitetaan`` binding at a byte offset."""
@@ -112,7 +105,6 @@ def _binding(term: str, *, offset: int) -> DefinedTermBinding:
         binding_status=STATUS_OK,
     )
 
-
 def _use(surface: str, lemma: str, binding: DefinedTermBinding, *, offset: int) -> TermUse:
     """A minimal synthetic RESOLVED use of ``binding`` at a byte offset."""
     return TermUse(
@@ -125,7 +117,6 @@ def _use(surface: str, lemma: str, binding: DefinedTermBinding, *, offset: int) 
         bindings=(binding,),
     )
 
-
 def _graph(edges: tuple[DefinitionEdge, ...]) -> DefinitionGraph:
     return DefinitionGraph(
         statute_id="2017/320",
@@ -135,11 +126,9 @@ def _graph(edges: tuple[DefinitionEdge, ...]) -> DefinitionGraph:
         edges=edges,
     )
 
-
 # ---------------------------------------------------------------------------
 # TIER 1 — directly changed
 # ---------------------------------------------------------------------------
-
 
 def test_tier_1_projects_each_op_with_johtolause_provenance() -> None:
     ops = [_op("M", "5"), _op("K", "7"), _op("L", "9", momentti=1, item="3")]
@@ -153,11 +142,9 @@ def test_tier_1_projects_each_op_with_johtolause_provenance() -> None:
         assert d.node_id == d.op_code
     assert tier_1[2].momentti == 1 and tier_1[2].item == "3"
 
-
 # ---------------------------------------------------------------------------
 # TIER 2 — changed via references (back-references)
 # ---------------------------------------------------------------------------
-
 
 def test_tier_2_traces_only_internal_resolved_backrefs_to_changed_sections() -> None:
     direct = cf.build_tier_1_direct([_op("M", "5"), _op("K", "7")])
@@ -204,7 +191,6 @@ def test_tier_2_traces_only_internal_resolved_backrefs_to_changed_sections() -> 
     assert hit.source == cf.SOURCE_INTERLINK_GRAPH
     assert hit.node_id == "r1"
 
-
 def test_tier_2_unchanged_status_is_traceable() -> None:
     direct = cf.build_tier_1_direct([_op("M", "5")])
     rows = [
@@ -218,7 +204,6 @@ def test_tier_2_unchanged_status_is_traceable() -> None:
     ]
     tier_2 = cf.build_tier_2_citing_provisions(direct, "2017/320", rows)
     assert len(tier_2) == 1 and tier_2[0].resolution_status == "unchanged"
-
 
 def test_tier_2_empty_when_amended_act_unknown() -> None:
     direct = cf.build_tier_1_direct([_op("M", "5")])
@@ -234,7 +219,6 @@ def test_tier_2_empty_when_amended_act_unknown() -> None:
     # unknown parent => no scope => report nothing (declared in tier 3, not guessed)
     assert cf.build_tier_2_citing_provisions(direct, "", rows) == ()
 
-
 def test_tier_2_dedupes_identical_backrefs() -> None:
     direct = cf.build_tier_1_direct([_op("M", "5")])
     dupe = dict(
@@ -247,11 +231,9 @@ def test_tier_2_dedupes_identical_backrefs() -> None:
     tier_2 = cf.build_tier_2_citing_provisions(direct, "2017/320", rows)
     assert len(tier_2) == 1
 
-
 # ---------------------------------------------------------------------------
 # TIER 2 — bounded multi-hop citation cascade
 # ---------------------------------------------------------------------------
-
 
 def test_cascade_reports_only_hop_ge_2_distinct_from_1hop() -> None:
     # §5 changed; §12 cites §5 (depth 1 -> stays in citing_provisions); §30 cites
@@ -285,7 +267,6 @@ def test_cascade_reports_only_hop_ge_2_distinct_from_1hop() -> None:
         # is structurally distinct (BRANCH-06): always depth >= 2
         assert c.depth >= 2
 
-
 def test_cascade_bounded_by_declared_max_depth() -> None:
     # a chain longer than the bound: §5 <- §10 <- §11 <- §12 <- §13.  With the
     # declared max depth, the depth-4 reacher (§13) must NOT be reported.
@@ -308,7 +289,6 @@ def test_cascade_bounded_by_declared_max_depth() -> None:
     shallow = cf.build_tier_2_citation_cascade(direct, "2017/320", rows, max_depth=2)
     assert {c.affected_section for c in shallow} == {"11"}
 
-
 def test_cascade_terminates_on_cycle() -> None:
     # A cites B cites A (a cycle), with §5 changed and §A,§B citing into it.
     # The visited-set per traversal must prevent an infinite loop.
@@ -330,7 +310,6 @@ def test_cascade_terminates_on_cycle() -> None:
     assert {c.affected_section for c in cascade} == {"B"}
     assert cascade[0].hop_chain == ("5", "A", "B")
 
-
 def test_cascade_empty_when_amended_act_unknown_or_no_change() -> None:
     direct = cf.build_tier_1_direct([_op("M", "5")])
     rows = [
@@ -341,7 +320,6 @@ def test_cascade_empty_when_amended_act_unknown_or_no_change() -> None:
     assert cf.build_tier_2_citation_cascade(direct, "", rows) == ()
     # no tier-1 change -> nothing
     assert cf.build_tier_2_citation_cascade((), "2017/320", rows) == ()
-
 
 def test_cascade_shallowest_depth_and_deterministic_order() -> None:
     # §50 reachable from changed §5 by TWO chains: §5<-§12<-§50 (depth 2) and
@@ -370,11 +348,9 @@ def test_cascade_shallowest_depth_and_deterministic_order() -> None:
         cascade, key=lambda e: (e.cited_section, e.depth, e.affected_section, e.node_id)
     )
 
-
 # ---------------------------------------------------------------------------
 # TIER 2 — definition-users (a term defined in a changed § used elsewhere)
 # ---------------------------------------------------------------------------
-
 
 def test_definition_user_traced_when_defining_section_changed() -> None:
     direct = cf.build_tier_1_direct([_op("M", "5")])
@@ -394,7 +370,6 @@ def test_definition_user_traced_when_defining_section_changed() -> None:
     assert e.source == cf.SOURCE_DEFINITION_GRAPH
     assert e.node_id == "def:5:sivutuote->use:12"
 
-
 def test_definition_user_excluded_when_defining_section_unchanged() -> None:
     direct = cf.build_tier_1_direct([_op("M", "9")])  # §9 changed, def is in §5
     b = _binding("sivutuote", offset=10)
@@ -402,7 +377,6 @@ def test_definition_user_excluded_when_defining_section_unchanged() -> None:
     graph = _graph((DefinitionEdge(binding=b, use=u),))
     crosswalk = [(0, 50, "5"), (50, 200, "12")]
     assert cf.build_tier_2_definition_users(direct, graph, crosswalk) == ()
-
 
 def test_definition_user_excluded_when_use_in_same_section_as_definition() -> None:
     direct = cf.build_tier_1_direct([_op("M", "5")])
@@ -412,7 +386,6 @@ def test_definition_user_excluded_when_use_in_same_section_as_definition() -> No
     graph = _graph((DefinitionEdge(binding=b, use=u),))
     crosswalk = [(0, 50, "5"), (50, 200, "12")]
     assert cf.build_tier_2_definition_users(direct, graph, crosswalk) == ()
-
 
 def test_definition_user_dedupes_and_sorts() -> None:
     direct = cf.build_tier_1_direct([_op("M", "5")])
@@ -433,11 +406,9 @@ def test_definition_user_dedupes_and_sorts() -> None:
     assert len(out) == 2
     assert [e.use_surface for e in out] == ["sivutuotetta", "sivutuotteen"]
 
-
 def test_definition_user_empty_when_no_graph_inputs() -> None:
     direct = cf.build_tier_1_direct([_op("M", "5")])
     assert cf.build_tier_2_definition_users(direct, _graph(()), [(0, 50, "5")]) == ()
-
 
 def test_section_label_at_returns_empty_outside_any_span() -> None:
     crosswalk = [(0, 50, "5"), (50, 200, "12")]
@@ -446,11 +417,9 @@ def test_section_label_at_returns_empty_outside_any_span() -> None:
     assert cf._section_label_at(crosswalk, 500) == ""  # past the last span
     assert cf._section_label_at([], 10) == ""
 
-
 # ---------------------------------------------------------------------------
 # TIER 3 — declared boundary
 # ---------------------------------------------------------------------------
-
 
 def test_tier_3_declares_effect_classes_and_counts_untraceable() -> None:
     rows = [
@@ -498,11 +467,9 @@ def test_tier_3_declares_effect_classes_and_counts_untraceable() -> None:
     assert "transitive" in joined_def
     assert "cross-act" in joined_def
 
-
 # ---------------------------------------------------------------------------
 # Assembled report — architectural invariants
 # ---------------------------------------------------------------------------
-
 
 def test_report_keeps_tiers_separate_and_carries_no_score() -> None:
     ops = [_op("M", "5"), _op("K", "7")]
@@ -568,7 +535,6 @@ def test_report_keeps_tiers_separate_and_carries_no_score() -> None:
     assert "TIER 3 — UNCOMPUTED SECOND-ORDER" in text
     assert "uses term 'sivutuote'" in text
 
-
 def test_report_definition_users_empty_without_graph_inputs() -> None:
     # backward-compatible call (no graph / crosswalk) -> empty definition-users,
     # the declared-limit behaviour for an unresolvable amended act.
@@ -576,11 +542,9 @@ def test_report_definition_users_empty_without_graph_inputs() -> None:
     report = cf.build_counterfactual_report("2018/301", "2017/320", ops, [])
     assert report.tier_2_via_defs_and_refs["definition_users"] == ()
 
-
 # ---------------------------------------------------------------------------
 # CORPUS-GATED witness — end-to-end proof on a real amendment
 # ---------------------------------------------------------------------------
-
 
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")
 def test_witness_2018_301_has_nonempty_tier_1_and_tier_2() -> None:
@@ -618,7 +582,6 @@ def test_witness_2018_301_has_nonempty_tier_1_and_tier_2() -> None:
     assert boundary.statement
     assert "total_untraceable" in boundary.resolution_limits
 
-
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")
 def test_witness_2021_1244_has_definition_users_with_provenance() -> None:
     """Real witness for the definition-user arm: 2021/1244 amends 2017/320.
@@ -650,7 +613,6 @@ def test_witness_2021_1244_has_definition_users_with_provenance() -> None:
     assert type(citing) is tuple and type(defusers) is tuple
     assert all(isinstance(c, cf.CitingProvisionEffect) for c in citing)
     assert all(isinstance(u, cf.DefinitionUserEffect) for u in defusers)
-
 
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")
 def test_witness_2018_301_has_multihop_citation_cascade() -> None:

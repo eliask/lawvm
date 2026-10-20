@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.estonia.ee_instruction_waist import (
@@ -28,12 +29,15 @@ from lawvm.estonia.repeal_state_pilot import _make_occurrence
 from lawvm.estonia.replay import replay_ee_to_pit
 from lawvm.core.write_receipt import WriteReceipt
 
+
+_EE_ARCHIVE = resolve_farchive_path("ee_riigiteataja.farchive", explicit_env="LAWVM_EE_FARCHIVE_DB")[0]
+
 def _archive_path() -> Path | None:
     candidates: list[Path] = []
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
     if root:
         candidates.append(Path(root) / "data" / "ee_riigiteataja.farchive")
-    candidates.append(Path(__file__).resolve().parents[1] / "data" / "ee_riigiteataja.farchive")
+    candidates.append(_EE_ARCHIVE)
     return next((candidate for candidate in candidates if candidate.exists()), None)
 
 

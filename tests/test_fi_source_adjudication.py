@@ -1,8 +1,8 @@
-from pathlib import Path
 from typing import cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.amendment_selection import AmendmentSourcePathology
 from lawvm.finland.source_adjudication import (
     assess_oracle_checkpoint,
@@ -16,11 +16,8 @@ from lawvm.replay_adjudication import (
     OracleCommensurabilityStatus,
 )
 
-_FINLEX_CORPUS_AVAILABLE = (
-    Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
-).exists()
-
-
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
+_FINLEX_CORPUS_AVAILABLE = _FINLEX_ARCHIVE.exists()
 def _proof(fields: dict[str, str]) -> OracleCheckpointProof:
     return OracleCheckpointProof(
         proof_id="proof:2015/147",
@@ -41,7 +38,6 @@ def _proof(fields: dict[str, str]) -> OracleCheckpointProof:
         coverage=OracleCheckpointCoverage.COMPLETE,
         evidence_refs=("lineage:b", "manifestation:a"),
     )
-
 
 def _classify(*, suspect: str = "", **overrides: str):
     fields = {
@@ -78,25 +74,21 @@ def _classify(*, suspect: str = "", **overrides: str):
         checkpoint_proof=checkpoint_proof,
     )
 
-
 def test_exact_checkpoint_is_explicitly_commensurate() -> None:
     row = _classify()
     assert row.status is OracleCommensurabilityStatus.EXACT_COMMENSURATE
     assert row.language == "sv"
     assert row.to_dict()["keeper_version_tag"] == "20241219"
 
-
 def test_newer_oracle_is_non_scored_with_source_witness() -> None:
     row = _classify(suspect="2025/1 eff 2025-03-01 > cutoff 2024-12-19")
     assert row.status is OracleCommensurabilityStatus.SV_ORACLE_NEWER
     assert row.reason.startswith("2025/1 eff")
 
-
 def test_manifestation_date_mismatch_is_not_exact_without_free_text_marker() -> None:
     row = _classify(keeper_date_consolidated="2024-01-01")
     assert row.status is OracleCommensurabilityStatus.SV_ORACLE_OLDER
     assert "dateConsolidated" in row.reason
-
 
 def test_older_keeper_checkpoint_is_typed_when_dates_match() -> None:
     row = _classify(
@@ -107,7 +99,6 @@ def test_older_keeper_checkpoint_is_typed_when_dates_match() -> None:
     assert row.status is OracleCommensurabilityStatus.SV_ORACLE_OLDER
     assert "2015/147 < 2024/1011" in row.reason
 
-
 def test_newer_keeper_checkpoint_is_typed_when_dates_match() -> None:
     row = _classify(
         effect_event_id="2025/1",
@@ -116,7 +107,6 @@ def test_newer_keeper_checkpoint_is_typed_when_dates_match() -> None:
 
     assert row.status is OracleCommensurabilityStatus.SV_ORACLE_NEWER
     assert "2025/1 > 2024/1011" in row.reason
-
 
 def test_matching_identity_without_proof_is_an_honest_non_score() -> None:
     fields = {
@@ -146,11 +136,9 @@ def test_matching_identity_without_proof_is_an_honest_non_score() -> None:
     assert row.status is OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
     assert "typed commensurability proof" in row.reason
 
-
 def test_missing_checkpoint_identity_cannot_become_exact() -> None:
     row = _classify(keeper_version_tag="")
     assert row.status is OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
-
 
 def _checkpoint_fields() -> dict[str, str]:
     return {
@@ -169,7 +157,6 @@ def _checkpoint_fields() -> dict[str, str]:
         "pairing_policy": "fi.expression_lane.fi_johtolause_sv_body.v1",
     }
 
-
 def _selection_residual(
     *,
     rule_id: str,
@@ -185,7 +172,6 @@ def _selection_residual(
         blocking=blocking,
         strict_disposition="record",
     )
-
 
 def _valid_lineage() -> tuple[dict[str, object], ...]:
     return (
@@ -206,7 +192,6 @@ def _valid_lineage() -> tuple[dict[str, object], ...]:
             "selection_basis": "metadata",
         },
     )
-
 
 def test_checkpoint_proof_conserves_nonblocking_temporal_residuals() -> None:
     fields = _checkpoint_fields()
@@ -231,7 +216,6 @@ def test_checkpoint_proof_conserves_nonblocking_temporal_residuals() -> None:
     assert proof.selection_residual_digest
     assert any(ref.startswith("selection-residuals:") for ref in proof.evidence_refs)
 
-
 def test_checkpoint_proof_rejects_source_pathology_even_when_nonblocking() -> None:
     fields = _checkpoint_fields()
     proof = build_oracle_checkpoint_proof(
@@ -249,7 +233,6 @@ def test_checkpoint_proof_rejects_source_pathology_even_when_nonblocking() -> No
     assert proof.blocking_selection_residual_count == 1
     assert proof.nonblocking_selection_residual_count == 0
 
-
 def test_checkpoint_proof_rejects_unknown_selection_residual_family() -> None:
     fields = _checkpoint_fields()
     proof = build_oracle_checkpoint_proof(
@@ -265,7 +248,6 @@ def test_checkpoint_proof_rejects_unknown_selection_residual_family() -> None:
     assert proof is not None
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
 
-
 def test_checkpoint_proof_rejects_nominal_head_not_at_lineage_boundary() -> None:
     fields = _checkpoint_fields()
     fields["source_account_head"] = "2023/999"
@@ -276,7 +258,6 @@ def test_checkpoint_proof_rejects_nominal_head_not_at_lineage_boundary() -> None
     )
     assert proof is not None
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
-
 
 def test_checkpoint_proof_rejects_lineage_effect_after_legal_cutoff() -> None:
     fields = _checkpoint_fields()
@@ -292,7 +273,6 @@ def test_checkpoint_proof_rejects_lineage_effect_after_legal_cutoff() -> None:
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
     assert proof.gap_reasons == (OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF,)
     assert "checkpoint-gap:selected_effect_after_cutoff" in proof.evidence_refs
-
 
 def test_checkpoint_proof_rejects_unresolved_typed_effect_qualification() -> None:
     fields = _checkpoint_fields()
@@ -326,7 +306,6 @@ def test_checkpoint_proof_rejects_unresolved_typed_effect_qualification() -> Non
     assert row.status is OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
     assert "unresolved typed effective-date qualification" in row.reason
 
-
 @pytest.mark.slow
 @pytest.mark.skipif(
     not _FINLEX_CORPUS_AVAILABLE,
@@ -355,7 +334,6 @@ def test_real_2020_566_nested_commencement_is_not_exact_checkpoint() -> None:
         "2026/575",
     }
 
-
 def test_checkpoint_gap_classifies_known_newer_source_account() -> None:
     fields = _checkpoint_fields()
     late = list(_valid_lineage())
@@ -374,7 +352,6 @@ def test_checkpoint_gap_classifies_known_newer_source_account() -> None:
     assert row.status is OracleCommensurabilityStatus.SV_ORACLE_NEWER
     assert "effective date after" in row.reason
 
-
 def test_checkpoint_proof_rejects_malformed_lineage_date() -> None:
     fields = _checkpoint_fields()
     malformed = list(_valid_lineage())
@@ -387,7 +364,6 @@ def test_checkpoint_proof_rejects_malformed_lineage_date() -> None:
 
     assert proof is not None
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
-
 
 def test_checkpoint_account_digests_bind_root_and_cutoff() -> None:
     first = _checkpoint_fields()
@@ -413,7 +389,6 @@ def test_checkpoint_account_digests_bind_root_and_cutoff() -> None:
     assert first_proof.selection_account_digest != second_proof.selection_account_digest
     assert "included-root:2015/147" in first_proof.evidence_refs
 
-
 def test_checkpoint_proof_rejects_lineage_from_another_source_root() -> None:
     fields = _checkpoint_fields()
     foreign = list(_valid_lineage())
@@ -427,7 +402,6 @@ def test_checkpoint_proof_rejects_lineage_from_another_source_root() -> None:
     assert proof is not None
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
 
-
 def test_checkpoint_proof_does_not_coerce_untyped_lineage_fields() -> None:
     fields = _checkpoint_fields()
     malformed = list(_valid_lineage())
@@ -440,7 +414,6 @@ def test_checkpoint_proof_does_not_coerce_untyped_lineage_fields() -> None:
 
     assert proof is not None
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
-
 
 def test_checkpoint_assessment_uses_one_shared_identity_snapshot() -> None:
     fields = _checkpoint_fields()
@@ -456,7 +429,6 @@ def test_checkpoint_assessment_uses_one_shared_identity_snapshot() -> None:
         assessment.commensurability.status
         is OracleCommensurabilityStatus.EXACT_COMMENSURATE
     )
-
 
 def test_checkpoint_assessment_rejects_non_text_identity_before_proof() -> None:
     fields = _checkpoint_fields()

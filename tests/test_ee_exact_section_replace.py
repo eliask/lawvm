@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
 from lawvm.core.operation_account_checker import (
@@ -28,6 +29,9 @@ from lawvm.estonia.grafter import (
     _parse_section_payload,
     apply_ee_ops,
 )
+
+
+_EE_ARCHIVE = resolve_farchive_path("ee_riigiteataja.farchive", explicit_env="LAWVM_EE_FARCHIVE_DB")[0]
 
 def _binding(label: str = "15") -> EEExactSectionBinding:
     target = IRNode(
@@ -288,7 +292,7 @@ def _archive_path() -> Path | None:
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
     if root:
         candidates.append(Path(root) / "data" / "ee_riigiteataja.farchive")
-    candidates.append(Path(__file__).resolve().parents[1] / "data" / "ee_riigiteataja.farchive")
+    candidates.append(_EE_ARCHIVE)
     return next((candidate for candidate in candidates if candidate.exists()), None)
 
 

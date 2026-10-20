@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
 from lawvm.core.operation_account_checker import (
@@ -35,12 +36,15 @@ from lawvm.replay_adjudication import CompileAdjudication
 _ITEM_SELECTION_RULE = "ee_plural_item_replace_range_omits_inserted_labels"
 
 
+_EE_ARCHIVE = resolve_farchive_path("ee_riigiteataja.farchive", explicit_env="LAWVM_EE_FARCHIVE_DB")[0]
+
+
 def _archive_path() -> Path | None:
     candidates: list[Path] = []
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
     if root:
         candidates.append(Path(root) / "data" / "ee_riigiteataja.farchive")
-    candidates.append(Path(__file__).resolve().parents[1] / "data" / "ee_riigiteataja.farchive")
+    candidates.append(_EE_ARCHIVE)
     return next((candidate for candidate in candidates if candidate.exists()), None)
 
 

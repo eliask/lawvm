@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.provision_identity import (
@@ -54,12 +55,15 @@ CROSSWALK_ROOT = leaf_hash("test.ee.repeal.crosswalk", {"fixture": True})
 FANOUT_ID = leaf_hash("test.ee.repeal.fanout", {"fixture": True})
 
 
+_EE_ARCHIVE = resolve_farchive_path("ee_riigiteataja.farchive", explicit_env="LAWVM_EE_FARCHIVE_DB")[0]
+
+
 def _archive_path() -> Path | None:
     candidates: list[Path] = []
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
     if root:
         candidates.append(Path(root) / "data" / "ee_riigiteataja.farchive")
-    candidates.append(Path(__file__).resolve().parents[1] / "data" / "ee_riigiteataja.farchive")
+    candidates.append(_EE_ARCHIVE)
     return next((candidate for candidate in candidates if candidate.exists()), None)
 
 

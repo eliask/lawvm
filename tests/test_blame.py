@@ -1,9 +1,13 @@
 from argparse import Namespace
 from types import SimpleNamespace
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import blame
+
+
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 
 def test_blame_sync_replays_quietly(monkeypatch, capsys) -> None:
     called: dict[str, object] = {}
@@ -738,12 +742,11 @@ def test_status_human_text_derived_from_enum(monkeypatch, capsys) -> None:
 # at 2022/1282+ were not surfaced). The assertions are consistency-based so the
 # test stays green if/when the underlying replay breaks are fixed.
 
-from pathlib import Path
 
 import pytest
 
 _FINLEX_CORPUS_AVAILABLE = (
-    Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
+    _FINLEX_ARCHIVE
 ).exists()
 
 

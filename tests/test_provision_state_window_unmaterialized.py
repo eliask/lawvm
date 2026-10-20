@@ -9,11 +9,11 @@ window bounds, and deferred occupant agree exactly.
 """
 
 from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
 from typing import Any, cast
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.phase_result import Finding
@@ -32,6 +32,9 @@ from lawvm.tools.timeline_integrity import (
     break_governs_as_of,
     timeline_breaks_from_findings,
 )
+
+
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 
 def _timeline() -> dict[LegalAddress, ProvisionTimeline]:
     address = LegalAddress(path=(("chapter", "1"), ("section", "1")))
@@ -409,7 +412,7 @@ def test_window_break_flag_off_restores_prior_behavior(monkeypatch) -> None:
 # --- live-corpus canary ----------------------------------------------------
 
 _FINLEX_CORPUS_AVAILABLE = (
-    Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
+    _FINLEX_ARCHIVE
 ).exists()
 
 

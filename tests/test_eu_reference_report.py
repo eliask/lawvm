@@ -12,16 +12,13 @@ the surfaced counts are internally consistent. It skips when the corpus is absen
 """
 from typing import cast
 
-from pathlib import Path
-
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.tools import eu_reference_report as er
 
-_FINLEX_CORPUS_AVAILABLE = (
-    Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
-).exists()
-
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
+_FINLEX_CORPUS_AVAILABLE = _FINLEX_ARCHIVE.exists()
 class _FakeStore:
     def __init__(self, bodies: dict[str, bytes]):
         self._bodies = bodies
@@ -38,7 +35,6 @@ class _FakeStore:
     def read_amendment(self, sid: str) -> bytes | None:
         return None
 
-
 def test_general_eu_citation_counted() -> None:
     # A bare CELEX + an (EU) N:o form in the body.
     store = _FakeStore(
@@ -49,7 +45,6 @@ def test_general_eu_citation_counted() -> None:
     # at least the (EU) N:o span and the CELEX span are recognised
     assert report.eu_citation_spans >= 1
     assert report.celex_spans >= 1
-
 
 def test_embedded_repeal_span_kept_distinct() -> None:
     # An EU act named only as the object of a repeal is provenance, not operative.
@@ -64,7 +59,6 @@ def test_embedded_repeal_span_kept_distinct() -> None:
     report = er.build_eu_reference_report(store, ["2020/2"])
     # the repealed inner act is tagged embedded and excluded from the primary count
     assert report.eu_citation_embedded_repeal_spans >= 1
-
 
 def test_report_totality_guard() -> None:
     with pytest.raises(ValueError):
@@ -81,7 +75,6 @@ def test_report_totality_guard() -> None:
             celex_spans=0,
         )
 
-
 def test_empty_body_contributes_nothing() -> None:
     store = _FakeStore({"2020/3": b""})
     report = er.build_eu_reference_report(store, ["2020/3"])
@@ -89,14 +82,12 @@ def test_empty_body_contributes_nothing() -> None:
     assert report.eu_citation_acts == 0
     assert report.transposition_claims == 0
 
-
 def test_serialization_round_trip_keys() -> None:
     store = _FakeStore({"2020/4": b"CELEX 32008L0052."})
     report = er.build_eu_reference_report(store, ["2020/4"])
     d = report.to_canonical_dict()
     assert d["schema"] == "lawvm.eu_reference_report.v1"
     assert cast(int, d["transposition_bound"]) + cast(int, d["transposition_unbound"]) == d["transposition_claims"]
-
 
 @pytest.mark.skipif(
     not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus (data/finlex.farchive) not present"

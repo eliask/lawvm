@@ -17,18 +17,16 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.tools import dangling_references as dr
 from lawvm.finland.legal_surface import existence_oracle as _existence_oracle
 
-_FINLEX_CORPUS_AVAILABLE = (
-    Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
-).exists()
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
+_FINLEX_CORPUS_AVAILABLE = _FINLEX_ARCHIVE.exists()
 
 # ---------------------------------------------------------------------------
 # Synthetic fixtures (corpus-free)
 # ---------------------------------------------------------------------------
-
-
 def _row(
     *,
     confidence: str,
@@ -48,7 +46,6 @@ def _row(
         "valid_at_end": None,
     }
 
-
 class _FakeOracle:
     """A scripted existence oracle: maps (statute, ref) -> (status, reason)."""
 
@@ -58,7 +55,6 @@ class _FakeOracle:
     def classify(self, target_statute_id: str, target_ref: str) -> tuple[str, str]:
         return self._verdicts[(target_statute_id, target_ref)]
 
-
 def _write_jsonl(tmp_path: Path, rows: list[dict]) -> str:
     path = tmp_path / "fi_refs.jsonl"
     with open(path, "w", encoding="utf-8") as handle:
@@ -66,17 +62,14 @@ def _write_jsonl(tmp_path: Path, rows: list[dict]) -> str:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     return str(path)
 
-
 # ---------------------------------------------------------------------------
 # Closed-set status (CLOSURE) — an out-of-set status is refused.
 # ---------------------------------------------------------------------------
-
 
 def test_status_set_is_closed_three_way():
     assert dr.DANGLING_STATUSES == frozenset(
         {"PRESENT", "DANGLING", "EXISTENCE_UNKNOWN"}
     )
-
 
 def test_row_refuses_out_of_set_status():
     with pytest.raises(dr.DanglingReferenceError):
@@ -90,7 +83,6 @@ def test_row_refuses_out_of_set_status():
             existence_status="BROKEN_MAYBE",  # not in the closed set
             reason="x",
         )
-
 
 def test_row_accepts_each_closed_status():
     for status in ("PRESENT", "DANGLING", "EXISTENCE_UNKNOWN"):
@@ -106,17 +98,14 @@ def test_row_accepts_each_closed_status():
         )
         assert row.existence_status == status
 
-
 # ---------------------------------------------------------------------------
 # Scope — only RESOLVED confidences are checked; the rest are excluded.
 # ---------------------------------------------------------------------------
-
 
 def test_resolved_scope_matches_confidence_partition():
     assert dr.RESOLVED_CONFIDENCES == frozenset({"exact", "approximate"})
     # The two sets are disjoint (a confidence is either checked or excluded).
     assert not (dr.RESOLVED_CONFIDENCES & dr.NON_RESOLVED_CONFIDENCES)
-
 
 def test_non_resolved_rows_excluded_not_checked(tmp_path):
     rows = [
@@ -136,11 +125,9 @@ def test_non_resolved_rows_excluded_not_checked(tmp_path):
         "open": 1,
     }
 
-
 # ---------------------------------------------------------------------------
 # TAG-DON'T-GUESS — EXISTENCE_UNKNOWN is never folded into DANGLING.
 # ---------------------------------------------------------------------------
-
 
 def test_existence_unknown_is_not_dangling(tmp_path):
     rows = [
@@ -172,11 +159,9 @@ def test_existence_unknown_is_not_dangling(tmp_path):
     assert report.dangling_rows[0].target_provision_ref_str == "1999/1/9"
     assert report.dangling_rows[0].existence_status == "DANGLING"
 
-
 # ---------------------------------------------------------------------------
 # TOTALITY — present + dangling + existence_unknown == resolved_checked.
 # ---------------------------------------------------------------------------
-
 
 def test_report_totality_holds(tmp_path):
     rows = [_row(confidence="exact", target_ref=f"1999/1/{i}") for i in range(5)]
@@ -208,7 +193,6 @@ def test_report_totality_holds(tmp_path):
     assert payload["dangling"] == 1
     assert payload["existence_unknown"] == 2
 
-
 def test_report_constructor_refuses_non_summing_partition():
     with pytest.raises(dr.DanglingReferenceError):
         dr.DanglingReferenceReport(
@@ -223,11 +207,9 @@ def test_report_constructor_refuses_non_summing_partition():
             dangling_rows=(),
         )
 
-
 # ---------------------------------------------------------------------------
 # The provision-ref -> locator parser handles the slash-bearing statute id.
 # ---------------------------------------------------------------------------
-
 
 def test_locator_strips_slash_bearing_statute_prefix():
     # statute id "1987/627" itself contains a slash; the section is "17".
@@ -237,18 +219,15 @@ def test_locator_strips_slash_bearing_statute_prefix():
     assert loc.segments[0].kind == "section"
     assert loc.segments[0].label == "17"
 
-
 def test_locator_parses_embedded_chapter():
     loc = _existence_oracle._provision_ref_to_locator("1889/39-001", "1889/39-001/ch17/1")
     assert loc is not None
     kinds = [(s.kind, s.label) for s in loc.segments]
     assert kinds == [("chapter", "17"), ("section", "1")]
 
-
 def test_locator_act_level_only_is_none():
     # A ref that is just the statute id (no in-act provision) -> no locator.
     assert _existence_oracle._provision_ref_to_locator("1972/41", "1972/41") is None
-
 
 def test_locator_drops_subsection_and_kohta_tail():
     # momentti (bare int after section) and kohta (k-prefixed) are below section
@@ -256,7 +235,6 @@ def test_locator_drops_subsection_and_kohta_tail():
     loc = _existence_oracle._provision_ref_to_locator("1999/1", "1999/1/5/2/k3")
     assert loc is not None
     assert [(s.kind, s.label) for s in loc.segments] == [("section", "5")]
-
 
 def test_existence_oracle_retains_read_and_parse_failures() -> None:
     class _Store:
@@ -282,11 +260,9 @@ def test_existence_oracle_retains_read_and_parse_failures() -> None:
         "lawvm_dangling_existence_read_failed"
     )
 
-
 # ---------------------------------------------------------------------------
 # CORPUS-GATED witness — the real existence oracle end-to-end.
 # ---------------------------------------------------------------------------
-
 
 @pytest.mark.skipif(
     not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus (finlex.farchive) not present"
