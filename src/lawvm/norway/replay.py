@@ -173,7 +173,7 @@ def _no_replay_skip_adjudication(
     )
 
 
-def _no_replay_temporal_skip_adjudication(
+def _no_replay_temporal_skip_evidence(
     *,
     kind: str,
     message: str,
@@ -183,8 +183,13 @@ def _no_replay_temporal_skip_adjudication(
     blocking: bool,
     effective_date: str = "",
     as_of: str = "",
-) -> CompileAdjudication:
-    normalized_detail = TemporalResolutionEvidence(
+) -> TemporalResolutionEvidence:
+    """Build temporal skip evidence as the typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return TemporalResolutionEvidence(
         rule_id=kind,
         phase="temporal",
         reason=message,
@@ -196,6 +201,29 @@ def _no_replay_temporal_skip_adjudication(
             "source_id": source_id,
             **detail,
         },
+    )
+
+
+def _no_replay_temporal_skip_adjudication(
+    *,
+    kind: str,
+    message: str,
+    source_id: str,
+    temporal_status: TemporalResolutionStatus,
+    detail: dict[str, Any],
+    blocking: bool,
+    effective_date: str = "",
+    as_of: str = "",
+) -> CompileAdjudication:
+    normalized_detail = _no_replay_temporal_skip_evidence(
+        kind=kind,
+        message=message,
+        source_id=source_id,
+        temporal_status=temporal_status,
+        detail=detail,
+        blocking=blocking,
+        effective_date=effective_date,
+        as_of=as_of,
     ).to_diagnostic_detail()
     return CompileAdjudication(
         kind=kind,
