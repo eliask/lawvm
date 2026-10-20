@@ -110,6 +110,9 @@ from lawvm.finland.payload_normalize import (
 )
 from lawvm.finland.process_acquisition import ProcessAcquisitionContext
 from lawvm.finland.process_findings import ProcessFindingRecorder
+from lawvm.finland.frontend_observations import (
+    _semantic_collapse_move_or_renumber_observations,
+)
 from lawvm.finland.process_temporal_authority import (
     ConflictingEffectiveDateAuthority,
     ProcessTemporalAuthorityContext,
@@ -8857,6 +8860,343 @@ def drill_numbered_table_target_merge_payload_elaboration() -> None:
     )
 
 
+def drill_duplicate_table_note_block_pruned_payload_elaboration() -> None:
+    """ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED reaches payload elaboration output.
+
+    Production lane: ``prepare_payload_surface`` merges a numbered-table target and
+    prunes a duplicated table-note block from the amendment payload (witness:
+    ``test_numbered_table_target_merge_prunes_duplicate_table_note_block``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="13",
+        children=(
+            IRNode(kind=IRNodeKind.HEADING, text="Live heading"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Taulukko 4. Paloluokat",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.TABLE,
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.ROW,
+                                        children=(
+                                            IRNode(kind=IRNodeKind.CELL, text="old row"),
+                                        ),
+                                    ),
+                                    IRNode(
+                                        kind=IRNodeKind.ROW,
+                                        children=(
+                                            IRNode(kind=IRNodeKind.CELL, text="Qfi,k on vanha."),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="13",
+        children=(
+            IRNode(kind=IRNodeKind.HEADING, text="Copied heading"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Taulukko 4. Paloluokat",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.TABLE,
+                                children=tuple(
+                                    IRNode(
+                                        kind=IRNodeKind.ROW,
+                                        children=(IRNode(kind=IRNodeKind.CELL, text=row_text),),
+                                    )
+                                    for row_text in (
+                                        "new row",
+                                        "Qfi,k on tilastollisesti määritetty.",
+                                        "Kellarikerrokset mitoitetaan palo- ja jäähtymisvaiheen rasituksille.",
+                                        "1) Ylin kellarikerros, vähintään 600 MJ/m2.",
+                                        (
+                                            "2) Ylimmän kellarikerroksen alapuolella sijaitsevat "
+                                            "kellarikerrokset, 2,0*Qfi,k, vähintään 900 MJ/m2."
+                                        ),
+                                        "Q fi,k on tilastollisesti määritetty.",
+                                        "Kellarikerrokset mitoitetaan palo- ja jäähtymisvaiheen rasituksille.",
+                                        "1) Ylin kellarikerros, vähintään 600 MJ/m 2.",
+                                        (
+                                            "2) Ylimmän kellarikerroksen alapuolella sijaitsevat "
+                                            "kellarikerrokset, 2,0*Q fi,k, vähintään 900 MJ/m 2."
+                                        ),
+                                    )
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("13", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="13",
+        numbered_table_targets=("4",),
+    )
+    prepared = prepare_payload_surface(
+        ctx,
+        [op],
+        muutos_ir,
+        get_replay_profile("legal_pit"),
+        None,
+    )
+    assert prepared is not None
+    table_child = next(
+        child
+        for child in prepared.children
+        if child.kind is IRNodeKind.SUBSECTION
+        and "Taulukko 4" in irnode_to_text(child)
+    )
+    rules = table_child.attrs.get("lawvm_payload_normalization_rule")
+    assert rules and "ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED" in rules, (
+        "duplicate table note pruning did not stamp "
+        "ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED on the prepared payload IR"
+    )
+
+
+def drill_sparse_descendant_label_omission_merge_payload_elaboration() -> None:
+    """ELAB.SPARSE_DESCENDANT_LABEL_OMISSION_MERGE reaches payload elaboration output.
+
+    Production lane: ``prepare_payload_surface`` expands a section-level omission
+    payload and merges a uniquely labelled inner descendant (witness:
+    ``test_merge_section_inner_omission_replaces_unique_labelled_descendant``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Ajokorttimerkinnöissä käytettävät koodit ovat:",
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="3",
+                        children=(
+                            IRNode(kind=IRNodeKind.CONTENT, text="HALLINNOLLISET KYSYMYKSET"),
+                            IRNode(
+                                kind=IRNodeKind.SUBPARAGRAPH,
+                                label="78",
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.CONTENT,
+                                        text="Old automatic transmission text.",
+                                    ),
+                                ),
+                            ),
+                            IRNode(
+                                kind=IRNodeKind.SUBPARAGRAPH,
+                                label="79",
+                                children=(
+                                    IRNode(kind=IRNodeKind.CONTENT, text="Preserved code 79."),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="4 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Ajokorttimerkinnöissä käytettävät koodit ovat:",
+                    ),
+                    IRNode(kind=IRNodeKind.OMISSION),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="78.",
+                        children=(
+                            IRNode(kind=IRNodeKind.CONTENT, text="New no-clutch text."),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("4", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="4",
+    )
+    prepared = prepare_payload_surface(
+        ctx,
+        [op],
+        muutos_ir,
+        get_replay_profile("legal_pit"),
+        None,
+    )
+    assert prepared is not None
+    result_sub = next(
+        child for child in prepared.children if child.kind is IRNodeKind.SUBSECTION
+    )
+    assert result_sub.attrs.get("lawvm_payload_normalization_rule") == (
+        "ELAB.SPARSE_DESCENDANT_LABEL_OMISSION_MERGE",
+    ), (
+        "sparse descendant omission merge did not stamp "
+        "ELAB.SPARSE_DESCENDANT_LABEL_OMISSION_MERGE on the prepared payload IR"
+    )
+
+
+def drill_leading_omission_anchor_prefix_merge_payload_elaboration() -> None:
+    """ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE reaches payload elaboration output.
+
+    Production lane: ``prepare_payload_surface`` expands a leading section omission
+    while preserving the live prefix inside the same subsection anchor (witness:
+    ``test_merge_section_with_leading_omission_preserves_same_subsection_anchor_prefix``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Vuoden 1961 huumausaineyleissopimuksen luettelo I",
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(
+                            IRNode(kind=IRNodeKind.CONTENT, text="Old 1961 substance"),
+                        ),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Psykotrooppisia aineita koskevan yleissopimuksen luettelo I",
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Old DET line"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.OMISSION),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Psykotrooppisia aineita koskevan yleissopimuksen luettelo I",
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="New DET line"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("1", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+    )
+    prepared = prepare_payload_surface(
+        ctx,
+        [op],
+        muutos_ir,
+        get_replay_profile("legal_pit"),
+        None,
+    )
+    assert prepared is not None
+    result_sub = next(
+        child for child in prepared.children if child.kind is IRNodeKind.SUBSECTION
+    )
+    assert result_sub.attrs.get("lawvm_payload_normalization_rule") == (
+        "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE",
+    ), (
+        "leading omission anchor-prefix merge did not stamp "
+        "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE on the prepared payload IR"
+    )
+
+
+def drill_unlabeled_adjacent_section_continuation_payload_lookup() -> None:
+    """ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION reaches amendment payload IR.
+
+    Production lane: ``_find_muutos_ir`` merges a following unlabeled amendment-body
+    section into the selected section payload (witness:
+    ``test_find_muutos_ir_merges_real_unlabeled_adjacent_section_continuation``).
+    """
+    from lawvm.finland.amendment_payload_lookup import _find_muutos_ir
+
+    root = etree.fromstring(
+        """
+        <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <section>
+            <num>1 §</num>
+            <subsection>
+              <content><p>First moment body.</p></content>
+            </subsection>
+          </section>
+          <section>
+            <subsection>
+              <content><p>Second moment continuation.</p></content>
+            </subsection>
+          </section>
+        </body>
+        """
+    )
+    got, _ = _find_muutos_ir(root, "section", "1")
+    assert got is not None
+    assert got.attrs.get("lawvm_payload_normalization_rule") == (
+        "ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION",
+    ), (
+        "unlabeled adjacent section continuation did not stamp "
+        "ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION on the amendment payload IR"
+    )
+    subsections = [child for child in got.children if child.kind is IRNodeKind.SUBSECTION]
+    assert [child.label for child in subsections] == ["1", "2"]
+
+
 def drill_trailing_sparse_insert_binding_payload_elaboration() -> None:
     """ELAB.TRAILING_SPARSE_INSERT_BINDING reaches payload elaboration output.
 
@@ -8924,6 +9264,117 @@ def drill_trailing_sparse_insert_binding_payload_elaboration() -> None:
     assert detail.get("payload_slot_label") == "2"
 
 
+def drill_preamble_body_pre_routing_fallback_acquisition() -> None:
+    """FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK reaches the process finding ledger.
+
+    Production lane: ``ProcessAcquisitionContext.acquire`` runs the real sec1
+    pre-routing fallback acquisition path (witness:
+    ``test_build_amendment_acquisition_result_uses_sec1_pre_routing_fallback``)
+    and ``ProcessFindingRecorder.record_sec1_fallback`` projects the blocking
+    obligation onto ``process_findings``.
+    """
+    xml_bytes = (
+        b'<akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        b'<formula name="enactingClause">Ymp\xc3\xa4rist\xc3\xb6ministerin esittelyst\xc3\xa4 s\xc3\xa4\xc3\xa4det\xc3\xa4\xc3\xa4n:</formula>'
+        b"<body>"
+        b'<section eId="sec_1"><num>1 \xc2\xa7</num>'
+        b"<content>muutetaan rakennuslain (370/1958) 3 \xc2\xa7 seuraavasti:</content>"
+        b"</section></body></akn>"
+    )
+    recorder = ProcessFindingRecorder(process_findings=[])
+    ProcessAcquisitionContext(
+        amendment_id="1993/949",
+        parent_id="1958/370",
+        parent_title="Rakennuslaki",
+        parent_issue_date="1958-01-01",
+        xml_bytes=xml_bytes,
+        strict_profile=None,
+        processed_amendment_titles={},
+        effect_relation_signals=[],
+        finding_recorder=recorder,
+        record_finding=recorder.record,
+        replay_print=lambda _message: None,
+        tree_title=lambda _tree: "Rakennuslain muuttamisesta",
+        amendment_lacks_operative_structure=lambda _tree: (False, []),
+    ).acquire()
+    hits = [
+        finding
+        for finding in recorder.process_findings
+        if finding.kind == "FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK"
+        and finding.source_statute == "1993/949"
+    ]
+    assert hits, (
+        "sec1 pre-routing fallback acquisition did not surface "
+        "FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK on the process finding ledger"
+    )
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].detail.get("fallback_stage") == "pre_routing"
+    assert hits[0].detail.get("fallback_applied") is True
+    assert hits[0].detail.get("original_johtolause") == (
+        "Ympäristöministerin esittelystä säädetään:"
+    )
+    assert "rakennuslain (370/1958) 3 §" in str(hits[0].detail.get("sec1_fallback_text"))
+
+
+def drill_semantic_collapse_move_renumber_frontend_extraction() -> None:
+    """PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER reaches the frontend extraction ledger.
+
+    Production lane: ``_semantic_collapse_move_or_renumber_observations`` (wired from
+    frontend compile) emits when a move/renumber clause collapses to duplicate
+    scoped REPLACE ops (witness:
+    ``test_semantic_collapse_move_or_renumber_observations_flag_renumber_backref_clauses``).
+    """
+    ops = [
+        AmendmentOp(
+            op_id="",
+            op_type=OpType.REPLACE,
+            target_section="2",
+            target_kind=TargetKind.SECTION,
+            target_chapter="1",
+        ),
+        AmendmentOp(
+            op_id="",
+            op_type=OpType.REPLACE,
+            target_section="2",
+            target_kind=TargetKind.SECTION,
+            target_chapter="1",
+            target_paragraph=1,
+        ),
+        AmendmentOp(
+            op_id="",
+            op_type=OpType.REPLACE,
+            target_section="3",
+            target_kind=TargetKind.SECTION,
+            target_chapter="1",
+        ),
+        AmendmentOp(
+            op_id="",
+            op_type=OpType.REPLACE,
+            target_section="3",
+            target_kind=TargetKind.SECTION,
+            target_chapter="1",
+            target_paragraph=3,
+        ),
+    ]
+    johto = (
+        "muutetaan II osan 1 luvun 2 §:n numero 4:ksi ja mainitun pykälän 1 momentti, "
+        "3 §:n numero 5:ksi ja mainitun pykälän 3 momentti"
+    )
+    findings = _semantic_collapse_move_or_renumber_observations(ops, johto, "2019/371")
+    hits = sorted(
+        [finding for finding in findings if finding.kind == "PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER"],
+        key=lambda item: str(item.detail.get("target_norm") or ""),
+    )
+    assert len(hits) == 2
+    assert hits[0].role == "observation"
+    assert hits[0].stage == "frontend_extraction"
+    assert hits[0].source_statute == "2019/371"
+    assert hits[0].detail.get("collapse_kind") == "renumber_backref_clause"
+    assert hits[0].detail.get("target_norm") == "2"
+    assert hits[1].detail.get("target_norm") == "3"
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -8986,6 +9437,18 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.NUMBERED_TABLE_TARGET_MERGE": (
         drill_numbered_table_target_merge_payload_elaboration
     ),
+    "ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED": (
+        drill_duplicate_table_note_block_pruned_payload_elaboration
+    ),
+    "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE": (
+        drill_leading_omission_anchor_prefix_merge_payload_elaboration
+    ),
+    "ELAB.SPARSE_DESCENDANT_LABEL_OMISSION_MERGE": (
+        drill_sparse_descendant_label_omission_merge_payload_elaboration
+    ),
+    "ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION": (
+        drill_unlabeled_adjacent_section_continuation_payload_lookup
+    ),
     "ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL": (
         drill_rebase_item_target_to_sparse_slot_label_payload_elaboration
     ),
@@ -9046,8 +9509,14 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
         drill_strict_rejected_target_guessing_frontend_compile
     ),
     "PARSE.UNOWNED_BODY_SECTION": drill_unowned_body_section_normalize_and_compile_ops,
+    "PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER": (
+        drill_semantic_collapse_move_renumber_frontend_extraction
+    ),
     "FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED": (
         drill_dotted_subprovision_source_proof_blocked_frontend_compile
+    ),
+    "FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK": (
+        drill_preamble_body_pre_routing_fallback_acquisition
     ),
     "TEMPORAL.OPERATION_GROUP_EXPIRY_REPRESENTATIVE_UNRESOLVED": (
         drill_operation_group_expiry_representative_unresolved_frontend_compile
@@ -9438,15 +9907,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "ELAB.SPARSE_DESCENDANT_LABEL_OMISSION_MERGE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.merge",
-        reason="sparse descendant merge barrier; needs stable fixture",
-        deletion_condition="a production fire-drill drives ELAB.SPARSE_DESCENDANT_LABEL_OMISSION_MERGE from its live "
-        "emit site (lawvm.finland.merge) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-22",
-    ),
     "APPLY.WORD_SUBSTITUTION": GuardLivenessDebtEntry(
         owner="lawvm.core.compile_result",
         reason="word-substitution barrier; needs fixture",
@@ -9511,24 +9971,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED": GuardLivenessDebtEntry(
-        owner="lawvm.finland.table_target_merge",
-        reason="payload-normalize recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED from its live emit "
-        "site (lawvm.finland.table_target_merge) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.merge",
-        reason="merge recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE from its live "
-        "emit site (lawvm.finland.merge) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "ELAB.OMISSION_EXPANSION": GuardLivenessDebtEntry(
         owner="lawvm.finland.uncovered_body_findings",
         reason="omission-expansion barrier; needs fixture",
@@ -9547,15 +9989,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-07-01",
-    ),
-    "FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK": GuardLivenessDebtEntry(
-        owner="lawvm.finland.process_findings",
-        reason="grafter recovery; needs fixture",
-        deletion_condition="a production fire-drill drives FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK from its live emit "
-        "site (lawvm.finland.process_findings) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
     ),
     "ELAB.SPARSE_PAYLOAD_LEFTOVER": GuardLivenessDebtEntry(
         owner="lawvm.finland.compile_group_elaboration",
@@ -9621,15 +10054,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
         "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
         "FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION": GuardLivenessDebtEntry(
-        owner="lawvm.finland.amendment_payload_lookup",
-        reason="payload-lookup recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION from its live "
-        "emit site (lawvm.finland.amendment_payload_lookup) into its guarded state and asserts it "
-        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "ELAB.UNLOCATED_SOURCE_LABELED_PURPOSE.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
@@ -9790,15 +10214,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
         "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
         "FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER": GuardLivenessDebtEntry(
-        owner="lawvm.finland.frontend_observations",
-        reason="frontend recovery; needs fixture",
-        deletion_condition="a production fire-drill drives PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER from its live emit "
-        "site (lawvm.finland.frontend_observations) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "PARSE.TARGET_GUESSING": GuardLivenessDebtEntry(
@@ -10082,6 +10497,11 @@ _PRODUCTION_BUILDER_CALLS = (
     "check_apply_mutation_accounting",
     "ProcessRouteRejectionContext",
     "normalize_and_compile_ops",
+    # Frontend extraction emit for PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER
+    # (wired from frontend_compile into the finding ledger).
+    "_semantic_collapse_move_or_renumber_observations(",
+    # Amendment-body payload lookup emits ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION.
+    "_find_muutos_ir(",
     "build_group_surface",
     "build_finland_effect_lifecycle",
     "assemble_replay_products(",
