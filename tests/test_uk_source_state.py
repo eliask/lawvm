@@ -4,6 +4,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.corpus_store import resolve_farchive_path
+from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.uk_legislation.source_state import (
     UKStatuteXmlAcquisitionStatus,
     UKStatuteXmlContentStatus,
@@ -638,7 +639,7 @@ def test_block_amendment_payload_descendant_rejection_is_typed_source_diagnostic
 
 
 def test_article_schedule_payload_source_observation_is_typed_source_diagnostic() -> None:
-    observation = uk_affecting_act_article_schedule_payload_source_extracted(
+    typed_selection = uk_affecting_act_article_schedule_payload_source_extracted(
         effect_id="eff-1",
         affecting_act_id="uksi/2003/3076",
         affecting_provisions="art. 2 Sch.",
@@ -649,6 +650,8 @@ def test_article_schedule_payload_source_observation_is_typed_source_diagnostic(
         schedule_element_id="schedule",
         article_text_preview="For Part 1 of Schedule 3A, substitute the text set out in the Schedule.",
     )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
+    observation = typed_selection.to_diagnostic_detail()
 
     assert observation["rule_id"] == "uk_affecting_act_article_schedule_payload_source_extracted"
     assert observation["family"] == "source_lane_selection"
@@ -710,7 +713,7 @@ def test_single_unnumbered_schedule_context_observation_is_typed_source_diagnost
 
 
 def test_single_amendment_child_source_selection_uses_shared_source_lane_evidence() -> None:
-    observation = uk_affecting_act_single_amendment_child_source_selected(
+    typed_selection = uk_affecting_act_single_amendment_child_source_selected(
         effect_id="eff-1",
         affecting_act_id="uksi/2003/3076",
         affecting_provisions="art. 2",
@@ -721,6 +724,8 @@ def test_single_amendment_child_source_selection_uses_shared_source_lane_evidenc
         selected_child_label="2",
         selected_child_text_preview="except in Scotland",
     )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
+    observation = typed_selection.to_diagnostic_detail()
 
     assert observation["rule_id"] == "uk_affecting_act_single_amendment_child_source_selected"
     assert observation["selected_source_lane"] == "single_amendment_child_payload"
@@ -736,7 +741,7 @@ def test_single_amendment_child_source_selection_uses_shared_source_lane_evidenc
 
 
 def test_enacted_schedule_table_row_source_selection_uses_shared_source_lane_evidence() -> None:
-    observation = uk_affecting_act_enacted_schedule_table_row_source_extracted(
+    typed_selection = uk_affecting_act_enacted_schedule_table_row_source_extracted(
         effect_id="eff-1",
         affecting_act_id="asp/2004/3",
         affected_provisions="sch. 1 para. 32B",
@@ -748,6 +753,8 @@ def test_enacted_schedule_table_row_source_selection_uses_shared_source_lane_evi
         target_label="32b",
         source_row_text="32B NHS Health Scotland",
     )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
+    observation = typed_selection.to_diagnostic_detail()
 
     assert observation["rule_id"] == "uk_affecting_act_enacted_schedule_table_row_source_extracted"
     assert observation["selected_source_lane"] == "enacted_schedule_table_row_payload"
@@ -758,7 +765,7 @@ def test_enacted_schedule_table_row_source_selection_uses_shared_source_lane_evi
 
 
 def test_compound_payload_only_source_selection_uses_shared_source_lane_evidence() -> None:
-    observation = uk_affecting_act_compound_payload_only_block_amendment_selected(
+    typed_selection = uk_affecting_act_compound_payload_only_block_amendment_selected(
         effect_id="eff-1",
         affecting_act_id="ukpga/2023/1",
         affecting_provisions="Sch. 2 Pt. 1 para. 1(2)(a)",
@@ -770,6 +777,8 @@ def test_compound_payload_only_source_selection_uses_shared_source_lane_evidence
         payload_container_tag="BlockAmendment",
         payload_text_preview="the 1996 Act means...",
     )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
+    observation = typed_selection.to_diagnostic_detail()
 
     assert observation["rule_id"] == "uk_affecting_act_compound_payload_only_block_amendment_selected"
     assert observation["selected_source_lane"] == "block_amendment_payload_container"
@@ -782,7 +791,7 @@ def test_compound_payload_only_source_selection_uses_shared_source_lane_evidence
 
 
 def test_current_shell_enacted_source_selection_uses_shared_source_lane_evidence() -> None:
-    observation = uk_affecting_act_current_shell_enacted_source_selected(
+    typed_selection = uk_affecting_act_current_shell_enacted_source_selected(
         effect_id="eff-1",
         affecting_act_id="ukpga/2022/32",
         affecting_provisions="s. 175(2)(b)",
@@ -793,6 +802,8 @@ def test_current_shell_enacted_source_selection_uses_shared_source_lane_evidence
         current_text_preview="...",
         enacted_text_preview="substantive amendment text",
     )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
+    observation = typed_selection.to_diagnostic_detail()
 
     assert observation["rule_id"] == "uk_affecting_act_current_shell_enacted_source_selected"
     assert observation["family"] == "source_lane_selection"
@@ -820,7 +831,7 @@ def test_current_shell_enacted_source_selection_uses_shared_source_lane_evidence
 
 
 def test_missing_current_enacted_source_selection_uses_shared_source_lane_evidence() -> None:
-    observation = uk_affecting_act_missing_current_enacted_source_selected(
+    typed_selection = uk_affecting_act_missing_current_enacted_source_selected(
         effect_id="eff-1",
         affecting_act_id="ukpga/2022/32",
         affecting_provisions="s. 175(2)(b)",
@@ -830,6 +841,8 @@ def test_missing_current_enacted_source_selection_uses_shared_source_lane_eviden
         enacted_source_size=456,
         enacted_text_preview="substantive amendment text",
     )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
+    observation = typed_selection.to_diagnostic_detail()
 
     assert observation["rule_id"] == "uk_affecting_act_missing_current_enacted_source_selected"
     assert observation["family"] == "source_lane_selection"

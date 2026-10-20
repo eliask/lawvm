@@ -1448,7 +1448,7 @@ def _compound_payload_only_amendment_container(
         source_row_label=_clean_num(_direct_structural_num(el)),
         payload_container_tag=_tag(payload),
         payload_text_preview=_source_preview(_text_content(payload)),
-    )
+    ).to_diagnostic_detail()
     return UKSourceExtractionResult(payload, (observation,))
 
 
@@ -1498,7 +1498,7 @@ def _single_amendment_child_source(
         selected_child_id=str(selected.get("id") or selected.get("Id") or ""),
         selected_child_label=_clean_num(_direct_structural_num(selected)),
         selected_child_text_preview=_source_preview(_text_content(selected)),
-    )
+    ).to_diagnostic_detail()
     return UKSourceExtractionResult(selected, (observation,))
 
 
@@ -1886,7 +1886,7 @@ def _block_amendment_target_source_recovery(
         rejected_extracted_tag=str(rejection.get("extracted_tag") or ""),
         rejected_extracted_label=str(rejection.get("extracted_label") or ""),
         rejected_extracted_text_preview=str(rejection.get("extracted_text_preview") or ""),
-    )
+    ).to_diagnostic_detail()
     return UKSourceExtractionResult(source_instruction_ancestor, (observation,))
 
 
@@ -2069,7 +2069,7 @@ def _extract_article_schedule_payload_source(
         article_element_id=str(article_el.get("id") or article_el.get("Id") or ""),
         schedule_element_id=str(schedule_el.get("id") or schedule_el.get("Id") or ""),
         article_text_preview=_source_preview(article_text),
-    )
+    ).to_diagnostic_detail()
     return UKSourceExtractionResult(schedule_el, (observation,))
 
 
@@ -2402,7 +2402,7 @@ def _extract_enacted_schedule_table_row_source(
         part_label=match.part_label,
         target_label=target_paragraph_label,
         source_row_text=_text_content(match.row),
-    )
+    ).to_diagnostic_detail()
     return UKSourceExtractionResult(synthetic, (observation,))
 
 
@@ -2973,7 +2973,7 @@ def _select_enacted_source_for_current_shell(
             enacted_source_size=enacted_context.source_size,
             current_text_preview=_preview_source_text(_extracted_element_text(current_el)),
             enacted_text_preview=_preview_source_text(enacted_text),
-        )
+        ).to_diagnostic_detail()
         return UKSelectedAffectingSource(
             enacted_context,
             enacted_el,
@@ -2995,7 +2995,7 @@ def _select_enacted_source_for_current_shell(
             enacted_text_preview=_preview_source_text(enacted_text),
             current_table_count=current_table_count,
             enacted_table_count=enacted_table_count,
-        )
+        ).to_diagnostic_detail()
         return UKSelectedAffectingSource(
             enacted_context,
             enacted_el,
@@ -3023,7 +3023,7 @@ def _select_enacted_source_for_current_shell(
             current_text_preview=_preview_source_text(current_text),
             enacted_text_preview=_preview_source_text(enacted_text),
             trigger=trigger,
-        )
+        ).to_diagnostic_detail()
         return UKSelectedAffectingSource(
             enacted_context,
             enacted_el,
@@ -3051,7 +3051,7 @@ def _select_enacted_source_for_current_shell(
             current_source_size=current_context.source_size,
             enacted_source_size=enacted_context.source_size,
             enacted_text_preview=_preview_source_text(enacted_text),
-        )
+        ).to_diagnostic_detail()
     elif current_editorial_gap:
         current_text = _extracted_element_text(current_el)
         observation = uk_affecting_act_current_editorial_gap_enacted_source_selected(
@@ -3064,7 +3064,7 @@ def _select_enacted_source_for_current_shell(
             enacted_source_size=enacted_context.source_size,
             current_text_preview=_preview_source_text(current_text),
             enacted_text_preview=_preview_source_text(enacted_text),
-        )
+        ).to_diagnostic_detail()
     else:
         current_text = _extracted_element_text(current_el)
         observation = uk_affecting_act_current_shell_enacted_source_selected(
@@ -3077,7 +3077,7 @@ def _select_enacted_source_for_current_shell(
             enacted_source_size=enacted_context.source_size,
             current_text_preview=_preview_source_text(current_text),
             enacted_text_preview=_preview_source_text(enacted_text),
-        )
+        ).to_diagnostic_detail()
     return UKSelectedAffectingSource(
         enacted_context,
         enacted_el,

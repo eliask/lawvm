@@ -1421,7 +1421,7 @@ def uk_affecting_act_current_shell_enacted_source_selected(
     enacted_source_size: int,
     current_text_preview: str,
     enacted_text_preview: str,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     return SourceLaneSelectionEvidence(
         rule_id="uk_affecting_act_current_shell_enacted_source_selected",
         phase="acquisition",
@@ -1458,7 +1458,7 @@ def uk_affecting_act_current_shell_enacted_source_selected(
             "current_text_preview": current_text_preview,
             "enacted_text_preview": enacted_text_preview,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_current_placement_enacted_source_selected(
@@ -1472,7 +1472,7 @@ def uk_affecting_act_current_placement_enacted_source_selected(
     enacted_source_size: int,
     current_text_preview: str,
     enacted_text_preview: str,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     """Record a dated source-lane switch for a shared placement payload.
 
     Current XML can retain the destination instruction while omitting the
@@ -1523,7 +1523,7 @@ def uk_affecting_act_current_placement_enacted_source_selected(
             "current_text_preview": current_text_preview,
             "enacted_text_preview": enacted_text_preview,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_current_nonoperative_enacted_source_selected(
@@ -1538,7 +1538,7 @@ def uk_affecting_act_current_nonoperative_enacted_source_selected(
     current_text_preview: str,
     enacted_text_preview: str,
     trigger: str,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     """Record an enacted-lane switch when current XML is not amendatory text.
 
     A current affecting-act snapshot can expose the already-consolidated target
@@ -1590,7 +1590,7 @@ def uk_affecting_act_current_nonoperative_enacted_source_selected(
             "enacted_text_preview": enacted_text_preview,
             "trigger": trigger,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_current_embedded_table_gap_enacted_source_selected(
@@ -1606,7 +1606,7 @@ def uk_affecting_act_current_embedded_table_gap_enacted_source_selected(
     enacted_text_preview: str,
     current_table_count: int,
     enacted_table_count: int,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     """Record a source-lane switch for a table-bearing amendment gap.
 
     A consolidated affecting-act snapshot can retain the operative instruction
@@ -1663,7 +1663,7 @@ def uk_affecting_act_current_embedded_table_gap_enacted_source_selected(
             "current_table_count": int(current_table_count),
             "enacted_table_count": int(enacted_table_count),
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_current_editorial_gap_enacted_source_selected(
@@ -1677,7 +1677,7 @@ def uk_affecting_act_current_editorial_gap_enacted_source_selected(
     enacted_source_size: int,
     current_text_preview: str,
     enacted_text_preview: str,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     return SourceLaneSelectionEvidence(
         rule_id="uk_affecting_act_current_editorial_gap_enacted_source_selected",
         phase="acquisition",
@@ -1714,7 +1714,7 @@ def uk_affecting_act_current_editorial_gap_enacted_source_selected(
             "current_text_preview": current_text_preview,
             "enacted_text_preview": enacted_text_preview,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_missing_current_enacted_source_selected(
@@ -1727,7 +1727,7 @@ def uk_affecting_act_missing_current_enacted_source_selected(
     current_source_size: int,
     enacted_source_size: int,
     enacted_text_preview: str,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     return SourceLaneSelectionEvidence(
         rule_id="uk_affecting_act_missing_current_enacted_source_selected",
         phase="acquisition",
@@ -1763,7 +1763,7 @@ def uk_affecting_act_missing_current_enacted_source_selected(
             "enacted_source_size": int(enacted_source_size),
             "enacted_text_preview": enacted_text_preview,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_single_amendment_child_source_selected(
@@ -1777,7 +1777,7 @@ def uk_affecting_act_single_amendment_child_source_selected(
     selected_child_id: str,
     selected_child_label: str,
     selected_child_text_preview: str,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     reason = (
         "UK effects metadata named a broad source container whose current "
         "version was only a shell, while the enacted source container had "
@@ -1818,7 +1818,7 @@ def uk_affecting_act_single_amendment_child_source_selected(
             "selected_child_label": selected_child_label,
             "selected_child_text_preview": selected_child_text_preview,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_nonaddressable_schedule_part_context_ignored(
@@ -1941,7 +1941,7 @@ def uk_affecting_act_article_schedule_payload_source_extracted(
     article_element_id: str,
     schedule_element_id: str,
     article_text_preview: str,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     reason = (
         "UK effects metadata cited an article plus an attached Schedule payload; "
         "the article text explicitly points to text set out in the Schedule, so "
@@ -1979,7 +1979,7 @@ def uk_affecting_act_article_schedule_payload_source_extracted(
             "schedule_element_id": schedule_element_id,
             "article_text_preview": article_text_preview,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_implicit_first_subparagraph_context_ignored(
@@ -2195,7 +2195,7 @@ def uk_affecting_act_enacted_schedule_table_row_source_extracted(
     part_label: str,
     target_label: str,
     source_row_text: str,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     reason = (
         "UK current affecting-act XML was unavailable, while the official enacted "
         "source exposed a unique table row under the affected schedule Part whose "
@@ -2236,7 +2236,7 @@ def uk_affecting_act_enacted_schedule_table_row_source_extracted(
             "target_label": target_label,
             "source_row_text": source_row_text,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_parenthesized_source_suffix_operational_sibling_selected(
@@ -2329,7 +2329,7 @@ def uk_affecting_act_compound_payload_only_block_amendment_selected(
     source_row_label: str,
     payload_container_tag: str,
     payload_text_preview: str,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     reason = (
         "UK compound affecting-source metadata selected a numbered source row whose "
         "only substantive content is a BlockAmendment/InlineAmendment payload. "
@@ -2372,7 +2372,7 @@ def uk_affecting_act_compound_payload_only_block_amendment_selected(
             "payload_container_tag": payload_container_tag,
             "payload_text_preview": payload_text_preview,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_duplicate_structural_label_sibling_selected(
@@ -2609,7 +2609,7 @@ def uk_affecting_act_block_amendment_target_source_selected(
     rejected_extracted_tag: str,
     rejected_extracted_label: str,
     rejected_extracted_text_preview: str,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
     """Record an exact source-instruction recovery from a payload descendant.
 
     The rejected descendant remains visible in the attempt ledger.  The
@@ -2679,7 +2679,7 @@ def uk_affecting_act_block_amendment_target_source_selected(
             "rejected_extracted_text_preview": rejected_extracted_text_preview,
             "recovered_from_rule_id": "uk_affecting_act_block_amendment_payload_descendant_ref_rejected",
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def uk_affecting_act_outdented_child_source_selected(
