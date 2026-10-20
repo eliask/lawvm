@@ -179,39 +179,50 @@ def _effect_detail(effect: UKEffectRecord) -> dict[str, Any]:
     }
 
 
+def _commencement_override_temporal_evidence(
+    *,
+    effect: UKEffectRecord,
+    metadata: UKCommencementMetadata,
+) -> TemporalResolutionEvidence:
+    """Build SI commencement override evidence as the typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return TemporalResolutionEvidence(
+        rule_id=UK_UNDATED_APPLIED_SI_COMMENCEMENT_DATE_RULE_ID,
+        family=TEMPORAL_RECOVERY_FAMILY,
+        phase="lowering",
+        reason=(
+            "UK effect feed marked this statutory-instrument effect as applied "
+            "but omitted an effect-level in-force date; LawVM used the single "
+            "official instrument commencement date from affecting-act metadata."
+        ),
+        temporal_evidence_status=TEMPORAL_SOURCE_BACKED_OVERRIDE,
+        blocking=False,
+        effective_date=metadata.effective_date,
+        source_locator=metadata.source_locator,
+        authority_layer="AFFECTING_ACT_METADATA",
+        detail=_effect_detail(effect),
+    )
+
+
 def _append_commencement_override_observation(
     diagnostics_out: list[dict[str, Any]],
     *,
     effect: UKEffectRecord,
     metadata: UKCommencementMetadata,
 ) -> None:
-    diagnostics_out.append(
-        TemporalResolutionEvidence(
-            rule_id=UK_UNDATED_APPLIED_SI_COMMENCEMENT_DATE_RULE_ID,
-            family=TEMPORAL_RECOVERY_FAMILY,
-            phase="lowering",
-            reason=(
-                "UK effect feed marked this statutory-instrument effect as applied "
-                "but omitted an effect-level in-force date; LawVM used the single "
-                "official instrument commencement date from affecting-act metadata."
-            ),
-            temporal_evidence_status=TEMPORAL_SOURCE_BACKED_OVERRIDE,
-            blocking=False,
-            effective_date=metadata.effective_date,
-            source_locator=metadata.source_locator,
-            authority_layer="AFFECTING_ACT_METADATA",
-            detail=_effect_detail(effect),
-        ).to_diagnostic_detail()
-    )
+    typed = _commencement_override_temporal_evidence(effect=effect, metadata=metadata)
+    diagnostics_out.append(typed.to_diagnostic_detail())
 
 
-def _append_commencement_unresolved_observation(
-    diagnostics_out: list[dict[str, Any]],
+def _commencement_unresolved_temporal_evidence(
     *,
     effect: UKEffectRecord,
     metadata: UKCommencementMetadata,
-) -> None:
-    detail = {
+) -> TemporalResolutionEvidence:
+    detail: dict[str, Any] = {
         **_effect_detail(effect),
         "commencement_metadata_status": metadata.commencement_status.value,
         "commencement_metadata_dates": metadata.dates,
@@ -223,24 +234,32 @@ def _append_commencement_unresolved_observation(
     }
     if metadata.parse_error:
         detail["parse_error"] = metadata.parse_error
-    diagnostics_out.append(
-        TemporalResolutionEvidence(
-            rule_id=UK_UNDATED_APPLIED_SI_COMMENCEMENT_UNRESOLVED_RULE_ID,
-            family=TEMPORAL_RECOVERY_FAMILY,
-            phase="lowering",
-            reason=(
-                "UK effect feed marked this statutory-instrument effect as applied "
-                "but omitted an effect-level in-force date; LawVM did not use an SI "
-                "commencement fallback because the affecting instrument metadata "
-                "does not expose exactly one commencement date."
-            ),
-            temporal_evidence_status=TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
-            blocking=False,
-            source_locator=metadata.source_locator,
-            authority_layer="AFFECTING_ACT_METADATA" if metadata.source_locator else "",
-            detail=detail,
-        ).to_diagnostic_detail()
+    return TemporalResolutionEvidence(
+        rule_id=UK_UNDATED_APPLIED_SI_COMMENCEMENT_UNRESOLVED_RULE_ID,
+        family=TEMPORAL_RECOVERY_FAMILY,
+        phase="lowering",
+        reason=(
+            "UK effect feed marked this statutory-instrument effect as applied "
+            "but omitted an effect-level in-force date; LawVM did not use an SI "
+            "commencement fallback because the affecting instrument metadata "
+            "does not expose exactly one commencement date."
+        ),
+        temporal_evidence_status=TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
+        blocking=False,
+        source_locator=metadata.source_locator,
+        authority_layer="AFFECTING_ACT_METADATA" if metadata.source_locator else "",
+        detail=detail,
     )
+
+
+def _append_commencement_unresolved_observation(
+    diagnostics_out: list[dict[str, Any]],
+    *,
+    effect: UKEffectRecord,
+    metadata: UKCommencementMetadata,
+) -> None:
+    typed = _commencement_unresolved_temporal_evidence(effect=effect, metadata=metadata)
+    diagnostics_out.append(typed.to_diagnostic_detail())
 
 
 def resolve_uk_effective_date_overrides_for_replay(
@@ -289,6 +308,38 @@ def resolve_uk_effective_date_overrides_for_replay(
     return overrides
 
 
+def _prospective_provision_date_temporal_evidence(
+    *,
+    effect: UKEffectRecord,
+    source_locator: str,
+    unique_dates: tuple[str, ...],
+) -> TemporalResolutionEvidence:
+    """Build exact affecting-provision date evidence as the typed carrier."""
+
+    return TemporalResolutionEvidence(
+        rule_id=UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_RULE_ID,
+        family=TEMPORAL_RECOVERY_FAMILY,
+        phase="lowering",
+        reason=(
+            "The UK effects feed marked this row prospective without an "
+            "effect-level date; the cited affecting provision carries one "
+            "exact RestrictStartDate in the archived affecting-act XML. "
+            "This is a source-chain witness only and does not change replay."
+        ),
+        temporal_evidence_status=TEMPORAL_SOURCE_BACKED_OVERRIDE,
+        blocking=False,
+        effective_date=unique_dates[0],
+        source_locator=source_locator,
+        authority_layer="AFFECTING_PROVISION_RESTRICT_START_DATE",
+        detail={
+            **_effect_detail(effect),
+            "source_date_kind": "exact_affecting_provision_start_date",
+            "source_dates": unique_dates,
+            "replay_authorized": False,
+        },
+    )
+
+
 def _append_prospective_provision_date_observation(
     diagnostics_out: list[dict[str, Any]],
     *,
@@ -301,29 +352,47 @@ def _append_prospective_provision_date_observation(
     unique_dates = tuple(sorted(set(start_dates)))
     if len(unique_dates) != 1:
         return
-    diagnostics_out.append(
-        TemporalResolutionEvidence(
-            rule_id=UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_RULE_ID,
-            family=TEMPORAL_RECOVERY_FAMILY,
-            phase="lowering",
-            reason=(
-                "The UK effects feed marked this row prospective without an "
-                "effect-level date; the cited affecting provision carries one "
-                "exact RestrictStartDate in the archived affecting-act XML. "
-                "This is a source-chain witness only and does not change replay."
-            ),
-            temporal_evidence_status=TEMPORAL_SOURCE_BACKED_OVERRIDE,
-            blocking=False,
-            effective_date=unique_dates[0],
-            source_locator=source_locator,
-            authority_layer="AFFECTING_PROVISION_RESTRICT_START_DATE",
-            detail={
-                **_effect_detail(effect),
-                "source_date_kind": "exact_affecting_provision_start_date",
-                "source_dates": unique_dates,
-                "replay_authorized": False,
-            },
-        ).to_diagnostic_detail()
+    typed = _prospective_provision_date_temporal_evidence(
+        effect=effect,
+        source_locator=source_locator,
+        unique_dates=unique_dates,
+    )
+    diagnostics_out.append(typed.to_diagnostic_detail())
+
+
+def _prospective_provision_inherited_date_temporal_evidence(
+    *,
+    effect: UKEffectRecord,
+    source_locator: str,
+    unique_dates: tuple[str, ...],
+    source_tags: tuple[str, ...],
+) -> TemporalResolutionEvidence:
+    """Build inherited affecting-provision date evidence as the typed carrier."""
+
+    return TemporalResolutionEvidence(
+        rule_id=UK_PROSPECTIVE_AFFECTING_PROVISION_INHERITED_START_DATE_RULE_ID,
+        family=TEMPORAL_RECOVERY_FAMILY,
+        phase="lowering",
+        reason=(
+            "The UK effects feed marked this row prospective without an "
+            "effect-level date; the cited provision has no leaf-level "
+            "RestrictStartDate, but its nearest versioned source container "
+            "carries one unique date.  LawVM records that inherited source "
+            "witness without promoting it to replay authority."
+        ),
+        temporal_evidence_status=TEMPORAL_SOURCE_BACKED_OVERRIDE,
+        blocking=False,
+        effective_date=unique_dates[0],
+        source_locator=source_locator,
+        authority_layer="AFFECTING_PROVISION_INHERITED_RESTRICT_START_DATE",
+        detail={
+            **_effect_detail(effect),
+            "source_date_kind": "inherited_affecting_provision_start_date",
+            "source_date_provenance": START_DATE_PROVENANCE_INHERITED,
+            "source_container_tags": source_tags,
+            "source_dates": unique_dates,
+            "replay_authorized": False,
+        },
     )
 
 
@@ -345,32 +414,42 @@ def _append_prospective_provision_inherited_date_observation(
     unique_dates = tuple(sorted(set(start_dates)))
     if len(unique_dates) != 1:
         return
-    diagnostics_out.append(
-        TemporalResolutionEvidence(
-            rule_id=UK_PROSPECTIVE_AFFECTING_PROVISION_INHERITED_START_DATE_RULE_ID,
-            family=TEMPORAL_RECOVERY_FAMILY,
-            phase="lowering",
-            reason=(
-                "The UK effects feed marked this row prospective without an "
-                "effect-level date; the cited provision has no leaf-level "
-                "RestrictStartDate, but its nearest versioned source container "
-                "carries one unique date.  LawVM records that inherited source "
-                "witness without promoting it to replay authority."
-            ),
-            temporal_evidence_status=TEMPORAL_SOURCE_BACKED_OVERRIDE,
-            blocking=False,
-            effective_date=unique_dates[0],
-            source_locator=source_locator,
-            authority_layer="AFFECTING_PROVISION_INHERITED_RESTRICT_START_DATE",
-            detail={
-                **_effect_detail(effect),
-                "source_date_kind": "inherited_affecting_provision_start_date",
-                "source_date_provenance": START_DATE_PROVENANCE_INHERITED,
-                "source_container_tags": source_tags,
-                "source_dates": unique_dates,
-                "replay_authorized": False,
-            },
-        ).to_diagnostic_detail()
+    typed = _prospective_provision_inherited_date_temporal_evidence(
+        effect=effect,
+        source_locator=source_locator,
+        unique_dates=unique_dates,
+        source_tags=source_tags,
+    )
+    diagnostics_out.append(typed.to_diagnostic_detail())
+
+
+def _prospective_provision_date_ambiguity_temporal_evidence(
+    *,
+    effect: UKEffectRecord,
+    source_locator: str,
+    unique_dates: tuple[str, ...],
+) -> TemporalResolutionEvidence:
+    """Build multi-date ambiguity evidence as the typed carrier."""
+
+    return TemporalResolutionEvidence(
+        rule_id=UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_AMBIGUOUS_RULE_ID,
+        family=TEMPORAL_RECOVERY_FAMILY,
+        phase="lowering",
+        reason=(
+            "The UK effects feed marked this row prospective and its cited "
+            "affecting provisions expose multiple exact RestrictStartDates; "
+            "LawVM preserves the date set rather than selecting by order."
+        ),
+        temporal_evidence_status=TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
+        blocking=False,
+        source_locator=source_locator,
+        authority_layer="AFFECTING_PROVISION_RESTRICT_START_DATE",
+        detail={
+            **_effect_detail(effect),
+            "source_date_kind": "multiple_exact_affecting_provision_start_dates",
+            "source_dates": unique_dates,
+            "replay_authorized": False,
+        },
     )
 
 
@@ -386,27 +465,49 @@ def _append_prospective_provision_date_ambiguity(
     unique_dates = tuple(sorted(set(start_dates)))
     if len(unique_dates) <= 1:
         return
-    diagnostics_out.append(
-        TemporalResolutionEvidence(
-            rule_id=UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_AMBIGUOUS_RULE_ID,
-            family=TEMPORAL_RECOVERY_FAMILY,
-            phase="lowering",
-            reason=(
-                "The UK effects feed marked this row prospective and its cited "
-                "affecting provisions expose multiple exact RestrictStartDates; "
-                "LawVM preserves the date set rather than selecting by order."
-            ),
-            temporal_evidence_status=TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
-            blocking=False,
-            source_locator=source_locator,
-            authority_layer="AFFECTING_PROVISION_RESTRICT_START_DATE",
-            detail={
-                **_effect_detail(effect),
-                "source_date_kind": "multiple_exact_affecting_provision_start_dates",
-                "source_dates": unique_dates,
-                "replay_authorized": False,
-            },
-        ).to_diagnostic_detail()
+    typed = _prospective_provision_date_ambiguity_temporal_evidence(
+        effect=effect,
+        source_locator=source_locator,
+        unique_dates=unique_dates,
+    )
+    diagnostics_out.append(typed.to_diagnostic_detail())
+
+
+def _prospective_provision_date_missing_temporal_evidence(
+    *,
+    effect: UKEffectRecord,
+    source_locator: str,
+    source_date_status: str,
+) -> TemporalResolutionEvidence:
+    """Build missing/unavailable source-date evidence as the typed carrier."""
+
+    rule_id = (
+        UK_PROSPECTIVE_AFFECTING_PROVISION_SOURCE_UNAVAILABLE_RULE_ID
+        if source_date_status == "source_xml_unavailable"
+        else UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_MISSING_RULE_ID
+    )
+    return TemporalResolutionEvidence(
+        rule_id=rule_id,
+        family=TEMPORAL_RECOVERY_FAMILY,
+        phase="lowering",
+        reason=(
+            "The UK effects feed marked this row prospective without an "
+            "effect-level date. LawVM searched the archived affecting-act "
+            "source chain for an exact RestrictStartDate but found none; "
+            "the residual is retained and no date is inferred."
+        ),
+        temporal_evidence_status=TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
+        blocking=False,
+        source_locator=source_locator,
+        authority_layer="AFFECTING_PROVISION_RESTRICT_START_DATE",
+        detail={
+            **_effect_detail(effect),
+            "source_date_kind": "exact_affecting_provision_start_date",
+            "source_date_status": source_date_status,
+            "source_dates": (),
+            "source_xml_present": source_date_status != "source_xml_unavailable",
+            "replay_authorized": False,
+        },
     )
 
 
@@ -424,36 +525,12 @@ def _append_prospective_provision_date_missing(
     exact cited ``RestrictStartDate`` lets temporal accounting prove that the
     source chain was attempted without granting replay authority.
     """
-    rule_id = (
-        UK_PROSPECTIVE_AFFECTING_PROVISION_SOURCE_UNAVAILABLE_RULE_ID
-        if source_date_status == "source_xml_unavailable"
-        else UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_MISSING_RULE_ID
+    typed = _prospective_provision_date_missing_temporal_evidence(
+        effect=effect,
+        source_locator=source_locator,
+        source_date_status=source_date_status,
     )
-    diagnostics_out.append(
-        TemporalResolutionEvidence(
-            rule_id=rule_id,
-            family=TEMPORAL_RECOVERY_FAMILY,
-            phase="lowering",
-            reason=(
-                "The UK effects feed marked this row prospective without an "
-                "effect-level date. LawVM searched the archived affecting-act "
-                "source chain for an exact RestrictStartDate but found none; "
-                "the residual is retained and no date is inferred."
-            ),
-            temporal_evidence_status=TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
-            blocking=False,
-            source_locator=source_locator,
-            authority_layer="AFFECTING_PROVISION_RESTRICT_START_DATE",
-            detail={
-                **_effect_detail(effect),
-                "source_date_kind": "exact_affecting_provision_start_date",
-                "source_date_status": source_date_status,
-                "source_dates": (),
-                "source_xml_present": source_date_status != "source_xml_unavailable",
-                "replay_authorized": False,
-            },
-        ).to_diagnostic_detail()
-    )
+    diagnostics_out.append(typed.to_diagnostic_detail())
 
 
 def _never_in_force_source_note(comments: str) -> str:
@@ -467,34 +544,46 @@ def _never_in_force_source_note(comments: str) -> str:
     return ""
 
 
+def _never_in_force_source_note_temporal_evidence(
+    *,
+    effect: UKEffectRecord,
+    note_status: str,
+) -> TemporalResolutionEvidence:
+    """Build never-in-force source-note evidence as the typed carrier."""
+
+    return TemporalResolutionEvidence(
+        rule_id=UK_PROSPECTIVE_NEVER_IN_FORCE_SOURCE_NOTE_RULE_ID,
+        family=TEMPORAL_RECOVERY_FAMILY,
+        phase="lowering",
+        reason=(
+            "The effects-feed source note explicitly records that the "
+            "prospective instrument was repealed before it came into force. "
+            "The note is retained as evidence only; LawVM does not derive a "
+            "date or authorize a repeal from this surface text."
+        ),
+        temporal_evidence_status=TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
+        blocking=False,
+        authority_layer="EFFECT_FEED_SOURCE_NOTE",
+        detail={
+            **_effect_detail(effect),
+            "source_note_status": note_status,
+            "source_note": " ".join(str(effect.comments or "").split())[:400],
+            "replay_authorized": False,
+        },
+    )
+
+
 def _append_never_in_force_source_note(
     diagnostics_out: list[dict[str, Any]],
     *,
     effect: UKEffectRecord,
     note_status: str,
 ) -> None:
-    diagnostics_out.append(
-        TemporalResolutionEvidence(
-            rule_id=UK_PROSPECTIVE_NEVER_IN_FORCE_SOURCE_NOTE_RULE_ID,
-            family=TEMPORAL_RECOVERY_FAMILY,
-            phase="lowering",
-            reason=(
-                "The effects-feed source note explicitly records that the "
-                "prospective instrument was repealed before it came into force. "
-                "The note is retained as evidence only; LawVM does not derive a "
-                "date or authorize a repeal from this surface text."
-            ),
-            temporal_evidence_status=TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
-            blocking=False,
-            authority_layer="EFFECT_FEED_SOURCE_NOTE",
-            detail={
-                **_effect_detail(effect),
-                "source_note_status": note_status,
-                "source_note": " ".join(str(effect.comments or "").split())[:400],
-                "replay_authorized": False,
-            },
-        ).to_diagnostic_detail()
+    typed = _never_in_force_source_note_temporal_evidence(
+        effect=effect,
+        note_status=note_status,
     )
+    diagnostics_out.append(typed.to_diagnostic_detail())
 
 
 def resolve_uk_prospective_affecting_provision_dates(
