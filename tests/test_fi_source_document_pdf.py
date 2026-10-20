@@ -11,7 +11,6 @@ See the approved plan at ``.claude/plans/calm-kindling-wand.md`` (D2 + D3).
 """
 import hashlib
 from datetime import datetime
-from pathlib import Path
 
 import pytest
 
@@ -22,11 +21,12 @@ from lawvm.core.source_document import (
     SourceDocumentNodeKind,
     SourceManifestation,
 )
+from lawvm.corpus_store import resolve_data_path
 from lawvm.finland.source_document import ingest_pdf_manifestation
 from lawvm.ingest.lowering import source_document_to_ir_node
 from lawvm.core.ir import IRNode  # for type check of output
 
-_FIXTURE = Path(__file__).resolve().parents[1] / "data" / "finland" / "oikaisu_fi.pdf"
+_FIXTURE = resolve_data_path("finland", "oikaisu_fi.pdf")
 
 def _manifestation(bytes_: bytes, role: str = "corrigendum") -> SourceManifestation:
     return SourceManifestation(

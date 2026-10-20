@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.tools.cmd_propose_claims import (
     _FRONTIER_SOURCE_FI_REFS,
     _FRONTIER_SOURCE_INLINE_CITATIONS,
@@ -269,14 +270,13 @@ def test_real_corpus_inline_citations_frontier_nonzero():
     Marked @pytest.mark.slow — requires data/fi/v1/fi_inline_citations.parquet.
     The real corpus has 2,378 NULL canonical_id rows (all old_committee kind).
     """
-    from pathlib import Path
-
-    parquet_path = Path("data/fi/v1/fi_inline_citations.parquet")
+    fi_v1 = resolve_data_path("fi", "v1")
+    parquet_path = fi_v1 / "fi_inline_citations.parquet"
     if not parquet_path.exists():
         pytest.skip("data/fi/v1/fi_inline_citations.parquet not present — real-corpus test skipped")
 
     result = _scan_frontier_from_parquet(
-        "data/fi/v1",
+        str(fi_v1),
         "fi.v1.INLINE_STATUTE_RESOLUTION",
         frontier_source=_FRONTIER_SOURCE_INLINE_CITATIONS,
     )
