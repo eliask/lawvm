@@ -58,6 +58,35 @@ def _uk_commencement_diagnostic(
     )
 
 
+def _uk_commencement_unnumbered_schedule_target_resolution_coverage(
+    *,
+    source_ref: str,
+    selected_schedule_target: str,
+) -> TargetResolutionCoverage:
+    """Build unnumbered-schedule recovery coverage as the typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return TargetResolutionCoverage(
+        rule_id=_UK_COMMENCEMENT_UNNUMBERED_SINGLE_SCHEDULE_RULE_ID,
+        phase="commencement_filter",
+        reason="unnumbered_schedule_unique_live_root",
+        resolution_status=TARGET_FALLBACK_RESOLVED,
+        source_target=source_ref or "schedule:",
+        candidate_count=1,
+        candidates=(
+            TargetResolutionCandidate(
+                target=selected_schedule_target,
+                reason="unique_schedule_root",
+            ),
+        ),
+        selected_target=selected_schedule_target,
+        scope_confidence=SCOPE_CONFIDENCE_FALLBACK,
+        blocking=False,
+    )
+
+
 # Kind aliases used in LegalAddress paths that map to IR node kinds.
 _ADDR_KIND_ALIASES: dict[str, set[str]] = {
     "section": {"section", "article", "rule", "regulation", "p1group"},
@@ -189,6 +218,12 @@ def _nodes_matching_address(
             unique_unnumbered_schedule = schedule_candidates[0]
             if observations_out is not None:
                 selected_schedule_target = f"schedule:{unique_unnumbered_schedule.label or ''}"
+                typed_target_resolution = (
+                    _uk_commencement_unnumbered_schedule_target_resolution_coverage(
+                        source_ref=source_ref,
+                        selected_schedule_target=selected_schedule_target,
+                    )
+                )
                 observations_out.append(
                     _uk_commencement_diagnostic(
                         rule_id=_UK_COMMENCEMENT_UNNUMBERED_SINGLE_SCHEDULE_RULE_ID,
@@ -203,23 +238,7 @@ def _nodes_matching_address(
                         affecting_provisions=effect.affecting_provisions if effect is not None else "",
                         effect_type=effect.effect_type if effect is not None else "",
                         source_ref=source_ref,
-                        target_resolution=TargetResolutionCoverage(
-                            rule_id=_UK_COMMENCEMENT_UNNUMBERED_SINGLE_SCHEDULE_RULE_ID,
-                            phase="commencement_filter",
-                            reason="unnumbered_schedule_unique_live_root",
-                            resolution_status=TARGET_FALLBACK_RESOLVED,
-                            source_target=source_ref or "schedule:",
-                            candidate_count=1,
-                            candidates=(
-                                TargetResolutionCandidate(
-                                    target=selected_schedule_target,
-                                    reason="unique_schedule_root",
-                                ),
-                            ),
-                            selected_target=selected_schedule_target,
-                            scope_confidence=SCOPE_CONFIDENCE_FALLBACK,
-                            blocking=False,
-                        ).to_diagnostic_detail(),
+                        target_resolution=typed_target_resolution.to_diagnostic_detail(),
                     )
                 )
 
