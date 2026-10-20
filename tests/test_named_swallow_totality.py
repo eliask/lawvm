@@ -83,8 +83,12 @@ _MIGRATED_FILES = (
     # ``except Exception as exc:`` sites that use a DIFFERENT owned
     # fail-loud idiom — ``_append_amendment_index_diagnostic`` (in
     # amendment_index.py at swallow sites not in this wave's catalog) and
-    # an inline ``acquisition_failures`` list with rule_id+sfs_id+error_type
-    # (in sweden/fetch.py:2729). Both are OWNED §1.10 emissions through a
+    # ``plan_se_older_base_rebuild`` routes acquisition failures through
+    # ``swallow_call`` + local ``findings_out`` (projected to the legacy
+    # ``official_act_acquisition_failures`` dict on ``base_seed``); other
+    # ``except Exception`` sites in sweden/fetch.py (e.g. replay apply_raise
+    # ~3680, ``_se_archive_fetch`` log_emitter ~265) use different idioms.
+    # Both alternate idioms are OWNED §1.10 emissions through a
     # domain-specific helper, but the AST scan only recognises the 4
     # named_swallow primitive symbols. Migrating those pre-existing sites
     # is out of this catalog's scope (STOP-and-report per the task spec;
@@ -107,7 +111,8 @@ _MIGRATED_FILES = (
     # distinguishing the failure mode (rule_id, step, exception_kind,
     # corrigendum_id, snippet ≤400 chars) printed to stderr so triage does
     # not require re-running extraction (mirrors ``_append_amendment_index_diagnostic``
-    # and the sweden/fetch.py acquisition_failures list above). The AST scan
+    # and the sweden/fetch.py ``official_act_acquisition_failures`` projection).
+    # The AST scan
     # below recognises ``_emit_corrigendum_failure`` as a valid routed
     # primitive ONLY for this file via the file-scoped carve-out set
     # (``_FILE_SCOPED_ADDITIONAL_FAILURE_HANDLERS`` below); the
@@ -1250,3 +1255,115 @@ def test_fetch_se_official_artifacts_findings_out_threads_to_se_pdf_bytes_to_tex
     assert f.detail["exception_type"] == "ValueError"
     assert f.detail["jurisdiction"] == "se"
     assert "production-caller fire-drill" in f.detail["clause_text"]
+
+
+def test_plan_se_older_base_rebuild_fetch_missing_routes_through_swallow_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Guard-liveness: ``plan_se_older_base_rebuild`` ``fetch_missing`` lane uses ``swallow_call``.
+
+    Drives a known-raising ``fetch_se_official_artifacts`` through the production
+    ``_ensure_official_artifacts`` path and asserts ``swallow_call`` fires with
+    ``rule_id=se_official_artifacts_fetch_failed`` and a local ``findings_out``
+    sink whose Finding projects to the legacy ``official_act_acquisition_failures``
+    dict shape (``test_sweden_fetch`` pins the downstream contract).
+    """
+    import json
+
+    import lawvm.core.named_swallow as ns
+    from lawvm.sweden.fetch import plan_se_older_base_rebuild
+
+    base_payload = {
+        "beteckning": "2015:284",
+        "rubrik": "Förordning (2015:284) om något",
+        "ikraftDateTime": "2015-01-01T00:00:00",
+        "ikraftOvergangsbestammelse": False,
+        "organisation": {"namn": "Socialdepartementet", "namnOchEnhet": "Socialdepartementet"},
+        "forfattningstypNamn": "Förordning",
+        "register": {"forarbeten": None},
+        "fulltext": {
+            "utfardadDateTime": "2015-01-01T00:00:00",
+            "andringInford": None,
+            "forfattningstext": "16 § Test.\n17 § Test.\n",
+        },
+        "publiceradDateTime": "2015-01-01T00:00:00",
+        "andringsforfattningar": [
+            {
+                "beteckning": "2018:1381",
+                "rubrik": "Förordning om ändring i förordningen (2015:284) om något",
+                "anteckningar": "ny 17 §",
+                "ikraftDateTime": "2018-08-01T00:00:00",
+            },
+        ],
+    }
+    target_act = {
+        "sfs_id": "2018:1381",
+        "title": "Förordning om ändring i förordningen (2015:284) om något",
+        "act_type": "förordning",
+        "amended_act_sfs_id": "2015:284",
+        "is_amending_act": True,
+        "published_date": "2018-07-31",
+        "issued_date": "2018-07-26",
+        "enacting_clause": (
+            "Regeringen föreskriver i fråga om förordningen (2015:284) om något "
+            "att den nya 17 § ska ha följande lydelse."
+        ),
+        "effective_clause": "",
+        "affected_section_labels": ["17"],
+        "provisions": [{"label": "17", "text": "Ny 17 §."}],
+        "signatories": [],
+        "footnotes": [],
+    }
+
+    class _FakeArchive:
+        def __init__(self) -> None:
+            self.stored = {
+                "se://sfs/2015:284/rk.current.json": json.dumps(
+                    base_payload, ensure_ascii=False
+                ).encode("utf-8"),
+                "se://sfs/2018:1381/official.act.json": json.dumps(
+                    target_act, ensure_ascii=False
+                ).encode("utf-8"),
+            }
+
+        def store(self, locator: str, data: bytes, *, storage_class: str | None = None) -> str:
+            self.stored[locator] = data
+            return "fakehash"
+
+        def get(self, locator: str) -> bytes | None:
+            return self.stored.get(locator)
+
+        def has(self, locator: str, *, max_age_hours: float = float("inf")) -> bool:
+            return locator in self.stored
+
+    swallow_rule_ids: list[str] = []
+    real_swallow_call = ns.swallow_call
+
+    def _recording_swallow_call(fn: Callable[[], Any], **kwargs: Any) -> Any:
+        swallow_rule_ids.append(str(kwargs.get("rule_id")))
+        findings_out = kwargs.get("findings_out")
+        assert isinstance(findings_out, list)
+        return real_swallow_call(fn, **kwargs)
+
+    monkeypatch.setattr(ns, "swallow_call", _recording_swallow_call)
+
+    def _raise_fetch_failure(sfs_id: str, _archive: object, force_reextract: bool = False) -> None:
+        raise ConnectionError(f"simulated cloudflare block for sfs://{sfs_id}")
+
+    monkeypatch.setattr(
+        "lawvm.sweden.fetch.fetch_se_official_artifacts",
+        _raise_fetch_failure,
+    )
+
+    result = plan_se_older_base_rebuild(
+        _FakeArchive(),
+        "2018:1381",
+        fetch_missing=True,
+    )
+
+    assert "se_official_artifacts_fetch_failed" in swallow_rule_ids
+    failures = result["base_seed"].get("official_act_acquisition_failures")
+    assert failures
+    assert failures[0]["rule_id"] == "se_official_artifacts_fetch_failed"
+    assert failures[0]["sfs_id"] == "2015:284"
+    assert failures[0]["error_type"] == "ConnectionError"

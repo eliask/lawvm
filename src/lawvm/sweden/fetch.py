@@ -2810,33 +2810,40 @@ def plan_se_older_base_rebuild(
     # an acquisition fault as "no archived act"). Surface each acquisition
     # failure as a named diagnostic on ``base_seed`` so the replay outcome
     # carries the sfs_id + exception type + message instead of an empty slot.
-    acquisition_failures: list[dict[str, str]] = []
+    acquisition_findings: list[Finding] = []
+
+    def _official_act_acquisition_failure_row(finding: Finding) -> dict[str, str]:
+        detail = finding.detail
+        return {
+            "rule_id": str(detail.get("rule_id") or ""),
+            "sfs_id": finding.source_statute,
+            "error_type": str(detail.get("exception_type") or ""),
+            "error_message": str(detail.get("exception_message") or ""),
+            # §1.10 honesty: fetch-time IO/utility boundary — no source clause
+            # in scope; empty ``clause_text`` documents that fact rather than
+            # fabricating a witness (mirrors ``named_swallow`` IO carve-out).
+            "clause_text": str(detail.get("clause_text") or ""),
+        }
 
     def _ensure_official_artifacts(sfs_id: str) -> None:
         if not fetch_missing:
             return
         if load_se_official_act_from_archive(archive, sfs_id) is not None:
             return
-        try:
-            fetch_se_official_artifacts(sfs_id, archive)
-        # lawvm-failloud: acquisition failure is retained in the typed base-seed failure list.
-        except Exception as exc:  # noqa: BLE001 — acquisition boundary; no source clause text available; treat as IO/utility boundary per named_swallow module docstring
-            acquisition_failures.append(
-                {
-                    "rule_id": "se_official_artifacts_fetch_failed",
-                    "sfs_id": sfs_id,
-                    "error_type": type(exc).__name__,
-                    "error_message": str(exc),
-                    # §1.10 honesty: this is a fetch-time IO/utility boundary
-                    # (network acquisition of an archived SFS act), so there
-                    # is no source clause text in scope to embed. Mirrors the
-                    # ``named_swallow`` module docstring's IO/utility-boundary
-                    # exception: the residual is named/witnessed by
-                    # ``rule_id`` + ``sfs_id`` + ``error_type`` +
-                    # ``error_message`` rather than fabricated source text.
-                    "clause_text": "",
-                }
-            )
+        from lawvm.core.named_swallow import swallow_call
+
+        # lawvm-failloud: acquisition failure is retained via named_swallow
+        # ``findings_out`` then projected onto ``base_seed``'s legacy dict
+        # shape for downstream consumers/tests.
+        swallow_call(
+            lambda: fetch_se_official_artifacts(sfs_id, archive),
+            rule_id="se_official_artifacts_fetch_failed",
+            default=None,
+            clause_text="",
+            jurisdiction="se",
+            source_statute=sfs_id,
+            findings_out=acquisition_findings,
+        )
 
     _ensure_official_artifacts(resolved_base_sfs_id)
     base_seed: dict[str, Any] = {
@@ -2846,12 +2853,14 @@ def plan_se_older_base_rebuild(
         "pdf_available": has_valid_se_official_pdf(archive, resolved_base_sfs_id),
         "doc_available": archive.get(se_official_doc_locator(resolved_base_sfs_id)) is not None,
     }
-    if acquisition_failures:
+    if acquisition_findings:
         # §1.10 named diagnostic: an identifiable failure record (not a generic
         # "missing act" 404). The caller bakes ``base_seed`` into the
         # replay-outcome row, so the acquisition fault is observable downstream
         # rather than disguised as "no archived act."
-        base_seed["official_act_acquisition_failures"] = list(acquisition_failures)
+        base_seed["official_act_acquisition_failures"] = [
+            _official_act_acquisition_failure_row(finding) for finding in acquisition_findings
+        ]
     if probe_sources and not (base_seed["official_act_available"] or base_seed["pdf_available"]):
         base_seed["public_source_probe"] = probe_se_public_source_status(resolved_base_sfs_id)
 
