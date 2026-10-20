@@ -846,6 +846,126 @@ def test_preparation_failure_residuals_reach_member_account() -> None:
     }
 
 
+def test_used_subs_must_select_replacement_slot_index() -> None:
+    """used_subs naming a carried index is not assignment conservation."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    target = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    assignment = _slot_assignment(
+        op_id="op_1",
+        assigned=source_sub,
+        leftovers=("2:2",),
+        used_subs=(1,),
+    )
+    residuals = check_subsection_replace_context_preparation(
+        source_body_before_expansion=source_body,
+        live_section=live_section,
+        expanded_payload=expanded,
+        slot_assignment=assignment,
+        op_id="op_1",
+        target_canonical_path=target,
+        compile_tree=compile_tree,
+        preparation_revision=0,
+        lookup_snapshot_rev=0,
+        source_work_id="2013/910",
+        target_chapter="17",
+        target_section="6",
+        target_subsection="1",
+        payload_completeness=PayloadCompletenessWitness(
+            kind="fragmentary",
+            reasons=("unassigned_sparse_payload_slots",),
+            tail_policy="preserve_unstated_tail",
+        ),
+        process_call_token=object(),
+        group_op_count=1,
+        action_is_replace=True,
+    )
+    assert isinstance(residuals, tuple)
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH
+        for r in residuals
+    )
+
+
+def test_forged_output_shell_without_source_or_live_origin() -> None:
+    """Output NUM/HEADING must join source or live shell, not a fresh forgery."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    forged_num = IRNode(kind=IRNodeKind.NUM, text="99")
+    expanded = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="6",
+        children=(
+            forged_num,
+            source_sub,
+            live_s2,
+        ),
+    )
+    compile_tree = _wrap_chapter_section("17", live_section)
+    residuals = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+    )
+    assert isinstance(residuals, tuple)
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED
+        for r in residuals
+    )
+
+
+def test_intro_with_nested_children_is_outside_finite_domain() -> None:
+    """INTRO may own text only; nested children are not silently ignored."""
+    live_target = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="intro", children=(_content("smuggled"),)),
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.NUM, text="1"), _content("p1")),
+            ),
+        ),
+    )
+    live_section = _section(
+        "11",
+        live_target,
+        _subsection("2", "sib2"),
+    )
+    source_with_omission = replace(
+        live_target,
+        children=(*live_target.children, _omission()),
+    )
+    source_body = _section("11", source_with_omission)
+    expanded = _section("11", live_target, _subsection("2", "sib2"))
+    compile_tree = _wrap_chapter_section("17", live_section)
+    residuals = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=live_target,
+        leftovers=("2:2",),
+        section="11",
+        subsection="1",
+    )
+    assert isinstance(residuals, tuple)
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL
+        for r in residuals
+    )
+
+
 def test_native_three_member_accounts_through_production_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
