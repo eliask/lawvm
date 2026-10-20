@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.api.domain import check_state_payload_status_relations
 from lawvm.core.ir import (
     IRNode,
@@ -85,7 +86,7 @@ from tests.fixtures.certificate_checker_model import (
     certificate_checker as substrate_certificate_checker,
 )
 
-_CORPUS = Path("data/finlex.farchive")
+_CORPUS = resolve_farchive_path("finlex.farchive")[0]
 _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus bundle tests",

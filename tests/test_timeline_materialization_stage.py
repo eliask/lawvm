@@ -29,6 +29,7 @@ from types import MappingProxyType
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -89,7 +90,7 @@ from lawvm.tools.certificate_bundle import (
 from lawvm.tools.timeline import _cmd_as_of, _cmd_provision, _main as timeline_main
 from tests.test_timeline_history_input_account import _AFFECTED, _account, _unresolved
 
-_CORPUS = Path("data/finlex.farchive")
+_CORPUS = resolve_farchive_path("finlex.farchive")[0]
 _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus bundle tests",
