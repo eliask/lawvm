@@ -53,12 +53,18 @@ def _section(
     label: str,
     *children: IRNode,
     heading: str | None = None,
+    attrs: dict[str, Any] | None = None,
 ) -> IRNode:
     kids: list[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=label)]
     if heading is not None:
         kids.append(IRNode(kind=IRNodeKind.HEADING, text=heading))
     kids.extend(children)
-    return IRNode(kind=IRNodeKind.SECTION, label=label, children=tuple(kids))
+    return IRNode(
+        kind=IRNodeKind.SECTION,
+        label=label,
+        children=tuple(kids),
+        attrs=attrs or {},
+    )
 
 
 def _omission() -> IRNode:
@@ -1636,4 +1642,57 @@ def test_transition_rejects_forged_receipt_action_and_after_revision() -> None:
     assert account_rev.outcome == "unresolved"
     assert any(
         "after_revision" in r.message for r in account_rev.residuals
+    )
+
+
+def test_section_attrs_conserved_source_to_expanded_accounts() -> None:
+    """Nonempty section attrs are shell evidence when source==expanded."""
+    live_s2 = _subsection("2", "carried")
+    attrs = {"eId": "ch17_sec_6", "name": "section"}
+    live_section = _section("6", _subsection("1", "old"), live_s2, attrs=attrs)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission(), attrs=attrs)
+    expanded = _section("6", source_sub, live_s2, attrs=attrs)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+
+
+def test_section_attrs_divergent_expanded_rejects() -> None:
+    """Expanded attrs that diverge from source without a witness residual."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section(
+        "6", _subsection("1", "old"), live_s2, attrs={"eId": "live"}
+    )
+    source_sub = _subsection("1", "new")
+    source_body = _section(
+        "6", source_sub, _omission(), attrs={"eId": "source"}
+    )
+    expanded = _section(
+        "6", source_sub, live_s2, attrs={"eId": "expanded_forged"}
+    )
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, tuple)
+    assert any(
+        "attrs diverge" in r.message
+        for r in prep
     )

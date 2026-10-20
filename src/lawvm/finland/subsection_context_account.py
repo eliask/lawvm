@@ -830,11 +830,35 @@ def _empty_inner_remainder(
     return None
 
 
+def _section_attr_items(section: IRNode) -> tuple[tuple[str, str], ...]:
+    """Stable attr view for shell accounting (never erase attrs)."""
+    raw = section.attrs
+    if not raw:
+        return ()
+    items: list[tuple[str, str]] = []
+    for key, value in raw.items():
+        if type(key) is not str:
+            raise TypeError(
+                f"section attr keys must be str; got {type(key).__name__}"
+            )
+        # Preserve exact scalar forms via deterministic repr for non-str values.
+        rendered = value if type(value) is str else repr(value)
+        items.append((key, rendered))
+    return tuple(sorted(items))
+
+
 def _account_section_containers(
     *labeled_sections: tuple[str, IRNode],
 ) -> SubsectionReplaceContextResidual | None:
-    """Section container text/attrs must be empty in the finite initial domain."""
+    """Account section container text/attrs as shell evidence.
+
+    Nonempty attrs are allowed and conserved: source and expanded must
+    agree exactly. Live section attrs are independently retained for the
+    live join (full IR equality elsewhere). Unknown attr types residual.
+    """
+    by_label: dict[str, IRNode] = {}
     for label, section in labeled_sections:
+        by_label[label] = section
         if section.text:
             return _residual(
                 SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
@@ -842,12 +866,27 @@ def _account_section_containers(
                 offending_unit=label,
                 source_snippet=section.text[:_SNIPPET_BOUND],
             )
-        if section.attrs:
+        try:
+            _section_attr_items(section)
+        except TypeError as exc:
             return _residual(
                 SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
-                f"{label} section container attrs are not accounted",
+                f"{label} section container attrs are not accountable: {exc}",
                 offending_unit=label,
-                observed=str(section.attrs),
+                observed=repr(dict(section.attrs))[:_SNIPPET_BOUND],
+            )
+    source = by_label.get("source")
+    expanded = by_label.get("expanded")
+    if source is not None and expanded is not None:
+        source_attrs = _section_attr_items(source)
+        expanded_attrs = _section_attr_items(expanded)
+        if source_attrs != expanded_attrs:
+            return _residual(
+                SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+                "expanded section attrs diverge from source without a named normalization witness",
+                offending_unit="expanded",
+                expected=repr(dict(source_attrs)),
+                observed=repr(dict(expanded_attrs)),
             )
     return None
 
