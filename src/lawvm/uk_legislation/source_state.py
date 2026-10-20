@@ -1,7 +1,7 @@
 """UK archive source-surface availability classification."""
 from typing import override
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
@@ -13,7 +13,6 @@ from urllib.parse import urlsplit
 from lxml import etree as ET
 
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.frozen_values import require_frozen_diagnostic_mapping
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.target_resolution import (
@@ -1284,14 +1283,68 @@ def _uk_source_diagnostic(
     phase: str,
     reason: str,
     blocking: bool,
+    target_resolution: TargetResolutionCoverage | None = None,
     **detail: Any,
 ) -> dict[str, Any]:
+    """Build a UK source diagnostic, flattening typed coverage only at nest."""
+    if target_resolution is not None:
+        detail = {
+            **detail,
+            "target_resolution": target_resolution.to_diagnostic_detail(),
+        }
     return diagnostic_detail(
         rule_id=rule_id,
         family=family,
         phase=phase,
         reason=reason,
         blocking=blocking,
+        detail=detail,
+    )
+
+
+def _uk_affecting_source_recovered_target_resolution(
+    *,
+    rule_id: str,
+    reason: str,
+    source_target: str,
+    selected_target: str,
+    detail: Mapping[str, Any],
+    candidate_count: int = 1,
+    scope_confidence: str = SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
+) -> TargetResolutionCoverage:
+    """Build recovered affecting-source target coverage; caller nests/flattens."""
+    return TargetResolutionCoverage(
+        rule_id=rule_id,
+        phase="extraction",
+        reason=reason,
+        resolution_status=TARGET_RECOVERED,
+        source_target=source_target,
+        selected_target=selected_target,
+        candidate_count=candidate_count,
+        scope_confidence=scope_confidence,
+        detail=detail,
+    )
+
+
+def _uk_affecting_source_ambiguous_target_resolution(
+    *,
+    rule_id: str,
+    reason: str,
+    source_target: str,
+    detail: Mapping[str, Any],
+    candidate_count: int,
+    scope_confidence: str = SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
+) -> TargetResolutionCoverage:
+    """Build ambiguous affecting-source target coverage; caller nests/flattens."""
+    return TargetResolutionCoverage(
+        rule_id=rule_id,
+        phase="extraction",
+        reason=reason,
+        resolution_status=TARGET_AMBIGUOUS,
+        source_target=source_target,
+        selected_target="",
+        candidate_count=candidate_count,
+        scope_confidence=scope_confidence,
         detail=detail,
     )
 
@@ -1851,25 +1904,21 @@ def uk_affecting_act_nonaddressable_schedule_part_context_ignored(
         authority_layer=authority_layer,
         requested_part_label=requested_part_label,
         extracted_element_id=extracted_element_id,
-        target_resolution=TargetResolutionCoverage(
+        target_resolution=_uk_affecting_source_recovered_target_resolution(
             rule_id="uk_affecting_act_nonaddressable_schedule_part_context_ignored",
-            phase="extraction",
             reason=(
                 "UK effects metadata named a schedule Part context represented as "
                 "an ancestor in the affecting-source XML."
             ),
-            resolution_status=TARGET_RECOVERED,
             source_target=affecting_provisions,
             selected_target=normalized_affecting_provisions,
-            candidate_count=1,
-            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
             detail={
                 "requested_part_label": requested_part_label,
                 "extracted_element_id": extracted_element_id,
                 "authority_layer": authority_layer,
                 "jurisdiction_status": "nonaddressable_schedule_part_context_ignored",
             },
-        ).to_diagnostic_detail(),
+        ),
     )
 
 
@@ -1906,18 +1955,14 @@ def uk_affecting_act_single_unnumbered_schedule_context_ignored(
         schedule_element_id=schedule_element_id,
         source_instruction_id=source_instruction_id,
         extracted_element_id=extracted_element_id,
-        target_resolution=TargetResolutionCoverage(
+        target_resolution=_uk_affecting_source_recovered_target_resolution(
             rule_id="uk_affecting_act_single_unnumbered_schedule_context_ignored",
-            phase="extraction",
             reason=(
                 "UK effects metadata named Schedule 1 while the affecting-source XML "
                 "exposes a single unnumbered Schedule context."
             ),
-            resolution_status=TARGET_RECOVERED,
             source_target=affecting_provisions,
             selected_target=normalized_affecting_provisions,
-            candidate_count=1,
-            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
             detail={
                 "requested_schedule_label": requested_schedule_label,
                 "schedule_element_id": schedule_element_id,
@@ -1926,7 +1971,7 @@ def uk_affecting_act_single_unnumbered_schedule_context_ignored(
                 "authority_layer": authority_layer,
                 "jurisdiction_status": "single_unnumbered_schedule_context_ignored",
             },
-        ).to_diagnostic_detail(),
+        ),
     )
 
 
@@ -2010,24 +2055,20 @@ def uk_affecting_act_implicit_first_subparagraph_context_ignored(
         locator=locator,
         authority_layer=authority_layer,
         extracted_element_id=extracted_element_id,
-        target_resolution=TargetResolutionCoverage(
+        target_resolution=_uk_affecting_source_recovered_target_resolution(
             rule_id="uk_affecting_act_implicit_first_subparagraph_context_ignored",
-            phase="extraction",
             reason=(
                 "UK effects metadata included an implicit first-subparagraph source "
                 "context while the affecting-source XML exposes the child directly."
             ),
-            resolution_status=TARGET_RECOVERED,
             source_target=affecting_provisions,
             selected_target=normalized_affecting_provisions,
-            candidate_count=1,
-            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
             detail={
                 "extracted_element_id": extracted_element_id,
                 "authority_layer": authority_layer,
                 "jurisdiction_status": "implicit_first_subparagraph_context_ignored",
             },
-        ).to_diagnostic_detail(),
+        ),
     )
 
 
@@ -2108,18 +2149,14 @@ def uk_affecting_act_parenthesized_source_suffix_selected(
         extracted_element_tag=extracted_element_tag,
         locator=locator,
         authority_layer=authority_layer,
-        target_resolution=TargetResolutionCoverage(
+        target_resolution=_uk_affecting_source_recovered_target_resolution(
             rule_id="uk_affecting_act_parenthesized_source_suffix_selected",
-            phase="extraction",
             reason=(
                 "The source citation was normalized only to a unique typed "
                 "sequence-map suffix present in the official affecting XML."
             ),
-            resolution_status=TARGET_RECOVERED,
             source_target=affecting_provisions,
             selected_target=normalized_affecting_provisions,
-            candidate_count=1,
-            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
             detail={
                 "dropped_parenthesized_prefix": dropped_parenthesized_prefix,
                 "dropped_parenthesized_suffix": dropped_parenthesized_suffix,
@@ -2127,7 +2164,7 @@ def uk_affecting_act_parenthesized_source_suffix_selected(
                 "extracted_element_tag": extracted_element_tag,
                 "authority_layer": authority_layer,
             },
-        ).to_diagnostic_detail(),
+        ),
     )
 
 
@@ -2159,27 +2196,20 @@ def uk_affecting_act_parenthesized_source_suffix_ambiguous_rejected(
         authority_layer=authority_layer,
         candidate_element_ids=candidate_element_ids,
         candidate_length=int(candidate_length),
-        target_resolution=TargetResolutionCoverage(
+        target_resolution=_uk_affecting_source_ambiguous_target_resolution(
             rule_id="uk_affecting_act_parenthesized_source_suffix_ambiguous_rejected",
-            phase="extraction",
             reason=(
                 "More than one official source node matched the longest parsed "
                 "parenthesized suffix."
             ),
-            resolution_status=TARGET_AMBIGUOUS,
             source_target=affecting_provisions,
-            selected_target="",
             candidate_count=len(candidate_element_ids),
-            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
-            detail=require_frozen_diagnostic_mapping(
-                {
-                    "candidate_element_ids": tuple(candidate_element_ids),
-                    "candidate_length": int(candidate_length),
-                    "authority_layer": authority_layer,
-                },
-                path="TargetResolutionCoverage.detail",
-            ),
-        ).to_diagnostic_detail(),
+            detail={
+                "candidate_element_ids": tuple(candidate_element_ids),
+                "candidate_length": int(candidate_length),
+                "authority_layer": authority_layer,
+            },
+        ),
     )
 
 
@@ -2289,31 +2319,25 @@ def uk_affecting_act_parenthesized_source_suffix_operational_sibling_selected(
         effect_action=effect_action,
         locator=locator,
         authority_layer=authority_layer,
-        target_resolution=TargetResolutionCoverage(
+        target_resolution=_uk_affecting_source_recovered_target_resolution(
             rule_id=(
                 "uk_affecting_act_parenthesized_source_suffix_"
                 "operational_sibling_selected"
             ),
-            phase="extraction",
             reason=(
                 "A typed effect-family fragment selected one operative source "
                 "sibling; all other longest-suffix candidates were dot shells."
             ),
-            resolution_status=TARGET_RECOVERED,
             source_target=affecting_provisions,
             selected_target=normalized_affecting_provisions,
             candidate_count=len(candidate_element_ids),
-            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
-            detail=require_frozen_diagnostic_mapping(
-                {
-                    "candidate_element_ids": tuple(candidate_element_ids),
-                    "non_substantive_candidate_ids": tuple(non_substantive_candidate_ids),
-                    "effect_action": effect_action,
-                    "authority_layer": authority_layer,
-                },
-                path="TargetResolutionCoverage.detail",
-            ),
-        ).to_diagnostic_detail(),
+            detail={
+                "candidate_element_ids": tuple(candidate_element_ids),
+                "non_substantive_candidate_ids": tuple(non_substantive_candidate_ids),
+                "effect_action": effect_action,
+                "authority_layer": authority_layer,
+            },
+        ),
     )
 
 
@@ -2428,32 +2452,26 @@ def uk_affecting_act_duplicate_structural_label_sibling_selected(
         payload_labels=payload_labels,
         target_suffix_labels=target_suffix_labels,
         effect_action=effect_action,
-        target_resolution=TargetResolutionCoverage(
+        target_resolution=_uk_affecting_source_recovered_target_resolution(
             rule_id=rule_id,
-            phase="extraction",
             reason=(
                 "The exact same-parent candidate set had one sibling whose "
                 "typed payload labels matched the affected target suffix."
             ),
-            resolution_status=TARGET_RECOVERED,
             source_target=affecting_provisions,
             selected_target=affecting_provisions,
             candidate_count=len(candidate_element_ids),
-            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
-            detail=require_frozen_diagnostic_mapping(
-                {
-                    "parent_element_id": parent_element_id,
-                    "requested_label": requested_label,
-                    "candidate_element_ids": tuple(candidate_element_ids),
-                    "selected_element_id": selected_element_id,
-                    "payload_labels": tuple(payload_labels),
-                    "target_suffix_labels": tuple(target_suffix_labels),
-                    "effect_action": effect_action,
-                    "replay_authorized": False,
-                },
-                path="TargetResolutionCoverage.detail",
-            ),
-        ).to_diagnostic_detail(),
+            detail={
+                "parent_element_id": parent_element_id,
+                "requested_label": requested_label,
+                "candidate_element_ids": tuple(candidate_element_ids),
+                "selected_element_id": selected_element_id,
+                "payload_labels": tuple(payload_labels),
+                "target_suffix_labels": tuple(target_suffix_labels),
+                "effect_action": effect_action,
+                "replay_authorized": False,
+            },
+        ),
     )
 
 
@@ -2517,32 +2535,26 @@ def uk_affecting_act_shared_block_amendment_payload_for_placement_selected(
         target_section_label=target_section_label,
         target_anchor_subsection_label=target_anchor_subsection_label,
         target_inserted_subsection_label=target_inserted_subsection_label,
-        target_resolution=TargetResolutionCoverage(
+        target_resolution=_uk_affecting_source_recovered_target_resolution(
             rule_id=rule_id,
-            phase="extraction",
             reason=(
                 "A typed placement instruction and a unique same-container payload "
                 "sibling jointly identify the source payload."
             ),
-            resolution_status=TARGET_RECOVERED,
             source_target=affecting_provisions,
             selected_target=affected_provisions,
             candidate_count=len(candidate_source_ids),
-            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
-            detail=require_frozen_diagnostic_mapping(
-                {
-                    "placement_instruction_id": placement_instruction_id,
-                    "payload_source_id": payload_source_id,
-                    "payload_container_id": payload_container_id,
-                    "candidate_source_ids": tuple(candidate_source_ids),
-                    "target_section_label": target_section_label,
-                    "target_anchor_subsection_label": target_anchor_subsection_label,
-                    "target_inserted_subsection_label": target_inserted_subsection_label,
-                    "replay_authorized": False,
-                },
-                path="TargetResolutionCoverage.detail",
-            ),
-        ).to_diagnostic_detail(),
+            detail={
+                "placement_instruction_id": placement_instruction_id,
+                "payload_source_id": payload_source_id,
+                "payload_container_id": payload_container_id,
+                "candidate_source_ids": tuple(candidate_source_ids),
+                "target_section_label": target_section_label,
+                "target_anchor_subsection_label": target_anchor_subsection_label,
+                "target_inserted_subsection_label": target_inserted_subsection_label,
+                "replay_authorized": False,
+            },
+        ),
     )
 
 

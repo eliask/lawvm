@@ -227,6 +227,48 @@ def uk_replay_blocking_action_target_detail(
     return uk_replay_action_target_detail(op, target, blocking=True, **extra)
 
 
+def _uk_replay_recovery_target_resolution_coverage(
+    op: LegalOperation,
+    target: LegalAddress,
+    *,
+    family: str,
+    rule_id: str,
+    reason: str,
+    recovery_target: str,
+    source_shape: str,
+) -> TargetResolutionCoverage:
+    """Build recovery target-resolution coverage as the typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return TargetResolutionCoverage(
+        rule_id=rule_id,
+        phase="replay",
+        reason=reason,
+        resolution_status=TARGET_RECOVERED,
+        source_target=_target_identity_text(op.target),
+        candidate_count=1,
+        candidates=(
+            TargetResolutionCandidate(
+                target=recovery_target,
+                reason=source_shape,
+                detail={"target_argument": _target_identity_text(target)},
+            ),
+        ),
+        selected_target=recovery_target,
+        scope_confidence=SCOPE_CONFIDENCE_FALLBACK,
+        blocking=False,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.APPLY,
+        detail={
+            "action": legacy_text_action_value(op),
+            "op_id": op.op_id,
+            "recovery_family": family,
+        },
+    )
+
+
 def uk_replay_recovery_action_target_detail(
     op: LegalOperation,
     target: LegalAddress,
@@ -246,30 +288,14 @@ def uk_replay_recovery_action_target_detail(
     detail["quirks_disposition"] = "apply"
     recovery_target = str(extra.get("recovery_target") or "")
     if recovery_target:
-        detail["target_resolution"] = TargetResolutionCoverage(
+        detail["target_resolution"] = _uk_replay_recovery_target_resolution_coverage(
+            op,
+            target,
+            family=family,
             rule_id=str(detail.get("rule_id") or family),
-            phase="replay",
             reason=str(detail.get("reason") or "recovery_selected_alternate_target"),
-            resolution_status=TARGET_RECOVERED,
-            source_target=_target_identity_text(op.target),
-            candidate_count=1,
-            candidates=(
-                TargetResolutionCandidate(
-                    target=recovery_target,
-                    reason=str(extra.get("source_shape") or family),
-                    detail={"target_argument": _target_identity_text(target)},
-                ),
-            ),
-            selected_target=recovery_target,
-            scope_confidence=SCOPE_CONFIDENCE_FALLBACK,
-            blocking=False,
-            strict_disposition="block",
-            quirks_disposition=QuirksDisposition.APPLY,
-            detail={
-                "action": legacy_text_action_value(op),
-                "op_id": op.op_id,
-                "recovery_family": family,
-            },
+            recovery_target=recovery_target,
+            source_shape=str(extra.get("source_shape") or family),
         ).to_diagnostic_detail()
     return detail
 

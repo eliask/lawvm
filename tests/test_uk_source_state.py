@@ -5,6 +5,7 @@ import pytest
 
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.source_lane import SourceLaneSelectionEvidence
+from lawvm.core.target_resolution import TargetResolutionCoverage
 from lawvm.uk_legislation.source_state import (
     UKStatuteXmlAcquisitionStatus,
     UKStatuteXmlContentStatus,
@@ -16,6 +17,7 @@ from lawvm.uk_legislation.source_state import (
     UKMultipleChoiceCandidate,
     UKStatuteXmlAcquisitionState,
     UKStatuteXmlContentState,
+    _uk_affecting_source_recovered_target_resolution,
     assess_uk_source_manifestation,
     classify_uk_statute_xml_acquisition,
     classify_uk_statute_xml_content,
@@ -682,6 +684,25 @@ def test_article_schedule_payload_source_observation_is_typed_source_diagnostic(
 
 
 def test_single_unnumbered_schedule_context_observation_is_typed_source_diagnostic() -> None:
+    typed_coverage = _uk_affecting_source_recovered_target_resolution(
+        rule_id="uk_affecting_act_single_unnumbered_schedule_context_ignored",
+        reason=(
+            "UK effects metadata named Schedule 1 while the affecting-source XML "
+            "exposes a single unnumbered Schedule context."
+        ),
+        source_target="Sch. 1 para. 8",
+        selected_target="Sch. para. 8",
+        detail={
+            "requested_schedule_label": "1",
+            "schedule_element_id": "schedule",
+            "source_instruction_id": "schedule-paragraph-8",
+            "extracted_element_id": "",
+            "authority_layer": "AFFECTING_ACT_TEXT",
+            "jurisdiction_status": "single_unnumbered_schedule_context_ignored",
+        },
+    )
+    assert type(typed_coverage) is TargetResolutionCoverage
+
     observation = uk_affecting_act_single_unnumbered_schedule_context_ignored(
         effect_id="eff-1",
         affecting_act_id="ssi/2006/536",
@@ -704,6 +725,7 @@ def test_single_unnumbered_schedule_context_observation_is_typed_source_diagnost
     assert observation["normalized_affecting_provisions"] == "Sch. para. 8"
     assert observation["source_instruction_id"] == "schedule-paragraph-8"
     target_resolution = observation["target_resolution"]
+    assert target_resolution == typed_coverage.to_diagnostic_detail()
     assert target_resolution["target_resolution_status"] == "recovered"
     assert target_resolution["source_target"] == "Sch. 1 para. 8"
     assert target_resolution["selected_target"] == "Sch. para. 8"
