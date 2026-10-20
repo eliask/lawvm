@@ -525,7 +525,14 @@ def _ee_rt_xml_source_lane_detail(
     selected_lane: str,
     selected: bool,
     blocking: bool = True,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
+    """Build RT-XML source-lane selection as the shared typed carrier.
+
+    Projection to diagnostic/JSON detail is the caller's job at the
+    adjudication or wire nest — this function does not flatten the typed
+    evidence.
+    """
+
     locator = f"ee/{akt_viide}"
     return SourceLaneSelectionEvidence(
         rule_id=rule_id,
@@ -543,7 +550,7 @@ def _ee_rt_xml_source_lane_detail(
         blocking=blocking,
         strict_disposition="block" if blocking else "record",
         quirks_disposition=QuirksDisposition.RECORD,
-    ).to_diagnostic_detail()
+    )
 
 
 def _ee_orchestration_adjudication(
@@ -654,7 +661,7 @@ def _ee_emit_prefilter_parse_failed_adjudication(
                     attempt_status="selected_parse_failed",
                     selected_lane="riigi_teataja_xml",
                     selected=True,
-                ),
+                ).to_diagnostic_detail(),
             },
             phase="parse",
             family="source_lane_failure",
@@ -710,7 +717,7 @@ def _ee_filter_cancelled_pending_refs(
                                 attempt_status="fetch_failed",
                                 selected_lane="no_source_lane_selected_fetch_failed",
                                 selected=False,
-                            ),
+                            ).to_diagnostic_detail(),
                         },
                     )
             )
@@ -1054,7 +1061,7 @@ def _ee_precompose_pending_source_act_commencements(
                             attempt_status="fetch_failed",
                             selected_lane="no_source_lane_selected_fetch_failed",
                             selected=False,
-                        ),
+                        ).to_diagnostic_detail(),
                     },
                 )
             )
@@ -1227,7 +1234,7 @@ def _ee_precompose_pending_amendment_text_patches(
                                     attempt_status="selected_parse_failed",
                                     selected_lane="riigi_teataja_xml",
                                     selected=True,
-                                ),
+                                ).to_diagnostic_detail(),
                             },
                             phase="parse",
                             family="source_lane_failure",
@@ -1902,7 +1909,7 @@ def replay_ee_to_pit(
                             attempt_status="fetch_failed",
                             selected_lane="no_source_lane_selected_fetch_failed",
                             selected=False,
-                        ),
+                        ).to_diagnostic_detail(),
                     },
                     phase="acquisition",
                     family="source_lane_failure",
@@ -1960,7 +1967,7 @@ def replay_ee_to_pit(
                             attempt_status="selected_parse_failed",
                             selected_lane="riigi_teataja_xml",
                             selected=True,
-                        ),
+                        ).to_diagnostic_detail(),
                     },
                     phase="parse",
                     family="source_lane_failure",
@@ -2076,7 +2083,7 @@ def replay_ee_to_pit(
                                 attempt_status="selected_scan_failed",
                                 selected_lane="riigi_teataja_xml",
                                 selected=True,
-                            ),
+                            ).to_diagnostic_detail(),
                         },
                         phase="temporal",
                         family="source_lane_failure",

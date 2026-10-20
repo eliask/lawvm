@@ -22,12 +22,14 @@ from lawvm.estonia.grafter import (
     apply_ee_ops,
     parse_ee_amendment_ops,
 )
+from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.estonia.replay import (
     _derive_ee_temporal_expiry_events,
     _ee_filter_cancelled_pending_refs,
     _ee_filter_ops_for_ref_slice,
     _ee_precompose_pending_amendment_text_patches,
     _ee_precompose_pending_source_act_commencements,
+    _ee_rt_xml_source_lane_detail,
     replay_ee_to_pit,
 )
 from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -256,6 +258,29 @@ def test_filter_cancelled_pending_refs_drops_future_effect_source_rewritten_befo
     assert adjudications[0].detail["filtered_amendment"] == "109012025001"
     assert adjudications[0].detail["filtering_amendment"] == "101072025001"
     assert adjudications[0].detail["reason"] == "source_paragraphs_rewritten_before_commencement"
+
+
+def test_ee_rt_xml_source_lane_detail_returns_typed_selection_evidence() -> None:
+    typed_selection = _ee_rt_xml_source_lane_detail(
+        rule_id="ee_amendment_source_fetch_failed",
+        phase="acquisition",
+        reason="amendment_source_fetch_failed",
+        akt_viide="108072025001",
+        attempt_status="fetch_failed",
+        selected_lane="no_source_lane_selected_fetch_failed",
+        selected=False,
+    )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
+    wire = typed_selection.to_diagnostic_detail()
+    assert wire["family"] == "source_lane_selection"
+    assert wire["selected_source_lane"] == "no_source_lane_selected_fetch_failed"
+    assert wire["source_lane_attempts"] == (
+        {
+            "lane": "riigi_teataja_xml",
+            "lane_attempt_status": "fetch_failed",
+            "locator": "ee/108072025001",
+        },
+    )
 
 
 def test_filter_cancelled_pending_refs_records_source_fetch_failure_and_retains_ref(

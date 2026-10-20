@@ -1,3 +1,4 @@
+from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.estonia.fetch import RTXmlMetadataDiagnostic, RedactionsFeedDiagnostic
 
 def test_redactions_feed_diagnostic_detail_uses_standard_envelope() -> None:
@@ -10,6 +11,9 @@ def test_redactions_feed_diagnostic_detail_uses_standard_envelope() -> None:
         url="https://example.test/feed",
         exception_type="RuntimeError",
     )
+
+    typed_selection = diagnostic.source_lane_selection_evidence()
+    assert type(typed_selection) is SourceLaneSelectionEvidence
 
     assert diagnostic.as_detail() == {
         "rule_id": "ee_redactions_feed_unavailable",

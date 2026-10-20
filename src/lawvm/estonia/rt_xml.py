@@ -55,6 +55,31 @@ class RedactionsFeedDiagnostic:
     strict_disposition: str = "block"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
+    def source_lane_selection_evidence(self) -> SourceLaneSelectionEvidence:
+        """Build redactions-feed source-lane selection as the typed carrier.
+
+        Projection to diagnostic/JSON detail is the caller's job at the
+        ``as_detail`` nest — this method does not flatten the typed evidence.
+        """
+
+        return SourceLaneSelectionEvidence(
+            rule_id=self.rule_id,
+            phase=self.phase,
+            reason=self.reason,
+            selected_lane="no_source_lane_selected_fetch_failed",
+            selected_locator="",
+            attempts=(
+                SourceLaneAttempt(
+                    lane="riigi_teataja_redactions_feed",
+                    locator=self.url,
+                    lane_attempt_status="fetch_failed",
+                ),
+            ),
+            blocking=self.blocking,
+            strict_disposition=self.strict_disposition,
+            quirks_disposition=self.quirks_disposition,
+        )
+
     def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return diagnostic_detail(
             rule_id=self.rule_id,
@@ -67,23 +92,9 @@ class RedactionsFeedDiagnostic:
             grupi_id=self.grupi_id,
             url=self.url,
             exception_type=self.exception_type,
-            source_lane_selection=SourceLaneSelectionEvidence(
-                rule_id=self.rule_id,
-                phase=self.phase,
-                reason=self.reason,
-                selected_lane="no_source_lane_selected_fetch_failed",
-                selected_locator="",
-                attempts=(
-                    SourceLaneAttempt(
-                        lane="riigi_teataja_redactions_feed",
-                        locator=self.url,
-                        lane_attempt_status="fetch_failed",
-                    ),
-                ),
-                blocking=self.blocking,
-                strict_disposition=self.strict_disposition,
-                quirks_disposition=self.quirks_disposition,
-            ).to_diagnostic_detail(),
+            source_lane_selection=(
+                self.source_lane_selection_evidence().to_diagnostic_detail()
+            ),
         )
 
 
