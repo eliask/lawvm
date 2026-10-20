@@ -1721,6 +1721,15 @@ def _mutation_events_touch_section(
         for path in mutation_event_touched_paths(event):
             if paths_related(path, section_path):
                 return True
+        # replaced_coordinates are additive evidence not yet in
+        # mutation_event_touched_paths; still protect the dependency section.
+        for coordinate in event.replaced_coordinates:
+            if paths_related(coordinate.path, section_path):
+                return True
+        if event.parent_path is not None and paths_related(
+            event.parent_path, section_path
+        ):
+            return True
     return False
 
 
@@ -2464,6 +2473,40 @@ def check_fresh_preparation_transport(
                             member_ref=step.op_id,
                             missing_evidence="mutation_event.placeholder_consumed_paths",
                             observed=str(placeholder_consumed),
+                        ),
+                    )
+            for old_path, new_path in event.renumbered_paths:
+                if not _mutation_event_path_resolves(step.full_tree_before, old_path):
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event renumbered old path is unresolved in the member before tree",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.renumbered_paths",
+                            observed=str(old_path),
+                        ),
+                    )
+                if not _mutation_event_path_resolves(step.full_tree_after, new_path):
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event renumbered new path is unresolved in the member after tree",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.renumbered_paths",
+                            observed=str(new_path),
+                        ),
+                    )
+            for coordinate in event.replaced_coordinates:
+                if not _mutation_event_path_resolves(
+                    step.full_tree_after, coordinate.path
+                ):
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event replaced coordinate is unresolved in the member after tree",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.replaced_coordinates",
+                            observed=str(coordinate.path),
                         ),
                     )
             if (event.action or "") != step.member_action:

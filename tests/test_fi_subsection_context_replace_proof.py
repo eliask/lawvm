@@ -3427,3 +3427,60 @@ def test_prefix_builder_rejects_mutation_action_self_echo() -> None:
     assert "action" in built.message
     assert built.expected == "replace"
     assert built.observed == "repeal"
+
+
+def test_fresh_rejects_prefix_unknown_renumber_endpoints() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    unknown_old = (("chapter", "999"), ("section", "1"))
+    unknown_new = (("chapter", "999"), ("section", "2"))
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        renumbered_paths=((unknown_old, unknown_new),),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.renumbered_paths"
+    )
+
+
+def test_fresh_rejects_prefix_unknown_replaced_coordinate() -> None:
+    from lawvm.core.mutation_events import MutationEventCoordinate
+
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    unknown = (("chapter", "999"), ("section", "999"), ("subsection", "1"))
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        replaced_coordinates=(
+            MutationEventCoordinate(root=None, path=unknown),
+        ),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.replaced_coordinates"
+    )
+
+
+def test_fresh_rejects_prefix_protected_replaced_coordinate() -> None:
+    from lawvm.core.mutation_events import MutationEventCoordinate
+
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    protected = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        replaced_coordinates=(
+            MutationEventCoordinate(root=None, path=protected),
+        ),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    assert residuals
+    assert any(
+        r.code
+        in {
+            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+        }
+        for r in residuals
+    )
