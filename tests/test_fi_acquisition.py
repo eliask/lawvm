@@ -1,7 +1,11 @@
 from lxml import etree
 
 from lawvm.core.compile_result import StrictProfile
-from lawvm.finland.acquisition import build_amendment_acquisition_result
+from lawvm.core.source_lane import SourceLaneSelectionEvidence
+from lawvm.finland.acquisition import (
+    build_amendment_acquisition_result,
+    operative_lane_selection_evidence,
+)
 from lawvm.tools.phase_witness import _build_acquisition_witness
 
 def _sec1_fallback_xml() -> bytes:
@@ -352,6 +356,9 @@ def test_phase_witness_acquisition_projects_shared_acquisition_result() -> None:
         source_title="Rakennuslain muuttamisesta",
         parent_title="Rakennuslaki",
     )
+
+    typed_selection = operative_lane_selection_evidence(result)
+    assert type(typed_selection) is SourceLaneSelectionEvidence
 
     witness = _build_acquisition_witness(
         parent_id="1958/370",

@@ -6,7 +6,6 @@ from collections.abc import Sequence
 import lxml.etree as etree
 
 from lawvm.core.compile_result import StrictProfile
-from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.provenance import SourceAnchor, compute_source_anchor
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.finland.citation_routing import (
@@ -113,8 +112,12 @@ class Sec1ParentTargetSpanEvidence:
 
 def operative_lane_selection_evidence(
     result: AmendmentAcquisitionResult,
-) -> dict[str, FrozenDiagnosticValue]:
-    """Project operative-text lane selection through the shared source-lane carrier."""
+) -> SourceLaneSelectionEvidence:
+    """Build operative-text lane selection as the shared typed source-lane carrier.
+
+    Projection to diagnostic/JSON detail is the caller's job at the wire or
+    witness boundary — this function does not flatten the typed evidence.
+    """
 
     selected_attempt_lane = next((candidate.lane for candidate in result.candidates if candidate.selected), "")
     selection_detail = {
@@ -154,7 +157,7 @@ def operative_lane_selection_evidence(
         strict_disposition="record",
         quirks_disposition=QuirksDisposition.RECORD,
         detail=selection_detail,
-    ).to_diagnostic_detail()
+    )
 
 
 def _localname(node: etree._Element) -> str:

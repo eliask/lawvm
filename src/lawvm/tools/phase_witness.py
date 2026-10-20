@@ -82,7 +82,9 @@ def _build_acquisition_witness(
             "target_amendment_id": result.decision.route_target_amendment_id,
         },
         "raw_operative_text_candidates": [_jsonable(candidate) for candidate in result.candidates],
-        "source_lane_selection": operative_lane_selection_evidence(result),
+        "source_lane_selection": (
+            operative_lane_selection_evidence(result).to_diagnostic_detail()
+        ),
         "diagnostics": [_jsonable(diagnostic) for diagnostic in result.diagnostics],
         "rejected_lanes": [
             {"lane": lane, "reason": reason}
