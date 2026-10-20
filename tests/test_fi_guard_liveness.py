@@ -7127,6 +7127,159 @@ def drill_split_target_subsection_intro_list_tail_payload_elaboration() -> None:
     assert detail.get("tail_payload_slot_label") == "2"
 
 
+def drill_align_sparse_omission_to_live_payload_elaboration() -> None:
+    """ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` relabels sparse
+    omission-backed subsection payloads to live moment labels before split
+    (witness:
+    ``test_normalize_group_payload_splits_sparse_single_subsection_across_consecutive_replaces``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="6",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Ensimmainen."),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Vanha toinen momentti. Se jatkuu viela."),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text=(
+                            "Arvo-osuustilille kirjattuun panttioikeuteen ei voida kirjata panttausta. "
+                            "Vanha viimeinen virke."
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("6", live_sec)
+    group_ops = [
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="6",
+            target_paragraph=2,
+        ),
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="6",
+            target_paragraph=3,
+        ),
+    ]
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="6",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="6 §"),
+            IRNode(kind=IRNodeKind.OMISSION),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text=(
+                            "Uusi toinen momentti. Se jatkuu viela. "
+                            "Arvo-osuustilille kirjattuun panttioikeuteen ei voida kirjata panttausta. "
+                            "Uusi viimeinen virke."
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, group_ops, muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE"
+    ]
+    assert hits, (
+        "sparse omission payload did not surface "
+        "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE on the payload elaboration ledger"
+    )
+
+
+def drill_container_pruned_shadowed_payload_elaboration() -> None:
+    """ELAB.CONTAINER_PRUNED_SHADOWED reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` prunes shadowed
+    container sections that duplicate live member labels on a new chapter
+    replace (witness:
+    ``test_normalize_group_payload_treats_new_container_prune_as_expected_split``).
+    """
+    ctx = PayloadElaborationContext(
+        target_unit_kind="chapter",
+        target_norm="5c",
+        target_chapter=None,
+        target_part=None,
+        live_node=None,
+        parent_node=None,
+        subsection_slots=(),
+        live_subsections=(),
+        subsection_by_label={},
+        item_index={},
+        row_anchor_index={},
+        container_member_labels=None,
+        lookups=ReplayLookups(
+            snapshot_rev=0,
+            unique_section_paths={},
+            chapter_members={},
+            part_members={},
+            all_section_labels=frozenset(),
+        ),
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.CHAPTER,
+        target_section="5c",
+        source_statute="2001/999",
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="5c",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="5 c luku"),
+            IRNode(kind=IRNodeKind.SECTION, label="19j"),
+            IRNode(kind=IRNodeKind.SECTION, label="20a"),
+            IRNode(kind=IRNodeKind.SECTION, label="20h"),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, {"20a", "20h"})
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.CONTAINER_PRUNED_SHADOWED"
+    ]
+    assert hits, (
+        "new chapter container with shadowed live sections did not surface "
+        "ELAB.CONTAINER_PRUNED_SHADOWED on the payload elaboration ledger"
+    )
+    detail = hits[0].detail or {}
+    assert detail.get("pruned_sections") == ["20a", "20h"]
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -7186,6 +7339,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL": (
         drill_split_target_subsection_intro_list_tail_payload_elaboration
+    ),
+    "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE": (
+        drill_align_sparse_omission_to_live_payload_elaboration
+    ),
+    "ELAB.CONTAINER_PRUNED_SHADOWED": (
+        drill_container_pruned_shadowed_payload_elaboration
     ),
     "ELAB.REBASE_REPLACED_RENUMBER_SOURCE": drill_rebase_replaced_renumber_source_inspect_bundle,
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
@@ -7663,15 +7822,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="sparse-elaboration recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE from its live emit site "
-        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "ELAB.AMBIGUOUS_BINDING": GuardLivenessDebtEntry(
         owner="lawvm.finland.sparse_slot_certificate_projector",
         reason="sparse-elaboration ambiguity; needs fixture",
@@ -7706,15 +7856,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "live emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it "
         "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
         "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.CONTAINER_PRUNED_SHADOWED": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.CONTAINER_PRUNED_SHADOWED from its live emit site "
-        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED": GuardLivenessDebtEntry(
