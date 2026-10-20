@@ -3390,3 +3390,40 @@ def test_executor_rejects_foreign_source_when_preparation_omits_provenance() -> 
         and "no preparation-retained provenance" in r.message
         for r in account.residuals
     )
+
+
+def test_prefix_builder_rejects_mutation_action_self_echo() -> None:
+    """member_action must ground on rop, not on the hostile mutation events."""
+    from types import SimpleNamespace
+
+    from lawvm.finland.subsection_context_account import _prefix_from_member_evidence
+
+    prep, validation, step, other_path, rop = _foreign_prefix_fresh_scaffold()
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    # Scaffold rop is REPLACE; hostile events claim repeal.
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        action="repeal",
+        replaced_paths=(),
+        removed_paths=(other_path,),
+    )
+    member = SimpleNamespace(
+        disposition="APPLIED",
+        write_receipt=step.write_receipt,
+        write_audit=step.write_audit,
+        process_before_revision=step.process_before_revision,
+        process_after_revision=step.process_after_revision,
+        full_tree_before=step.full_tree_before,
+        full_tree_after=step.full_tree_after,
+        migration_events=(),
+        mutation_events=(event,),
+        source_rop=rop,
+        rop=rop,
+    )
+    built = _prefix_from_member_evidence((member,))
+    assert isinstance(built, SubsectionReplaceContextResidual)
+    assert built.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED
+    assert "action" in built.message
+    assert built.expected == "replace"
+    assert built.observed == "repeal"

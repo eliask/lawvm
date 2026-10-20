@@ -594,36 +594,50 @@ def _prefix_member_action_from_evidence(
     rop: object | None,
     mutations: tuple[MutationEvent, ...],
 ) -> str | SubsectionReplaceContextResidual:
-    """Retain the member action subject for prefix effect pairing."""
-    if mutations:
-        actions = {str(event.action or "") for event in mutations}
-        if len(actions) != 1 or not next(iter(actions)):
-            op_id = getattr(rop, "op_id", "") if rop is not None else ""
-            return _residual(
-                SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
-                "prefix mutation events do not share one member action subject",
-                member_ref=str(op_id),
-                observed=str(sorted(actions)),
-            )
-        return next(iter(actions))
-    if rop is None:
-        return _residual(
-            SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
-            "prefix member action subject unavailable without mutation events or rop",
-            missing_evidence="member_action",
-        )
-    op_type = getattr(rop, "op_type", None)
-    if op_type is None:
-        op_type = getattr(rop, "resolved_op_type", None)
+    """Retain the member action subject for prefix effect pairing.
+
+    Ground ``member_action`` on the retained rop subject. Mutation-event
+    actions must join that subject; deriving the subject from the events
+    alone is a self-echo (hostile events would mint their own expected
+    action).
+    """
+    op_id = getattr(rop, "op_id", "") if rop is not None else ""
+    op_type = None
+    if rop is not None:
+        op_type = getattr(rop, "op_type", None)
+        if op_type is None:
+            op_type = getattr(rop, "resolved_action_type", None)
+        if op_type is None:
+            op_type = getattr(rop, "resolved_op_type", None)
     if op_type is None:
         return _residual(
             SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
             "prefix member action subject unavailable on retained rop",
-            member_ref=str(getattr(rop, "op_id", "")),
+            member_ref=str(op_id),
             missing_evidence="member_action",
         )
     name = getattr(op_type, "name", None) or getattr(op_type, "value", None) or str(op_type)
-    return str(name).lower()
+    member_action = str(name).lower()
+    if not mutations:
+        return member_action
+    actions = {str(event.action or "") for event in mutations}
+    if len(actions) != 1 or not next(iter(actions)):
+        return _residual(
+            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+            "prefix mutation events do not share one member action subject",
+            member_ref=str(op_id),
+            observed=str(sorted(actions)),
+        )
+    event_action = next(iter(actions))
+    if event_action != member_action:
+        return _residual(
+            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+            "prefix mutation event action does not pair with the retained member subject",
+            member_ref=str(op_id),
+            expected=member_action,
+            observed=event_action,
+        )
+    return member_action
 
 
 def _finite_body_domain_ok(subsection: IRNode) -> tuple[bool, str]:
