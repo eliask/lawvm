@@ -9197,6 +9197,99 @@ def drill_unlabeled_adjacent_section_continuation_payload_lookup() -> None:
     assert [child.label for child in subsections] == ["1", "2"]
 
 
+def drill_wrapper_orphan_subsection_continuation_payload_lookup() -> None:
+    """ELAB.WRAPPER_ORPHAN_SUBSECTION_CONTINUATION reaches amendment payload IR.
+
+    Production lane: ``_find_muutos_ir`` attaches wrapper-level orphan subsection
+    siblings to the preceding numbered section payload (witness:
+    ``test_wrapper_level_orphan_subsections_are_attached_in_inventory_view_only``).
+    """
+    from lawvm.finland.amendment_payload_lookup import _find_muutos_ir
+
+    root = etree.fromstring(
+        """
+        <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <hcontainer name="statuteProvisionsWrapper">
+            <section>
+              <num>2 §</num>
+              <content><p>1) ensimmäinen kohta</p></content>
+            </section>
+            <subsection>
+              <content><p>2) jatkokohta</p></content>
+            </subsection>
+            <section>
+              <num>3 §</num>
+              <content><p>Toinen pykälä.</p></content>
+            </section>
+          </hcontainer>
+        </body>
+        """
+    )
+    got, _ = _find_muutos_ir(root, "section", "2")
+    assert got is not None
+    assert got.attrs.get("lawvm_payload_normalization_rule") == (
+        "ELAB.WRAPPER_ORPHAN_SUBSECTION_CONTINUATION",
+    ), (
+        "wrapper-level orphan subsection continuation did not stamp "
+        "ELAB.WRAPPER_ORPHAN_SUBSECTION_CONTINUATION on the amendment payload IR"
+    )
+    assert "2) jatkokohta" in irnode_to_text(got)
+
+
+def drill_ambiguous_binding_payload_elaboration() -> None:
+    """ELAB.AMBIGUOUS_BINDING reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` binds sparse subsection
+    slots and records a genuine label-tie when two payload moments share the
+    same visible label (witness: ``test_multiple_same_label_slots_gets_ambiguous``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1"),),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("1", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+        target_paragraph=1,
+        source_statute="2099/1",
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Ensimmäinen sama label."),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Toinen sama label."),),
+            ),
+        ),
+    )
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.AMBIGUOUS_BINDING"
+    ]
+    assert hits, (
+        "duplicate-labelled sparse payload slots did not surface "
+        "ELAB.AMBIGUOUS_BINDING on the payload elaboration ledger"
+    )
+    assert hits[0].detail is not None
+    assert hits[0].detail.get("admissibility") == "ambiguous"
+    assert hits[0].detail.get("candidate_count") == 2
+
+
 def drill_trailing_sparse_insert_binding_payload_elaboration() -> None:
     """ELAB.TRAILING_SPARSE_INSERT_BINDING reaches payload elaboration output.
 
@@ -9449,6 +9542,10 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION": (
         drill_unlabeled_adjacent_section_continuation_payload_lookup
     ),
+    "ELAB.WRAPPER_ORPHAN_SUBSECTION_CONTINUATION": (
+        drill_wrapper_orphan_subsection_continuation_payload_lookup
+    ),
+    "ELAB.AMBIGUOUS_BINDING": drill_ambiguous_binding_payload_elaboration,
     "ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL": (
         drill_rebase_item_target_to_sparse_slot_label_payload_elaboration
     ),
@@ -9944,15 +10041,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "ELAB.AMBIGUOUS_BINDING": GuardLivenessDebtEntry(
-        owner="lawvm.finland.sparse_slot_certificate_projector",
-        reason="sparse-elaboration ambiguity; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.AMBIGUOUS_BINDING from its live emit site "
-        "(lawvm.finland.sparse_slot_certificate_projector) into its guarded state and asserts it "
-        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "ELAB.CHAPTER_SEED_REPAIR": GuardLivenessDebtEntry(
         owner="lawvm.finland.replay_pipeline",
         reason="chapter-seed recovery; needs fixture",
@@ -10104,15 +10192,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
         "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
         "FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.WRAPPER_ORPHAN_SUBSECTION_CONTINUATION": GuardLivenessDebtEntry(
-        owner="lawvm.finland.amendment_payload_lookup",
-        reason="payload-lookup recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.WRAPPER_ORPHAN_SUBSECTION_CONTINUATION from its live "
-        "emit site (lawvm.finland.amendment_payload_lookup) into its guarded state and asserts it "
-        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "LINEAGE.UNCLASSIFIED_PROVISION_MIGRATION.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
