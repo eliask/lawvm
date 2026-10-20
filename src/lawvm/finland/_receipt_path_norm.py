@@ -97,17 +97,22 @@ _FI_KIND_ALIAS_CANONICAL_IR_STR: Mapping[str, str] = {
 
 
 def _strip_wrapper_root(path: TreePath) -> TreePath:
-    """Drop a single leading unlabeled ``("hcontainer", "")`` wrapper step.
+    """Drop a single leading unlabeled body-root ``hcontainer`` wrapper step.
 
     Mirrors ``core.mutation_accounting._strip_wrapper_root``. The receipt-side
     host keeps its own copy so the receipt-boundary arm does not couple to the
-    undeclared-touch cross-check module; both must agree on the wrapper shape
-    (a single leading unlabeled ``hcontainer`` step is dropped; a NAMED
-    ``("hcontainer", "<label>")`` step used by some provisions-wrapper
-    subtrees is preserved — only the body-root wrapper is stripped).
+    undeclared-touch cross-check module. A NAMED ``("hcontainer", "<label>")``
+    step used by some provisions-wrapper subtrees is preserved — only the
+    body-root wrapper is stripped. Resolver-equivalent empty labels
+    (``""``, ``" "``, ``"."``, … via ``normalized_label_key``) count as the
+    unlabeled body wrapper, matching ``tree_ops.resolve``.
     """
-    if path[: len(_FI_RECEIPT_WRAPPER_ROOT_STEP)] == _FI_RECEIPT_WRAPPER_ROOT_STEP:
-        return path[len(_FI_RECEIPT_WRAPPER_ROOT_STEP):]
+    if not path:
+        return path
+    kind, label = path[0]
+    wrapper_kind, _wrapper_label = _FI_RECEIPT_WRAPPER_ROOT_STEP[0]
+    if kind == wrapper_kind and not normalized_label_key(label):
+        return path[1:]
     return path
 
 

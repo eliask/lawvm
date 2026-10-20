@@ -3570,6 +3570,21 @@ def test_fresh_rejects_prefix_wrapped_protected_replaced_coordinate() -> None:
     )
 
 
+def test_receipt_path_norm_strips_resolver_equivalent_wrapper_labels() -> None:
+    """Empty-normalized wrapper labels must strip like exact (\"hcontainer\", \"\")."""
+    from lawvm.finland._receipt_path_norm import _normalize_receipt_path_for_comparison
+    from lawvm.finland.subsection_context_account import _receipt_paths_related
+
+    target = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    for wlabel in ("", " ", ".", "*", "\t"):
+        path = (("hcontainer", wlabel),) + target
+        assert _normalize_receipt_path_for_comparison(path) == target
+        assert _receipt_paths_related(path, target)
+    named = (("hcontainer", "provisions"),) + target
+    assert _normalize_receipt_path_for_comparison(named) == named
+    assert not _receipt_paths_related(named, target)
+
+
 def test_fresh_rejects_prefix_wrapped_protected_created_path() -> None:
     _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
     wrapped = (
