@@ -1,13 +1,13 @@
 """Synthetic witnesses for the explicit FI-johto/SV-body expression lane."""
 
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import cast
 
 from farchive import Farchive
 from lxml import etree
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
@@ -96,6 +96,9 @@ _SV_XML = b"""
   <section><num>1</num><heading>SV</heading><content><p>svensk text</p></content></section>
 </body></act></akomaNtoso>
 """
+
+
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 
 
 def _section_num_label(element: etree._Element) -> str:
@@ -1256,7 +1259,7 @@ def test_expression_payload_bridges_swedish_wrap_up_onto_fi_subparagraph() -> No
 def test_real_2009_323_projects_exact_swedish_body_onto_fi_structure() -> None:
     """A corpus pair with nested moments uses the exact-shape rule."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -1302,7 +1305,7 @@ def test_real_2009_323_projects_exact_swedish_body_onto_fi_structure() -> None:
 def test_real_2007_360_projects_swedish_wrap_up_onto_fi_subparagraph() -> None:
     """The corpus sentencing wrap-up keeps FI's nested paragraph identity."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -1347,7 +1350,7 @@ def test_real_2007_360_projects_swedish_wrap_up_onto_fi_subparagraph() -> None:
 def test_real_fi_sv_projects_whole_section_positional_nested_bodies() -> None:
     """FI section replacements with unnumbered subsections use FI structure."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -1885,7 +1888,7 @@ def test_expression_payload_projects_one_positional_content_slot_onto_fi_target(
 def test_real_2019_437_projects_positional_swedish_subsection_onto_fi_target() -> None:
     """The unlabelled 2019/437 body slot takes its identity from FI only."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -1947,7 +1950,7 @@ def test_real_2011_997_preserves_fi_positional_subsection_witness() -> None:
     through the FI lookup and relabel only from the typed FI target.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -1994,7 +1997,7 @@ def test_real_2011_997_preserves_fi_positional_subsection_witness() -> None:
 def test_real_1996_752_projects_terminal_swedish_omission_onto_fi_boundary() -> None:
     """The 1996/752 section 32 export differs only in omission placement."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -2049,7 +2052,7 @@ def test_real_1996_752_projects_terminal_swedish_omission_onto_fi_boundary() -> 
 def test_real_1996_752_sv_replay_uses_projected_fi_boundary() -> None:
     """The production replay consumes the proved projection, not raw SV shape."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -2096,7 +2099,7 @@ def test_real_1996_752_sv_replay_uses_projected_fi_boundary() -> None:
 def test_real_1994_674_sv_expression_lane_has_no_fi_timeline_authority_gaps() -> None:
     """The paired FI-structure/SV-body lane owns its proved timeline seams."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -2144,7 +2147,7 @@ def test_real_1994_674_sv_expression_lane_has_no_fi_timeline_authority_gaps() ->
 def test_real_1987_320_sv_lane_preserves_missing_declared_relabel_body() -> None:
     """A missing §34(3) body remains a typed source residual, not a guessed shift."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -2212,7 +2215,7 @@ def test_real_1987_320_sv_lane_preserves_missing_declared_relabel_body() -> None
 def test_real_2003_1200_projects_sv_content_onto_fi_section_34() -> None:
     """The 2003/1200 §34 positional body has a typed intro/content seam."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -2266,7 +2269,7 @@ def test_real_2003_1200_projects_sv_content_onto_fi_section_34() -> None:
 def test_real_2003_1200_sv_replay_uses_projected_section_34() -> None:
     """Production replay consumes the proved FI structure for §34."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -2327,7 +2330,7 @@ def test_real_2003_1200_sv_replay_uses_projected_section_34() -> None:
 def test_real_1993_530_projects_positional_swedish_slots_with_lettered_items() -> None:
     """The FI slot projection also accepts an exact lettered item run."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -2379,7 +2382,7 @@ def test_real_positional_structural_reconciliations_use_fi_shape(
 ) -> None:
     """Known FI/SV serialization variants stay on the typed projection seam."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -2422,7 +2425,7 @@ def test_real_positional_structural_reconciliations_use_fi_shape(
 def test_real_2011_393_reconciles_terminal_content_tail_on_fi_shape() -> None:
     """The 2011/393 §4 tail is carried by the Swedish subsection intro."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -2540,7 +2543,7 @@ def test_native_profile_retains_fi_tail_repair_contract() -> None:
 def test_real_sv_expression_payload_keeps_1993_1709_long_list() -> None:
     """The motivating SV base body is not collapsed by FI tail repair."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -3090,7 +3093,7 @@ def test_fi_target_evidence_joins_carried_chapter_scope_to_canonical_target() ->
 def test_real_1995_1691_does_not_emit_unscoped_carried_chapter_target() -> None:
     """The corpus witness keeps ``19 luvun ... 4 §`` on chapter 19."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -3119,7 +3122,7 @@ def test_real_1995_1691_does_not_emit_unscoped_carried_chapter_target() -> None:
 def test_real_1997_677_preserves_scoped_renumber_candidates() -> None:
     """A ``jolloin`` destination keeps every parser-owned chapter candidate."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -3159,7 +3162,7 @@ def test_real_1997_677_preserves_scoped_renumber_candidates() -> None:
 def test_real_1996_936_preserves_both_scoped_renumber_destinations() -> None:
     """An inherited ``jolloin`` list does not create an unscoped target."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -3439,7 +3442,7 @@ def test_payload_binding_conflicting_chapter_carrier_is_typed_not_a_crash() -> N
 
 
 def test_real_1971_525_binds_fi_section_three_to_sv_section_eight() -> None:
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -3470,7 +3473,7 @@ def test_real_1971_525_binds_fi_section_three_to_sv_section_eight() -> None:
 def test_real_1998_703_reconciles_root_payload_sections_to_fi_chapters() -> None:
     """The real FI/SV pair omits chapter wrappers in the Swedish body."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -3511,7 +3514,7 @@ def test_real_1990_270_keeps_chained_named_row_target() -> None:
     The descriptor is not itself a structural address, but it must not truncate
     the following typed target before FI operations are paired with the SV body.
     """
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -3536,7 +3539,7 @@ def test_real_1990_270_keeps_chained_named_row_target() -> None:
 def test_real_2018_936_binds_swedish_range_payloads_to_all_fi_sections() -> None:
     """A Swedish ``1–7 §`` span must not collapse to its endpoint only."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -3580,7 +3583,7 @@ def test_real_2018_936_binds_swedish_range_payloads_to_all_fi_sections() -> None
 def test_real_2014_502_reconciles_historical_chapter_wrappers() -> None:
     """Real FI/SV source pair: chapter-wrapped sections 27 and 28 are proved."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -3998,7 +4001,7 @@ def test_operation_structure_projection_scaffolds_missing_sv_subsection_tail() -
 def test_real_1972_572_projects_fi_subsection_structure_onto_sv_base() -> None:
     """The real flattened Swedish base keeps FI's two subsection identities."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -4047,7 +4050,7 @@ def test_real_1972_572_projects_fi_subsection_structure_onto_sv_base() -> None:
 def test_real_2007_508_projects_sv_direct_sections_under_fi_chapter_7() -> None:
     """The Swedish flat tail follows the Finnish chapter-7 source shape."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -4096,7 +4099,7 @@ def test_real_2007_508_projects_sv_direct_sections_under_fi_chapter_7() -> None:
 def test_real_1997_199_projects_missing_fi_subsection_shell_onto_sv_base() -> None:
     """The real SV base's missing tail remains addressable for later FI ops."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -4144,7 +4147,7 @@ def test_real_1997_199_projects_missing_fi_subsection_shell_onto_sv_base() -> No
 def test_real_2006_576_realigns_sv_merged_subsections_onto_fi_structure() -> None:
     """The real paired source keeps all four FI-owned subsection identities."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -4386,7 +4389,7 @@ def test_expression_payload_boundary_projection_rejects_unaccounted_gap() -> Non
 def test_real_2023_216_projects_swedish_section_186_onto_fi_boundaries() -> None:
     """The corpus witness keeps FI subsection 3 while retaining SV text."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -4443,7 +4446,7 @@ def test_real_2023_216_projects_swedish_section_186_onto_fi_boundaries() -> None
 def test_real_1997_671_projects_nested_swedish_moments_onto_fi_structure() -> None:
     """The 24a paired body keeps FI moments 1--6 as exact sibling slots."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -4519,7 +4522,7 @@ def test_real_1997_671_projects_nested_swedish_moments_onto_fi_structure() -> No
 def test_real_1997_671_folds_swedish_formula_continuation_slots() -> None:
     """The Swedish 218a payload shares the FI formula-slot source repair."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -4568,7 +4571,7 @@ def test_real_1997_671_folds_swedish_formula_continuation_slots() -> None:
 def test_real_1997_671_projects_nested_swedish_section_32a_moments() -> None:
     """Section 32a keeps a typed Swedish 4--5 moment continuation."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -4675,7 +4678,7 @@ def test_real_1997_671_projects_nested_swedish_section_32a_moments() -> None:
 def test_real_2011_266_projects_swedish_item_four_onto_fi_item_four() -> None:
     """The 2011/266 17 § source split preserves the FI p4 address."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -4732,7 +4735,7 @@ def test_real_1988_460_keeps_missing_swedish_amendment_body_blocked() -> None:
     residual; copying the FI body would silently fabricate an SV expression.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -4818,7 +4821,7 @@ def test_real_1988_460_keeps_missing_swedish_amendment_body_blocked() -> None:
 def test_real_301_2004_sv_replay_preserves_2011_item_four_address() -> None:
     """The production paired lane keeps FI's witnessed p4 with SV text."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -5074,7 +5077,7 @@ def test_chapter_container_binding_does_not_repeat_its_own_context() -> None:
 def test_real_1992_163_chapter_binding_is_proved_from_exact_sv_body() -> None:
     """Real source witness for the chapter self-context regression."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5108,7 +5111,7 @@ def test_real_1992_163_chapter_binding_is_proved_from_exact_sv_body() -> None:
 def test_real_1980_375_mixed_targets_bind_exact_sv_payload_units() -> None:
     """Real FI/SV witness for the mixed explicit-target source seam."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5174,7 +5177,7 @@ def test_source_model_pairs_translated_table_rows_by_unique_shared_tail() -> Non
 
 
 def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5224,7 +5227,7 @@ def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
 @pytest.mark.slow
 def test_real_301_2004_sv_gap_retains_typed_renumber_without_fi_payload() -> None:
     """A missing SV act keeps FI structural migration but never FI body text."""
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5291,7 +5294,7 @@ def _real_sv_boundary_replay(
     required_source_statutes: tuple[str, ...],
 ) -> tuple[ReplayResult, list[object]]:
     """Run one capped-production-shaped FI/SV replay for a boundary witness."""
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -5413,7 +5416,7 @@ def test_real_1993_1501_sv_lane_preserves_fi_reinstatement_and_missing_base_scop
     typed source-structure evidence; neither may become a root-level section.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -5465,7 +5468,7 @@ def test_real_1993_1501_sv_lane_preserves_fi_reinstatement_and_missing_base_scop
 def test_real_1999_754_raw_shape_is_reconciled_by_fi_source_model() -> None:
     """A raw SV extra subsection is consumed by the shared FI source model."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5500,7 +5503,7 @@ def test_real_2014_432_effect_scoped_shape_is_reconciled_by_fi_source_model() ->
     must not turn the payload into whole-section replay authority.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5585,7 +5588,7 @@ def test_real_fi_sv_replay_exports_complete_section_before_heading_noop() -> Non
     the Swedish heading rather than falling back to the base version.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5661,7 +5664,7 @@ def test_real_fi_sv_replay_materializes_expression_child_rows() -> None:
     falls back to the old base child.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5736,7 +5739,7 @@ def test_real_fi_sv_replay_preserves_source_owned_subsection_ordinals() -> None:
     while the positional labels stay evidence rather than legal identity.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5787,7 +5790,7 @@ def test_real_fi_sv_replay_preserves_source_owned_subsection_ordinals() -> None:
 def test_real_fi_sv_replay_updates_subsection_markers_after_jolloin_renumber() -> None:
     """A typed FI subsection migration carries the Swedish printed marker."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5843,7 +5846,7 @@ def test_real_fi_sv_replay_orders_conditional_commencement_before_later_amendmen
     replacement instead of the source's section insertion.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5901,7 +5904,7 @@ def test_real_fi_sv_replay_orders_conditional_commencement_before_later_amendmen
 def test_real_fi_sv_replay_preserves_lettered_subsection_insert_target() -> None:
     """1994/773 §99 keeps the FI ``1 a`` target in the SV-body timeline."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -5970,7 +5973,7 @@ def test_real_fi_sv_replay_preserves_lettered_subsection_insert_target() -> None
 def test_real_fi_sv_replay_exports_whole_section_expression_timeline() -> None:
     """A proved whole-section SV projection receives timeline authority."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6056,7 +6059,7 @@ def test_real_fi_sv_replay_exports_whole_section_expression_timeline() -> None:
 def test_real_fi_sv_replay_accounts_exact_heading_noop() -> None:
     """A Swedish body heading no-op is owned by the FI structural address."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6101,7 +6104,7 @@ def test_real_fi_sv_replay_accounts_exact_heading_noop() -> None:
 def test_real_fi_sv_replay_accounts_sparse_merges_and_jolloin_scope() -> None:
     """Sparse merges and FI ``jolloin`` scope use typed FI structure."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6166,7 +6169,7 @@ def test_real_fi_sv_replay_uses_fi_structure_for_flat_sv_item_run() -> None:
     silently deleting FI structure.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6274,7 +6277,7 @@ def test_real_fi_sv_root_payload_scope_reaches_replay_without_rejection() -> Non
     enough to guard this seam.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6335,7 +6338,7 @@ def test_real_fi_sv_complete_section_payload_replaces_old_expression_shape() -> 
     the earlier section's first subsection back into it.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6413,7 +6416,7 @@ def test_real_fi_sv_mixed_explicit_targets_export_canonical_effects() -> None:
     emit ``landed_exact_canonical_operation_missing`` residuals.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6500,7 +6503,7 @@ def test_real_fi_sv_payload_free_chapter_replace_recovers_exact_children() -> No
     operations in other chapters must not make those children PEG-owned.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6567,7 +6570,7 @@ def test_real_fi_sv_replay_exports_fragmentary_section_shells() -> None:
     timeline.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6717,7 +6720,7 @@ def test_real_fi_sv_replay_exports_tombstone_tail_section_shell() -> None:
     than treating silence as a successful tombstone export.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
     store = TransparentCorpusStore(
@@ -6778,7 +6781,7 @@ def test_real_fi_sv_replay_exports_carried_heading_complete_section() -> None:
     before/after carry proof, not by comparing the raw clause text.
     """
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -6850,7 +6853,7 @@ def test_real_fi_sv_replay_keeps_paired_johd_payload_facet() -> None:
     intro text; treating that facet as a language-variant shadow leaves the
     stale singular base wording in the replay.
     """
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6897,7 +6900,7 @@ def test_real_fi_sv_replay_keeps_paired_johd_payload_facet() -> None:
 def test_real_replay_records_base_structure_witness_for_sv_2006_1052() -> None:
     """The missing Swedish section-2 unit stays an owned source residual."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6940,7 +6943,7 @@ def test_real_fi_sv_replay_bridges_compound_named_row_pair() -> None:
     bridge must come from the exact paired compound payload row and the unique
     live table tail; it must not be a language-specific address lookup.
     """
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -6997,7 +7000,7 @@ def test_real_fi_sv_replay_keeps_unresolved_named_row_as_typed_receipt() -> None
     cross-language alias for that pair, so the named-row operation must remain
     rejected evidence and the Swedish table must stay intact.
     """
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -7056,7 +7059,7 @@ def test_real_fi_sv_replay_keeps_unresolved_named_row_as_typed_receipt() -> None
 
 def test_real_fi_sv_replay_bridges_coordinated_translated_named_rows() -> None:
     """The FI row names ``Kauhava/Oulu`` bind to the SV payload rows."""
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -7120,7 +7123,7 @@ def test_real_fi_sv_replay_accounts_paired_citation_typo() -> None:
     source bytes stay immutable; routing uses the typed pair witness and the
     ordinary named-row replay seam then compiles all four intended effects.
     """
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 

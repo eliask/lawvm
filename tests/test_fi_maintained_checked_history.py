@@ -14,7 +14,6 @@ import dataclasses
 import datetime as dt
 import hashlib
 import inspect
-import os
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -27,6 +26,7 @@ from farchive import Farchive
 
 import lawvm.core.timeline as timeline_module
 import lawvm.finland.replay_entrypoint as replay_entrypoint_module
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import CommittedContributionWriteOrigin, IRStatute, ProvisionWriteOrigin
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.timeline import materialize_compiled_pit_ex
@@ -66,8 +66,8 @@ from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.statute import FiReplayRunAccount, ReplayResult, ReplayState
 from lawvm.finland.transparent_store import TransparentCorpusStore
 
-_FINLEX_ARCHIVE_PATH = Path("data/finlex.farchive")
-_AMENDMENT_INDEX_CSV = Path(".cache/finland/amendment_parents.csv")
+_FINLEX_ARCHIVE_PATH = resolve_farchive_path("finlex.farchive")[0]
+_AMENDMENT_INDEX_CSV = amendment_index._default_cache_csv()
 _AMENDMENT_INDEX_META = _AMENDMENT_INDEX_CSV.with_suffix(".meta.json")
 _INDEX_MUTATION_OWNERS = (
     "_amendment_index_cache_lock",
@@ -123,12 +123,7 @@ class _OrdinaryReplayCapture:
 
 
 def _farchive_available() -> bool:
-    configured = os.environ.get("LAWVM_FARCHIVE_DB")
-    candidate = (
-        Path(configured)
-        if configured
-        else Path("data/finlex.farchive")
-    )
+    candidate = _FINLEX_ARCHIVE_PATH
     if not candidate.is_file() or candidate.stat().st_size < 128:
         return False
     try:

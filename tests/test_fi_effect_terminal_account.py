@@ -2,6 +2,7 @@ from typing import cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourceProvisionRef
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
@@ -28,6 +29,9 @@ from lawvm.finland.ops import (
     ScopeResolutionConfidence,
     ScopeResolutionSource,
 )
+
+
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 
 
 def _operation(
@@ -1643,7 +1647,6 @@ def test_sv_replay_terminal_account_prefers_exact_section_binding() -> None:
     blank the prepared-membership crosswalk for 2010/76.
     """
 
-    from pathlib import Path
 
     from farchive import Farchive
 
@@ -1655,7 +1658,7 @@ def test_sv_replay_terminal_account_prefers_exact_section_binding() -> None:
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -1710,7 +1713,6 @@ def test_sv_2000_1259_legal_pit_receives_outside_post_process_temporal(
     remains pinned by synthetic fixtures elsewhere.
     """
 
-    from pathlib import Path
     from typing import Any
 
     from farchive import Farchive
@@ -1728,7 +1730,7 @@ def test_sv_2000_1259_legal_pit_receives_outside_post_process_temporal(
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -1801,7 +1803,6 @@ def test_parent_disagreement_findings_refuse_without_composition_clear_exemption
     """
 
     import dataclasses
-    from pathlib import Path
     from typing import Any
 
     from farchive import Farchive
@@ -1822,7 +1823,7 @@ def test_parent_disagreement_findings_refuse_without_composition_clear_exemption
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
@@ -1922,7 +1923,6 @@ def test_sv_2011_587_official_refuses_unresolved_parent_with_prepared_membership
     blank-bypass. OutcomeRefusal conserves that account.
     """
 
-    from pathlib import Path
 
     from farchive import Farchive
 
@@ -1940,7 +1940,7 @@ def test_sv_2011_587_official_refuses_unresolved_parent_with_prepared_membership
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -1996,7 +1996,6 @@ def test_sv_2011_587_official_refuses_unresolved_parent_with_prepared_membership
 def test_sv_replay_terminal_account_proves_uncovered_body_payload() -> None:
     """A recovered body INSERT is closed by its coverage-source binding."""
 
-    from pathlib import Path
 
     from farchive import Farchive
 
@@ -2008,7 +2007,7 @@ def test_sv_replay_terminal_account_proves_uncovered_body_payload() -> None:
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -2047,7 +2046,6 @@ def test_sv_replay_terminal_account_proves_uncovered_body_payload() -> None:
 def test_sv_replay_terminal_account_reconciles_historical_scoped_sections() -> None:
     """Real 1993/1058 witness for FI leaf bindings under scoped replay paths."""
 
-    from pathlib import Path
 
     from farchive import Farchive
 
@@ -2059,7 +2057,7 @@ def test_sv_replay_terminal_account_reconciles_historical_scoped_sections() -> N
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -2112,7 +2110,6 @@ def test_sv_replay_terminal_account_reconciles_historical_scoped_sections() -> N
 def test_sv_replay_terminal_account_reconciles_unique_source_scope_rewrite() -> None:
     """Real 2002/195 witness for FI body chapter 4 versus live chapter 6."""
 
-    from pathlib import Path
 
     from farchive import Farchive
 
@@ -2121,7 +2118,7 @@ def test_sv_replay_terminal_account_reconciles_unique_source_scope_rewrite() -> 
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 
@@ -2348,7 +2345,6 @@ def test_execute_replay_plan_empty_forward_unresolved_when_signals_grew(
     influence_count >= 1 as UNRESOLVED, not ORDINARY (live 2025/827 shape).
     """
 
-    from pathlib import Path
 
     from lawvm.core.tree_ops import check_invariants
     from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
@@ -2385,7 +2381,7 @@ def test_execute_replay_plan_empty_forward_unresolved_when_signals_grew(
     import lawvm.core.timeline_results as timeline_results
     from lawvm.core.timeline_results import TimelineCheckedTransitionHistoryInputAccount
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = _FINLEX_ARCHIVE
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 
