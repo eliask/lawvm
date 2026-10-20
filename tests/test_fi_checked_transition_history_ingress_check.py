@@ -28,7 +28,7 @@ import lawvm.finland.process_pipeline as process_pipeline_module
 import lawvm.finland.replay_entrypoint as replay_entrypoint_module
 import lawvm.finland.replay_products as replay_products_module
 from lawvm.core.compile_result import SourcePathology, StrictProfile
-from lawvm.core.canonical_intent import PlaceholderPolicy, Replace
+from lawvm.core.canonical_intent import PlaceholderPolicy, Replace, _IRNodeLike
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -1061,7 +1061,7 @@ def _build_synthetic_member_emission_profile_rop(
     resolved_op.intent = Replace(
         kind=IntentKind.REPLACE,
         target=NodeTarget(target_address),
-        payload=payload,
+        payload=cast(_IRNodeLike, payload),
         contract=ExecutionContract(
             coverage=CoverageMode.EXACT,
             occupancy=occupancy,

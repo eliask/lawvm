@@ -3142,7 +3142,9 @@ class ResolvedOp:
             target_part=scope.target_part or scope.target_norm,
         )
 
-    def targets_whole_unit(self, unit_kind: TargetUnitKind) -> bool:
+    def targets_whole_unit(
+        self, unit_kind: TargetUnitKind | Literal["subsection"]
+    ) -> bool:
         """Return True when this target points at the whole structural unit."""
         address = self.resolved_target_address
         if address is not None and address.path:

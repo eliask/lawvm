@@ -1,6 +1,7 @@
 """Focused Norway source-lane typed-until-nest pins."""
 
 import hashlib
+from typing import cast
 
 from lawvm.core.source_lane import SourceLaneSelectionEvidence, nest_source_lane_selection_detail
 from lawvm.norway.index import (
@@ -79,8 +80,9 @@ def test_no_ingest_duplicate_locator_source_lane_stays_typed_until_nest() -> Non
     nest = _assert_source_lane_stays_typed_until_nest(typed)
     assert nest["rule_id"] == "no_acquisition_duplicate_logical_locator"
     assert nest["selected_source_lane"] == "existing_farchive_locator"
+    attempts = cast(list[dict[str, object]], nest["source_lane_attempts"])
     assert hashlib.sha256(existing_payload).hexdigest() in {
         attempt["payload_digest"]
-        for attempt in nest["source_lane_attempts"]
+        for attempt in attempts
         if "payload_digest" in attempt
     }

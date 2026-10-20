@@ -1,5 +1,6 @@
 import json
 from argparse import Namespace
+from typing import cast
 
 from lawvm.core.source_lane import SourceLaneSelectionEvidence, nest_source_lane_selection_detail
 from lawvm.new_zealand import dependencies as nz_dependencies
@@ -152,9 +153,12 @@ def test_latest_xml_locator_candidate_source_lane_selection_stays_typed_until_ne
     nest = _assert_nz_latest_xml_source_lane_stays_typed_until_nest(evidence)
     assert nest["selected_source_lane"] == "no_source_lane_selected_candidate_rejected"
     assert nest["selected_source_locator"] == ""
-    assert nest["source_lane_attempts"][0]["lane"] == "nz_api_v0_version_detail"
-    assert nest["source_lane_attempts"][0]["lane_attempt_status"] == reason_code
-    assert nest["source_lane_attempts"][0]["xml_locator"] == xml_locator
+    attempts = cast(list[dict[str, object]], nest["source_lane_attempts"])
+    assert attempts
+    first = attempts[0]
+    assert first["lane"] == "nz_api_v0_version_detail"
+    assert first["lane_attempt_status"] == reason_code
+    assert first["xml_locator"] == xml_locator
 
     diagnostic = _latest_xml_locator_candidate_diagnostic(
         work_id=work_id,

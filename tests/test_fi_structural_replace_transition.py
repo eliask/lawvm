@@ -1573,6 +1573,8 @@ def test_applied_receipt_hash_recompute_checker_guard_is_live(
     assert type(checked) is FinlandStructuralReplaceTransitionDisagreement
     assert checked.code == "transition_relation_disagreement"
 
+    assert applied.before_snapshot is not None
+    assert applied.returned_snapshot is not None
     before_node = applied.before_snapshot.to_ir_node()
     after_node = applied.returned_snapshot.to_ir_node()
 
