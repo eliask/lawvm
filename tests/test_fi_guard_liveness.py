@@ -9699,6 +9699,117 @@ def drill_lower_explicit_scope_rewrite_normalize_and_compile_ops() -> None:
     assert hits[0].stage == "frontend_scope"
 
 
+def drill_lower_scope_carry_forward_normalize_and_compile_ops() -> None:
+    """LOWER.SCOPE_CARRY_FORWARD reaches the frontend compile finding ledger.
+
+    Production lane: typed johtolause lowering stamps
+    ``chapter_scope_carry_forward`` on a scoped op; ``normalize_and_compile_ops``
+    then projects ``_scope_anchor_dependence_observations`` onto the PhaseResult
+    finding ledger. Witness:
+    ``test_fi_grafter_fallback.py::test_scope_anchor_dependence_observations_flag_heuristic_scope_tags``.
+    """
+    johto = (
+        "muutetaan II osan 1 luvun 2 §:n numero 4:ksi ja mainitun pykälän 1 momentti, "
+        "3 §:n numero 5:ksi ja mainitun pykälän 3 momentti"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="1",
+                            children=(
+                                IRNode(kind=IRNodeKind.SECTION, label="2"),
+                                IRNode(kind=IRNodeKind.SECTION, label="3"),
+                                IRNode(kind=IRNodeKind.SECTION, label="4"),
+                                IRNode(kind=IRNodeKind.SECTION, label="5"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    amendment_tree = etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>")
+    result = normalize_and_compile_ops(
+        johto,
+        amendment_tree,
+        master,
+        "2099/8",
+        "Scope carry-forward guard drill",
+        False,
+        parent_id="2000/1",
+        strict_profile=None,
+    )
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "LOWER.SCOPE_CARRY_FORWARD"
+    ]
+    assert hits, (
+        "chapter-scope carry-forward did not surface LOWER.SCOPE_CARRY_FORWARD "
+        "on the frontend PhaseResult finding ledger"
+    )
+    assert hits[0].detail.get("tag") == "chapter_scope_carry_forward"
+    assert hits[0].detail.get("scope_source") == "carry_forward"
+    assert hits[0].stage == "frontend_scope"
+
+
+def drill_lower_explicit_chunk_scope_normalize_and_compile_ops() -> None:
+    """LOWER.EXPLICIT_CHUNK_SCOPE reaches the frontend compile finding ledger.
+
+    Production lane: typed johtolause lowering stamps
+    ``chapter_scope_from_explicit_chunk`` on lowered ops; ``normalize_and_compile_ops``
+    then projects ``_scope_anchor_dependence_observations`` onto the PhaseResult
+    finding ledger. Witness:
+    ``test_fi_frontend_observations.py::test_scope_anchor_observations_surface_explicit_chunk_scope_tag``.
+    """
+    johto = "muutetaan 3 luvun 15 §:n numero 16:ksi ja 16 §"
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="3",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="15"),
+                        IRNode(kind=IRNodeKind.SECTION, label="16"),
+                    ),
+                ),
+            ),
+        )
+    )
+    amendment_tree = etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>")
+    result = normalize_and_compile_ops(
+        johto,
+        amendment_tree,
+        master,
+        "2099/9",
+        "Explicit chunk scope guard drill",
+        False,
+        parent_id="2000/1",
+        strict_profile=None,
+    )
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "LOWER.EXPLICIT_CHUNK_SCOPE"
+    ]
+    assert hits, (
+        "explicit chunk scope did not surface LOWER.EXPLICIT_CHUNK_SCOPE "
+        "on the frontend PhaseResult finding ledger"
+    )
+    assert hits[0].detail.get("tag") == "chapter_scope_from_explicit_chunk"
+    assert hits[0].detail.get("scope_source") == "explicit_chunk"
+    assert hits[0].stage == "frontend_scope"
+
+
 def drill_preamble_body_pre_routing_fallback_acquisition() -> None:
     """FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK reaches the process finding ledger.
 
@@ -10416,6 +10527,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "LOWER.EXPLICIT_SCOPE_REWRITE": (
         drill_lower_explicit_scope_rewrite_normalize_and_compile_ops
     ),
+    "LOWER.SCOPE_CARRY_FORWARD": (
+        drill_lower_scope_carry_forward_normalize_and_compile_ops
+    ),
+    "LOWER.EXPLICIT_CHUNK_SCOPE": (
+        drill_lower_explicit_chunk_scope_normalize_and_compile_ops
+    ),
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
@@ -11080,15 +11197,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "LOWER.EXPLICIT_CHUNK_SCOPE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.frontend_observations",
-        reason="scope recovery; needs fixture",
-        deletion_condition="a production fire-drill drives LOWER.EXPLICIT_CHUNK_SCOPE from its live emit site "
-        "(lawvm.finland.frontend_observations) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED": GuardLivenessDebtEntry(
         owner="lawvm.core.compile_result",
         reason="scope barrier; needs fixture",
@@ -11103,15 +11211,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         reason="scope barrier; needs fixture",
         deletion_condition="a production fire-drill drives LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED from its live emit "
         "site (lawvm.core.compile_result) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "LOWER.SCOPE_CARRY_FORWARD": GuardLivenessDebtEntry(
-        owner="lawvm.finland.frontend_observations",
-        reason="scope recovery; needs fixture",
-        deletion_condition="a production fire-drill drives LOWER.SCOPE_CARRY_FORWARD from its live emit site "
-        "(lawvm.finland.frontend_observations) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
