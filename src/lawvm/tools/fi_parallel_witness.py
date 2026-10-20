@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from collections.abc import Sequence
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.ingest.parallel_text_witness import (
     ALL_KINDS,
     FINLEX_INVARIANT_SPEC,
@@ -46,8 +47,13 @@ from lawvm.ingest.parallel_text_witness import (
 # section under one module lock.
 _PDFIUM_LOCK = threading.Lock()
 
-_FINLEX_DEFAULT = "data/finlex.farchive"
-_HE_DEFAULT = "data/fi_government_proposal.farchive"
+_FINLEX_DEFAULT = str(resolve_farchive_path("finlex.farchive")[0])
+_HE_DEFAULT = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 _DEFAULT_WORKERS = 6
 
 SOURCE_STATUTE = "statute"

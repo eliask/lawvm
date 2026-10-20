@@ -28,13 +28,19 @@ from lawvm.core.source_document import (
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.core.source_document.ir import AssuranceTier
 from lawvm.finland.he_acquisition import he_locator
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.source_document import (
     he_pdf_to_proposal,
     load_enacted_provision,
     load_manifestation_from_farchive,
 )
 
-_DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
+_DEFAULT_FARCHIVE = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 
 @dataclass(frozen=True, slots=True)
 class HeBranchResult:

@@ -37,6 +37,7 @@ from lawvm.ingest.corroboration import (
     VisionReader,
 )
 from lawvm.core.source_document.disposition import census_key
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.tools.fi_he_ir_compare import (
     _BENIGN_NONCOMPARED_STATUSES,
     _ESCALATION_PENDING_STATUSES,
@@ -52,7 +53,12 @@ from lawvm.tools.fi_he_ir_compare import (
     payload_disposition,
 )
 
-_DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
+_DEFAULT_FARCHIVE = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 _AKN_PATH_PREFIX = "akn/fi/doc/government-proposal/"
 
 @dataclass(frozen=True, slots=True)

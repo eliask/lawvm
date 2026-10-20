@@ -20,6 +20,15 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags.
 import sys
 from typing import Any
 
+from lawvm.corpus_store import resolve_farchive_path
+
+_DEFAULT_HE_FARCHIVE = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
+
 # ---------------------------------------------------------------------------
 # Core composition function
 # ---------------------------------------------------------------------------
@@ -62,7 +71,7 @@ def sync_fi_proposals(
         Dict with keys 'ingest_run' (HEIngestRun or None) and
         'projection_counts' (dict of table -> row count).
     """
-    _farchive_path = farchive or "data/fi_government_proposal.farchive"
+    _farchive_path = farchive or _DEFAULT_HE_FARCHIVE
     _data_dir = data_dir or "data/fi/v1"
 
     result: dict[str, Any] = {

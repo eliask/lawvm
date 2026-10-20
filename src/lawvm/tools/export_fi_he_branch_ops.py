@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Mapping
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.he_branch_parser import (
     HEParseStatus,
     branch_to_parquet_rows,
@@ -53,7 +54,12 @@ from lawvm.finland.he_branch_parser import (
 
 SCHEMA_VERSION = "v1"
 _DEFAULT_DATA_DIR = "data/fi/v1"
-_DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
+_DEFAULT_FARCHIVE = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 _AKN_PATH_PREFIX = "akn/fi/doc/government-proposal/"
 
 # ---------------------------------------------------------------------------

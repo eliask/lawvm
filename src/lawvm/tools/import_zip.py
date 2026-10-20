@@ -24,7 +24,11 @@ import zipfile
 from typing import Any, Protocol
 from collections.abc import Callable
 
-from lawvm.corpus_store import akn_path_to_url, validate_farchive_create_path
+from lawvm.corpus_store import (
+    akn_path_to_url,
+    resolve_farchive_path,
+    validate_farchive_create_path,
+)
 from lawvm.core.archive_safety import ArchiveMemberTooLarge, safe_zip_read
 from lawvm.finland.consolidated_artifacts import (
     build_canonical_consolidated_locator,
@@ -32,7 +36,7 @@ from lawvm.finland.consolidated_artifacts import (
 )
 from lawvm.finland.pdf_blob_guard import classify_pdf_blob
 
-_DEFAULT_FARCHIVE = "data/finlex.farchive"
+_DEFAULT_FARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 _DEFAULT_BATCH_SIZE = 2000
 _PROGRESS_INTERVAL = 1000
 _HTTP_CHUNK_SIZE = 1024 * 1024
@@ -779,9 +783,7 @@ def main(args: object) -> None:
     else:
         # Ingest target: resolve through the single chokepoint (worktree /
         # canonical-data-root aware) instead of a cwd-relative default.
-        from lawvm.corpus_store import resolve_farchive_path
-
-        dest, _rule = resolve_farchive_path("finlex.farchive")
+        dest = _DEFAULT_FARCHIVE
         # Default-resolved path: apply the data-root check with the
         # explicit-env override channel so LAWVM_FARCHIVE_DB pointing at an
         # out-of-tree target is honoured (operator trust).

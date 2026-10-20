@@ -55,6 +55,7 @@ from lxml import etree
 
 from lawvm.core.archive_safety import ArchiveMemberTooLarge, safe_zip_read
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.pdf_blob_guard import classify_pdf_blob
 
 # ---------------------------------------------------------------------------
@@ -64,7 +65,12 @@ from lawvm.finland.pdf_blob_guard import classify_pdf_blob
 _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _FINLEX_NS = "http://data.finlex.fi/schema/finlex"
 
-_DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
+_DEFAULT_FARCHIVE = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 _DEFAULT_SOURCE = "https://www.finlex.fi/api/assets/open-data/archives/government-proposal.zip"
 _HTTP_CHUNK = 1024 * 1024  # 1 MB streaming chunk
 _PROGRESS_INTERVAL = 500
@@ -1242,13 +1248,7 @@ def acquire_fi_proposals(
         # resolve correctly at runtime instead of relying on a cwd-relative
         # default. LAWVM_HE_FARCHIVE_DB stays highest precedence for HE. This is
         # an ingest path: it legitimately creates the archive on first use.
-        from lawvm.corpus_store import resolve_farchive_path
-
-        dest_path, _rule = resolve_farchive_path(
-            "fi_government_proposal.farchive",
-            explicit_env="LAWVM_HE_FARCHIVE_DB",
-        )
-        dest = str(dest_path)
+        dest = _DEFAULT_FARCHIVE
         # Default-resolved path: apply the data-root check with the
         # explicit-env override channel so LAWVM_HE_FARCHIVE_DB pointing at
         # an out-of-tree target is honoured (operator trust).

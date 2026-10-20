@@ -33,6 +33,7 @@ from typing import Any
 
 from lxml import etree
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.he_acquisition import (
     HEStructuralTier,
     _AKN_NS,
@@ -44,6 +45,13 @@ from lawvm.finland.he_acquisition import (
     _extract_ministry,
     _extract_title,
     classify_structural_tier,
+)
+
+_DEFAULT_HE_FARCHIVE = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
 )
 
 # ---------------------------------------------------------------------------
@@ -760,7 +768,7 @@ def _try_write_parquet(
 
 def project_he_corpus(
     *,
-    farchive_path: str = "data/fi_government_proposal.farchive",
+    farchive_path: str = _DEFAULT_HE_FARCHIVE,
     data_dir: str = "data/fi/v1",
     lang: str = "fin",
     limit: int | None = None,
@@ -977,7 +985,7 @@ def project_he_corpus(
 
 def main(args: Any) -> None:
     """CLI entry point for lawvm export-fi-he-corpus."""
-    farchive_path = getattr(args, "farchive", None) or "data/fi_government_proposal.farchive"
+    farchive_path = getattr(args, "farchive", None) or _DEFAULT_HE_FARCHIVE
     data_dir = getattr(args, "data_dir", None) or f"data/fi/{SCHEMA_VERSION}"
     lang = getattr(args, "lang", None) or "fin"
     limit_raw = getattr(args, "limit", None)

@@ -29,6 +29,7 @@ from functools import lru_cache
 from lawvm.corpus_store import (
     CorpusStore,
     get_corpus_store,
+    resolve_farchive_path,
 )
 from lawvm.core.phase_result import Finding
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -661,7 +662,7 @@ def _corpus_source_fingerprint(
                 break
 
         if path is None:
-            path = Path(os.environ.get("LAWVM_FARCHIVE_DB", "data/finlex.farchive"))
+            path = resolve_farchive_path("finlex.farchive")[0]
         if not path.exists():
             return None
         stat = path.stat()

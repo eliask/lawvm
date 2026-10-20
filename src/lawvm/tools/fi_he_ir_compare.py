@@ -150,7 +150,14 @@ from lawvm.finland.he_proposed_effect_reading import (
 )
 from datetime import UTC
 
-_DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
+from lawvm.corpus_store import resolve_farchive_path
+
+_DEFAULT_FARCHIVE = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 _AKN_PATH_PREFIX = "akn/fi/doc/government-proposal/"
 
 #: A comparison is a clean pass iff every divergence is "matched".
