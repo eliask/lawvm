@@ -13,9 +13,15 @@ Neutral ingest entry points (``struct_document_ingest``,
 ``lawvm.ingest`` — this package no longer re-exports them.
 """
 # ``FI_PARSED_STORE`` is the FI-specific derived-store path the neutral
-# ``lawvm.ingest.parsed_store.ParsedIrStore`` (default now
-# ``data/parsed_ir.farchive``) is FI-anchored to.
-FI_PARSED_STORE = "data/fi_parsed_ir.farchive"
+# ``lawvm.ingest.parsed_store.ParsedIrStore`` is FI-anchored to.
+from lawvm.corpus_store import resolve_farchive_path
+
+FI_PARSED_STORE = str(
+    resolve_farchive_path(
+        "fi_parsed_ir.farchive",
+        explicit_env="LAWVM_FI_PARSED_IR_FARCHIVE_DB",
+    )[0]
+)
 
 from lawvm.finland.source_document.branch_conflicts import (
     BranchConflictFinding,

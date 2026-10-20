@@ -26,14 +26,20 @@ from dataclasses import dataclass
 from datetime import datetime, UTC
 from collections.abc import Callable
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.he_payload_adjudicator import (
     DivergenceVerdict,
     adjudication_prompt_fingerprint,
     adjudicate_payload_divergence,
 )
 
-#: Default sibling derived-store path (mirrors ``FI_PARSED_STORE`` = data/fi_parsed_ir.farchive).
-FI_HE_PAYLOAD_VERDICT_STORE = "data/fi_he_payload_verdicts.farchive"
+#: Default sibling derived-store path (mirrors ``FI_PARSED_STORE``).
+FI_HE_PAYLOAD_VERDICT_STORE = str(
+    resolve_farchive_path(
+        "fi_he_payload_verdicts.farchive",
+        explicit_env="LAWVM_FI_HE_PAYLOAD_VERDICT_FARCHIVE_DB",
+    )[0]
+)
 
 #: Bump when the verdict-row SHAPE or the KEY construction changes (independently of the prompt
 #: fingerprint, which the adjudicator module owns) so a superseded row layout never shadows a

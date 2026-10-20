@@ -33,6 +33,7 @@ from lawvm.core.provenance_graph import Producer
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.coverage import RegionOwnership, Residual, ResidualFamily
 from lawvm.core.source_document.extraction import ExtractionRun, SourceManifestation
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.source_document.ir import (
     AssuranceTier,
     SourceDocumentNode,
@@ -57,10 +58,13 @@ from lawvm.finland.attachment_ir import (
     _PARA_NUM_RE,
 )
 
+_DEFAULT_FINLEX_FARCHIVE = str(resolve_farchive_path("finlex.farchive")[0])
+
+
 def load_manifestation_from_farchive(
     locator: str,
     *,
-    farchive_path: str = "data/finlex.farchive",
+    farchive_path: str = _DEFAULT_FINLEX_FARCHIVE,
     source_role: str = "attachment",
 ) -> SourceManifestation:
     """Load SourceManifestation from farchive locator (the provided means).

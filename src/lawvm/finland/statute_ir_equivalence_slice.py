@@ -39,11 +39,13 @@ BORN-DIGITAL is an ASSESSED STRATUM of the slice, NOT a filter (mirrors #38).
     the denominator regardless. For the frozen slice the one member classifies ``born_digital`` — a
     REPORTED census fact, never a pre-filter.
 """
+from lawvm.corpus_store import resolve_farchive_path
+
 # The frozen criterion parameters.                                            #
 # --------------------------------------------------------------------------- #
 
-#: The farchive the two witnesses are read from (repo-relative; a symlink into the data corpus).
-FARCHIVE_REL: str = "data/finlex.farchive"
+#: The farchive the two witnesses are read from (resolved via corpus chokepoint).
+FARCHIVE_REL: str = str(resolve_farchive_path("finlex.farchive")[0])
 
 #: Language segment (Finnish).
 SLICE_LANG: str = "fin"

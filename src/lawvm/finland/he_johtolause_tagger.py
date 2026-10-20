@@ -39,6 +39,8 @@ from datetime import datetime, UTC
 from enum import StrEnum
 from collections.abc import Callable
 
+from lawvm.corpus_store import resolve_farchive_path
+
 from lawvm.core.prompt_fingerprint import prompt_fingerprint
 
 class JohtolauseTag(StrEnum):
@@ -120,7 +122,12 @@ def classify_candidate(window: str, *, chat_fn: Callable[[str, str], str]) -> Jo
 # --------------------------------------------------------------------------- #
 
 #: Default sibling derived-store path (mirrors the payload-verdict store).
-FI_HE_JOHTOLAUSE_TAG_STORE = "data/fi_he_johtolause_tags.farchive"
+FI_HE_JOHTOLAUSE_TAG_STORE = str(
+    resolve_farchive_path(
+        "fi_he_johtolause_tags.farchive",
+        explicit_env="LAWVM_FI_HE_JOHTOLAUSE_TAG_FARCHIVE_DB",
+    )[0]
+)
 
 #: Bump when the tag-row SHAPE or KEY construction changes (independently of the prompt
 #: fingerprint the module owns) so a superseded row layout never shadows a fresh evaluation.

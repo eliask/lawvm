@@ -38,6 +38,8 @@ BORN-DIGITAL is an ASSESSED STRATUM of the slice, NOT a filter (task #38).
 Compute is bounded: the whole slice assesses in well under a minute, so no objective prefix cap is
 needed (the ``K``-prefix escape hatch below is documented but unused: ``SLICE_PREFIX_CAP is None``).
 """
+from lawvm.corpus_store import resolve_farchive_path
+
 # The frozen criterion parameters.                                            #
 # --------------------------------------------------------------------------- #
 
@@ -47,8 +49,13 @@ SLICE_YEAR: int = 2023
 #: Language segment of the AKN government-proposal locator (Finnish).
 SLICE_LANG: str = "fin"
 
-#: The farchive the two witnesses are read from (repo-relative; a symlink into the data corpus).
-FARCHIVE_REL: str = "data/fi_government_proposal.farchive"
+#: The farchive the two witnesses are read from (resolved via corpus chokepoint).
+FARCHIVE_REL: str = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 
 #: Born-digital is an ASSESSED STRATUM, not a filter: a slice member whose native pdfium text layer
 #: carries strictly more than this many non-space characters classifies ``born_digital`` (the same
