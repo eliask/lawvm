@@ -6715,6 +6715,8 @@ def drill_named_row_compound_expression_bridge_payload_elaboration() -> None:
 def _payload_elaboration_ctx_for_live_section(
     target_norm: str,
     live_sec: IRNode,
+    *,
+    target_chapter: str | None = None,
 ) -> PayloadElaborationContext:
     live_subsections = tuple(
         child for child in live_sec.children if child.kind is IRNodeKind.SUBSECTION
@@ -6736,7 +6738,7 @@ def _payload_elaboration_ctx_for_live_section(
     return PayloadElaborationContext(
         target_unit_kind="section",
         target_norm=target_norm,
-        target_chapter=None,
+        target_chapter=target_chapter,
         target_part=None,
         live_node=live_sec,
         parent_node=None,
@@ -7280,6 +7282,221 @@ def drill_container_pruned_shadowed_payload_elaboration() -> None:
     assert detail.get("pruned_sections") == ["20a", "20h"]
 
 
+def drill_rebase_duplicate_target_shifted_replace_payload_elaboration() -> None:
+    """ELAB.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` rebases a shifted replace
+    that collides with a renumber destination (witness:
+    ``test_payload_normalize_rebases_duplicate_target_shifted_replace_after_renumber``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="20j",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="20 j §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Mom 1"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Mom 2"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Vanha mom 3"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Vanha mom 4"),),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("20j", live_sec, target_chapter="6a")
+    renumber = AmendmentOp(
+        op_type=OpType.RENUMBER,
+        target_kind=TargetKind.SECTION,
+        target_section="20j",
+        target_chapter="6a",
+        target_paragraph=3,
+        source_statute="2017/169",
+    )
+    replace2 = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="20j",
+        target_chapter="6a",
+        target_paragraph=2,
+        source_statute="2017/169",
+    )
+    replace3 = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="20j",
+        target_chapter="6a",
+        target_paragraph=3,
+        source_statute="2017/169",
+    )
+    insert3 = AmendmentOp(
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="20j",
+        target_chapter="6a",
+        target_paragraph=3,
+        source_statute="2017/169",
+    )
+    insert5 = AmendmentOp(
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="20j",
+        target_chapter="6a",
+        target_paragraph=5,
+        source_statute="2017/169",
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="20j",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="20 j §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Uusi mom 2"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Uusi mom 3"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Uusi mom 4"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="5",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Uusi mom 5"),),
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(
+        ctx,
+        [renumber, replace2, replace3, insert3, insert5],
+        muutos_ir,
+        set(),
+    )
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE"
+    ]
+    assert hits, (
+        "renumber plus shifted replace collision did not surface "
+        "ELAB.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE on the payload elaboration ledger"
+    )
+
+
+def drill_split_flattened_insert_subsection_tail_payload_elaboration() -> None:
+    """ELAB.SPLIT_FLATTENED_INSERT_SUBSECTION_TAIL reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` splits a flattened insert
+    payload whose list items and tail belong to separate moments (witness:
+    ``test_normalize_group_payload_splits_flattened_insert_subsection_tail``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="15h",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1"),),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("15h", live_sec, target_chapter="2")
+    ops = [
+        AmendmentOp(
+            op_id="insert_15h_2",
+            op_type=OpType.INSERT,
+            target_kind=TargetKind.SECTION,
+            target_section="15h",
+            target_chapter="2",
+            target_paragraph=2,
+            lo=LegalOperation(
+                op_id="insert_15h_2",
+                sequence=1,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("chapter", "2"), ("section", "15h"), ("subsection", "2"))),
+            ),
+        ),
+        AmendmentOp(
+            op_id="insert_15h_3",
+            op_type=OpType.INSERT,
+            target_kind=TargetKind.SECTION,
+            target_section="15h",
+            target_chapter="2",
+            target_paragraph=3,
+            lo=LegalOperation(
+                op_id="insert_15h_3",
+                sequence=2,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("chapter", "2"), ("section", "15h"), ("subsection", "3"))),
+            ),
+        ),
+    ]
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="15h",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="15 h §"),
+            IRNode(kind=IRNodeKind.HEADING, text="Heading"),
+            IRNode(kind=IRNodeKind.OMISSION),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="First new moment intro:"),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="1)"),
+                            IRNode(kind=IRNodeKind.CONTENT, text="first item"),
+                        ),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="2)"),
+                            IRNode(kind=IRNodeKind.CONTENT, text="second item"),
+                        ),
+                    ),
+                    IRNode(kind=IRNodeKind.WRAP_UP, text="Second new moment tail."),
+                ),
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, ops, muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.SPLIT_FLATTENED_INSERT_SUBSECTION_TAIL"
+    ]
+    assert hits, (
+        "flattened insert subsection tail did not surface "
+        "ELAB.SPLIT_FLATTENED_INSERT_SUBSECTION_TAIL on the payload elaboration ledger"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -7345,6 +7562,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "ELAB.CONTAINER_PRUNED_SHADOWED": (
         drill_container_pruned_shadowed_payload_elaboration
+    ),
+    "ELAB.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE": (
+        drill_rebase_duplicate_target_shifted_replace_payload_elaboration
+    ),
+    "ELAB.SPLIT_FLATTENED_INSERT_SUBSECTION_TAIL": (
+        drill_split_flattened_insert_subsection_tail_payload_elaboration
     ),
     "ELAB.REBASE_REPLACED_RENUMBER_SOURCE": drill_rebase_replaced_renumber_source_inspect_bundle,
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
@@ -7776,15 +7999,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-22",
     ),
-    "ELAB.SPLIT_FLATTENED_INSERT_SUBSECTION_TAIL": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize barrier; needs stable fixture",
-        deletion_condition="a production fire-drill drives ELAB.SPLIT_FLATTENED_INSERT_SUBSECTION_TAIL from its live "
-        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "APPLY.WORD_SUBSTITUTION": GuardLivenessDebtEntry(
         owner="lawvm.core.compile_result",
         reason="word-substitution barrier; needs fixture",
@@ -7939,15 +8153,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-07-01",
-    ),
-    "ELAB.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="sparse-elaboration recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE from its live "
-        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
     ),
     "ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL": GuardLivenessDebtEntry(
         owner="lawvm.finland.payload_normalize",
