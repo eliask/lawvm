@@ -26,7 +26,10 @@ from lawvm.japan.replay_corpus import (
 )
 from lawvm.japan.source_bundle import JPSourceBundle, JPSourceManifestation
 from lawvm.japan.models import JPRevisionId, revision_xml_locator
-from lawvm.japan.sources import open_japan_farchive
+from lawvm.japan.sources import open_japan_farchive, resolve_japan_farchive_path
+
+
+_JAPAN_ARCHIVE = resolve_japan_farchive_path()[0]
 
 class _ClosedArchive:
     def close(self) -> None:
@@ -143,7 +146,7 @@ def test_replay_corpus_classifies_named_missing_checkpoint_as_blocked(
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_archived_missing_pre_checkpoint_is_blocked_not_case_error() -> None:
@@ -175,10 +178,10 @@ def test_archived_missing_pre_checkpoint_is_blocked_not_case_error() -> None:
         ),
     )
 
-    receipt = japan_cli._replay_case_receipt(Path("data/japan.farchive"), case)
+    receipt = japan_cli._replay_case_receipt(_JAPAN_ARCHIVE, case)
 
     assert receipt.status == "blocked"
-    archive = open_japan_farchive(Path("data/japan.farchive"), readonly=True)
+    archive = open_japan_farchive(readonly=True)
     try:
         pre_checkpoint = archive.get(
             revision_xml_locator(JPRevisionId.parse(case.revision_id))

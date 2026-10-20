@@ -60,7 +60,7 @@ from lawvm.japan.external_sources import (
     read_japan_external_source_evidence_record,
     read_japan_external_source_page_set,
 )
-from lawvm.japan.sources import open_japan_farchive
+from lawvm.japan.sources import open_japan_farchive, resolve_japan_farchive_path
 from lawvm.japan.temporal_scope import (
     JPTemporalScopeDecision,
     assess_japan_temporal_scope,
@@ -70,6 +70,9 @@ from lawvm.japan.target_resolution import (
     resolve_japanese_quote_target,
     resolve_japanese_structural_target,
 )
+
+
+_JAPAN_ARCHIVE = resolve_japan_farchive_path()[0]
 
 def _synthetic_statute(sentence_text: str = "旧文言を含む文。") -> IRStatute:
     sentence = IRNode(
@@ -711,7 +714,7 @@ def test_table_of_contents_conjunction_with_article_stays_mixed() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_archived_table_of_contents_target_boundary_witness() -> None:
@@ -720,7 +723,7 @@ def test_archived_table_of_contents_target_boundary_witness() -> None:
         "%E7%AC%AC%E5%85%AD%E5%8D%81%E4%B9%9D%E5%8F%B7%3Ahttps%3A%2F%2Fwww.shugiin.go.jp"
         "%2Finternet%2Fitdb_housei.nsf%2Fhtml%2Fhousei%2F20820220617069.htm/text.html"
     )
-    archive = open_japan_farchive(Path("data/japan.farchive"), readonly=True)
+    archive = open_japan_farchive(readonly=True)
     try:
         _manifestation, parsed = japan_cli._read_house_manifestation(
             archive, house_locator
@@ -761,7 +764,7 @@ def test_table_of_contents_dash_surface_does_not_bridge_prose_range() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_archived_table_of_contents_quote_resolves_dash_surface() -> None:
@@ -772,7 +775,7 @@ def test_archived_table_of_contents_quote_resolves_dash_surface() -> None:
         "%E7%AC%AC%E4%BA%94%E5%8D%81%E4%BA%8C%E5%8F%B7%3Ahttps%3A%2F%2Fwww.shugiin.go.jp"
         "%2Finternet%2Fitdb_housei.nsf%2Fhtml%2Fhousei%2F19320170602052.htm/text.html"
     )
-    archive = open_japan_farchive(Path("data/japan.farchive"), readonly=True)
+    archive = open_japan_farchive(readonly=True)
     try:
         _manifestation, parsed = japan_cli._read_house_manifestation(
             archive, house_locator
@@ -3206,17 +3209,16 @@ def test_checkpoint_comparison_owns_expected_revision_coordinate_metadata() -> N
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_m5_archived_house_clause_resolves_exactly() -> None:
-    from farchive import Farchive
     from lawvm.japan.house import _decode_html
     from lawvm.japan.law_xml import parse_japanese_law_xml
     from lawvm.japan.models import revision_xml_locator
     from lawvm.japan.observed_lowering import lower_japanese_law_document
 
-    archive = Farchive(Path("data/japan.farchive"), readonly=True)
+    archive = open_japan_farchive(readonly=True)
     try:
         needle = "「同条第六項第六号」を「同条第六項第十一号」に改める。"
         locator = next(
@@ -3259,7 +3261,7 @@ def test_m5_archived_house_clause_resolves_exactly() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_archived_appendix_conjunction_quote_resolves_each_typed_table() -> None:
@@ -3274,7 +3276,7 @@ def test_archived_appendix_conjunction_quote_resolves_each_typed_table() -> None
         "https%3A%2F%2Fwww.shugiin.go.jp%2Finternet%2Fitdb_housei.nsf%2Fhtml%2Fhousei%2F21120230508019.htm/text.html"
     )
     revision = JPRevisionId.parse("342AC0000000081_20240301_503AC0000000066")
-    archive = open_japan_farchive(Path("data/japan.farchive"), readonly=True)
+    archive = open_japan_farchive(readonly=True)
     try:
         manifestation, parsed = japan_cli._read_house_manifestation(
             archive, house_locator
@@ -3312,14 +3314,13 @@ def test_archived_appendix_conjunction_quote_resolves_each_typed_table() -> None
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_m5_archived_supplementary_heading_is_not_an_amendment_citation() -> None:
-    from farchive import Farchive
     from lawvm.japan.house import _decode_html
 
-    archive = Farchive(Path("data/japan.farchive"), readonly=True)
+    archive = open_japan_farchive(readonly=True)
     try:
         amendment_marker = "附則第二十一条第一項中「（平成十年法律第百四十三号）」を削る。"
         locator = next(
@@ -3343,7 +3344,7 @@ def test_m5_archived_supplementary_heading_is_not_an_amendment_citation() -> Non
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_archived_duplicate_section_target_backtracks_without_case_error() -> None:
@@ -3356,7 +3357,7 @@ def test_archived_duplicate_section_target_backtracks_without_case_error() -> No
     """
 
     payload = japan_cli.dossier_japan(
-        Path("data/japan.farchive"),
+        _JAPAN_ARCHIVE,
         "jp://source/house/act/201%3A%E4%BB%A4%E5%92%8C%E4%BA%8C%E5%B9%B4%E6%B3%95%E5%BE%8B%E7%AC%AC%E5%9B%9B%E5%8D%81%E4%B8%80%E5%8F%B7%3Ahttps%3A%2F%2Fwww.shugiin.go.jp%2Finternet%2Fitdb_housei.nsf%2Fhtml%2Fhousei%2F20120200610041.htm/text.html",
         "322AC0000000164_20200610_502AC0000000041",
         "その者",
@@ -3374,7 +3375,7 @@ def test_archived_duplicate_section_target_backtracks_without_case_error() -> No
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_m5_act46_dossier_reads_archived_gazette_evidence_without_authorizing_replay() -> None:
@@ -3393,7 +3394,7 @@ def test_m5_act46_dossier_reads_archived_gazette_evidence_without_authorizing_re
     )
 
     payload = japan_cli.dossier_japan(
-        Path("data/japan.farchive"),
+        _JAPAN_ARCHIVE,
         house_locator,
         "138AC0000000052_20210301_501AC0000000071",
         "同条第六項第六号",
@@ -3408,7 +3409,7 @@ def test_m5_act46_dossier_reads_archived_gazette_evidence_without_authorizing_re
     assert evidence["effective_date"] == "2021-11-22"
     assert evidence["replay_authorized"] is False
 
-    source_archive = open_japan_farchive(Path("data/japan.farchive"), readonly=True)
+    source_archive = open_japan_farchive(readonly=True)
     try:
         evidence_readback = read_japan_external_source_evidence_record(
             source_archive,
@@ -3538,7 +3539,7 @@ def test_m5_act46_dossier_reads_archived_gazette_evidence_without_authorizing_re
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_m5_act46_operation_local_temporal_carrier_reaches_lower_and_replay_lanes() -> None:
@@ -3552,7 +3553,7 @@ def test_m5_act46_operation_local_temporal_carrier_reaches_lower_and_replay_lane
     revision_id = "138AC0000000052_20210301_501AC0000000071"
 
     lowered = japan_cli.lower_japan(
-        Path("data/japan.farchive"),
+        _JAPAN_ARCHIVE,
         house_locator,
         revision_id,
         "同条第六項第六号",
@@ -3568,7 +3569,7 @@ def test_m5_act46_operation_local_temporal_carrier_reaches_lower_and_replay_lane
     assert operation["effective"] == "2021-11-22"
 
     replayed = japan_cli.replay_japan(
-        Path("data/japan.farchive"),
+        _JAPAN_ARCHIVE,
         house_locator,
         revision_id,
         "同条第六項第六号",
@@ -3584,14 +3585,14 @@ def test_m5_act46_operation_local_temporal_carrier_reaches_lower_and_replay_lane
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_act46_dependent_gazette_receipt_readback_is_typed_and_non_authorizing() -> None:
     """The dependent Act-70 Gazette witness stays source/evidence-only."""
 
     locator = "jp://source/gazette/20201120/g00242/evidence/501AC0000000070.json"
-    archive = open_japan_farchive(Path("data/japan.farchive"), readonly=True)
+    archive = open_japan_farchive(readonly=True)
     try:
         result = read_japan_external_source_evidence_record(
             archive,
@@ -3618,7 +3619,7 @@ def test_act46_dependent_gazette_receipt_readback_is_typed_and_non_authorizing()
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_act46_item3_crosswalk_requires_nested_scope_but_joins_when_scope_is_exact() -> None:
@@ -3633,7 +3634,7 @@ def test_act46_item3_crosswalk_requires_nested_scope_but_joins_when_scope_is_exa
     clause_id = "jpclause:8fa1f5634a0cc62677733507"
     cited_revision_id = "417AC0000000086_20210301_501AC0000000070"
 
-    archive = open_japan_farchive(Path("data/japan.farchive"), readonly=True)
+    archive = open_japan_farchive(readonly=True)
     try:
         manifestation, parsed = japan_cli._read_house_manifestation(
             archive, house_locator
@@ -3725,13 +3726,13 @@ def test_act46_item3_crosswalk_requires_nested_scope_but_joins_when_scope_is_exa
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_act46_item2_multi_article_scope_selects_only_exact_provision() -> None:
     """Act-46 item 2 keeps unrelated Article 1 clauses on the default branch."""
 
-    archive = open_japan_farchive(Path("data/japan.farchive"), readonly=True)
+    archive = open_japan_farchive(readonly=True)
     try:
         manifestation, parsed = japan_cli._read_house_manifestation(
             archive, japan_cli._ACT_46_HOUSE_SOURCE_LOCATOR
@@ -3791,7 +3792,7 @@ def test_act46_item2_multi_article_scope_selects_only_exact_provision() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_act46_item3_dossier_projects_typed_act70_crosswalk_and_join() -> None:
@@ -3803,7 +3804,7 @@ def test_act46_item3_dossier_projects_typed_act70_crosswalk_and_join() -> None:
         "%2Finternet%2Fitdb_housei.nsf%2Fhtml%2Fhousei%2F20420210526046.htm/text.html"
     )
     payload = japan_cli.dossier_japan(
-        Path("data/japan.farchive"),
+        _JAPAN_ARCHIVE,
         house_locator,
         "328AC0100000227_20210301_501AC0000000071",
         "",

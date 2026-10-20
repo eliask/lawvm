@@ -1,6 +1,5 @@
 """Supplementary-root references stay in the explicit Japan address compartment."""
 
-from pathlib import Path
 from typing import cast
 
 import pytest
@@ -14,11 +13,14 @@ from lawvm.japan.house_text import parse_house_manifestation
 from lawvm.japan.lowering import lower_exact_quote_clause, lower_japanese_clause
 from lawvm.japan.models import JPRevisionRecord
 from lawvm.japan.replay import replay_japanese_operation
-from lawvm.japan.sources import open_japan_farchive
+from lawvm.japan.sources import open_japan_farchive, resolve_japan_farchive_path
 from lawvm.japan.target_resolution import (
     resolve_japanese_quote_target,
     resolve_japanese_structural_target,
 )
+
+
+_JAPAN_ARCHIVE = resolve_japan_farchive_path()[0]
 
 def _revision() -> JPRevisionRecord:
     return JPRevisionRecord.from_payload(
@@ -193,7 +195,7 @@ def test_supplementary_root_continuation_rejoins_article_sibling_after_nested_pa
 
 
 @pytest.mark.skipif(
-    not Path("data/japan.farchive").exists(),
+    not _JAPAN_ARCHIVE.exists(),
     reason="archived Japan farchive is not present in this checkout",
 )
 def test_archived_supplementary_root_continuation_witness() -> None:
@@ -202,7 +204,7 @@ def test_archived_supplementary_root_continuation_witness() -> None:
         "%E7%AC%AC%E5%8D%81%E5%9B%9B%E5%8F%B7%3Ahttps%3A%2F%2Fwww.shugiin.go.jp%2F"
         "internet%2Fitdb_housei.nsf%2Fhtml%2Fhousei%2F20120200331014.htm/text.html"
     )
-    archive = open_japan_farchive(Path("data/japan.farchive"), readonly=True)
+    archive = open_japan_farchive(readonly=True)
     try:
         manifestation = parse_house_manifestation(
             archive.get(locator) or b"",
