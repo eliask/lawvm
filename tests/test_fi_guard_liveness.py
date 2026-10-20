@@ -89,14 +89,17 @@ from lawvm.finland.expression_lane import (
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.metadata import get_johtolause
-from lawvm.finland.ops import OpType, AmendmentOp, ReplayProfile
+from lawvm.finland.ops import OpType, AmendmentOp, ReplayProfile, get_replay_profile
 from lawvm.finland.apply_loop_state import admit_final_timeline_candidates
 from lawvm.finland.uncovered_kumotaan_recovery import (
     KumotaanRecoveryRequest,
     KumotaanRecoverySinks,
     _apply_uncovered_kumotaan_typed,
 )
-from lawvm.finland.payload_normalize import elaborate_payload_against_live
+from lawvm.finland.payload_normalize import (
+    elaborate_payload_against_live,
+    prepare_payload_surface,
+)
 from lawvm.finland.process_acquisition import ProcessAcquisitionContext
 from lawvm.finland.process_findings import ProcessFindingRecorder
 from lawvm.finland.process_temporal_authority import (
@@ -7661,6 +7664,508 @@ def drill_split_flattened_insert_subsection_tail_payload_elaboration() -> None:
     )
 
 
+def drill_mixed_sparse_slot_cross_paragraph_payload_elaboration() -> None:
+    """ELAB.MIXED_SPARSE_SLOT_CROSS_PARAGRAPH reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` keeps directly-targeted
+    item ops on their source paragraph and emits a cross-paragraph slot-sharing
+    observation when a plain op shares the slot (witness:
+    ``test_normalize_group_payload_observes_mixed_sparse_slot_cross_paragraph``).
+    """
+    op_replace_8 = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="4",
+        target_paragraph=1,
+        target_item="8",
+    )
+    op_replace_9 = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="4",
+        target_paragraph=1,
+        target_item="9",
+    )
+    op_insert_10 = AmendmentOp(
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="4",
+        target_paragraph=1,
+        target_item="10",
+    )
+    op_insert_2 = AmendmentOp(
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="4",
+        target_paragraph=2,
+    )
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="4 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Tässä laissa tarkoitetaan:"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="1"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="2"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="3"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="4"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="5"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="6"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="7"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="8"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="9"),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Edellä 1 momentin 1 kohdassa tarkoitettuun omistajaan...",
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("4", live_sec)
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="4 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Tässä laissa tarkoitetaan:"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="8"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="9"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="10"),
+                ),
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(
+        ctx,
+        [op_replace_8, op_replace_9, op_insert_10, op_insert_2],
+        muutos_ir,
+        set(),
+    )
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.MIXED_SPARSE_SLOT_CROSS_PARAGRAPH"
+    ]
+    assert hits, (
+        "mixed sparse slot with cross-paragraph plain op did not surface "
+        "ELAB.MIXED_SPARSE_SLOT_CROSS_PARAGRAPH on the payload elaboration ledger"
+    )
+    assert hits[0].detail is not None
+
+
+def drill_text_table_row_continuation_payload_elaboration() -> None:
+    """ELAB.TEXT_TABLE_ROW_CONTINUATION reaches payload elaboration output.
+
+    Production lane: ``prepare_payload_surface`` folds prose table rows into the
+    targeted moment before ``elaborate_payload_against_live`` binds slots (witness:
+    ``test_text_table_row_subsections_fold_into_single_targeted_moment``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="6",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1"),),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("6", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="6",
+        target_paragraph=1,
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="6",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="6 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Museot seuraavasti: Museo mk",
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Alikartano 15"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Hvitträsk 25"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Olavinlinna 30"),),
+            ),
+        ),
+    )
+    prepared = prepare_payload_surface(
+        ctx,
+        [op],
+        muutos_ir,
+        get_replay_profile("legal_pit"),
+        None,
+    )
+    got = elaborate_payload_against_live(ctx, [op], prepared, set())
+
+    assert got.muutos_ir is not None
+    subsection_hits = [
+        child
+        for child in got.muutos_ir.children
+        if child.kind is IRNodeKind.SUBSECTION
+        and child.attrs.get("lawvm_payload_normalization_rule")
+        == ("ELAB.TEXT_TABLE_ROW_CONTINUATION",)
+    ]
+    assert subsection_hits, (
+        "prose table row continuation did not stamp "
+        "ELAB.TEXT_TABLE_ROW_CONTINUATION on the prepared payload IR"
+    )
+
+
+def drill_collapse_flattened_first_subsection_list_payload_elaboration() -> None:
+    """ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST reaches payload elaboration output.
+
+    Production lane: ``prepare_payload_surface`` collapses flattened intro-list
+    subsections into one targeted moment (witness:
+    ``test_prepare_group_payload_collapses_first_moment_intro_list_with_lettered_subitems``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1"),),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("4", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="4",
+        target_paragraph=1,
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="4 §"),
+            IRNode(kind=IRNodeKind.HEADING, text="Arviointiselostuksen sisältö"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Selostuksessa esitetään:"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="1) hankkeen kuvaus erityisesti:"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="a) sijainti;"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="b) koko;"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="2) aikataulu;"),),
+            ),
+        ),
+    )
+    prepared = prepare_payload_surface(
+        ctx,
+        [op],
+        muutos_ir,
+        get_replay_profile("legal_pit"),
+        None,
+    )
+    assert prepared is not None
+    subsection_hits = [
+        child
+        for child in prepared.children
+        if child.kind is IRNodeKind.SUBSECTION
+        and child.attrs.get("lawvm_payload_normalization_rule")
+        == ("ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST",)
+    ]
+    assert subsection_hits, (
+        "flattened first-moment intro list did not stamp "
+        "ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST on the prepared payload IR"
+    )
+
+
+def drill_local_dense_subsection_numbering_payload_elaboration() -> None:
+    """ELAB.LOCAL_DENSE_SUBSECTION_NUMBERING reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` binds a singleton sparse
+    payload slot to a higher live moment via local dense numbering (witness:
+    ``test_assign_subsection_slots_marks_singleton_higher_moment_local_dense_binding_owned``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="21b",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="mom 1"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="mom 2"),),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("21b", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="21b",
+        target_paragraph=2,
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="21b",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="uusi 2 mom paikallinen slot 1"),),
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.LOCAL_DENSE_SUBSECTION_NUMBERING"
+    ]
+    assert hits, (
+        "singleton higher-moment sparse payload did not surface "
+        "ELAB.LOCAL_DENSE_SUBSECTION_NUMBERING on the payload elaboration ledger"
+    )
+    detail = hits[0].detail or {}
+    assert detail.get("target_paragraphs") == [2]
+    assert detail.get("payload_slot_labels") == ["1"]
+
+
+def drill_insert_before_moved_same_target_slot_payload_elaboration() -> None:
+    """ELAB.INSERT_BEFORE_MOVED_SAME_TARGET_SLOT reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` binds a same-target sparse
+    insert to the payload slot before an explicitly moved replacement target
+    (witness:
+    ``test_assign_subsection_slots_binds_same_target_insert_before_moved_renumber``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="7b",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="7 b §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="mom 1"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="mom 2"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="mom 3"),),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("7b", live_sec)
+    insert3 = AmendmentOp(
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="7b",
+        target_paragraph=3,
+    )
+    renumber3 = AmendmentOp(
+        op_id="renumber_3_to_4",
+        op_type=OpType.RENUMBER,
+        target_kind=TargetKind.SECTION,
+        target_section="7b",
+        target_paragraph=3,
+        lo=LegalOperation(
+            op_id="renumber_3_to_4",
+            sequence=0,
+            action=StructuralAction.RENUMBER,
+            target=LegalAddress(path=(("section", "7b"), ("subsection", "3"))),
+            destination=LegalAddress(path=(("section", "7b"), ("subsection", "4"))),
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="7b",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="7 b §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                text="New inserted third moment.",
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                text="Carried old third moment.",
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, [renumber3, insert3], muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.INSERT_BEFORE_MOVED_SAME_TARGET_SLOT"
+    ]
+    assert hits, (
+        "same-target insert before moved renumber did not surface "
+        "ELAB.INSERT_BEFORE_MOVED_SAME_TARGET_SLOT on the payload elaboration ledger"
+    )
+    detail = hits[0].detail or {}
+    assert detail.get("target_paragraph") == 3
+    assert detail.get("insert_payload_slot_label") == "2"
+    assert detail.get("replace_payload_slot_label") == "3"
+    assert detail.get("renumber_destination") == 4
+
+
+def drill_renumber_destination_payload_slot_payload_elaboration() -> None:
+    """ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` binds subsection renumber
+    destinations to explicit carried payload slots (witness:
+    ``test_assign_subsection_slots_binds_carried_renumber_destination_payload_slots``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="12",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="12 §"),
+            *(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label=str(moment),
+                    children=(IRNode(kind=IRNodeKind.CONTENT, text=f"mom {moment}"),),
+                )
+                for moment in range(1, 5)
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("12", live_sec)
+    insert2 = AmendmentOp(
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="12",
+        target_paragraph=2,
+    )
+    replace3 = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="12",
+        target_paragraph=3,
+    )
+
+    def _renumber(source: str, destination: str) -> AmendmentOp:
+        lo = LegalOperation(
+            op_id=f"renumber_{source}_to_{destination}",
+            sequence=0,
+            action=StructuralAction.RENUMBER,
+            target=LegalAddress(path=(("section", "12"), ("subsection", source))),
+            destination=LegalAddress(
+                path=(("section", "12"), ("subsection", destination))
+            ),
+        )
+        return AmendmentOp(
+            op_id=lo.op_id,
+            op_type=OpType.RENUMBER,
+            target_kind=TargetKind.SECTION,
+            target_section="12",
+            target_paragraph=int(source),
+            lo=lo,
+        )
+
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="12",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="12 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                text="New inserted moment.",
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                text="Changed old second moment.",
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                text="Carried old third moment.",
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="5",
+                text="Carried old fourth moment.",
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(
+        ctx,
+        [insert2, replace3, _renumber("3", "4"), _renumber("4", "5")],
+        muutos_ir,
+        set(),
+    )
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT"
+    ]
+    assert hits, (
+        "carried renumber destination payload slots did not surface "
+        "ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT on the payload elaboration ledger"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -7685,6 +8190,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.LEADING_SUBSECTION_HEADING_PAYLOAD": drill_leading_subsection_heading_payload_elaboration,
     "ELAB.FOLD_SINGLE_INSERT_SUBSECTION_LIST_TAIL": drill_fold_single_insert_subsection_list_tail_payload_elaboration,
     "ELAB.FOLD_MULTI_TARGET_SUBSECTION_LIST_WRAPUPS": drill_fold_multi_target_subsection_list_wrapups_payload_elaboration,
+    "ELAB.INSERT_BEFORE_MOVED_SAME_TARGET_SLOT": (
+        drill_insert_before_moved_same_target_slot_payload_elaboration
+    ),
+    "ELAB.MIXED_SPARSE_SLOT_CROSS_PARAGRAPH": (
+        drill_mixed_sparse_slot_cross_paragraph_payload_elaboration
+    ),
     "LOWER.BODY_CHAPTER_DESCENDANT_SCOPE_CORRECTION": drill_body_chapter_descendant_scope_correction_compile_group_recovery,
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
@@ -7736,8 +8247,20 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE": (
         drill_rebase_duplicate_target_shifted_replace_payload_elaboration
     ),
+    "ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT": (
+        drill_renumber_destination_payload_slot_payload_elaboration
+    ),
     "ELAB.SPLIT_FLATTENED_INSERT_SUBSECTION_TAIL": (
         drill_split_flattened_insert_subsection_tail_payload_elaboration
+    ),
+    "ELAB.TEXT_TABLE_ROW_CONTINUATION": (
+        drill_text_table_row_continuation_payload_elaboration
+    ),
+    "ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST": (
+        drill_collapse_flattened_first_subsection_list_payload_elaboration
+    ),
+    "ELAB.LOCAL_DENSE_SUBSECTION_NUMBERING": (
+        drill_local_dense_subsection_numbering_payload_elaboration
     ),
     "ELAB.REBASE_REPLACED_RENUMBER_SOURCE": drill_rebase_replaced_renumber_source_inspect_bundle,
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
@@ -8233,15 +8756,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST from its "
-        "live emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it "
-        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED": GuardLivenessDebtEntry(
         owner="lawvm.finland.table_target_merge",
         reason="payload-normalize recovery; needs fixture",
@@ -8260,38 +8774,11 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "ELAB.INSERT_BEFORE_MOVED_SAME_TARGET_SLOT": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="sparse-elaboration recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.INSERT_BEFORE_MOVED_SAME_TARGET_SLOT from its live "
-        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE": GuardLivenessDebtEntry(
         owner="lawvm.finland.merge",
         reason="merge recovery; needs fixture",
         deletion_condition="a production fire-drill drives ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE from its live "
         "emit site (lawvm.finland.merge) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.LOCAL_DENSE_SUBSECTION_NUMBERING": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="sparse-elaboration recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.LOCAL_DENSE_SUBSECTION_NUMBERING from its live emit "
-        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.MIXED_SPARSE_SLOT_CROSS_PARAGRAPH": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize ambiguity; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.MIXED_SPARSE_SLOT_CROSS_PARAGRAPH from its live emit "
-        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
@@ -8323,15 +8810,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-07-01",
-    ),
-    "ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="sparse-elaboration recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT from its live emit "
-        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
     ),
     "FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK": GuardLivenessDebtEntry(
         owner="lawvm.finland.process_findings",
@@ -8405,15 +8883,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
         "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
         "FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.TEXT_TABLE_ROW_CONTINUATION": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.TEXT_TABLE_ROW_CONTINUATION from its live emit site "
-        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "ELAB.TRAILING_SPARSE_INSERT_BINDING": GuardLivenessDebtEntry(
@@ -8938,6 +9407,10 @@ _PRODUCTION_BUILDER_CALLS = (
     "compile_group_typed(",
     "elaborate_group",
     "elaborate_payload_against_live",
+    # Payload surface prep collapses/folds before live elaboration (e.g.
+    # ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST); production entrypoint in
+    # payload_normalize, called from compile_group_elaboration.
+    "prepare_payload_surface(",
     # Consumer-visible production/debug bundle used by divergence triage; it
     # drives the real compile/group-elaboration path and exposes observations.
     "build_amendment_bundle",
