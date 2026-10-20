@@ -126,6 +126,13 @@ class ApplyOpsRequest:
     subsection_replace_compile_evidence: (
         "SubsectionReplaceCompileEvidenceBundle | None"
     ) = None
+    # Sealed process anchors for the compile call that produced the bundle.
+    # The attachment helper requires the supplied bundle to join these exact
+    # objects/values; a substituted bundle with a fresh internal token cannot
+    # forge the sealed process call.
+    subsection_replace_sealed_process_call_token: object | None = None
+    subsection_replace_sealed_compile_tree: object | None = None
+    subsection_replace_sealed_compile_revision: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

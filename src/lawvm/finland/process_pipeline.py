@@ -5475,6 +5475,21 @@ def process_muutoslaki_resolved(
                 if len(subsection_context_compile_evidence) == 1
                 else None
             ),
+            subsection_replace_sealed_process_call_token=(
+                subsection_context_compile_evidence[0].process_call_token
+                if len(subsection_context_compile_evidence) == 1
+                else None
+            ),
+            subsection_replace_sealed_compile_tree=(
+                subsection_context_compile_evidence[0].compile_tree
+                if len(subsection_context_compile_evidence) == 1
+                else None
+            ),
+            subsection_replace_sealed_compile_revision=(
+                subsection_context_compile_evidence[0].compile_revision
+                if len(subsection_context_compile_evidence) == 1
+                else None
+            ),
         ),
         ApplyOpsSinks(
             compiled_ops_out=compiled_ops_out,

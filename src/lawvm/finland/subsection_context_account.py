@@ -10,6 +10,7 @@ strict mode, or makes an emission eligible. Frames are process-local
 immutable values — not a durable schema, codec, or portable permit.
 """
 
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, Final
@@ -30,7 +31,10 @@ from lawvm.finland._receipt_path_norm import (
     _qualify_canonical_receipt_storage_path,
 )
 from lawvm.finland.ops import OpType, ResolvedOp
-from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult
+from lawvm.finland.payload_normalize import (
+    SubsectionSlotAssignmentResult,
+    SubsectionSlotMap,
+)
 
 SUBSECTION_REPLACE_CARRIED_CONTEXT_RULE_ID: Final = (
     "fi.payload.subsection_replace_carried_context.v1"
@@ -198,7 +202,8 @@ class SubsectionReplacePreparationFrame:
             )
         if type(self.slot_assignment) is not SubsectionSlotAssignmentResult:
             raise TypeError("slot_assignment must be exact SubsectionSlotAssignmentResult")
-        # Retain immutable IR/assignment values; reject aliasing mutable ResolvedOp.
+        # Retain a detached assignment copy so caller alias mutation cannot rewrite P.
+        object.__setattr__(self, "slot_assignment", _detach_slot_assignment(self.slot_assignment))
         if type(self.assigned_replacement) is not IRNode:
             raise TypeError("assigned_replacement must be exact IRNode")
 
@@ -239,6 +244,8 @@ class SubsectionReplaceValidationFrame:
     source_rop: ResolvedOp
     slot_assignment: SubsectionSlotAssignmentResult
     target_canonical_path: TreePath
+    captured_op_id: str = ""
+    captured_source_work_id: str = ""
     process_call_token: object | None = field(default=None, compare=False, repr=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -253,6 +260,16 @@ class SubsectionReplaceValidationFrame:
             raise TypeError("source_rop must be exact ResolvedOp")
         if type(self.slot_assignment) is not SubsectionSlotAssignmentResult:
             raise TypeError("slot_assignment must be exact")
+        # Detach assignment and freeze occurrence coordinates at capture time.
+        object.__setattr__(self, "slot_assignment", _detach_slot_assignment(self.slot_assignment))
+        if not self.captured_op_id:
+            object.__setattr__(self, "captured_op_id", self.source_rop.op_id or "")
+        if not self.captured_source_work_id:
+            object.__setattr__(
+                self,
+                "captured_source_work_id",
+                self.source_rop.resolved_source_statute or "",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,11 +311,19 @@ class SubsectionReplaceCompileEvidenceBundle:
         """
         if type(rop) is not ResolvedOp:
             raise TypeError("rop must be exact ResolvedOp")
+        # Occurrence join: op_id + target path + assignment *content* equality
+        # against a detached snapshot. Workspace identity alone is insufficient
+        # (and unsafe: the preparation no longer shares the live map object).
+        path = _canonical_target_path(rop)
+        if path is None or rop.slot_assignment is None:
+            return None
+        live_snapshot = _detach_slot_assignment(rop.slot_assignment)
         matches = [
             prep
             for prep in self.preparations
             if prep.op_id == (rop.op_id or "")
-            and prep.slot_assignment is rop.slot_assignment
+            and prep.target_canonical_path == path
+            and prep.slot_assignment == live_snapshot
         ]
         if len(matches) == 1:
             return matches[0]
@@ -356,6 +381,16 @@ class SubsectionReplaceContextAccount:
 
 def _snippet(text: str) -> str:
     return text[:_SNIPPET_BOUND] if type(text) is str else ""
+
+
+def _detached_ir(node: IRNode) -> IRNode:
+    """Retain an independent IR snapshot; shared live-tree aliases are not evidence."""
+    if type(node) is not IRNode:
+        raise TypeError("detached_ir requires exact IRNode")
+    copy = deepcopy(node)
+    if type(copy) is not IRNode:
+        raise TypeError("detached_ir deepcopy must yield IRNode")
+    return copy
 
 
 def _residual(
@@ -1005,20 +1040,32 @@ def check_subsection_replace_context_preparation(
                 ),
             )
 
+    detached_compile = _detached_ir(compile_tree)
+    detached_live = _detached_ir(live_section)
+    detached_source_body = _detached_ir(source_body_before_expansion)
+    detached_expanded = _detached_ir(expanded_payload)
+    detached_assigned = _detached_ir(assigned)
+    replacement_origin = replace(
+        replacement_origin,
+        node=_detached_ir(replacement_origin.node),
+    )
+    carried = [
+        replace(slot, node=_detached_ir(slot.node)) for slot in carried
+    ]
     partition = SubsectionReplacePreparationPartition(
         replacement_slot=replacement_origin,
         carried_slots=tuple(carried),
         input_shell_dispositions=input_disps,
         output_shell_dispositions=tuple(output_disps),
         omission_shape=omission_shape,
-        source_body_before_expansion=source_body_before_expansion,
-        expanded_payload=expanded_payload,
-        live_section=live_section,
-        assigned_replacement=assigned,
+        source_body_before_expansion=detached_source_body,
+        expanded_payload=detached_expanded,
+        live_section=detached_live,
+        assigned_replacement=detached_assigned,
         target_canonical_path=target_canonical_path,
     )
     return SubsectionReplacePreparationFrame(
-        compile_tree=compile_tree,
+        compile_tree=detached_compile,
         preparation_revision=preparation_revision,
         source_work_id=source_work_id,
         op_id=op_id,
@@ -1026,11 +1073,11 @@ def check_subsection_replace_context_preparation(
         target_section=target_section,
         target_subsection=target_subsection,
         target_canonical_path=target_canonical_path,
-        source_body_before_expansion=source_body_before_expansion,
-        live_section=live_section,
-        expanded_payload=expanded_payload,
+        source_body_before_expansion=detached_source_body,
+        live_section=detached_live,
+        expanded_payload=detached_expanded,
         slot_assignment=slot_assignment,
-        assigned_replacement=assigned,
+        assigned_replacement=detached_assigned,
         partition=partition,
         lookup_snapshot_rev=lookup_snapshot_rev,
         normalization_witness_ids=normalization_witness_ids,
@@ -1159,25 +1206,31 @@ def check_fresh_preparation_transport(
                 "preparation and validation belong to different process calls",
             )
         )
-    if preparation.op_id != (validation.source_rop.op_id or ""):
+    if preparation.op_id != validation.captured_op_id:
         residuals.append(
             _residual(
                 SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
-                "preparation op_id does not join the validation source_rop",
+                "preparation op_id does not join the validation capture",
                 expected=preparation.op_id,
-                observed=validation.source_rop.op_id or "",
+                observed=validation.captured_op_id,
+            )
+        )
+    if preparation.source_work_id != validation.captured_source_work_id:
+        residuals.append(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "preparation source work does not join the validation capture",
+                expected=preparation.source_work_id,
+                observed=validation.captured_source_work_id,
             )
         )
     if preparation.slot_assignment != validation.slot_assignment:
-        # Prefer identity; value inequality is still a mismatch.
-        if preparation.slot_assignment is not validation.source_rop.slot_assignment:
-            if preparation.slot_assignment != validation.source_rop.slot_assignment:
-                residuals.append(
-                    _residual(
-                        SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
-                        "preparation assignment does not join the incoming source_rop",
-                    )
-                )
+        residuals.append(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "preparation assignment does not join the validation capture",
+            )
+        )
     if preparation.target_canonical_path != validation.target_canonical_path:
         residuals.append(
             _residual(
@@ -1325,6 +1378,15 @@ def check_fresh_preparation_transport(
                     SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
                     "recomputed prefix audit does not equal retained audit",
                     member_ref=step.op_id,
+                ),
+            )
+        if step.write_audit.audit_status == "violation" or rebuilt.audit_status == "violation":
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                    "prefix write audit is a violation",
+                    member_ref=step.op_id,
+                    observed=step.write_audit.audit_status,
                 ),
             )
         if _effects_touch_section(
@@ -1562,6 +1624,35 @@ def check_subsection_replace_context_transition(
             ),
             prefix=prefix,
         )
+    if after_revision != validation.validation_revision + 1:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "after_revision must be the immediate successor of the validation before revision",
+                expected=str(validation.validation_revision + 1),
+                observed=str(after_revision),
+            ),
+            prefix=prefix,
+        )
+    if write_audit.op_id != (validation.captured_op_id or preparation.op_id):
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "write audit op_id does not match this occurrence",
+                expected=validation.captured_op_id or preparation.op_id,
+                observed=write_audit.op_id,
+            ),
+            prefix=prefix,
+        )
+    if write_audit.audit_status == "violation":
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "current write audit is a violation",
+                observed=write_audit.audit_status,
+            ),
+            prefix=prefix,
+        )
 
     if write_receipt.op_id != (rop.op_id or ""):
         return _unresolved(
@@ -1733,6 +1824,52 @@ def check_subsection_replace_context_transition(
     )
 
 
+def _detach_slot_assignment(
+    assignment: SubsectionSlotAssignmentResult,
+) -> SubsectionSlotAssignmentResult:
+    """Copy assignment into a new map so caller alias mutation cannot rewrite P/V."""
+    source_map = assignment.subsec_map
+    stable = dict(getattr(source_map, "_by_stable_op_id", {}))
+    by_op = dict(getattr(source_map, "_by_op_id", {}))
+    stable_keys = dict(getattr(source_map, "_stable_id_by_identity_key", {}))
+    return SubsectionSlotAssignmentResult(
+        subsec_map=SubsectionSlotMap(
+            by_op_id=by_op,
+            by_stable_op_id=stable,
+            stable_id_by_identity_key=stable_keys,
+        ),
+        sparse_slot_bindings=tuple(assignment.sparse_slot_bindings),
+        used_subs=tuple(assignment.used_subs),
+        unassigned_payload_slots=tuple(assignment.unassigned_payload_slots),
+        binding_certificates=tuple(assignment.binding_certificates),
+        binding_observations=tuple(assignment.binding_observations),
+        binding_admissibility_by_op_id=tuple(assignment.binding_admissibility_by_op_id),
+        fallback_order_mismatches=tuple(assignment.fallback_order_mismatches),
+    )
+
+
+def sealed_compile_mismatch_account() -> SubsectionReplaceContextAccount:
+    """Unresolved account when the compile bundle does not join sealed process anchors."""
+    return SubsectionReplaceContextAccount(
+        rule_id=SUBSECTION_REPLACE_CARRIED_CONTEXT_RULE_ID,
+        outcome="unresolved",
+        preparation=None,
+        validation=None,
+        prefix=(),
+        after_tree=None,
+        after_revision=None,
+        storage_path=None,
+        residuals=(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "compile evidence bundle does not join the sealed process compile call",
+            ),
+        ),
+        finding_kind=FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED,
+    )
+
+
+
 def account_finding(account: SubsectionReplaceContextAccount) -> Finding:
     """Non-granting observation for the account outcome.
 
@@ -1822,5 +1959,7 @@ def build_validation_frame(
         source_rop=source_rop,
         slot_assignment=source_rop.slot_assignment,
         target_canonical_path=path,
+        captured_op_id=source_rop.op_id or "",
+        captured_source_work_id=source_rop.resolved_source_statute or "",
         process_call_token=process_call_token,
     )

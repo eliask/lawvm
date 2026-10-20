@@ -423,6 +423,28 @@ def _maybe_check_subsection_replace_context_account(
     if not domain_candidate_for_resolved_op(source_rop):
         return None
     bundle = request.subsection_replace_compile_evidence
+    sealed_token = request.subsection_replace_sealed_process_call_token
+    sealed_tree = request.subsection_replace_sealed_compile_tree
+    sealed_rev = request.subsection_replace_sealed_compile_revision
+    if bundle is not None:
+        if (
+            sealed_token is None
+            or sealed_tree is None
+            or sealed_rev is None
+            or bundle.process_call_token is not sealed_token
+            or bundle.compile_tree is not sealed_tree
+            or bundle.compile_revision != sealed_rev
+        ):
+            # Substituted / restamped bundle that does not join the sealed
+            # process compile call — refuse attachment rather than account.
+            from lawvm.finland.subsection_context_account import (
+                sealed_compile_mismatch_account,
+            )
+
+            account = sealed_compile_mismatch_account()
+            if findings_out is not None:
+                findings_out.append(account_finding(account))
+            return account
     preparation = (
         bundle.preparation_for_resolved_op(source_rop)
         if bundle is not None
@@ -435,13 +457,12 @@ def _maybe_check_subsection_replace_context_account(
         return None
     if type(state_before_ir) is not IRNode:
         return None
+    # Validation token is the sealed process token, not a forgeable bundle field.
     validation = build_validation_frame(
         before_tree=state_before_ir,
         validation_revision=process_before_revision,
         source_rop=source_rop,
-        process_call_token=(
-            bundle.process_call_token if bundle is not None else None
-        ),
+        process_call_token=sealed_token,
     )
     boundary_clear = False
     receipt = None
