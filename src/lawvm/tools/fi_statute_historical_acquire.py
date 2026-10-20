@@ -61,7 +61,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Callable
 
-from lawvm.corpus_store import validate_farchive_create_path
+from lawvm.corpus_store import resolve_farchive_path, validate_farchive_create_path
 from lawvm.core.http_identity import LAWVM_USER_AGENT
 
 # --------------------------------------------------------------------------- #
@@ -83,7 +83,12 @@ EXPECTED_BINDINGS: dict[str, int] = {
 }
 
 #: The dedicated (gitignored) farchive the acquired artifacts are stored into. NOT a shared corpus.
-DEFAULT_FARCHIVE_REL: str = "data/fi_statute_historical.farchive"
+DEFAULT_FARCHIVE_REL: str = str(
+    resolve_farchive_path(
+        "fi_statute_historical.farchive",
+        explicit_env="LAWVM_FI_STATUTE_HISTORICAL_FARCHIVE_DB",
+    )[0]
+)
 
 _USER_AGENT = LAWVM_USER_AGENT
 #: Courteous default inter-request delay (seconds) — digi.kansalliskirjasto.fi is a public service.

@@ -69,6 +69,7 @@ from pathlib import Path
 from typing import Any
 
 from lawvm.core.http_identity import LAWVM_USER_AGENT
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland import statute_ir_equivalence_slice as slice_mod
 
 # --------------------------------------------------------------------------- #
@@ -82,7 +83,12 @@ DEFAULT_N_CANDIDATES: int = 500
 
 #: The dedicated (gitignored) farchive the acquired PDFs + copied reference XML are stored into. NOT the
 #: shared ``data/finlex.farchive`` — see the module docstring for the storage tradeoff.
-DEFAULT_ACQUIRED_FARCHIVE_REL: str = "data/finlex_statute_pdf.farchive"
+DEFAULT_ACQUIRED_FARCHIVE_REL: str = str(
+    resolve_farchive_path(
+        "finlex_statute_pdf.farchive",
+        explicit_env="LAWVM_FINLEX_STATUTE_PDF_FARCHIVE_DB",
+    )[0]
+)
 
 #: The source (reference-XML) farchive the ``sd`` universe is enumerated from and XML copied from.
 DEFAULT_FINLEX_FARCHIVE_REL: str = slice_mod.FARCHIVE_REL

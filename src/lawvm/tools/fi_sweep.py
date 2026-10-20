@@ -55,6 +55,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 from collections.abc import Callable, Sequence
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.tools.fi_parse_corpus import (
     _DEFAULT_WORKERS,
     CorpusMember,
@@ -69,7 +70,7 @@ from lawvm.tools.fi_scan_stratum import (
     census_scan_strata,
 )
 
-_FINLEX_DEFAULT = "data/finlex.farchive"
+_FINLEX_DEFAULT = str(resolve_farchive_path("finlex.farchive")[0])
 
 # Default escalation ladder (spec §10.2: small → 4-10× → full). The trailing
 # ``full`` expands to the whole selected pool size at plan time.

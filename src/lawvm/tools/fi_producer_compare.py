@@ -87,6 +87,7 @@ from collections.abc import Mapping, Sequence
 
 from lawvm.core.source_document.adjudication import assurance_for
 from lawvm.core.source_document.extraction import SourceManifestation
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.ingest.defacsimile import _numeric_tokens
 from lawvm.ingest.llm_backends import token_meter
 from lawvm.tools.fi_calibration import word_error_rate
@@ -101,7 +102,12 @@ from lawvm.tools.fi_parse_compare import _coverage, _words, xml_body_text
 # (no text layer) and the sd/ main.xml is the CURRENT/consolidated text, divergent
 # from the original gazette PDF (measured overlap 0.0–0.5, mostly < 0.3). Byte-size
 # does not predict a match, so there is no cheap salvage — HE is the only clean gold.
-_HE_FARCHIVE_DEFAULT = "data/fi_government_proposal.farchive"
+_HE_FARCHIVE_DEFAULT = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 _HE_PDF_SUFFIX = "/main.pdf"
 
 # HE XML-body char floor: drops the rare ~3KB stub (a valid full-prose gold is far
