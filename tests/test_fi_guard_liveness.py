@@ -1301,6 +1301,200 @@ def drill_strict_rejected_operation_group_elaboration() -> None:
     assert failures[0].detail.get("reason_code") == "ELAB.REJECTED_LANGUAGE_VARIANT_ONLY"
 
 
+def drill_sparse_payload_leftover_group_elaboration() -> None:
+    """ELAB.SPARSE_PAYLOAD_LEFTOVER reaches the group elaboration finding ledger.
+
+    Production lane: ``elaborate_group`` runs ``prepare_payload_surface`` and
+    ``elaborate_payload_against_live``, then projects unassigned sparse payload
+    slots from the production slot assignment onto blocking obligations
+    (witness:
+    ``test_normalize_group_payload_surfaces_unassigned_sparse_payload_slots``).
+    """
+    from lawvm.core.elaboration_context import (
+        snapshot_replay_lookups,
+        snapshot_target_context,
+    )
+    from lawvm.finland.compile_group_elaboration import (
+        ElaborateGroupRequest,
+        elaborate_group,
+    )
+
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="14",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="2"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="3"),
+        ),
+    )
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=(live_sec,)))
+    lookups = snapshot_replay_lookups(state)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="14",
+        target_paragraph=1,
+        source_statute="2010/100",
+    )
+    source_xml = (
+        '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<section><num>14 §</num>"
+        '<subsection><num>1</num><content><p>uusi 1 mom</p></content></subsection>'
+        '<subsection><num>2</num><content><p>uusi 2 mom</p></content></subsection>'
+        "<subsection><content><p>irrallinen loppu</p></content></subsection>"
+        "</section></body>"
+    )
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(source_xml.encode()),
+        source_ref="2010/100",
+    )
+    group_surface_result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            target_unit_kind="section",
+            target_norm="14",
+            target_chapter=None,
+            target_part=None,
+            source_model=source_model,
+        )
+    )
+    result = elaborate_group(
+        ElaborateGroupRequest(
+            target_ctx=snapshot_target_context(state, "section", "14", None, lookups),
+            lookups=lookups,
+            group_surface=group_surface_result.output,
+            group_ops=[op],
+            standalone_section_targets=set(),
+            foreign_scoped_standalone_section_targets=set(),
+            foreign_scoped_replace_section_targets=set(),
+            effective_target_part=None,
+            source_model=source_model,
+            johto="muutetaan 14 §:n 1 momentti",
+            profile=get_replay_profile("legal_pit"),
+            strict_profile=None,
+        )
+    )
+
+    leftovers = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.SPARSE_PAYLOAD_LEFTOVER"
+    ]
+    assert leftovers, (
+        "sparse payload with unassigned subsection slots did not surface "
+        "ELAB.SPARSE_PAYLOAD_LEFTOVER on the group elaboration finding ledger"
+    )
+    assert leftovers[0].role == "obligation"
+    assert leftovers[0].blocking is False
+    assert leftovers[0].detail.get("unassigned_slots") == ("2:2",)
+
+
+def drill_named_row_expression_pair_bridge_group_elaboration() -> None:
+    """ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE reaches the group elaboration ledger.
+
+    Production lane: ``elaborate_group`` records paired FI/SV expression-row
+    anchor aliases from ``AmendmentSourceModel.lookup_expression_row_anchor_aliases``
+    before payload preparation (witness:
+    ``test_source_model_pairs_translated_table_rows_by_unique_shared_tail``).
+    """
+    from lawvm.core.elaboration_context import (
+        snapshot_replay_lookups,
+        snapshot_target_context,
+    )
+    from lawvm.finland.compile_group_elaboration import (
+        ElaborateGroupRequest,
+        elaborate_group,
+    )
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi_bytes = (
+        """
+        <akomaNtoso><act><body><section><num>1</num><subsection><content><table>
+          <tr><td>Käräjäoikeus</td><td>Kanslia</td><td>Istunnot</td></tr>
+          <tr><td>Oulu</td><td>Oulu</td><td>Muhos Pudasjärvi Pulkkila</td></tr>
+        </table></content></subsection></section></body></act></akomaNtoso>
+        """
+    ).encode()
+    sv_bytes = (
+        """
+        <akomaNtoso><act><body><section><num>1</num><subsection><content><table>
+          <tr><td>Tingsrätt</td><td>Kansli</td><td>Sammanträde</td></tr>
+          <tr><td>Uleåborg</td><td>Uleåborg</td><td>Muhos Pudasjärvi Pulkkila</td></tr>
+        </table></content></subsection></section></body></act></akomaNtoso>
+        """
+    ).encode()
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi_bytes),
+        source_ref="2004/1133",
+        source_bytes=fi_bytes,
+        payload_tree=lane.normalized_payload_tree(sv_bytes),
+        payload_source_bytes=sv_bytes,
+        payload_language=LanguageTag(value="sv"),
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+        target_paragraph=1,
+        source_statute="2004/1133",
+        named_row_targets=("oulu",),
+    )
+    group_surface_result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            target_unit_kind="section",
+            target_norm="1",
+            target_chapter=None,
+            target_part=None,
+            source_model=source_model,
+        )
+    )
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.NUM, text="1 §"),),
+    )
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=(live_sec,)))
+    lookups = snapshot_replay_lookups(state)
+    result = elaborate_group(
+        ElaborateGroupRequest(
+            target_ctx=snapshot_target_context(state, "section", "1", None, lookups),
+            lookups=lookups,
+            group_surface=group_surface_result.output,
+            group_ops=[op],
+            standalone_section_targets=set(),
+            foreign_scoped_standalone_section_targets=set(),
+            foreign_scoped_replace_section_targets=set(),
+            effective_target_part=None,
+            source_model=source_model,
+            johto="muutetaan 1 §",
+            profile=get_replay_profile("legal_pit"),
+            strict_profile=None,
+        )
+    )
+
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE"
+    ]
+    assert hits, (
+        "paired FI/SV table-row expression aliases did not surface "
+        "ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE on the group elaboration ledger"
+    )
+    row_detail = hits[0].detail or {}
+    inner = row_detail.get("detail") or {}
+    assert inner.get("rule_id") == "fi.named_table_row_expression_pair_bridge.v1"
+    aliases = inner.get("aliases") or []
+    assert any(
+        alias.get("operation_anchor") == "oulu"
+        and alias.get("payload_anchor") == "uleåborg"
+        for alias in aliases
+    )
+
+
 def drill_sparse_omission_tail_claim_group_surface() -> None:
     """ELAB.SPARSE_OMISSION_TAIL_CLAIM reaches group-surface findings.
 
@@ -11157,6 +11351,10 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY": drill_chapter_seed_source_pathology_execute_replay_lane,
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
     "ELAB.STRICT_REJECTED_OPERATION": drill_strict_rejected_operation_group_elaboration,
+    "ELAB.SPARSE_PAYLOAD_LEFTOVER": drill_sparse_payload_leftover_group_elaboration,
+    "ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE": (
+        drill_named_row_expression_pair_bridge_group_elaboration
+    ),
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
         drill_typed_descendant_payload_projection
@@ -11515,15 +11713,6 @@ def _is_blocking_code(spec: FindingSpec) -> bool:
 # a new entry you must first lower the ceiling somewhere else (drill an existing
 # entry); the allowlist can never silently grow.
 NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
-    "ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.compile_group_elaboration",
-        reason="paired-expression structural row bridge is production-wired; needs a replay fire-drill",
-        deletion_condition="a production fire-drill drives ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE from its live emit site "
-        "(lawvm.finland.compile_group_elaboration) into its guarded state and asserts it reaches the "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-08-09",
-    ),
     "TEMPORAL.FIXED_TERM_EXPIRY_AMBIGUOUS": GuardLivenessDebtEntry(
         owner="lawvm.finland.fixed_term_expiry",
         reason="fixed-term seam; flag-gated, drill when default-on",
@@ -11651,15 +11840,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-07-01",
-    ),
-    "ELAB.SPARSE_PAYLOAD_LEFTOVER": GuardLivenessDebtEntry(
-        owner="lawvm.finland.compile_group_elaboration",
-        reason="grafter recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.SPARSE_PAYLOAD_LEFTOVER from its live emit site "
-        "(lawvm.finland.compile_group_elaboration) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
     ),
     "ELAB.SPLIT_FUSED_RESTARTED_CONSECUTIVE": GuardLivenessDebtEntry(
         owner="lawvm.finland.payload_normalize",
