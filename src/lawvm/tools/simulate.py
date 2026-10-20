@@ -761,7 +761,12 @@ def main(args: object) -> None:
     # Resolve paths
     farchive_path: str | None = getattr(args, "farchive", None) or None
     if farchive_path is None:
-        default_fa = Path("data/fi_government_proposal.farchive")
+        from lawvm.corpus_store import resolve_farchive_path
+
+        default_fa = resolve_farchive_path(
+            "fi_government_proposal.farchive",
+            explicit_env="LAWVM_HE_FARCHIVE_DB",
+        )[0]
         if default_fa.exists():
             farchive_path = str(default_fa)
 

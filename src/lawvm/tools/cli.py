@@ -17540,10 +17540,13 @@ def _main_impl() -> None:
     elif args.command == "sync-finlex":
         from pathlib import Path as _Path
         from farchive import Farchive as _FA
-        from lawvm.corpus_store import validate_farchive_create_path as _validate_farchive_create_path
+        from lawvm.corpus_store import (
+            resolve_farchive_path as _resolve_farchive_path,
+            validate_farchive_create_path as _validate_farchive_create_path,
+        )
         from lawvm.finland.finlex_api import sync_changes as _sync_changes
 
-        _default_db_sf = _Path("data/finlex.farchive")
+        _default_db_sf = _resolve_farchive_path("finlex.farchive")[0]
         _db_path = _Path(args.db) if getattr(args, "db", None) else _default_db_sf
 
         _dry = getattr(args, "dry_run", False) or getattr(args, "list_only", False)
