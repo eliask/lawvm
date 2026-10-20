@@ -1592,6 +1592,11 @@ def _apply_ops_to_tree_typed(
                 else None
             ),
             migration_events=bound_migration_events,
+            mutation_events=(
+                tuple(mutation_events_out[_mutation_cursor:])
+                if mutation_events_out is not None
+                else None
+            ),
             process_before_revision=_process_before_revision,
             process_after_revision=_process_after_revision,
             full_tree_before=(

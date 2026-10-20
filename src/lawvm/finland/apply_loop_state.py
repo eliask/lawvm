@@ -2668,6 +2668,9 @@ class AppliedGroupMemberEvidence:
     path_states: tuple[AppliedPathState, ...] = ()
     exact_target_state: AppliedPathState | None = None
     migration_events: tuple[MigrationEvent, ...] = ()
+    # Per-member mutation slice from the fold cursor. None means the sink was
+    # absent so empty-tuple must not be read as checked absence.
+    mutation_events: tuple[MutationEvent, ...] | None = None
     apply_sequence: int = 0
     # ``rop`` is normalized for the existing group/history consumers.  The
     # original typed subject is retained beside it so composition receiving
@@ -2829,6 +2832,7 @@ class ApplyGroupState:
         path_states: tuple[AppliedPathState, ...] = (),
         exact_target_state: AppliedPathState | None = None,
         migration_events: tuple[MigrationEvent, ...] = (),
+        mutation_events: tuple[MutationEvent, ...] | None = None,
         process_before_revision: int | None = None,
         process_after_revision: int | None = None,
         full_tree_before: IRNode | None = None,
@@ -2874,6 +2878,7 @@ class ApplyGroupState:
                 path_states=path_states,
                 exact_target_state=exact_target_state,
                 migration_events=migration_events,
+                mutation_events=mutation_events,
                 full_tree_before=full_tree_before,
                 full_tree_after=full_tree_after,
                 source_rop=source_rop,

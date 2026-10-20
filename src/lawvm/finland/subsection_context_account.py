@@ -1,7 +1,7 @@
 """Process-local account of carried live subsections in a sparse REPLACE.
 
-Approach A: independently check existing candidate landings. This module
-retains preparation/validation frames and proves the accepted conjunction
+Independently check existing candidate landings. This module retains
+preparation/validation frames and proves the accepted conjunction
 
     Fresh(P, V, H) ∧ D == tree_ops.replace_at(B, p, A)
 
@@ -21,6 +21,7 @@ from lawvm.core.observed_write_audit import (
     build_observed_write_audit,
 )
 from lawvm.core.mutation_boundary import TreePath, paths_related
+from lawvm.core.mutation_events import MutationEvent, mutation_event_touched_paths
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
@@ -268,6 +269,10 @@ class SubsectionReplacePrefixMemberSlice:
     migration_evidence_status: PrefixMigrationEvidenceStatus = (
         PrefixMigrationEvidenceStatus.CHECKED_EMPTY
     )
+    mutation_events: tuple[MutationEvent, ...] = ()
+    mutation_evidence_status: PrefixMigrationEvidenceStatus = (
+        PrefixMigrationEvidenceStatus.CHECKED_EMPTY
+    )
 
     def __post_init__(self) -> None:
         if type(self.migration_evidence_status) is not PrefixMigrationEvidenceStatus:
@@ -278,6 +283,17 @@ class SubsectionReplacePrefixMemberSlice:
         if self.migration_evidence_status is PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY:
             if not self.migration_events:
                 raise ValueError("retained-nonempty migration status requires events")
+        if type(self.mutation_evidence_status) is not PrefixMigrationEvidenceStatus:
+            raise TypeError("mutation_evidence_status must use the exact enum")
+        if self.mutation_evidence_status is PrefixMigrationEvidenceStatus.CHECKED_EMPTY:
+            if self.mutation_events:
+                raise ValueError("checked-empty mutation status requires empty events")
+        if self.mutation_evidence_status is PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY:
+            if not self.mutation_events:
+                raise ValueError("retained-nonempty mutation status requires events")
+        if self.mutation_evidence_status is PrefixMigrationEvidenceStatus.UNAVAILABLE:
+            if self.mutation_events:
+                raise ValueError("unavailable mutation status requires empty events")
         if self.disposition != "APPLIED":
             raise ValueError("prefix member must be ordinary APPLIED")
         if self.process_after_revision != self.process_before_revision + 1:
@@ -1345,6 +1361,18 @@ def _effects_touch_section(
     return False
 
 
+def _mutation_events_touch_section(
+    *,
+    mutation_events: tuple[MutationEvent, ...],
+    section_path: TreePath,
+) -> bool:
+    for event in mutation_events:
+        for path in mutation_event_touched_paths(event):
+            if paths_related(path, section_path):
+                return True
+    return False
+
+
 def _prefix_from_member_evidence(
     members: tuple[object, ...],
 ) -> tuple[SubsectionReplacePrefixMemberSlice, ...] | SubsectionReplaceContextResidual:
@@ -1365,6 +1393,20 @@ def _prefix_from_member_evidence(
             migration_status = (
                 PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY
                 if migrations
+                else PrefixMigrationEvidenceStatus.CHECKED_EMPTY
+            )
+            if member.mutation_events is None:
+                rop = member.source_rop or member.rop
+                return _residual(
+                    SubsectionReplaceContextResidualCode.PREFIX_RETENTION_UNAVAILABLE,
+                    "prefix member mutation_events sink was absent; empty tuple is not checked absence",
+                    member_ref=str(rop.op_id or ""),
+                    missing_evidence="mutation_events",
+                )
+            mutations = tuple(member.mutation_events)
+            mutation_status = (
+                PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY
+                if mutations
                 else PrefixMigrationEvidenceStatus.CHECKED_EMPTY
             )
         elif not hasattr(member, "migration_events"):
@@ -1393,6 +1435,31 @@ def _prefix_from_member_evidence(
             migration_status = (
                 PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY
                 if migrations
+                else PrefixMigrationEvidenceStatus.CHECKED_EMPTY
+            )
+            if not hasattr(member, "mutation_events"):
+                rop = getattr(member, "source_rop", None) or getattr(member, "rop", None)
+                op_id = getattr(rop, "op_id", "") if rop is not None else ""
+                return _residual(
+                    SubsectionReplaceContextResidualCode.PREFIX_RETENTION_UNAVAILABLE,
+                    "prefix member did not retain mutation_events; empty tuple is not checked absence",
+                    member_ref=str(op_id),
+                    missing_evidence="mutation_events",
+                )
+            raw_mutations = member.mutation_events
+            if raw_mutations is None:
+                rop = getattr(member, "source_rop", None) or getattr(member, "rop", None)
+                op_id = getattr(rop, "op_id", "") if rop is not None else ""
+                return _residual(
+                    SubsectionReplaceContextResidualCode.PREFIX_RETENTION_UNAVAILABLE,
+                    "prefix member mutation_events is unavailable",
+                    member_ref=str(op_id),
+                    missing_evidence="mutation_events",
+                )
+            mutations = tuple(cast(Iterable[MutationEvent], raw_mutations))
+            mutation_status = (
+                PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY
+                if mutations
                 else PrefixMigrationEvidenceStatus.CHECKED_EMPTY
             )
         rop = getattr(member, "source_rop", None) or getattr(member, "rop", None)
@@ -1437,6 +1504,8 @@ def _prefix_from_member_evidence(
                     write_audit=audit,
                     migration_events=migrations,
                     migration_evidence_status=migration_status,
+                    mutation_events=mutations,
+                    mutation_evidence_status=mutation_status,
                 )
             )
         except (TypeError, ValueError) as exc:
@@ -1448,6 +1517,38 @@ def _prefix_from_member_evidence(
     return tuple(slices)
 
 
+def _validation_live_occurrence_residual(
+    validation: SubsectionReplaceValidationFrame,
+) -> SubsectionReplaceContextResidual | None:
+    """Reject validation when the live source_rop diverged after capture."""
+    rop = validation.source_rop
+    if (rop.op_id or "") != validation.captured_op_id:
+        return _residual(
+            SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
+            "live source_rop op_id diverged from the validation capture",
+            expected=validation.captured_op_id,
+            observed=rop.op_id or "",
+        )
+    if (rop.resolved_source_statute or "") != validation.captured_source_work_id:
+        return _residual(
+            SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
+            "live source_rop source statute diverged from the validation capture",
+            expected=validation.captured_source_work_id,
+            observed=rop.resolved_source_statute or "",
+        )
+    if rop.slot_assignment is None:
+        return _residual(
+            SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
+            "live source_rop lost slot_assignment after validation capture",
+        )
+    if _detach_slot_assignment(rop.slot_assignment) != validation.slot_assignment:
+        return _residual(
+            SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
+            "live slot_assignment mutated after validation capture",
+        )
+    return None
+
+
 def check_fresh_preparation_transport(
     preparation: SubsectionReplacePreparationFrame,
     validation: SubsectionReplaceValidationFrame,
@@ -1455,6 +1556,10 @@ def check_fresh_preparation_transport(
 ) -> tuple[SubsectionReplaceContextResidual, ...]:
     """Fresh(P, V, H): owned occurrence, complete prefix, no touch, current recheck."""
     residuals: list[SubsectionReplaceContextResidual] = []
+
+    live_validation = _validation_live_occurrence_residual(validation)
+    if live_validation is not None:
+        return (live_validation,)
 
     # 1. Owned occurrence
     if (
@@ -1500,6 +1605,15 @@ def check_fresh_preparation_transport(
                 "preparation target path does not join validation",
             )
         )
+    occurrence = preparation.slot_assignment_occurrence
+    if type(occurrence) is SubsectionSlotAssignmentResult:
+        if _detach_slot_assignment(occurrence) != preparation.slot_assignment:
+            residuals.append(
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                    "compile-time assignment workspace mutated after preparation capture",
+                )
+            )
     if residuals:
         return tuple(residuals)
 
@@ -1635,6 +1749,15 @@ def check_fresh_preparation_transport(
                     missing_evidence="migration_evidence_status",
                 ),
             )
+        if step.mutation_evidence_status is PrefixMigrationEvidenceStatus.UNAVAILABLE:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREFIX_RETENTION_UNAVAILABLE,
+                    "prefix mutation evidence was not owner-retained",
+                    member_ref=step.op_id,
+                    missing_evidence="mutation_evidence_status",
+                ),
+            )
         # Recompute audit independently; require equality with retained audit.
         wrapper = anchor_storage[: max(0, len(anchor_storage) - len(section_path))]
         rebuilt = build_observed_write_audit(
@@ -1669,6 +1792,17 @@ def check_fresh_preparation_transport(
                 _residual(
                     SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
                     "declared or observed effect touches the protected section",
+                    member_ref=step.op_id,
+                ),
+            )
+        if _mutation_events_touch_section(
+            mutation_events=step.mutation_events,
+            section_path=section_path,
+        ):
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+                    "prefix mutation events touch the protected section",
                     member_ref=step.op_id,
                 ),
             )
@@ -1795,6 +1929,9 @@ def check_subsection_replace_context_transition(
                 "validation frame was not captured at the member boundary",
             )
         )
+    live_validation = _validation_live_occurrence_residual(validation)
+    if live_validation is not None:
+        return _unresolved(live_validation)
     if prefix_members is None:
         return _unresolved(
             _residual(

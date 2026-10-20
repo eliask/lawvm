@@ -468,6 +468,11 @@ def run_apply_supplemental_recovery(
         inserted_labels: list[str] = []
         for rop in uncov_rops:
             state_before = state
+            _mutation_cursor = (
+                len(sinks.mutation_events_out)
+                if sinks.mutation_events_out is not None
+                else 0
+            )
             apply_result = apply_resolved_op_with_audit(
                 ApplyResolvedOpRequest(
                     state=state,
@@ -553,6 +558,13 @@ def run_apply_supplemental_recovery(
                             else None
                         ),
                         migration_events=apply_result.migration_events,
+                        mutation_events=(
+                            tuple(
+                                sinks.mutation_events_out[_mutation_cursor:]
+                            )
+                            if sinks.mutation_events_out is not None
+                            else None
+                        ),
                         apply_sequence=len(sinks.group_member_evidence_out) + 1,
                         process_before_revision=state_before.revision,
                         process_after_revision=apply_result.state.revision,
