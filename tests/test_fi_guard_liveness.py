@@ -6579,6 +6579,170 @@ def drill_normalize_item_like_target_payload_elaboration() -> None:
     assert detail["rewrites"][0]["target_item"] == "10"
 
 
+def drill_rebase_item_target_to_sparse_slot_label_payload_elaboration() -> None:
+    """ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` rebases a mis-targeted
+    item replace onto the sparse slot label after item-like normalization
+    (witness:
+    ``test_elaborate_payload_against_live_observes_item_like_target_rewrite``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="1"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="2"),
+                ),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("2", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="2",
+        target_paragraph=10,
+        lo=LegalOperation(
+            op_id="t1",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "2"), ("subsection", "10"))),
+        ),
+    )
+    amend_sub = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="10) uusi kohta"),),
+    )
+    muutos_ir = IRNode(kind=IRNodeKind.SECTION, label="2", children=(amend_sub,))
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL"
+    ]
+    assert hits, (
+        "item-like sparse replace did not surface "
+        "ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL on the payload elaboration ledger"
+    )
+    assert hits[0].detail is not None
+
+
+def drill_rebase_sparse_stale_predecessor_payload_elaboration() -> None:
+    """ELAB.REBASE_SPARSE_STALE_PREDECESSOR reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` rebases a sparse replace
+    from a stale predecessor slot when the payload label matches a higher moment
+    (witness:
+    ``test_payload_normalize_rebases_sparse_replace_from_stale_predecessor_slot``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="3",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="ensimmainen"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="toinen"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text=(
+                            "Maatilatalouden kehittamisrahaston varoja kaytettaessa on erityisesti "
+                            "edistettava aiempaa tukikautta koskevia tavoitteita."
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Rahaston varoja voidaan kayttaa maidon viitemaarien ostamiseen kansalliseen varantoon.",
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="5",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Valtioneuvosto voi vastikkeetta luovuttaa maatilatalouden kehittamisrahaston varoilla hankittua omaisuutta.",
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("3", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="3",
+        target_paragraph=4,
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="3",
+        children=(
+            IRNode(kind=IRNodeKind.OMISSION),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text=(
+                            "Maatilatalouden kehittamisrahaston varoja kaytettaessa on erityisesti "
+                            "edistettava rahoituskauden 2023-2027 tavoitteita."
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(kind=IRNodeKind.OMISSION),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.REBASE_SPARSE_STALE_PREDECESSOR"
+    ]
+    assert hits, (
+        "stale-predecessor sparse replace did not surface "
+        "ELAB.REBASE_SPARSE_STALE_PREDECESSOR on the payload elaboration ledger"
+    )
+    detail = hits[0].detail or {}
+    assert detail.get("from_paragraph") == 4
+    assert detail.get("to_paragraph") == 3
+    assert detail.get("predecessor_label") == "3"
+    assert detail.get("nominal_label") == "4"
+
+
 def drill_named_row_compound_expression_bridge_payload_elaboration() -> None:
     """ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE reaches payload elaboration output.
 
@@ -7539,6 +7703,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
         drill_drop_redundant_item_ops_in_sparse_slot_payload_elaboration
     ),
     "ELAB.NORMALIZE_ITEM_LIKE_TARGET": drill_normalize_item_like_target_payload_elaboration,
+    "ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL": (
+        drill_rebase_item_target_to_sparse_slot_label_payload_elaboration
+    ),
+    "ELAB.REBASE_SPARSE_STALE_PREDECESSOR": (
+        drill_rebase_sparse_stale_predecessor_payload_elaboration
+    ),
     "ELAB.PRUNE_CARRIED_SUBSECTIONS_OUTSIDE_TARGET_MOMENT": (
         drill_prune_carried_subsections_outside_target_moment_payload_elaboration
     ),
@@ -8153,24 +8323,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-07-01",
-    ),
-    "ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL from its live "
-        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.REBASE_SPARSE_STALE_PREDECESSOR": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="sparse-elaboration recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.REBASE_SPARSE_STALE_PREDECESSOR from its live emit "
-        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
     ),
     "ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT": GuardLivenessDebtEntry(
         owner="lawvm.finland.payload_normalize",
