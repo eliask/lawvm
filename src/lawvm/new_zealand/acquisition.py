@@ -127,21 +127,24 @@ class NZAcquisitionDiagnostic:
     strict_disposition: str = "record"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
     metadata: Mapping[str, Any] = field(default_factory=dict)
-    source_lane_selection: Mapping[str, Any] | None = None
+    source_lane_selection: SourceLaneSelectionEvidence | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "metadata", freeze_mapping(self.metadata))
-        if self.source_lane_selection is not None:
-            object.__setattr__(
-                self,
-                "source_lane_selection",
-                freeze_mapping(self.source_lane_selection),
+        if self.source_lane_selection is not None and not isinstance(
+            self.source_lane_selection, SourceLaneSelectionEvidence
+        ):
+            raise TypeError(
+                "NZAcquisitionDiagnostic.source_lane_selection must be "
+                "SourceLaneSelectionEvidence | None"
             )
 
     def to_jsonable(self) -> dict[str, Any]:
         extra: dict[str, Any] = {}
         if self.source_lane_selection is not None:
-            extra["source_lane_selection"] = dict(self.source_lane_selection)
+            extra["source_lane_selection"] = dict(
+                self.source_lane_selection.to_diagnostic_detail()
+            )
         return diagnostic_detail(
             rule_id=self.rule_id,
             phase=self.phase,
@@ -1152,24 +1155,51 @@ def _http_diagnostic(
         blocking=blocking,
         strict_disposition="block" if blocking else "record",
         metadata=enriched_metadata,
-        source_lane_selection=SourceLaneSelectionEvidence(
-            rule_id=diagnostic_rule_id,
-            phase="acquisition",
-            reason=reason_text,
-            selected_lane="no_source_lane_selected_http_error",
-            selected_locator="",
-            attempts=(
-                SourceLaneAttempt(
-                    lane=rule_id,
-                    locator=locator or url,
-                    lane_attempt_status=f"http_{response.status_code}",
-                    detail={"url": url, "content_type": response.content_type},
-                ),
-            ),
+        source_lane_selection=_http_error_source_lane_selection(
+            rule_id=rule_id,
+            diagnostic_rule_id=diagnostic_rule_id,
+            reason_text=reason_text,
+            locator=locator,
+            url=url,
+            response=response,
             blocking=blocking,
-            strict_disposition="block" if blocking else "record",
-            quirks_disposition=QuirksDisposition.RECORD,
-        ).to_diagnostic_detail(),
+        ),
+    )
+
+
+def _http_error_source_lane_selection(
+    *,
+    rule_id: str,
+    diagnostic_rule_id: str,
+    reason_text: str,
+    locator: str,
+    url: str,
+    response: NZHttpResponse,
+    blocking: bool,
+) -> SourceLaneSelectionEvidence:
+    """Build HTTP-error source-lane selection as the typed carrier.
+
+    Projection to diagnostic/JSON detail is the caller's job at the
+    ``to_jsonable`` nest — this function does not flatten the typed evidence.
+    """
+
+    return SourceLaneSelectionEvidence(
+        rule_id=diagnostic_rule_id,
+        phase="acquisition",
+        reason=reason_text,
+        selected_lane="no_source_lane_selected_http_error",
+        selected_locator="",
+        attempts=(
+            SourceLaneAttempt(
+                lane=rule_id,
+                locator=locator or url,
+                lane_attempt_status=f"http_{response.status_code}",
+                detail={"url": url, "content_type": response.content_type},
+            ),
+        ),
+        blocking=blocking,
+        strict_disposition="block" if blocking else "record",
+        quirks_disposition=QuirksDisposition.RECORD,
     )
 
 

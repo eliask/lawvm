@@ -8,12 +8,14 @@ from typing import Any
 
 import pytest
 
+from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.new_zealand.acquisition import (
     NZAcquisitionDiagnostic,
     NZHttpResponse,
     NZSyncOptions,
     UrllibNZTransport,
     _canonicalize_version_format_url,
+    _http_error_source_lane_selection,
     open_farchive,
     sync_nz_corpus,
 )
@@ -147,7 +149,23 @@ def test_open_farchive_writable_mode_rejects_extensionless_archive(
 
 def test_nz_acquisition_diagnostic_jsonable_uses_standard_envelope() -> None:
     metadata: dict[str, Any] = {"work_id": "act_public_2020_1", "formats": ["XML"]}
-    source_lane_selection: dict[str, Any] = {"attempted_lanes": [{"lane": "version_detail"}]}
+    source_lane_selection = SourceLaneSelectionEvidence(
+        rule_id="nz_acquire_xml_format_missing",
+        phase="acquisition",
+        reason="version detail has no XML format",
+        selected_lane="no_source_lane_selected_xml_format_missing",
+        selected_locator="",
+        attempts=(
+            SourceLaneAttempt(
+                lane="nz_api_v0_version_detail",
+                locator="https://api.legislation.govt.nz/v0/versions/example/",
+                lane_attempt_status="xml_format_missing",
+            ),
+        ),
+        blocking=True,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+    )
     diagnostic = NZAcquisitionDiagnostic(
         rule_id="nz_acquire_xml_format_missing",
         phase="acquisition",
@@ -163,8 +181,9 @@ def test_nz_acquisition_diagnostic_jsonable_uses_standard_envelope() -> None:
         source_lane_selection=source_lane_selection,
     )
     metadata["formats"].append("HTML")
-    source_lane_selection["attempted_lanes"].append({"lane": "mutated"})
 
+    assert type(diagnostic.source_lane_selection) is SourceLaneSelectionEvidence
+    projected = source_lane_selection.to_diagnostic_detail()
     assert diagnostic.to_jsonable() == {
         "rule_id": "nz_acquire_xml_format_missing",
         "phase": "acquisition",
@@ -177,10 +196,35 @@ def test_nz_acquisition_diagnostic_jsonable_uses_standard_envelope() -> None:
         "url": "https://api.legislation.govt.nz/v0/versions/example/",
         "status_code": 200,
         "metadata": {"work_id": "act_public_2020_1", "formats": ("XML",)},
-        "source_lane_selection": {
-            "attempted_lanes": ({"lane": "version_detail"},),
-        },
+        "source_lane_selection": dict(projected),
     }
+    assert projected["family"] == "source_lane_selection"
+    assert projected["selected_source_lane"] == "no_source_lane_selected_xml_format_missing"
+
+
+def test_http_error_source_lane_selection_stays_typed_until_json_projection() -> None:
+    response = NZHttpResponse(
+        status_code=500,
+        body=b"server error",
+        headers={},
+        content_type="text/plain",
+    )
+    evidence = _http_error_source_lane_selection(
+        rule_id="nz_api_v0_version_detail",
+        diagnostic_rule_id="nz_api_v0_version_detail_http_error",
+        reason_text="HTTP status 500",
+        locator="https://api.legislation.govt.nz/v0/versions/example/",
+        url="https://api.legislation.govt.nz/v0/versions/example/",
+        response=response,
+        blocking=False,
+    )
+    assert type(evidence) is SourceLaneSelectionEvidence
+    detail = evidence.to_diagnostic_detail()
+    assert detail["family"] == "source_lane_selection"
+    assert detail["selected_source_lane"] == "no_source_lane_selected_http_error"
+    assert detail["selected_source_locator"] == ""
+    assert detail["source_lane_attempts"][0]["lane"] == "nz_api_v0_version_detail"
+    assert detail["source_lane_attempts"][0]["lane_attempt_status"] == "http_500"
 
 
 def test_nz_corpus_sync_fetches_version_detail_and_xml_without_query_key(tmp_path: Path) -> None:
@@ -700,10 +744,14 @@ def test_nz_corpus_sync_http_error_records_source_lane_selection(tmp_path: Path)
     stats = sync_nz_corpus(archive, api_key="test", options=options, transport=transport)
 
     assert [diag.rule_id for diag in stats.diagnostics] == ["nz_api_v0_version_detail_http_error"]
+    typed_selection = stats.diagnostics[0].source_lane_selection
+    assert type(typed_selection) is SourceLaneSelectionEvidence
+    projected = typed_selection.to_diagnostic_detail()
     detail = stats.diagnostics[0].to_jsonable()
     assert detail["blocking"] is False
     assert detail["strict_disposition"] == "record"
     source_lane = detail["source_lane_selection"]
+    assert source_lane == dict(projected)
     assert source_lane["family"] == "source_lane_selection"
     assert source_lane["selected_source_lane"] == "no_source_lane_selected_http_error"
     assert source_lane["source_lane_attempts"] == (

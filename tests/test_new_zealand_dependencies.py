@@ -1,9 +1,11 @@
 import json
 from argparse import Namespace
 
+from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.new_zealand import dependencies as nz_dependencies
 from lawvm.new_zealand.corpus_cache import corpus_run_cache
 from lawvm.new_zealand.dependencies import (
+    _latest_xml_locator_candidate_source_lane_selection,
     extract_dependency_report,
     latest_xml_locator_selection_for_work,
     parse_public_act_citation,
@@ -117,6 +119,29 @@ def test_extract_dependency_report_parses_history_note_act_title_after_connector
     assert len(report.amending_works) == 1
     assert report.amending_works[0].work_id == "act_public_2019_58"
     assert report.amending_works[0].title == "Legislation Act"
+
+
+def test_latest_xml_locator_candidate_source_lane_selection_stays_typed_until_nest() -> None:
+    evidence = _latest_xml_locator_candidate_source_lane_selection(
+        work_id="act_public_2020_1",
+        version_id="act_public_2020_1_en_2025-01-01",
+        version_locator="https://api.legislation.govt.nz/v0/versions/act_public_2020_1_en_2025-01-01",
+        reason_code="xml_not_archived",
+        reason="XML locator not archived",
+        detail={
+            "xml_locator": "https://www.legislation.govt.nz/act/public/2020/1/en/2025-01-01.xml",
+        },
+    )
+    assert type(evidence) is SourceLaneSelectionEvidence
+    detail = evidence.to_diagnostic_detail()
+    assert detail["family"] == "source_lane_selection"
+    assert detail["selected_source_lane"] == "no_source_lane_selected_candidate_rejected"
+    assert detail["selected_source_locator"] == ""
+    assert detail["source_lane_attempts"][0]["lane"] == "nz_api_v0_version_detail"
+    assert detail["source_lane_attempts"][0]["lane_attempt_status"] == "xml_not_archived"
+    assert detail["source_lane_attempts"][0]["xml_locator"] == (
+        "https://www.legislation.govt.nz/act/public/2020/1/en/2025-01-01.xml"
+    )
 
 
 def test_latest_xml_locator_selection_records_rejected_newer_source_lanes() -> None:

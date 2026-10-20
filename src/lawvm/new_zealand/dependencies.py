@@ -372,6 +372,45 @@ def _html_locator_from_version_detail(detail: Mapping[str, Any]) -> str:
     return ""
 
 
+def _latest_xml_locator_candidate_source_lane_selection(
+    *,
+    work_id: str,
+    version_id: str,
+    version_locator: str,
+    reason_code: str,
+    reason: str,
+    detail: Mapping[str, Any],
+) -> SourceLaneSelectionEvidence:
+    """Build latest-XML candidate rejection as the typed source-lane carrier.
+
+    Projection to diagnostic/JSON detail is the caller's job at the
+    ``diagnostic_detail`` nest — this function does not flatten the typed evidence.
+    """
+
+    return SourceLaneSelectionEvidence(
+        rule_id="nz_latest_xml_locator_candidate_rejected",
+        phase="acquisition",
+        reason=reason,
+        selected_lane="no_source_lane_selected_candidate_rejected",
+        selected_locator="",
+        attempts=(
+            SourceLaneAttempt(
+                lane="nz_api_v0_version_detail",
+                locator=version_locator,
+                lane_attempt_status=reason_code,
+                detail={
+                    "work_id": work_id,
+                    "version_id": version_id,
+                    **detail,
+                },
+            ),
+        ),
+        blocking=True,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+    )
+
+
 def _latest_xml_locator_candidate_diagnostic(
     *,
     work_id: str,
@@ -393,28 +432,16 @@ def _latest_xml_locator_candidate_diagnostic(
         work_id=work_id,
         version_id=version_id,
         version_locator=version_locator,
-        source_lane_selection=SourceLaneSelectionEvidence(
-            rule_id="nz_latest_xml_locator_candidate_rejected",
-            phase="acquisition",
-            reason=reason,
-            selected_lane="no_source_lane_selected_candidate_rejected",
-            selected_locator="",
-            attempts=(
-                SourceLaneAttempt(
-                    lane="nz_api_v0_version_detail",
-                    locator=version_locator,
-                    lane_attempt_status=reason_code,
-                    detail={
-                        "work_id": work_id,
-                        "version_id": version_id,
-                        **local_detail,
-                    },
-                ),
-            ),
-            blocking=True,
-            strict_disposition="block",
-            quirks_disposition=QuirksDisposition.RECORD,
-        ).to_diagnostic_detail(),
+        source_lane_selection=(
+            _latest_xml_locator_candidate_source_lane_selection(
+                work_id=work_id,
+                version_id=version_id,
+                version_locator=version_locator,
+                reason_code=reason_code,
+                reason=reason,
+                detail=local_detail,
+            ).to_diagnostic_detail()
+        ),
     ))
     diagnostic["detail"] = freeze_mapping({"reason_code": reason_code, **local_detail})
     return diagnostic
