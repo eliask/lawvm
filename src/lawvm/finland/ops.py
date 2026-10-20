@@ -3154,6 +3154,12 @@ class ResolvedOp:
                 and self.effective_target_item_label is None
                 and self.effective_target_special is None
             )
+        if unit_kind == "subsection":
+            return (
+                self.effective_target_paragraph is not None
+                and self.effective_target_item_label is None
+                and self.effective_target_special is None
+            )
         if unit_kind in {"chapter", "part"}:
             return (
                 self.target_unit_kind == unit_kind

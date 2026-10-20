@@ -253,12 +253,26 @@ def _member_emission_capture(
     path_state: AppliedPathState,
     carried_heading_projection: FiCarriedHeadingProjection | None,
 ) -> FiAppliedMemberEmissionCapture | None:
-    """Retain only an exact or checked carried-heading section projection."""
+    """Retain exact or checked carried-heading section/subsection projections.
+
+    Whole-unit section and whole-unit subsection REPLACE/INSERT are sibling
+    closures. Carried-heading remains section-only (subsection carried-heading
+    is a design STOP).
+    """
 
     source_rop = evidence.source_rop
     source_operation = source_rop.op.lo if source_rop is not None else None
     normalized_operation = evidence.rop.op.lo
     payload_completeness = evidence.rop.payload_completeness
+    leaf_kind = target_path[-1][0] if target_path else None
+    whole_unit_ok = (
+        (leaf_kind == "section" and evidence.rop.targets_whole_unit("section"))
+        or (
+            leaf_kind == "subsection"
+            and evidence.rop.targets_whole_unit("subsection")
+            and carried_heading_projection is None
+        )
+    )
     if (
         source_operation is None
         or normalized_operation is None
@@ -269,9 +283,8 @@ def _member_emission_capture(
         or path_state.after_node is None
         or emitted_operation.payload != path_state.after_node
         or not target_path
-        or target_path[-1][0] != "section"
+        or not whole_unit_ok
         or evidence.rop.resolved_action_type not in {"INSERT", "REPLACE"}
-        or not evidence.rop.targets_whole_unit("section")
     ):
         return None
 

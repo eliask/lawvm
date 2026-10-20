@@ -8781,6 +8781,24 @@ class ExactSectionPayloadCorrespondence:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ExactSubsectionPayloadCorrespondence:
+    """Finite exact whole-subsection payload correspondence for one member emission.
+
+    Sibling of ExactSectionPayloadCorrespondence. Does not overload the section
+    carrier; leaf kind must be subsection at the checker arm.
+    """
+
+    payload_completeness: PayloadCompletenessWitness
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError(
+                "exact subsection payload correspondence requires its completeness witness"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CarriedSectionHeadingCorrespondence:
     """Finite carried-heading correspondence locating one unchanged heading after NUM."""
 
@@ -8795,7 +8813,9 @@ class CarriedSectionHeadingCorrespondence:
 
 
 TimelineParentPayloadCorrespondence = (
-    ExactSectionPayloadCorrespondence | CarriedSectionHeadingCorrespondence
+    ExactSectionPayloadCorrespondence
+    | ExactSubsectionPayloadCorrespondence
+    | CarriedSectionHeadingCorrespondence
 )
 
 
@@ -8816,6 +8836,7 @@ class TimelineParentMemberEmissionRelation:
             raise TypeError("member emission relation requires the exact emitted LegalOperation")
         if type(self.payload_correspondence) not in (
             ExactSectionPayloadCorrespondence,
+            ExactSubsectionPayloadCorrespondence,
             CarriedSectionHeadingCorrespondence,
         ):
             raise TypeError("member emission relation requires a closed payload correspondence")
@@ -9930,6 +9951,42 @@ def _parent_member_emission_exact_payload_holds(
     return True, ""
 
 
+def _parent_member_emission_exact_subsection_payload_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: ExactSubsectionPayloadCorrespondence,
+) -> tuple[bool, str]:
+    if not _parent_member_emission_completeness_supported(correspondence.payload_completeness):
+        return (
+            False,
+            "exact subsection payload correspondence lacks the complete receiving completeness witness",
+        )
+    target = member.exact_target_state
+    if target is None or target.after_node is None:
+        return False, "exact subsection payload correspondence lacks the actual after target node"
+    if normalized.payload is None or emitted.payload is None:
+        return (
+            False,
+            "exact subsection payload correspondence requires both normalized and emitted payloads",
+        )
+    if (
+        normalized.payload != target.after_node
+        or emitted.payload != target.after_node
+        or normalized.payload != emitted.payload
+    ):
+        return (
+            False,
+            "exact subsection payload correspondence requires normalized, landed, and emitted payloads equal",
+        )
+    if normalized.action not in (StructuralAction.INSERT, StructuralAction.REPLACE):
+        return False, "exact subsection payload profile admits only whole-subsection INSERT or REPLACE"
+    if normalized.target.leaf_kind() != "subsection":
+        return False, "exact subsection payload profile requires a whole-subsection target"
+    return True, ""
+
+
 def _parent_member_emission_carried_heading_holds(
     *,
     normalized: LegalOperation,
@@ -10920,6 +10977,13 @@ def check_timeline_parent_member_emission_relations(
         correspondence = relation.payload_correspondence
         if type(correspondence) is ExactSectionPayloadCorrespondence:
             ok, detail = _parent_member_emission_exact_payload_holds(
+                normalized=normalized,
+                emitted=emitted,
+                member=member,
+                correspondence=correspondence,
+            )
+        elif type(correspondence) is ExactSubsectionPayloadCorrespondence:
+            ok, detail = _parent_member_emission_exact_subsection_payload_holds(
                 normalized=normalized,
                 emitted=emitted,
                 member=member,

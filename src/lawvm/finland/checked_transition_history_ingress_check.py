@@ -85,6 +85,7 @@ from lawvm.core.timeline_results import (
     TimelineParentUnresolvedMemberEmissionPopulation,
     TimelineParentUnresolvedMemberEmissionReason,
     ExactSectionPayloadCorrespondence,
+    ExactSubsectionPayloadCorrespondence,
     CarriedSectionHeadingCorrespondence,
 )
 from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
@@ -3679,7 +3680,7 @@ def finland_parent_original_member_emission_profile_supported(
     intent = resolved_op.intent
     if type(intent.target) is not NodeTarget:
         return False
-    if resolved_target is None or intent.target.address != resolved_target:
+    if intent.target.address != resolved_target:
         return False
     if intent.target.address != legal_operation.target:
         return False
@@ -3743,7 +3744,12 @@ def finland_parent_original_member_emission_profile_supported(
 
 def _finland_parent_member_emission_correspondence_from_capture(
     capture: "FiAppliedMemberEmissionCapture",
-) -> ExactSectionPayloadCorrespondence | CarriedSectionHeadingCorrespondence | None:
+) -> (
+    ExactSectionPayloadCorrespondence
+    | ExactSubsectionPayloadCorrespondence
+    | CarriedSectionHeadingCorrespondence
+    | None
+):
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
         FiCarriedHeadingProjection,
@@ -3754,6 +3760,11 @@ def _finland_parent_member_emission_correspondence_from_capture(
         return None
     projection = capture.projection
     if type(projection) is FiLandedMemberPayloadProjection:
+        leaf = projection.target_path[-1][0] if projection.target_path else None
+        if leaf == "subsection":
+            return ExactSubsectionPayloadCorrespondence(
+                payload_completeness=projection.payload_completeness,
+            )
         return ExactSectionPayloadCorrespondence(
             payload_completeness=projection.payload_completeness,
         )
@@ -3909,7 +3920,7 @@ def _finland_parent_storage_root_prefix_from_original_capture(
         member.disposition != "APPLIED"
         or member.rop.op.lo is not operation
         or operation.action is not StructuralAction.REPLACE
-        or operation.target.leaf_kind() != "section"
+        or operation.target.leaf_kind() not in {"section", "subsection"}
         or operation.target.special is not None
         or operation.target.ordinals
         or operation.target.root is not None
@@ -4133,7 +4144,9 @@ def adapt_finland_parent_receiving_to_core_input(
                 normalized_rop = capture.applied_member.rop
                 if source_rop is None:
                     continue
-                if not finland_parent_original_member_emission_profile_supported(source_rop):
+                if not finland_parent_original_member_emission_profile_supported(
+                    source_rop
+                ):
                     continue
                 if not finland_parent_original_member_emission_profile_supported(
                     normalized_rop
@@ -6074,7 +6087,17 @@ def check_finland_parent_neutral_original_copy(
                     projection = capture.projection
                     correspondence = relation.payload_correspondence
                     if type(projection) is FiLandedMemberPayloadProjection:
-                        if type(correspondence) is not ExactSectionPayloadCorrespondence:
+                        leaf = (
+                            projection.target_path[-1][0]
+                            if projection.target_path
+                            else None
+                        )
+                        expected_correspondence = (
+                            ExactSubsectionPayloadCorrespondence
+                            if leaf == "subsection"
+                            else ExactSectionPayloadCorrespondence
+                        )
+                        if type(correspondence) is not expected_correspondence:
                             refuse(
                                 f"{binding_path}.payload_correspondence",
                                 "proposed correspondence variant does not match the original capture projection",
@@ -6295,6 +6318,7 @@ __all__ = [
     "check_finland_source_compilation_history_binding",
     "adapt_finland_parent_receiving_to_core_input",
     "finland_parent_original_member_emission_profile_supported",
+    "finland_parent_original_subsection_member_emission_profile_supported",
     "parent_candidate_complete_nonempty_all_outside",
     "parent_candidate_outside_ordinary_composition_eligible",
 ]
