@@ -994,6 +994,45 @@ def test_latest_oracle_target_resolution_evidence_stays_typed_until_nest() -> No
     assert detail["selected_target"] == "prov:21"
     assert detail["scope_confidence"] == "explicit_source"
     assert detail["jurisdiction_status"] == "exact_source_path"
+    unlabeled_row = NZInstructionWorkQueueRow(
+        row_id="unlabeled-carrier-row",
+        operation_row_id="op-unlabeled",
+        effect_readiness_row_id="ready-unlabeled",
+        queue_status=NZWorkQueueStatus.CANDIDATE,
+        operation_family="amended",
+        target_address="section:21/paragraph:a",
+        effect_readiness_status="blocked_text_or_structural_amendment_semantics_not_extracted",
+        blocking_rule_id="nz_effect_readiness_amendment_semantics_not_extracted",
+        amending_work_id="act_public_2025_4",
+        amending_provision_hrefs=("A3",),
+        instruction_semantic_candidate_status=(
+            NZInstructionSemanticCandidateStatus.CANDIDATE_ONLY_INSTRUCTION_SEMANTICS
+        ),
+        instruction_semantic_candidate_family=NZInstructionSemanticCandidateFamily.AMEND_INSTRUCTION,
+        instruction_semantic_rule_id="nz_instruction_semantics_candidate_direct_instruction",
+        payload_instruction_shape=NZPayloadInstructionShape.DIRECT_AMENDED_BY_INSTRUCTION,
+        payload_instruction_safety=NZPayloadInstructionSafety.CANDIDATE_ONLY_SEMANTIC_CLASSIFICATION,
+        payload_match_headings=("Amend",),
+        payload_text_snippets=(),
+        latest_oracle_target_resolution_status=(
+            NZLatestOracleTargetResolutionStatus.VIA_UNLABELED_SOURCE_CARRIER
+        ),
+        latest_oracle_target_resolution_rule_id=(
+            "nz_instruction_latest_oracle_target_via_unlabeled_source_carrier"
+        ),
+        latest_oracle_target_source_path=("prov:21", "subprov#2", "label-para:a"),
+    )
+    unlabeled_coverage = _latest_oracle_target_resolution_evidence(unlabeled_row)
+    assert type(unlabeled_coverage) is TargetResolutionCoverage
+    unlabeled_detail = unlabeled_coverage.to_diagnostic_detail()
+    assert unlabeled_detail["family"] == "target_resolution"
+    assert unlabeled_detail["target_resolution_status"] == "recovered"
+    assert unlabeled_detail["selected_target"] == "prov:21/subprov#2/label-para:a"
+    assert "scope_confidence" not in unlabeled_detail
+    assert unlabeled_detail["jurisdiction_status"] == "via_unlabeled_source_carrier"
+    assert unlabeled_detail["rule_id"] == (
+        "nz_instruction_latest_oracle_target_via_unlabeled_source_carrier"
+    )
     assert _latest_oracle_target_resolution_evidence(
         NZInstructionWorkQueueRow(
             row_id="empty-row",
