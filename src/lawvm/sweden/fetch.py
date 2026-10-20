@@ -1517,6 +1517,37 @@ def fetch_se_official_artifacts(
     return artifacts
 
 
+def _se_pdf_source_lane_selection_evidence(
+    *,
+    rule_id: str,
+    phase: str,
+    reason: str,
+    selected_pdf_lane: str,
+    pdf_url: str | None,
+    locator: str,
+    blocking: bool,
+    pdf_source_attempts: tuple[dict[str, str], ...],
+    detail: dict[str, Any],
+) -> SourceLaneSelectionEvidence:
+    """Build PDF source-lane selection as the shared typed source-lane carrier.
+
+    Projection to diagnostic/JSON detail is the caller's job at the nest
+    boundary — this function does not flatten the typed evidence.
+    """
+    return SourceLaneSelectionEvidence(
+        rule_id=rule_id,
+        phase=phase,
+        reason=reason,
+        selected_lane=selected_pdf_lane,
+        selected_locator=pdf_url or locator,
+        blocking=blocking,
+        strict_disposition="block" if blocking else "record",
+        quirks_disposition=QuirksDisposition.RECORD,
+        attempts=tuple(source_lane_attempt_from_mapping(row) for row in pdf_source_attempts),
+        detail=detail,
+    )
+
+
 def _record_se_official_artifacts_diagnostic(
     diagnostics_out: list[dict[str, Any]] | None,
     *,
@@ -1551,16 +1582,15 @@ def _record_se_official_artifacts_diagnostic(
         detail["pdf_source_attempts"] = pdf_source_attempts
     if selected_pdf_lane:
         diagnostics_out.append(
-            SourceLaneSelectionEvidence(
+            _se_pdf_source_lane_selection_evidence(
                 rule_id=rule_id,
                 phase=phase,
                 reason=reason,
-                selected_lane=selected_pdf_lane,
-                selected_locator=pdf_url or locator,
+                selected_pdf_lane=selected_pdf_lane,
+                pdf_url=pdf_url,
+                locator=locator,
                 blocking=blocking,
-                strict_disposition="block" if blocking else "record",
-                quirks_disposition=QuirksDisposition.RECORD,
-                attempts=tuple(source_lane_attempt_from_mapping(row) for row in pdf_source_attempts),
+                pdf_source_attempts=pdf_source_attempts,
                 detail=detail,
             ).to_diagnostic_detail()
         )

@@ -10,6 +10,7 @@ import pytest
 from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
 from lawvm.core import tree_ops
 from lawvm.core.ir_helpers import ir_statute_from_dict
+from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.ir import (
     TextPatchKindEnum,
@@ -30,6 +31,7 @@ from lawvm.sweden.fetch import (
     _normalize_compare_text,
     _se_oracle_version_relation,
     _se_parse_andring_inford_sfs,
+    _se_pdf_source_lane_selection_evidence,
     _reverse_patch_se_available_later_chain,
     se_three_bucket_for_classification,
     analyze_se_official_replay_feasibility,
@@ -801,6 +803,38 @@ def test_fetch_official_falls_back_to_legacy_sfspdf_direct_url(monkeypatch) -> N
     assert bundle.doc_url == "https://rkrattsdb.gov.se/sfspdf/"
     assert bundle.pdf_url == legacy_pdf_url
     assert archive.stored[se_official_pdf_locator("2015:284")] == b"%PDF-1.7 legacy"
+    typed_selection = _se_pdf_source_lane_selection_evidence(
+        rule_id="se_official_pdf_source_lane_fallback",
+        phase="acquisition",
+        reason="Sweden official SFS PDF was recovered through a fallback source lane",
+        selected_pdf_lane="legacy_direct_guess",
+        pdf_url=legacy_pdf_url,
+        locator=se_official_pdf_locator("2015:284"),
+        blocking=False,
+        pdf_source_attempts=(
+            {
+                "lane": "legacy_direct_guess",
+                "url": legacy_pdf_url,
+                "lane_attempt_status": "valid_pdf",
+            },
+        ),
+        detail={
+            "sfs_id": "2015:284",
+            "locator": se_official_pdf_locator("2015:284"),
+            "doc_url": "https://rkrattsdb.gov.se/sfspdf/",
+            "pdf_url": legacy_pdf_url,
+            "doc_status": "missing",
+            "selected_pdf_lane": "legacy_direct_guess",
+            "pdf_source_attempts": (
+                {
+                    "lane": "legacy_direct_guess",
+                    "url": legacy_pdf_url,
+                    "lane_attempt_status": "valid_pdf",
+                },
+            ),
+        },
+    )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
     assert diagnostics == [
         {
             "rule_id": "se_official_pdf_source_lane_fallback",
