@@ -502,7 +502,7 @@ def _expected_candidate(
     unavailable_detail: str,
 ) -> _ExpectedCandidateFacts:
     label_matches = section_label.value == declared_target_path[0][1]
-    exact_match = _candidate_address_joins_declared_target(
+    exact_match = finland_exact_prestate_candidate_matches_declared_target(
         canonical_address=resolved_path,
         declared_target_path=declared_target_path,
     )
@@ -564,6 +564,26 @@ def _expected_candidate(
             eligibility_reason=reason,
         ),
     )
+
+
+def _check_binding_selected_declared_target_relation(
+    binding: FinlandExactPrestateBinding,
+) -> None:
+    """Independently bind selected, binding, and subject addresses."""
+
+    declared_target = tuple(binding.subject.target.address.path)
+    if binding.declared_target_path != declared_target:
+        raise ValueError("binding declared target does not join planned subject")
+    selected = binding.selected_candidate
+    if selected is None:
+        return
+    if (
+        selected.declared_target_path != declared_target
+        or selected.resolved_path != declared_target
+    ):
+        raise ValueError(
+            "selected candidate canonical address does not equal declared target"
+        )
 
 
 def _check_envelope(
@@ -645,7 +665,7 @@ def _check_detached_rows(binding: FinlandExactPrestateBinding) -> None:
         if candidate.scope_disposition is not FinlandExactPrestateScopeDisposition.IN_ENVELOPE:
             raise ValueError("candidate row has unsupported scope")
         label_matches = candidate.section_label.value == binding.label
-        exact = _candidate_address_joins_declared_target(
+        exact = finland_exact_prestate_candidate_matches_declared_target(
             canonical_address=candidate.resolved_path,
             declared_target_path=binding.declared_target_path,
         )
@@ -805,21 +825,7 @@ def check_finland_exact_prestate_binding(
             raise ValueError("binding_exactly_one requires substantive occupancy")
         if binding.selected_candidate.resolved_path is None:
             raise ValueError("binding_exactly_one requires a resolved legal path")
-        if not _candidate_address_joins_declared_target(
-            canonical_address=binding.selected_candidate.resolved_path,
-            declared_target_path=binding.declared_target_path,
-        ):
-            raise ValueError(
-                "binding selected canonical address does not equal declared target"
-            )
-        if (
-            binding.selected_candidate.declared_target_path
-            != binding.declared_target_path
-            or binding.declared_target_path != binding.subject.target.address.path
-        ):
-            raise ValueError(
-                "binding selected row and subject do not share the declared target"
-            )
+        _check_binding_selected_declared_target_relation(binding)
         expected_occupancy = _occupancy_root(
             label=binding.label,
             affected_work_id=binding.affected_work_id,

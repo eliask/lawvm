@@ -1970,11 +1970,12 @@ def test_binding_checker_exact_address_reconstruction_guard_is_live(
         "_candidate_address_joins_declared_target",
         lambda **_kwargs: True,
     )
-    check_finland_exact_prestate_binding(
-        forged,
-        prestate_snapshot=snapshot,
-        planning_envelope=forged.planning_envelope,
-    )
+    with pytest.raises(ValueError, match="canonical address"):
+        check_finland_exact_prestate_binding(
+            forged,
+            prestate_snapshot=snapshot,
+            planning_envelope=forged.planning_envelope,
+        )
 
 
 def test_transition_checker_exact_address_reconstruction_guard_is_live(
