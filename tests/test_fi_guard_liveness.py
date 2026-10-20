@@ -2735,6 +2735,95 @@ def drill_coverage_claim_unmatched_totality_audit() -> None:
     assert report.claims == (claim,)
 
 
+def drill_coverage_unit_unclassified_totality_audit() -> None:
+    """Unclassified source units reach the core coverage-totality audit surface.
+
+    Production lane: ``assert_coverage_totality`` emits
+    ``COVERAGE.UNIT_UNCLASSIFIED`` when a source unit is neither covered by a
+    claim nor classified by the gap classifier.  The default classifier always
+    places units, so the drill injects a strict refuse-all classifier — the
+    same shape as the synthetic unit tests — and asserts the observation
+    reaches the audit consumer surface.
+    """
+    from typing import Optional
+
+    from lawvm.core.coverage import CoverageDisposition, CoverageUnit
+    from lawvm.core.coverage_totality import assert_coverage_totality
+
+    unit = CoverageUnit(
+        unit_id="section_9",
+        kind="section",
+        observed_label="9",
+        parent_label=None,
+        payload_ref=None,
+        tags=frozenset({"weird"}),
+    )
+
+    def _reject_none(_unit: CoverageUnit) -> Optional[CoverageDisposition]:
+        return None
+
+    observations, report = assert_coverage_totality(
+        [unit],
+        [],
+        [],
+        [],
+        classify=_reject_none,
+        source_statute="guard-liveness/coverage-unclassified",
+    )
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "COVERAGE.UNIT_UNCLASSIFIED"
+    ]
+    assert hits, "unclassified source unit did not reach the audit observation surface"
+    assert hits[0].source_statute == "guard-liveness/coverage-unclassified"
+    assert hits[0].detail["unit_id"] == "section_9"
+    assert hits[0].detail["reason"] == "source_unit_neither_covered_nor_classified"
+    assert len(report.gaps) == 1
+    assert report.gaps[0].disposition == "ambiguous_uncovered"
+    assert report.gaps[0].unit is unit
+
+
+def drill_provenance_source_anchor_missing_totality_audit() -> None:
+    """Provenance-orphaned ops reach the core provenance-totality audit surface.
+
+    Production lane: ``assert_op_provenance_totality`` emits
+    ``PROVENANCE.SOURCE_ANCHOR_MISSING`` when a ``LegalOperation`` carries no
+    typed provenance footing (no source object and no per-op raw_text).  The
+    drill drives that audit with a synthetic orphan and asserts the
+    observation reaches the audit consumer surface.
+    """
+    from lawvm.core.provenance_totality_audit import assert_op_provenance_totality
+
+    op = LegalOperation(
+        op_id="guard-orphan",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        source=None,
+        raw_text="",
+    )
+    observations = assert_op_provenance_totality(
+        [op],
+        source_statute="guard-liveness/provenance",
+    )
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "PROVENANCE.SOURCE_ANCHOR_MISSING"
+    ]
+    assert hits, "provenance-orphaned op did not reach the audit observation surface"
+    assert hits[0].source_statute == "guard-liveness/provenance"
+    assert hits[0].detail["op_id"] == "guard-orphan"
+    assert hits[0].detail["has_source"] is False
+    assert hits[0].detail["provenance_present"] == {
+        "op_raw_text": False,
+        "source_anchor": False,
+        "source_raw_text": False,
+        "source_statute_id": False,
+    }
+
+
 def drill_lineage_cycle_replay_products_build() -> None:
     """LINEAGE.CYCLE fires loud from the production migration-ledger build (LS-11).
 
@@ -5827,6 +5916,10 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
         drill_operation_group_expiry_representative_unresolved_frontend_compile
     ),
     "COVERAGE.CLAIM_UNMATCHED": drill_coverage_claim_unmatched_totality_audit,
+    "COVERAGE.UNIT_UNCLASSIFIED": drill_coverage_unit_unclassified_totality_audit,
+    "PROVENANCE.SOURCE_ANCHOR_MISSING": (
+        drill_provenance_source_anchor_missing_totality_audit
+    ),
     "REPLAY_UNKNOWN_MUTATION_OUTCOME": drill_replay_unknown_mutation_outcome_apply_lane,
     "REPLAY_SKIPPED_OP_MUTATED_TREE": drill_replay_skipped_op_mutated_tree_apply_lane,
     "REPLAY_FAILED_OP_MUTATED_TREE": drill_replay_failed_op_mutated_tree_apply_lane,
@@ -6919,26 +7012,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-27",
     ),
-    "COVERAGE.UNIT_UNCLASSIFIED": GuardLivenessDebtEntry(
-        owner="lawvm.core.coverage_totality",
-        reason="coverage-totality audit; emit live in core/coverage_totality, needs FI replay-lane "
-        "fixture",
-        deletion_condition="a production fire-drill drives COVERAGE.UNIT_UNCLASSIFIED from its live emit site "
-        "(lawvm.core.coverage_totality) into its guarded state and asserts it reaches its consumer "
-        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-30",
-    ),
-    "PROVENANCE.SOURCE_ANCHOR_MISSING": GuardLivenessDebtEntry(
-        owner="lawvm.core.provenance_totality_audit",
-        reason="provenance-totality audit; emit live in core/provenance_totality_audit, report-lane only, "
-        "needs pipeline drill",
-        deletion_condition="a production fire-drill drives PROVENANCE.SOURCE_ANCHOR_MISSING from its live emit site "
-        "(lawvm.core.provenance_totality_audit) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-30",
-    ),
     "APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION": GuardLivenessDebtEntry(
         owner="lawvm.us_federal.apply_profile",
         reason="US apply char-span REJECT; emit live in us_federal/apply_profile, US-lane, needs US "
@@ -7249,10 +7322,14 @@ _PRODUCTION_BUILDER_CALLS = (
     # timeline join point feeding it.
     "build_provision_state_response(",
     "compile_timelines(",
-    # Coverage-totality's claim-reference audit is the production report-lane
-    # builder for COVERAGE.CLAIM_UNMATCHED. It is intentionally evidence-only,
-    # but the guard must still be reachable and inventoried.
+    # Coverage-totality audit is the production report-lane builder for
+    # COVERAGE.CLAIM_UNMATCHED and COVERAGE.UNIT_UNCLASSIFIED. It is
+    # intentionally evidence-only, but the guard must still be reachable and
+    # inventoried.
     "assert_coverage_totality(",
+    # Provenance-totality audit is the production report-lane builder for
+    # PROVENANCE.SOURCE_ANCHOR_MISSING (evidence-only; same inventory rule).
+    "assert_op_provenance_totality(",
     # Absent PhaseResult.output is sealed at the public CompileDossier boundary;
     # from_phase_result mints COMPILE.VALUE_UNAVAILABLE rather than an empty
     # successful bundle.
