@@ -10,6 +10,7 @@ from lawvm.core.invariant_profiles import core_replay_strict_profile
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.replay_capture import ReplayCaptureSinks
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
+from lawvm.finland.ops import get_replay_profile
 from lawvm.finland.replay_product_assembly import (
     ReplayProductAssemblyRequest,
     assemble_replay_products,
@@ -98,14 +99,11 @@ def test_timeline_invariants_env_sets_replay_meta_flag(monkeypatch) -> None:
         expression_lane = None
         amendment_selection_residuals = ()
 
-    class _Profile:
-        synthesize_repeal_placeholders = False
-
     request = ReplayProductAssemblyRequest(
         parent_id="1991/3",
         mode="legal_pit",
         as_of=None,
-        profile=_Profile(),
+        profile=get_replay_profile("legal_pit"),
         plan=cast(Any, _Plan()),
         corpus=None,
         oracle_selector=None,

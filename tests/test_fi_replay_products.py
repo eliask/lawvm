@@ -158,10 +158,9 @@ def test_reduced_assembly_is_neutral_to_compiled_output_sink_presence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Synthetic upstream rows drive real assembly and Core, not source parsing."""
-    from types import SimpleNamespace
     from lawvm.core import timeline as _timeline
     from lawvm.finland import replay_product_assembly as _assembly
-    from lawvm.finland.ops import ReplayProfile
+    from lawvm.finland.ops import ReplayProfile, get_replay_profile
     from lawvm.finland.replay_capture import (
         ReplayCaptureRequest,
         resolve_replay_capture_sinks,
@@ -251,7 +250,7 @@ def test_reduced_assembly_is_neutral_to_compiled_output_sink_presence(
             parent_id=parent_id,
             mode="official_consolidation",
             as_of=None,
-            profile=SimpleNamespace(synthesize_repeal_placeholders=False),
+            profile=get_replay_profile("legal_pit"),
             plan=plan,
             corpus=None,
             oracle_selector=None,
