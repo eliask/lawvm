@@ -21,7 +21,6 @@ Out of census scope: NZ (no RENUMBER action family in chain replay); FI (separat
 authority-stage corpus); JP/US structured ``renumber_migration_rule_ids`` profile
 sites (documented below).
 """
-from __future__ import annotations
 
 import ast
 import re
