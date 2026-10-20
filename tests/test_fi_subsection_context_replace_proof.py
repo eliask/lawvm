@@ -3432,6 +3432,7 @@ def test_prefix_builder_rejects_mutation_action_self_echo() -> None:
 
 
 def test_fresh_rejects_prefix_unknown_renumber_endpoints() -> None:
+    """Renumber without migration evidence is unaccounted (initial arm)."""
     _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
     unknown_old = (("chapter", "999"), ("section", "1"))
     unknown_new = (("chapter", "999"), ("section", "2"))
@@ -3442,7 +3443,55 @@ def test_fresh_rejects_prefix_unknown_renumber_endpoints() -> None:
     )
     residuals = _fresh_prefix_residuals_for_event(event)
     _assert_preparation_dependency_unaccounted(
-        residuals, missing_evidence="mutation_event.renumbered_paths"
+        residuals, missing_evidence="mutation_event.renumbered_paths.migration"
+    )
+
+
+def test_fresh_rejects_prefix_member_action_lie_with_checked_empty_mutations() -> None:
+    """CHECKED_EMPTY mutations must not let member_action disagree with receipt."""
+    prep, validation, step, _, rop = _foreign_prefix_fresh_scaffold()
+    bad = replace(
+        step,
+        member_action="repeal",
+        mutation_events=(),
+        mutation_evidence_status=PrefixMigrationEvidenceStatus.CHECKED_EMPTY,
+    )
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (bad,), source_rop=rop
+    )
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="member_action"
+    )
+
+
+def test_fresh_rejects_prefix_foreign_source_with_checked_empty_mutations() -> None:
+    """Source pairing must run even when the mutation event loop is skipped."""
+    prep, validation, step, _, rop = _foreign_prefix_fresh_scaffold()
+    bad = replace(
+        step,
+        member_source_work_id="2099/999",
+        mutation_events=(),
+        mutation_evidence_status=PrefixMigrationEvidenceStatus.CHECKED_EMPTY,
+    )
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (bad,), source_rop=rop
+    )
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="member_source_work_id"
+    )
+
+
+def test_fresh_rejects_prefix_renumber_without_migration_evidence() -> None:
+    """Resolving renumber endpoints still need retained migration evidence."""
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        renumbered_paths=((other_path, other_path),),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.renumbered_paths.migration"
     )
 
 

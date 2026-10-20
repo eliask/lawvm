@@ -2391,6 +2391,31 @@ def check_fresh_preparation_transport(
                     missing_evidence="mutation_evidence_status",
                 ),
             )
+        # Ground member_action / member_source on retained receipt + preparation
+        # even when mutation_events is CHECKED_EMPTY (event loop would skip).
+        receipt_action = str(step.write_receipt.action or "").lower()
+        if step.member_action != receipt_action:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                    "prefix member_action does not pair with the retained write receipt action",
+                    member_ref=step.op_id,
+                    expected=receipt_action,
+                    observed=step.member_action,
+                    missing_evidence="member_action",
+                ),
+            )
+        if step.member_source_work_id != (preparation.source_work_id or ""):
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                    "prefix member source work does not pair with preparation source work",
+                    member_ref=step.op_id,
+                    expected=preparation.source_work_id,
+                    observed=step.member_source_work_id,
+                    missing_evidence="member_source_work_id",
+                ),
+            )
         for event in step.mutation_events:
             if (event.op_id or "") != step.op_id:
                 return (
@@ -2409,16 +2434,6 @@ def check_fresh_preparation_transport(
                         "prefix mutation event outcome is not an applied member effect",
                         member_ref=step.op_id,
                         observed=event.outcome,
-                    ),
-                )
-            if step.member_source_work_id != (preparation.source_work_id or ""):
-                return (
-                    _residual(
-                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
-                        "prefix member source work does not pair with preparation source work",
-                        member_ref=step.op_id,
-                        expected=preparation.source_work_id,
-                        observed=step.member_source_work_id,
                     ),
                 )
             if (event.source_statute or "") != step.member_source_work_id:
@@ -2501,6 +2516,20 @@ def check_fresh_preparation_transport(
                             observed=str(placeholder_consumed),
                         ),
                     )
+            if event.renumbered_paths and (
+                step.migration_evidence_status
+                is PrefixMigrationEvidenceStatus.CHECKED_EMPTY
+                or not step.migration_events
+            ):
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                        "prefix mutation event renumbered_paths require retained migration evidence",
+                        member_ref=step.op_id,
+                        missing_evidence="mutation_event.renumbered_paths.migration",
+                        observed=str(event.renumbered_paths),
+                    ),
+                )
             for old_path, new_path in event.renumbered_paths:
                 if not _mutation_event_path_resolves(step.full_tree_before, old_path):
                     return (
