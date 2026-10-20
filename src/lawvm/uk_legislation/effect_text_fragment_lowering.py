@@ -2231,6 +2231,52 @@ def _promote_text_fragment_substitutions(
     )
 
 
+def _uk_effect_source_carried_child_text_target_resolution_coverage(
+    *,
+    target_ref: str,
+    target: LegalAddress,
+    refined: LegalAddress,
+    child_kind: str,
+    child_label: str,
+    leaf_kind: str,
+    source_rule_id: str,
+) -> TargetResolutionCoverage:
+    """Build source-carried child text refinement coverage as the typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return TargetResolutionCoverage(
+        rule_id="uk_effect_source_carried_child_text_target_refined",
+        phase="lowering",
+        reason=(
+            "UK source text identifies a child-local text rewrite inside "
+            "the effect-feed parent target."
+        ),
+        resolution_status=TARGET_RECOVERED,
+        source_target=legal_address_identity_token(target),
+        selected_target=legal_address_identity_token(refined),
+        candidate_count=1,
+        candidates=(
+            TargetResolutionCandidate(
+                target=legal_address_identity_token(refined),
+                reason="source_carried_child_text_refinement",
+                detail={
+                    "target_ref": target_ref,
+                    "source_child_kind": child_kind,
+                    "source_child_label": child_label,
+                },
+            ),
+        ),
+        scope_confidence=SCOPE_CONFIDENCE_INFERRED_FROM_PAYLOAD,
+        detail={
+            "source_rule_id": source_rule_id,
+            "original_leaf_kind": leaf_kind,
+            "refined_child_kind": child_kind,
+        },
+    )
+
+
 def _refine_source_carried_child_text_target(
     *,
     effect: UKEffectRecord,
@@ -2282,35 +2328,17 @@ def _refine_source_carried_child_text_target(
             "source_child_kind": child_kind,
             "source_child_label": child_label,
             "source_rule_id": str(fragment.get("rule_id") or ""),
-            "target_resolution": TargetResolutionCoverage(
-                rule_id="uk_effect_source_carried_child_text_target_refined",
-                phase="lowering",
-                reason=(
-                    "UK source text identifies a child-local text rewrite inside "
-                    "the effect-feed parent target."
-                ),
-                resolution_status=TARGET_RECOVERED,
-                source_target=legal_address_identity_token(target),
-                selected_target=legal_address_identity_token(refined),
-                candidate_count=1,
-                candidates=(
-                    TargetResolutionCandidate(
-                        target=legal_address_identity_token(refined),
-                        reason="source_carried_child_text_refinement",
-                        detail={
-                            "target_ref": target_ref,
-                            "source_child_kind": child_kind,
-                            "source_child_label": child_label,
-                        },
-                    ),
-                ),
-                scope_confidence=SCOPE_CONFIDENCE_INFERRED_FROM_PAYLOAD,
-                detail={
-                    "source_rule_id": str(fragment.get("rule_id") or ""),
-                    "original_leaf_kind": leaf_kind,
-                    "refined_child_kind": child_kind,
-                },
-            ).to_diagnostic_detail(),
+            "target_resolution": (
+                _uk_effect_source_carried_child_text_target_resolution_coverage(
+                    target_ref=target_ref,
+                    target=target,
+                    refined=refined,
+                    child_kind=child_kind,
+                    child_label=child_label,
+                    leaf_kind=leaf_kind,
+                    source_rule_id=str(fragment.get("rule_id") or ""),
+                ).to_diagnostic_detail()
+            ),
         },
     )
     return refined
