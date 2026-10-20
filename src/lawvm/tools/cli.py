@@ -430,9 +430,14 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     from lawvm.korea.acquisition import ALL_KOREAN_LANES
 
+    from lawvm.corpus_store import resolve_farchive_path as _resolve_kr_farchive
+
+    _KR_DEFAULT_DB = str(
+        _resolve_kr_farchive("korea.farchive", explicit_env="LAWVM_KOREA_FARCHIVE_DB")[0]
+    )
     kr_corpus_p.add_argument(
         "--db",
-        default="data/korea.farchive",
+        default=_KR_DEFAULT_DB,
         metavar="PATH",
         help="Farchive DB path (default: data/korea.farchive)",
     )
@@ -482,7 +487,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     kr_legalize_p.add_argument(
         "--db",
-        default="data/korea.farchive",
+        default=_KR_DEFAULT_DB,
         metavar="PATH",
         help="Farchive DB path (default: data/korea.farchive)",
     )

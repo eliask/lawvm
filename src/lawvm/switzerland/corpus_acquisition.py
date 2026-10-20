@@ -1740,7 +1740,9 @@ class CHCorpusAcquisition:
         )
 
     def _summary(self) -> CHAcquisitionSummary:
-        db_path = str(self.options.db_path or "data/switzerland.farchive")
+        from lawvm.switzerland.acquisition import resolve_ch_farchive_path
+
+        db_path = str(self.options.db_path or resolve_ch_farchive_path()[0])
         return CHAcquisitionSummary(
             epoch=self._state.epoch,
             requests=self._counters.requests,

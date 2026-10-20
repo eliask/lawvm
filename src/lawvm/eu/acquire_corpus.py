@@ -534,7 +534,9 @@ def _resolve_farchive_path(raw: str) -> Path:
     from lawvm.corpus_store import resolve_farchive_path
 
     name = Path(raw).name  # accept either a bare name or a data/<name> path
-    dest_path, _rule = resolve_farchive_path(name)
+    dest_path, _rule = resolve_farchive_path(
+        name, explicit_env="LAWVM_EU_FARCHIVE_DB"
+    )
     return dest_path
 
 

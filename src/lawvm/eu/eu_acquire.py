@@ -57,11 +57,14 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.eu import cellar
 from lawvm.eu_lex.celex import celex_to_canonical_id, is_well_formed_celex
 from lawvm.substrate.corpus_totality import CorpusTotalityUniverse
 
-_DEFAULT_FARCHIVE = "data/eu_cellar.farchive"
+_DEFAULT_FARCHIVE = str(
+    resolve_farchive_path("eu_cellar.farchive", explicit_env="LAWVM_EU_FARCHIVE_DB")[0]
+)
 
 # Locator scheme prefix. Identity-keyed (Work=CELEX, Expression=language,
 # Manifestation=consolidation_date+format), NOT a filesystem path.
