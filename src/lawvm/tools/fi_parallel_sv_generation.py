@@ -35,19 +35,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_source_census import _bucket_sources
 
 SCHEMA = "fi_parallel_sv_generation.v0"
 KIND = "lawvm.fi.parallel_sv_generation.v0"
 DEFAULT_ARCHIVE = "finlex.farchive"
-DEFAULT_OUT_DIR = Path("data/fi/evidence")
+DEFAULT_OUT_DIR = resolve_data_path("fi", "evidence")
 
 JSONL_NAME = "fi_parallel_sv_generation_v0.jsonl"
 SUMMARY_NAME = "fi_parallel_sv_generation_summary_v0.json"
 
 #: Amendment-parents index (source lane for the amendment chain).
-AMENDMENT_PARENTS_CSV = Path("data/finland/amendment_parents.csv")
+AMENDMENT_PARENTS_CSV = resolve_data_path("finland", "amendment_parents.csv")
 
 @dataclass(frozen=True, slots=True)
 class GenerationTargetRow:

@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.consolidated_artifacts import (
     build_versioned_consolidated_main_glob,
@@ -46,7 +47,7 @@ SCHEMA = "fi_parallel_source_census.v0"
 KIND = "lawvm.fi.parallel_source.census.v0"
 LANGUAGES: tuple[str, ...] = ("fin", "swe")
 DEFAULT_ARCHIVE = "finlex.farchive"
-DEFAULT_OUT_DIR = Path("data/fi/evidence")
+DEFAULT_OUT_DIR = resolve_data_path("fi", "evidence")
 DEFAULT_ADDR_SAMPLE = 200
 
 JSONL_NAME = "fi_parallel_source_census_v0.jsonl"

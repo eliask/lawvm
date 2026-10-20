@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.finland.consolidated_artifacts import extract_consolidated_xml_identity
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_address_align import _compare_pair, _neutral_analysis
@@ -43,7 +44,7 @@ SCHEMA = "fi_parallel_observed_pits.v0"
 KIND = "lawvm.fi.parallel_observed_pits.v0"
 LANGUAGES: tuple[str, ...] = ("fin", "swe")
 DEFAULT_ARCHIVE = "finlex.farchive"
-DEFAULT_OUT_DIR = Path("data/fi/evidence")
+DEFAULT_OUT_DIR = resolve_data_path("fi", "evidence")
 
 JSONL_NAME = "fi_parallel_observed_pits_v0.jsonl"
 SUMMARY_NAME = "fi_parallel_observed_pits_summary_v0.json"

@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_address_align import _compare_pair, _neutral_analysis
@@ -40,7 +41,7 @@ from lawvm.tools.fi_parallel_source_census import _bucket_sources
 SCHEMA = "fi_parallel_amendment_chain.v0"
 KIND = "lawvm.fi.parallel_amendment_chain.v0"
 DEFAULT_ARCHIVE = "finlex.farchive"
-DEFAULT_OUT_DIR = Path("data/fi/evidence")
+DEFAULT_OUT_DIR = resolve_data_path("fi", "evidence")
 
 JSONL_NAME = "fi_parallel_amendment_chain_v0.jsonl"
 SUMMARY_NAME = "fi_parallel_amendment_chain_summary_v0.json"

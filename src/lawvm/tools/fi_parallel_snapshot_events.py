@@ -42,6 +42,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_observed_pits import _pit_locator
 from lawvm.tools.fi_parallel_address_align import _normalize_path
@@ -50,13 +51,13 @@ SCHEMA = "fi_parallel_snapshot_events.v0"
 KIND = "lawvm.fi.parallel_snapshot_events.v0"
 LANGUAGES: tuple[str, ...] = ("fin", "swe")
 DEFAULT_ARCHIVE = "finlex.farchive"
-DEFAULT_OUT_DIR = Path("data/fi/evidence")
+DEFAULT_OUT_DIR = resolve_data_path("fi", "evidence")
 
 JSONL_NAME = "fi_parallel_snapshot_events_v0.jsonl"
 SUMMARY_NAME = "fi_parallel_snapshot_events_summary_v0.json"
 
 #: Amendment-parents index (source lane for event candidates).
-AMENDMENT_PARENTS_CSV = Path("data/finland/amendment_parents.csv")
+AMENDMENT_PARENTS_CSV = resolve_data_path("finland", "amendment_parents.csv")
 
 class SnapshotEventBindingStatus(StrEnum):
     """Closed binding statuses (QA3 §9 A1 ``SnapshotLegalEventBinding.status``)."""
