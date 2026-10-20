@@ -26,6 +26,33 @@ def source_completeness_status_row(payload: Mapping[str, Any]) -> dict[str, Wire
         return {}
     return status.to_dict()
 
+def _temporal_resolution_evidence_from_projection_row(
+    row: Mapping[str, Any],
+    *,
+    fail_reason_set: set[str],
+) -> TemporalResolutionEvidence:
+    kind = str(row.get("kind") or "")
+    detail_raw = row.get("detail")
+    detail: Mapping[str, Any] = detail_raw if isinstance(detail_raw, Mapping) else {}
+    blocking = kind in fail_reason_set
+    return TemporalResolutionEvidence(
+        rule_id=temporal_resolution_rule_id(kind),
+        phase="temporal_elaboration",
+        reason=str(row.get("message") or temporal_resolution_reason(kind)),
+        temporal_evidence_status=temporal_resolution_status(kind),
+        family=TEMPORAL_RECOVERY_FAMILY,
+        blocking=blocking,
+        source_locator=str(row.get("source") or ""),
+        strict_disposition="block" if blocking else "record",
+        quirks_disposition=QuirksDisposition.RECORD,
+        detail={
+            "finding_kind": kind,
+            "step": str(detail.get("step") or ""),
+            "source_statute": str(row.get("source") or ""),
+        },
+    )
+
+
 def temporal_resolution_evidence_rows_from_projection_rows(
     projection_rows: tuple[Mapping[str, Any], ...],
     *,
@@ -41,26 +68,11 @@ def temporal_resolution_evidence_rows_from_projection_rows(
             "TIME.CONTINGENT_EFFECTIVE_DATE",
         }:
             continue
-        detail_raw = row.get("detail")
-        detail: Mapping[str, Any] = detail_raw if isinstance(detail_raw, Mapping) else {}
-        rows.append(
-            TemporalResolutionEvidence(
-                rule_id=temporal_resolution_rule_id(kind),
-                phase="temporal_elaboration",
-                reason=str(row.get("message") or temporal_resolution_reason(kind)),
-                temporal_evidence_status=temporal_resolution_status(kind),
-                family=TEMPORAL_RECOVERY_FAMILY,
-                blocking=kind in fail_reason_set,
-                source_locator=str(row.get("source") or ""),
-                strict_disposition="block" if kind in fail_reason_set else "record",
-                quirks_disposition=QuirksDisposition.RECORD,
-                detail={
-                    "finding_kind": kind,
-                    "step": str(detail.get("step") or ""),
-                    "source_statute": str(row.get("source") or ""),
-                },
-            ).to_diagnostic_detail()
+        typed = _temporal_resolution_evidence_from_projection_row(
+            row,
+            fail_reason_set=fail_reason_set,
         )
+        rows.append(typed.to_diagnostic_detail())
     return tuple(rows)
 
 
