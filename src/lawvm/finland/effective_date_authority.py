@@ -19,6 +19,7 @@ from typing import Literal, TypedDict, cast
 import lxml.etree as etree
 
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import (
@@ -82,9 +83,11 @@ FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID = (
 FI_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID = (
     FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID
 )
-_FUSED_COMMENCEMENT_COORDINATOR_RE = re.compile(
+_FUSED_COMMENCEMENT_COORDINATOR_RE = compile_classifier_regex(
     r"\s+ja\s+on\s+voimassa\b",
     re.IGNORECASE,
+    classifier_id="finland.effective_date_authority.fused_commencement_coordinator",
+    enable_prefilter=False,
 )
 FI_OWN_LAW_PROVISION_SCOPED_COMMENCEMENT_RULE_ID = (
     "fi_own_law_provision_scoped_commencement_v1"
