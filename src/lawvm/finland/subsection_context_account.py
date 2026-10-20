@@ -273,6 +273,7 @@ class SubsectionReplacePrefixMemberSlice:
     full_tree_after: IRNode
     write_receipt: WriteReceipt
     write_audit: ObservedWriteAudit
+    member_action: str = "replace"
     migration_events: tuple[MigrationEvent, ...] = ()
     migration_evidence_status: PrefixMigrationEvidenceStatus = (
         PrefixMigrationEvidenceStatus.CHECKED_EMPTY
@@ -308,6 +309,8 @@ class SubsectionReplacePrefixMemberSlice:
             raise ValueError("prefix member must advance exactly one revision")
         if type(self.full_tree_before) is not IRNode or type(self.full_tree_after) is not IRNode:
             raise TypeError("prefix trees must be exact IRNode")
+        if type(self.member_action) is not str or not self.member_action:
+            raise ValueError("prefix member_action must be a non-empty str")
         if type(self.write_receipt) is not WriteReceipt:
             raise TypeError("prefix write_receipt must be exact WriteReceipt")
         if type(self.write_audit) is not ObservedWriteAudit:
@@ -584,6 +587,43 @@ def _mutation_event_resolved_target_accounted(
         if paths_related(resolved_target, footprint_path):
             return True
     return False
+
+
+def _prefix_member_action_from_evidence(
+    *,
+    rop: object | None,
+    mutations: tuple[MutationEvent, ...],
+) -> str | SubsectionReplaceContextResidual:
+    """Retain the member action subject for prefix effect pairing."""
+    if mutations:
+        actions = {str(event.action or "") for event in mutations}
+        if len(actions) != 1 or not next(iter(actions)):
+            op_id = getattr(rop, "op_id", "") if rop is not None else ""
+            return _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                "prefix mutation events do not share one member action subject",
+                member_ref=str(op_id),
+                observed=str(sorted(actions)),
+            )
+        return next(iter(actions))
+    if rop is None:
+        return _residual(
+            SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+            "prefix member action subject unavailable without mutation events or rop",
+            missing_evidence="member_action",
+        )
+    op_type = getattr(rop, "op_type", None)
+    if op_type is None:
+        op_type = getattr(rop, "resolved_op_type", None)
+    if op_type is None:
+        return _residual(
+            SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+            "prefix member action subject unavailable on retained rop",
+            member_ref=str(getattr(rop, "op_id", "")),
+            missing_evidence="member_action",
+        )
+    name = getattr(op_type, "name", None) or getattr(op_type, "value", None) or str(op_type)
+    return str(name).lower()
 
 
 def _finite_body_domain_ok(subsection: IRNode) -> tuple[bool, str]:
@@ -1788,6 +1828,11 @@ def _prefix_from_member_evidence(
                 "initial transport arm rejects prefix migration events",
                 member_ref=str(op_id),
             )
+        member_action = _prefix_member_action_from_evidence(
+            rop=rop, mutations=mutations
+        )
+        if isinstance(member_action, SubsectionReplaceContextResidual):
+            return member_action
         try:
             slices.append(
                 SubsectionReplacePrefixMemberSlice(
@@ -1799,6 +1844,7 @@ def _prefix_from_member_evidence(
                     full_tree_after=after_tree,
                     write_receipt=receipt,
                     write_audit=audit,
+                    member_action=member_action,
                     migration_events=migrations,
                     migration_evidence_status=migration_status,
                     mutation_events=mutations,
@@ -1822,6 +1868,17 @@ def _receipt_subtree_hash_at_path(
     if node is None:
         return None
     return structural_subtree_hash(node)
+
+
+def _mutation_event_path_resolves(root: IRNode, path: TreePath) -> bool:
+    """Mutation-event paths are receipt-canonical; resolve across FI body wrapper."""
+    canonical = _normalize_receipt_path_for_comparison(path)
+    if _resolve_canonical_receipt_path(root, canonical) is not None:
+        return True
+    storage = _qualify_canonical_receipt_storage_path(root, canonical)
+    if storage is None:
+        return False
+    return tree_ops.resolve(root, storage) is not None
 
 
 def _receipt_path_matches_storage(
@@ -2326,7 +2383,7 @@ def check_fresh_preparation_transport(
                     ),
                 )
             for replaced in event.replaced_paths:
-                if tree_ops.resolve(step.full_tree_after, replaced) is None:
+                if not _mutation_event_path_resolves(step.full_tree_after, replaced):
                     return (
                         _residual(
                             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
@@ -2337,7 +2394,7 @@ def check_fresh_preparation_transport(
                         ),
                     )
             for created in event.created_paths:
-                if tree_ops.resolve(step.full_tree_after, created) is None:
+                if not _mutation_event_path_resolves(step.full_tree_after, created):
                     return (
                         _residual(
                             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
@@ -2348,7 +2405,7 @@ def check_fresh_preparation_transport(
                         ),
                     )
             for removed in event.removed_paths:
-                if tree_ops.resolve(step.full_tree_before, removed) is None:
+                if not _mutation_event_path_resolves(step.full_tree_before, removed):
                     return (
                         _residual(
                             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
@@ -2359,7 +2416,7 @@ def check_fresh_preparation_transport(
                         ),
                     )
             for consumed in event.consumed_paths:
-                if tree_ops.resolve(step.full_tree_before, consumed) is None:
+                if not _mutation_event_path_resolves(step.full_tree_before, consumed):
                     return (
                         _residual(
                             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
@@ -2370,7 +2427,9 @@ def check_fresh_preparation_transport(
                         ),
                     )
             for placeholder_created in event.placeholder_created_paths:
-                if tree_ops.resolve(step.full_tree_after, placeholder_created) is None:
+                if not _mutation_event_path_resolves(
+                    step.full_tree_after, placeholder_created
+                ):
                     return (
                         _residual(
                             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
@@ -2381,7 +2440,9 @@ def check_fresh_preparation_transport(
                         ),
                     )
             for placeholder_consumed in event.placeholder_consumed_paths:
-                if tree_ops.resolve(step.full_tree_before, placeholder_consumed) is None:
+                if not _mutation_event_path_resolves(
+                    step.full_tree_before, placeholder_consumed
+                ):
                     return (
                         _residual(
                             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
@@ -2391,19 +2452,21 @@ def check_fresh_preparation_transport(
                             observed=str(placeholder_consumed),
                         ),
                     )
-            if (event.action or "") != "replace":
+            if (event.action or "") != step.member_action:
                 return (
                     _residual(
                         SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
-                        "prefix mutation event action does not pair with the replace member subject",
+                        "prefix mutation event action does not pair with the retained member subject",
                         member_ref=step.op_id,
-                        expected="replace",
+                        expected=step.member_action,
                         observed=event.action or "",
                     ),
                 )
             resolved_target = event.resolved_target_path
             if resolved_target is not None:
-                if tree_ops.resolve(step.full_tree_after, resolved_target) is None:
+                if not _mutation_event_path_resolves(
+                    step.full_tree_after, resolved_target
+                ):
                     return (
                         _residual(
                             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
@@ -2438,7 +2501,7 @@ def check_fresh_preparation_transport(
                         ),
                     )
         for created in step.write_receipt.created_paths:
-            if tree_ops.resolve(step.full_tree_after, created) is None:
+            if not _mutation_event_path_resolves(step.full_tree_after, created):
                 return (
                     _residual(
                         SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
@@ -2449,7 +2512,7 @@ def check_fresh_preparation_transport(
                     ),
                 )
         for removed in step.write_receipt.removed_paths:
-            if tree_ops.resolve(step.full_tree_before, removed) is None:
+            if not _mutation_event_path_resolves(step.full_tree_before, removed):
                 return (
                     _residual(
                         SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
