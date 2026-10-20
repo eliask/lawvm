@@ -18485,7 +18485,7 @@ def test_actual_output_binder_joins_prewrite_bytes_verified_product_and_result(
         "pass coverage pending a tip-true Core-reaching emission witness."
     ),
 )
-def test_parent_member_emission_relation_passes_mixed_parent_receive() -> None:
+def test_parent_mixed_five_member_emission_pass_coverage_banked() -> None:
     """Mixed-five member-emission pass coverage — BANKed (skipped).
 
     Mixed-five chapter-bridge populations with sibling
