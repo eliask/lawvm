@@ -14,6 +14,7 @@ import pytest
 
 from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_write_audit
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.semantic_types import IRNodeKind
@@ -29,6 +30,7 @@ from lawvm.finland.subsection_context_account import (
     FI_SUBSECTION_REPLACE_CONTEXT_ACCOUNTED,
     FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED,
     SUBSECTION_REPLACE_CARRIED_CONTEXT_RULE_ID,
+    PrefixMigrationEvidenceStatus,
     SubsectionReplaceCompileEvidenceBundle,
     SubsectionReplaceContextResidualCode,
     SubsectionReplacePreparationFrame,
@@ -2098,4 +2100,247 @@ def test_preparation_rejects_source_subsection_label_unbound_to_target() -> None
         r.code is SubsectionReplaceContextResidualCode.SOURCE_OCCURRENCE_UNBOUND
         and "does not bind to the resolved target subsection" in r.message
         for r in prep
+    )
+
+
+def test_fresh_rejects_foreign_payload_same_assignment() -> None:
+    """Borrowing the assignment object cannot substitute a foreign payload."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    foreign = _subsection("1", "FOREIGN PAYLOAD")
+    hostile = replace(rop, muutos_ir=foreign, amend_sub_ir=foreign)
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=rop,
+        process_token=token,
+    )
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (), source_rop=hostile
+    )
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH
+        and "payload does not join the retained assigned replacement" in r.message
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_unvalidated_normalization_witness_ids() -> None:
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    unbound = replace(prep, normalization_witness_ids=("unverified_witness",))
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=rop,
+        process_token=token,
+    )
+    residuals = check_fresh_preparation_transport(
+        unbound, validation, (), source_rop=rop
+    )
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED
+        and "normalization witness ids" in r.message
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_prefix_foreign_member_op_id() -> None:
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    unrelated = _section("38", _subsection("1", "other"))
+    compile_tree = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(
+            IRNode(kind=IRNodeKind.CHAPTER, label="5", children=(unrelated,)),
+            IRNode(kind=IRNodeKind.CHAPTER, label="17", children=(live_section,)),
+        ),
+    )
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    other_path = (("chapter", "5"), ("section", "38"), ("subsection", "1"))
+    after_first = tree_ops.replace_at(
+        compile_tree, other_path, _subsection("1", "new other")
+    )
+    step = _prefix_slice(
+        op_id="prior",
+        before=compile_tree,
+        after=after_first,
+        before_rev=0,
+        bound=other_path,
+    )
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    validation = _capture_validation(
+        before_tree=after_first,
+        validation_revision=1,
+        rop=rop,
+        process_token=token,
+    )
+    residuals = check_fresh_preparation_transport(
+        prep,
+        validation,
+        (replace(step, op_id="foreign_member"),),
+        source_rop=rop,
+    )
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE
+        and "prefix member op_id does not pair with retained write receipt" in r.message
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_prefix_unresolved_foreign_mutation() -> None:
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    unrelated = _section("38", _subsection("1", "other"))
+    compile_tree = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(
+            IRNode(kind=IRNodeKind.CHAPTER, label="5", children=(unrelated,)),
+            IRNode(kind=IRNodeKind.CHAPTER, label="17", children=(live_section,)),
+        ),
+    )
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    other_path = (("chapter", "5"), ("section", "38"), ("subsection", "1"))
+    after_first = tree_ops.replace_at(
+        compile_tree, other_path, _subsection("1", "new other")
+    )
+    step = _prefix_slice(
+        op_id="prior",
+        before=compile_tree,
+        after=after_first,
+        before_rev=0,
+        bound=other_path,
+    )
+    unknown = (("chapter", "999"), ("section", "999"), ("subsection", "1"))
+    protected = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    event = MutationEvent(
+        op_id="foreign_event",
+        source_statute="2099/999",
+        action="replace",
+        helper="review",
+        outcome="failed",
+        resolved_target_path=protected,
+        replaced_paths=(unknown,),
+    )
+    bad_step = replace(
+        step,
+        mutation_events=(event,),
+        mutation_evidence_status=PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY,
+    )
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    validation = _capture_validation(
+        before_tree=after_first,
+        validation_revision=1,
+        rop=rop,
+        process_token=token,
+    )
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (bad_step,), source_rop=rop
+    )
+    assert residuals
+    assert any(
+        r.code
+        in {
+            SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+        }
+        for r in residuals
     )

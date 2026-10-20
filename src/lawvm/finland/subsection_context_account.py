@@ -1816,6 +1816,43 @@ def check_fresh_preparation_transport(
                     "compile-time assignment workspace mutated after preparation capture",
                 )
             )
+    # Retained lowered member / payload must join the live source operation.
+    live_payload = source_rop.amend_sub_ir or source_rop.muutos_ir
+    assigned = preparation.assigned_replacement
+    if live_payload is None:
+        residuals.append(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "live source operation lacks the retained lowered replacement payload",
+                member_ref=preparation.op_id,
+            )
+        )
+    else:
+        live_stripped, _ = (
+            _strip_terminal_omission(live_payload)
+            if live_payload.kind is IRNodeKind.SUBSECTION
+            else (live_payload, False)
+        )
+        if live_payload != assigned and live_stripped != assigned:
+            residuals.append(
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                    "live source operation payload does not join the retained assigned replacement",
+                    member_ref=preparation.op_id,
+                    expected="assigned replacement",
+                    observed="foreign or divergent payload",
+                    source_snippet=source_snippet_from_node(live_payload) or "",
+                )
+            )
+    # Normalization witness IDs require a typed owner; production capture supplies none.
+    if preparation.normalization_witness_ids:
+        residuals.append(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                "normalization witness ids are not retained by a typed owner",
+                observed=str(preparation.normalization_witness_ids),
+            )
+        )
     if residuals:
         return tuple(residuals)
 
@@ -1942,6 +1979,26 @@ def check_fresh_preparation_transport(
             )
 
     for step in prefix:
+        if (step.write_receipt.op_id or "") != step.op_id:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                    "prefix member op_id does not pair with retained write receipt",
+                    member_ref=step.op_id,
+                    expected=step.write_receipt.op_id or "",
+                    observed=step.op_id,
+                ),
+            )
+        if (step.write_audit.op_id or "") != step.op_id:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                    "prefix member op_id does not pair with retained write receipt",
+                    member_ref=step.op_id,
+                    expected=step.write_audit.op_id or "",
+                    observed=step.op_id,
+                ),
+            )
         if step.migration_evidence_status is PrefixMigrationEvidenceStatus.UNAVAILABLE:
             return (
                 _residual(
@@ -1960,6 +2017,50 @@ def check_fresh_preparation_transport(
                     missing_evidence="mutation_evidence_status",
                 ),
             )
+        for event in step.mutation_events:
+            if (event.op_id or "") != step.op_id:
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                        "prefix mutation event op_id does not pair with the retained member slice",
+                        member_ref=step.op_id,
+                        expected=step.op_id,
+                        observed=event.op_id or "",
+                    ),
+                )
+            if event.outcome != "applied":
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                        "prefix mutation event outcome is not an applied member effect",
+                        member_ref=step.op_id,
+                        observed=event.outcome,
+                    ),
+                )
+            for replaced in event.replaced_paths:
+                if tree_ops.resolve(step.full_tree_after, replaced) is None:
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event replaced path is unresolved in the member after tree",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.replaced_paths",
+                            observed=str(replaced),
+                        ),
+                    )
+            resolved_target = event.resolved_target_path
+            if resolved_target is not None and (
+                resolved_target == section_path
+                or resolved_target[: len(section_path)] == section_path
+            ):
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+                        "prefix mutation event resolved target touches the protected section",
+                        member_ref=step.op_id,
+                        observed=str(resolved_target),
+                    ),
+                )
         # Recompute audit independently; require equality with retained audit.
         wrapper = anchor_storage[: max(0, len(anchor_storage) - len(section_path))]
         rebuilt = build_observed_write_audit(
