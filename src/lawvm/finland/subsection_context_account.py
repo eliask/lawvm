@@ -24,7 +24,7 @@ from lawvm.core.mutation_boundary import TreePath, paths_related
 from lawvm.core.mutation_events import MutationEvent, mutation_event_touched_paths
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.phase_result import Finding
-from lawvm.core.provenance import MigrationEvent
+from lawvm.core.provenance import MigrationEvent, OperationSource
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -221,7 +221,7 @@ class SubsectionReplacePreparationFrame:
             object.__setattr__(self, "slot_assignment_occurrence", self.slot_assignment)
         # Retain a detached assignment copy so caller alias mutation cannot rewrite P.
         object.__setattr__(
-            self, "slot_assignment", _detach_slot_assignment(self.slot_assignment)
+            self, "slot_assignment", _retain_or_detach_slot_assignment(self.slot_assignment)
         )
         if type(self.assigned_replacement) is not IRNode:
             raise TypeError("assigned_replacement must be exact IRNode")
@@ -319,6 +319,7 @@ class SubsectionReplaceValidationFrame:
     target_canonical_path: TreePath
     captured_op_id: str
     captured_source_work_id: str
+    captured_operation_source: OperationSource | None = None
     process_call_token: object | None = field(default=None, compare=False, repr=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -335,8 +336,14 @@ class SubsectionReplaceValidationFrame:
             raise TypeError("captured_op_id must be str")
         if type(self.captured_source_work_id) is not str:
             raise TypeError("captured_source_work_id must be str")
+        if self.captured_operation_source is not None and type(
+            self.captured_operation_source
+        ) is not OperationSource:
+            raise TypeError("captured_operation_source must be exact OperationSource")
         # Detach assignment and freeze occurrence coordinates at capture time.
-        object.__setattr__(self, "slot_assignment", _detach_slot_assignment(self.slot_assignment))
+        object.__setattr__(
+            self, "slot_assignment", _retain_or_detach_slot_assignment(self.slot_assignment)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1757,6 +1764,55 @@ def _transition_receipt_hashes_residual(
     return None
 
 
+def _payload_lane_joins_assigned(
+    payload: IRNode | None,
+    assigned: IRNode,
+) -> bool:
+    """True when a retained lowered lane joins the assigned replacement."""
+    if payload is None:
+        return True
+    live_stripped, _ = (
+        _strip_terminal_omission(payload)
+        if payload.kind is IRNodeKind.SUBSECTION
+        else (payload, False)
+    )
+    return payload == assigned or live_stripped == assigned
+
+
+def _live_payload_lanes_join_assigned(
+    source_rop: ResolvedOp,
+    assigned: IRNode,
+) -> tuple[SubsectionReplaceContextResidual, ...]:
+    """Each non-None amend_sub_ir / muutos_ir lane must join assigned (not or-select)."""
+    residuals: list[SubsectionReplaceContextResidual] = []
+    amend = source_rop.amend_sub_ir
+    muutos = source_rop.muutos_ir
+    if amend is None and muutos is None:
+        residuals.append(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "live source operation lacks the retained lowered replacement payload",
+                member_ref=source_rop.op_id or "",
+            )
+        )
+        return tuple(residuals)
+    for label, payload in (("amend_sub_ir", amend), ("muutos_ir", muutos)):
+        if payload is None:
+            continue
+        if not _payload_lane_joins_assigned(payload, assigned):
+            residuals.append(
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                    f"live source operation {label} does not join the retained assigned replacement",
+                    member_ref=source_rop.op_id or "",
+                    expected="assigned replacement",
+                    observed="foreign or divergent payload",
+                    source_snippet=source_snippet_from_node(payload) or "",
+                )
+            )
+    return tuple(residuals)
+
+
 def _validation_live_occurrence_residual(
     validation: SubsectionReplaceValidationFrame,
     source_rop: ResolvedOp,
@@ -1778,6 +1834,14 @@ def _validation_live_occurrence_residual(
             "live source_rop source statute diverged from the validation capture",
             expected=validation.captured_source_work_id,
             observed=rop.resolved_source_statute or "",
+        )
+    live_source = rop.resolved_op_source
+    if live_source != validation.captured_operation_source:
+        return _residual(
+            SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
+            "live source_rop operation source diverged from the validation capture",
+            expected=str(validation.captured_operation_source),
+            observed=str(live_source),
         )
     if rop.slot_assignment is None:
         return _residual(
@@ -1867,34 +1931,11 @@ def check_fresh_preparation_transport(
                     "compile-time assignment workspace mutated after preparation capture",
                 )
             )
-    # Retained lowered member / payload must join the live source operation.
-    live_payload = source_rop.amend_sub_ir or source_rop.muutos_ir
+    # Retained lowered member / payload: every non-None lane must join assigned.
     assigned = preparation.assigned_replacement
-    if live_payload is None:
-        residuals.append(
-            _residual(
-                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
-                "live source operation lacks the retained lowered replacement payload",
-                member_ref=preparation.op_id,
-            )
-        )
-    else:
-        live_stripped, _ = (
-            _strip_terminal_omission(live_payload)
-            if live_payload.kind is IRNodeKind.SUBSECTION
-            else (live_payload, False)
-        )
-        if live_payload != assigned and live_stripped != assigned:
-            residuals.append(
-                _residual(
-                    SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
-                    "live source operation payload does not join the retained assigned replacement",
-                    member_ref=preparation.op_id,
-                    expected="assigned replacement",
-                    observed="foreign or divergent payload",
-                    source_snippet=source_snippet_from_node(live_payload) or "",
-                )
-            )
+    residuals.extend(
+        _live_payload_lanes_join_assigned(source_rop, assigned)
+    )
     # Normalization witness IDs require a typed owner; production capture supplies none.
     if preparation.normalization_witness_ids:
         residuals.append(
@@ -2612,8 +2653,8 @@ def check_subsection_replace_context_transition(
     return SubsectionReplaceContextAccount(
         rule_id=rule_id,
         outcome="accounted",
-        preparation=preparation,
-        validation=validation,
+        preparation=_snapshot_preparation_for_account(preparation),
+        validation=_snapshot_validation_for_account(validation),
         prefix=prefix,
         after_tree=after_tree,
         after_revision=after_revision,
@@ -2621,6 +2662,57 @@ def check_subsection_replace_context_transition(
         residuals=(),
         finding_kind=FI_SUBSECTION_REPLACE_CONTEXT_ACCOUNTED,
     )
+
+
+def _seal_subsection_slot_map(source_map: SubsectionSlotMap) -> SubsectionSlotMap:
+    """Deep-copy bound nodes and refuse later map mutation on accounted evidence."""
+    sealed = SubsectionSlotMap(
+        by_op_id={key: _detached_ir(node) for key, node in source_map._by_op_id.items()},
+        by_stable_op_id={
+            op_id: _detached_ir(node)
+            for op_id, node in source_map._by_stable_op_id.items()
+        },
+        stable_id_by_identity_key=dict(source_map._stable_id_by_identity_key),
+    )
+    object.__setattr__(sealed, "_subsection_accounting_sealed", True)
+    return sealed
+
+
+def _immutable_account_slot_assignment(
+    assignment: SubsectionSlotAssignmentResult,
+) -> SubsectionSlotAssignmentResult:
+    detached = _detach_slot_assignment(assignment)
+    return replace(
+        detached,
+        subsec_map=_seal_subsection_slot_map(detached.subsec_map),
+    )
+
+
+def _snapshot_validation_for_account(
+    validation: SubsectionReplaceValidationFrame,
+) -> SubsectionReplaceValidationFrame:
+    return replace(
+        validation,
+        slot_assignment=_immutable_account_slot_assignment(validation.slot_assignment),
+    )
+
+
+def _snapshot_preparation_for_account(
+    preparation: SubsectionReplacePreparationFrame,
+) -> SubsectionReplacePreparationFrame:
+    return replace(
+        preparation,
+        slot_assignment=_immutable_account_slot_assignment(preparation.slot_assignment),
+    )
+
+
+def _retain_or_detach_slot_assignment(
+    assignment: SubsectionSlotAssignmentResult,
+) -> SubsectionSlotAssignmentResult:
+    """Detach caller aliases unless the map is already sealed for accounting."""
+    if getattr(assignment.subsec_map, "_subsection_accounting_sealed", False):
+        return assignment
+    return _detach_slot_assignment(assignment)
 
 
 def _detach_slot_assignment(
@@ -2777,5 +2869,6 @@ def build_validation_frame(
         target_canonical_path=path,
         captured_op_id=source_rop.op_id or "",
         captured_source_work_id=source_rop.resolved_source_statute or "",
+        captured_operation_source=source_rop.resolved_op_source,
         process_call_token=process_call_token,
     )

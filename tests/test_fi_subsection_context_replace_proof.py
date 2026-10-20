@@ -14,6 +14,7 @@ import pytest
 
 from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_write_audit
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
@@ -338,6 +339,7 @@ def _subsection_replace_rop(
     subsection: str,
     payload: IRNode,
     source_statute: str = "2013/910",
+    operation_source: OperationSource | None = None,
 ) -> ResolvedOp:
     """Minimal whole-subsection REPLACE ResolvedOp for transport hostiles."""
     op = AmendmentOp(
@@ -372,6 +374,7 @@ def _subsection_replace_rop(
                 ("subsection", subsection),
             )
         ),
+        _op_source_override=operation_source,
     )
 
 
@@ -2131,6 +2134,196 @@ def test_preparation_rejects_source_subsection_label_unbound_to_target() -> None
     )
 
 
+def test_fresh_rejects_foreign_muutos_only_lane() -> None:
+    """Foreign muutos_ir cannot pass when amend_sub_ir still joins assigned."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    foreign_muutos = _subsection("1", "FOREIGN MUOTOS ONLY")
+    hostile = replace(
+        rop,
+        muutos_ir=foreign_muutos,
+        amend_sub_ir=source_sub,
+    )
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=rop,
+        process_token=token,
+    )
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (), source_rop=hostile
+    )
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH
+        and "muutos_ir" in r.message
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_foreign_operation_source_anchor() -> None:
+    """Same statute/payload cannot substitute a foreign OperationSource anchor."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    honest_source = OperationSource(
+        statute_id="2013/910",
+        raw_text="honest clause",
+        source_anchor=SourceAnchor(
+            source_artifact_id="2013/910",
+            byte_offset=0,
+            byte_len=13,
+            quote_hash="sha256:"
+            + "0" * 64,
+        ),
+    )
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+        operation_source=honest_source,
+    )
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=rop,
+        process_token=token,
+    )
+    foreign_source = OperationSource(
+        statute_id="2013/910",
+        raw_text="honest clause",
+        source_anchor=SourceAnchor(
+            source_artifact_id="2013/910",
+            byte_offset=99,
+            byte_len=13,
+            quote_hash="sha256:"
+            + "f" * 64,
+        ),
+    )
+    hostile = replace(rop, _op_source_override=foreign_source)
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (), source_rop=hostile
+    )
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH
+        and "operation source diverged" in r.message
+        for r in residuals
+    )
+
+
+def test_accounted_validation_slot_assignment_sealed() -> None:
+    """Successful accounts must not expose a mutable assignment map."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new", attrs={"eId": "replacement"})
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=rop,
+        process_token=token,
+    )
+    storage = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    after = tree_ops.replace_at(compile_tree, storage, source_sub)
+    receipt, audit = _accounted_subsection_replace_evidence(
+        op_id=prep.op_id,
+        bound=storage,
+        before=compile_tree,
+        after=after,
+    )
+    account = check_subsection_replace_context_transition(
+        preparation=prep,
+        validation=validation,
+        source_rop=rop,
+        prefix_members=(),
+        after_tree=after,
+        after_revision=1,
+        write_receipt=receipt,
+        write_audit=audit,
+        boundary_clear=True,
+    )
+    assert account.accounted
+    assert account.validation is not None
+    retained = account.validation.slot_assignment.for_stable_op_id(prep.op_id)
+    assert retained is not None
+    assert retained.children[0].text == "new"
+    with pytest.raises(TypeError, match="sealed"):
+        account.validation.slot_assignment.subsec_map.bind_stable_op_id(
+            prep.op_id, _subsection("1", "mutated-after-account")
+        )
+    retained_after = account.validation.slot_assignment.for_stable_op_id(prep.op_id)
+    assert retained_after is not None
+    assert retained_after.children[0].text == "new"
+
+
 def test_fresh_rejects_foreign_payload_same_assignment() -> None:
     """Borrowing the assignment object cannot substitute a foreign payload."""
     live_s2 = _subsection("2", "carried")
@@ -2174,7 +2367,7 @@ def test_fresh_rejects_foreign_payload_same_assignment() -> None:
     assert residuals
     assert any(
         r.code is SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH
-        and "payload does not join the retained assigned replacement" in r.message
+        and "does not join the retained assigned replacement" in r.message
         for r in residuals
     )
 

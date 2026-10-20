@@ -245,7 +245,14 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
             return op_or_id
         return id(op_or_id)
 
+    def _reject_if_accounting_sealed(self) -> None:
+        if getattr(self, "_subsection_accounting_sealed", False):
+            raise TypeError(
+                "SubsectionSlotMap is sealed for subsection replace accounting"
+            )
+
     def assign(self, op: AmendmentOp, subsection: IRNode) -> None:
+        self._reject_if_accounting_sealed()
         identity_key = id(op)
         self._by_op_id[identity_key] = subsection
         if op.op_id:
@@ -259,6 +266,7 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
         *,
         identity_key: int | None = None,
     ) -> None:
+        self._reject_if_accounting_sealed()
         if not op_id:
             return
         self._by_stable_op_id[op_id] = subsection
@@ -297,6 +305,7 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
 
     @override
     def __setitem__(self, key: object, value: IRNode) -> None:
+        self._reject_if_accounting_sealed()
         coerced = self._coerce_key(key)
         self._by_op_id[coerced] = value
         stable_id = self._stable_id_by_identity_key.get(coerced)
@@ -305,6 +314,7 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
 
     @override
     def __delitem__(self, key: object) -> None:
+        self._reject_if_accounting_sealed()
         coerced = self._coerce_key(key)
         del self._by_op_id[coerced]
         stable_id = self._stable_id_by_identity_key.pop(coerced, None)
