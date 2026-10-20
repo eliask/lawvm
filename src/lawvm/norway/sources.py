@@ -919,7 +919,13 @@ def _no_ingest_duplicate_locator_source_lane_evidence(
     artifact: NOLocatedArtifact,
     identical_payloads: bool,
     existing_payload: bytes,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
+    """Build ingest duplicate-locator lane selection as the shared typed carrier.
+
+    Projection to diagnostic/JSON detail is the caller's job at the nest —
+    this function does not flatten the typed evidence.
+    """
+
     return SourceLaneSelectionEvidence(
         rule_id="no_acquisition_duplicate_logical_locator",
         phase="acquisition",
@@ -959,7 +965,7 @@ def _no_ingest_duplicate_locator_source_lane_evidence(
             "logical_locator": artifact.locator,
             "identical_payloads": identical_payloads,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def ingest_no_public_archives(
@@ -1058,7 +1064,7 @@ def ingest_no_public_archives(
                     artifact=artifact,
                     identical_payloads=identical_payloads,
                     existing_payload=existing_payload,
-                ),
+                ).to_diagnostic_detail(),
             )
         )
 

@@ -3,10 +3,16 @@ import json
 import tarfile
 from typing import Any, cast
 
+from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.norway.index import NOAmendmentIndex, NOAmendmentIndexEntry
 from lawvm.norway.index import build_no_amendment_index, save_no_amendment_index
 from lawvm.norway.inventory import NOInventory, build_no_inventory, build_no_missing_base_report
-from lawvm.norway.sources import ingest_no_public_archives, open_no_archive
+from lawvm.norway.sources import (
+    NOLocatedArtifact,
+    _no_ingest_duplicate_locator_source_lane_evidence,
+    ingest_no_public_archives,
+    open_no_archive,
+)
 
 _BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">
@@ -247,6 +253,19 @@ def test_ingest_no_public_archives_reports_duplicate_logical_locators(tmp_path) 
         [("lti/2025/nl-20250202-005.xml", _amendment_xml("2025-03-15"))],
     )
     db_path = tmp_path / "norway.farchive"
+
+    typed_selection = _no_ingest_duplicate_locator_source_lane_evidence(
+        artifact=NOLocatedArtifact(
+            locator="no://lovtid/2025-02-02-5/amendment.xml",
+            logical_id="no/lovtid/2025-02-02-5",
+            source_name="lovtidend-avd1-2025-2026.tar.bz2",
+            member_name="lti/2025/nl-20250202-005.xml",
+            payload=_amendment_xml("2025-03-15"),
+        ),
+        identical_payloads=False,
+        existing_payload=_amendment_xml("2025-02-10"),
+    )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
 
     report = ingest_no_public_archives(tmp_path, db_path)
 

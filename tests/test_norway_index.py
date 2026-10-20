@@ -2,8 +2,10 @@ import io
 import tarfile
 from typing import Any, cast
 
+from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.norway.index import (
     NO_ACQUISITION_DUPLICATE_LOGICAL_LOCATOR,
+    _no_duplicate_logical_locator_source_lane_evidence,
     build_no_amendment_index,
     load_no_amendment_index,
     save_no_amendment_index,
@@ -110,6 +112,31 @@ def test_build_no_amendment_index_records_identical_duplicate_logical_locator(tm
         tmp_path / "lovtidend-avd1-2025-2026.tar.bz2",
         [("lti/2025/nl-20250202-005.xml", payload)],
     )
+
+    artifacts = [
+        NOLocatedArtifact(
+            locator="no://lovtid/2025-02-02-5/amendment.xml",
+            logical_id="no/lovtid/2025-02-02-5",
+            source_name="lovtidend-avd1-2025-2026.tar.bz2",
+            member_name="lti/2025/nl-20250202-005.xml",
+            payload=payload,
+        ),
+        NOLocatedArtifact(
+            locator="no://lovtid/2025-02-02-5/amendment.xml",
+            logical_id="no/lovtid/2025-02-02-5",
+            source_name="lovtidend-avd1-2025.tar.bz2",
+            member_name="lti/2025/nl-20250202-005.xml",
+            payload=payload,
+        ),
+    ]
+    typed_selection = _no_duplicate_logical_locator_source_lane_evidence(
+        logical_id="no/lovtid/2025-02-02-5",
+        locator="no://lovtid/2025-02-02-5/amendment.xml",
+        artifacts=artifacts,
+        identical_payloads=True,
+        selected=artifacts[0],
+    )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
 
     index = build_no_amendment_index(tmp_path)
 

@@ -344,7 +344,7 @@ def _no_index_duplicate_logical_locator_diagnostic(
             artifacts=artifacts,
             identical_payloads=identical_payloads,
             selected=selected,
-        ),
+        ).to_diagnostic_detail(),
         candidates=[
             {
                 "archive": artifact.source_name,
@@ -372,7 +372,13 @@ def _no_duplicate_logical_locator_source_lane_evidence(
     artifacts: list[NOLocatedArtifact],
     identical_payloads: bool,
     selected: NOLocatedArtifact | None,
-) -> dict[str, Any]:
+) -> SourceLaneSelectionEvidence:
+    """Build duplicate-locator lane selection as the shared typed source-lane carrier.
+
+    Projection to diagnostic/JSON detail is the caller's job at the nest —
+    this function does not flatten the typed evidence.
+    """
+
     return SourceLaneSelectionEvidence(
         rule_id=NO_ACQUISITION_DUPLICATE_LOGICAL_LOCATOR,
         phase="acquisition",
@@ -417,7 +423,7 @@ def _no_duplicate_logical_locator_source_lane_evidence(
             "logical_locator": locator,
             "identical_payloads": identical_payloads,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def _no_index_unmapped_member_diagnostic(
