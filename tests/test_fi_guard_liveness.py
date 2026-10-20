@@ -44,7 +44,11 @@ from lawvm.core.compile_result import (
     compute_verdict_from_registry,
     strict_fail_reasons_from_finding_ledger,
 )
-from lawvm.core.elaboration_context import PayloadElaborationContext, ReplayLookups
+from lawvm.core.elaboration_context import (
+    PayloadElaborationContext,
+    ReplayLookups,
+    _make_subsection_slot,
+)
 from lawvm.core.expression_account import LanguageTag
 from lawvm.core.fire_drill_registry import (
     GuardLivenessDebtEntry,
@@ -75,7 +79,8 @@ from lawvm.finland.compile_group_scope_recovery import (
     resolve_compile_group_scope_recovery,
 )
 from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
-from lawvm.finland.corpus import get_corpus_store
+from lawvm.core.named_swallow import NAMED_SWALLOW_FINDING_KIND
+from lawvm.finland.corpus import get_corpus_store, list_cached_consolidated_locators
 from lawvm.finland.expression_lane import (
     ExpressionLaneSourceMissing,
     FinlandExpressionLane,
@@ -92,6 +97,7 @@ from lawvm.finland.uncovered_kumotaan_recovery import (
     _apply_uncovered_kumotaan_typed,
 )
 from lawvm.finland.payload_normalize import elaborate_payload_against_live
+from lawvm.finland.process_acquisition import ProcessAcquisitionContext
 from lawvm.finland.process_findings import ProcessFindingRecorder
 from lawvm.finland.process_temporal_authority import (
     ConflictingEffectiveDateAuthority,
@@ -6016,6 +6022,556 @@ def drill_uk_replay_text_patch_preimage_drift() -> None:
     assert evidence_rows[0].strict_disposition == "block"
 
 
+def drill_unexpected_phase_failure_named_swallow_corpus_locators() -> None:
+    """Archive IO failure reaches the caller findings sink via ``named_swallow``.
+
+    Production lane: ``list_cached_consolidated_locators`` routes archive
+    ``locators`` failures through ``swallow_call`` (``lawvm.core.named_swallow``)
+    so a typed ``UNEXPECTED_PHASE_FAILURE`` lands in ``findings_out`` when the
+    caller plumbs an audit-trail sink — not a silent ``[]`` default.
+    """
+
+    class _BoomArchive:
+        def locators(self, pattern: str) -> list[str]:
+            raise RuntimeError("guard-liveness archive locator probe sentinel")
+
+    findings: list[Finding] = []
+    result = list_cached_consolidated_locators(
+        _BoomArchive(),
+        sid="guard-liveness/1",
+        findings_out=findings,
+    )
+    assert result == []
+    hits = [finding for finding in findings if finding.kind == NAMED_SWALLOW_FINDING_KIND]
+    assert len(hits) == 1, (
+        "named_swallow corpus locator lane did not surface UNEXPECTED_PHASE_FAILURE "
+        "on the caller findings sink"
+    )
+    finding = hits[0]
+    assert finding.blocking is True
+    assert finding.detail["rule_id"] == "fi_corpus_list_cached_consolidated_locators"
+    assert finding.detail["exception_type"] == "RuntimeError"
+    assert finding.detail["exception_message"] == "guard-liveness archive locator probe sentinel"
+    assert finding.detail["jurisdiction"] == "fi"
+    assert finding.detail["source_artifact"] == "guard-liveness/1"
+    assert "glob pattern=" in finding.detail["clause_text"]
+
+
+def drill_expression_pair_contradiction_acquisition() -> None:
+    """SOURCE.EXPRESSION_PAIR_CONTRADICTION fires from ProcessAcquisitionContext.acquire.
+
+    Production lane: a FI/SV expression pair whose operation text names a section
+    absent from the payload expression reaches
+    ``_record_expression_pair_finding`` and surfaces the blocking contradiction on
+    the process finding ledger.
+    """
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    operation_bytes = (
+        b"<akomaNtoso><act><body><section><num>12</num></section></body></act>"
+        b"</akomaNtoso>"
+    )
+    payload_bytes = (
+        b"<akomaNtoso><act><formula name=\"enactingClause\">"
+        b"<p>\xc3\xa4ndras 12 \xc2\xa7</p></formula>"
+        b"<body></body></act></akomaNtoso>"
+    )
+    pair = lane.source_pair_from_bytes(
+        "1974/911",
+        operation_bytes=operation_bytes,
+        payload_bytes=payload_bytes,
+    )
+    assert pair.missing_payload_section_labels == ("12",)
+    recorder = ProcessFindingRecorder(process_findings=[])
+    ProcessAcquisitionContext(
+        amendment_id="1974/911",
+        parent_id="1974/1",
+        parent_title="",
+        parent_issue_date="1974-01-01",
+        xml_bytes=operation_bytes,
+        strict_profile=None,
+        processed_amendment_titles={},
+        effect_relation_signals=[],
+        finding_recorder=recorder,
+        record_finding=recorder.record,
+        replay_print=lambda _message: None,
+        tree_title=lambda _tree: "",
+        amendment_lacks_operative_structure=lambda _tree: (False, []),
+        expression_source_pair=pair,
+    ).acquire()
+    hits = [
+        finding
+        for finding in recorder.process_findings
+        if finding.kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION"
+        and finding.source_statute == "1974/911"
+    ]
+    assert hits, (
+        "paired FI/SV section-coverage contradiction did not surface "
+        "SOURCE.EXPRESSION_PAIR_CONTRADICTION on the process finding ledger"
+    )
+    assert all(finding.blocking for finding in hits)
+    assert hits[0].detail.get("missing_payload_section_labels") == ("12",)
+
+
+def drill_split_final_list_item_trailing_subsection_payload_elaboration() -> None:
+    """ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` normalizes a whole-section
+    payload whose final list item glues the next moment's leading sentence into
+    the item tail (1994/1143 <- 1994/1477 / 17 § witness).
+    """
+    ctx = PayloadElaborationContext(
+        target_unit_kind="section",
+        target_norm="17",
+        target_chapter="4",
+        target_part=None,
+        live_node=None,
+        parent_node=None,
+        subsection_slots=(),
+        live_subsections=(),
+        subsection_by_label={},
+        item_index={},
+        row_anchor_index={},
+        container_member_labels=None,
+        lookups=ReplayLookups(
+            snapshot_rev=0,
+            unique_section_paths={},
+            chapter_members={},
+            part_members={},
+            all_section_labels=frozenset(),
+        ),
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="17",
+        target_chapter="4",
+        source_statute="1994/1477",
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="17",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="17 §"),
+            IRNode(kind=IRNodeKind.HEADING, text="Erityismyynti ja käyttölupa"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Tukkumyyjä saa myydä:"),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="1)"),
+                            IRNode(kind=IRNodeKind.CONTENT, text="etikan valmistukseen;"),
+                        ),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="2)"),
+                            IRNode(
+                                kind=IRNodeKind.CONTENT,
+                                text=(
+                                    "apteekeille lääkintätarkoituksiin. "
+                                    "Erityismyynti 1 momentin 1 kohdassa tarkoitettuun "
+                                    "tarkoitukseen on sallittu käyttöluvalla."
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Tuotevalvontakeskus voi myöntää käyttöluvan luotettavalle hakijalle.",
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    normalized = got.muutos_ir
+    assert normalized is not None
+    subsections = [child for child in normalized.children if child.kind is IRNodeKind.SUBSECTION]
+    assert [child.label for child in subsections] == ["1", "2", "3"]
+    assert "apteekeille lääkintätarkoituksiin." in irnode_to_text(subsections[0])
+    assert "Erityismyynti 1 momentin" not in irnode_to_text(subsections[0])
+    assert "Erityismyynti 1 momentin" in irnode_to_text(subsections[1])
+    assert "Tuotevalvontakeskus voi myöntää" in irnode_to_text(subsections[2])
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION"
+    ]
+    assert hits, (
+        "whole-section payload with glued final list-item tail did not surface "
+        "ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION on the payload elaboration ledger"
+    )
+    detail = hits[0].detail or {}
+    assert detail["inserted_subsection_label"] == "2"
+    assert detail["shifted_subsection_count"] == 1
+
+
+def drill_drop_item_replaces_missing_payload_elaboration() -> None:
+    """ELAB.DROP_ITEM_REPLACES_MISSING reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` drops item-level REPLACE
+    ops whose targets are absent from a sparse subsection payload while retaining
+    sibling item replaces that have amendment bodies (1985/336 <- witness in
+    ``test_normalize_group_payload_drops_sparse_item_replace_without_amendment_body``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="2 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Tässä laissa tarkoitetaan:"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="4"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="12"),
+                ),
+            ),
+        ),
+    )
+    live_subsections = tuple(
+        child for child in live_sec.children if child.kind is IRNodeKind.SUBSECTION
+    )
+    subsection_by_label = {
+        str(child.label): child
+        for child in live_subsections
+        if child.label
+    }
+    item_index: dict[tuple[int, str], IRNode] = {}
+    for ordinal, subsection in enumerate(live_subsections, start=1):
+        for grandchild in subsection.children:
+            if grandchild.kind is IRNodeKind.PARAGRAPH and grandchild.label:
+                item_index[(ordinal, grandchild.label)] = grandchild
+    subsection_slots = tuple(
+        _make_subsection_slot(index + 1, subsection)
+        for index, subsection in enumerate(live_subsections)
+    )
+    ctx = PayloadElaborationContext(
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_part=None,
+        live_node=live_sec,
+        parent_node=None,
+        subsection_slots=subsection_slots,
+        live_subsections=live_subsections,
+        subsection_by_label=subsection_by_label,
+        item_index=item_index,
+        row_anchor_index={},
+        container_member_labels=None,
+        lookups=ReplayLookups(
+            snapshot_rev=0,
+            unique_section_paths={},
+            chapter_members={},
+            part_members={},
+            all_section_labels=frozenset({"2"}),
+        ),
+    )
+    op_missing = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="2",
+        target_paragraph=1,
+        target_item="4",
+    )
+    op_present = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="2",
+        target_paragraph=1,
+        target_item="12",
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="2 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Tässä laissa tarkoitetaan:"),
+                    IRNode(kind=IRNodeKind.OMISSION),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="12"),
+                    IRNode(kind=IRNodeKind.OMISSION),
+                ),
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op_missing, op_present], muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.DROP_ITEM_REPLACES_MISSING"
+    ]
+    assert hits, (
+        "sparse subsection payload with missing item-replace body did not surface "
+        "ELAB.DROP_ITEM_REPLACES_MISSING on the payload elaboration ledger"
+    )
+    detail = hits[0].detail or {}
+    assert detail.get("dropped_targets") == ["2 § 1 mom 4 kohta"]
+    rejected = [
+        failed
+        for failed in got.rejected_ops
+        if getattr(failed, "reason", None) == "ELAB.DROP_ITEM_REPLACES_MISSING"
+    ]
+    assert rejected, (
+        "missing sparse item-replace did not reject the op with "
+        "ELAB.DROP_ITEM_REPLACES_MISSING"
+    )
+
+
+def drill_normalize_item_like_target_payload_elaboration() -> None:
+    """ELAB.NORMALIZE_ITEM_LIKE_TARGET reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` rewrites a mis-targeted
+    subsection label that should bind as an item when the amendment payload
+    carries item-shaped content (witness:
+    ``test_elaborate_payload_against_live_observes_item_like_target_rewrite``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="1"),
+                    IRNode(kind=IRNodeKind.PARAGRAPH, label="2"),
+                ),
+            ),
+        ),
+    )
+    live_subsections = tuple(
+        child for child in live_sec.children if child.kind is IRNodeKind.SUBSECTION
+    )
+    subsection_by_label = {
+        str(child.label): child
+        for child in live_subsections
+        if child.label
+    }
+    item_index: dict[tuple[int, str], IRNode] = {}
+    for ordinal, subsection in enumerate(live_subsections, start=1):
+        for grandchild in subsection.children:
+            if grandchild.kind is IRNodeKind.PARAGRAPH and grandchild.label:
+                item_index[(ordinal, grandchild.label)] = grandchild
+    subsection_slots = tuple(
+        _make_subsection_slot(index + 1, subsection)
+        for index, subsection in enumerate(live_subsections)
+    )
+    ctx = PayloadElaborationContext(
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_part=None,
+        live_node=live_sec,
+        parent_node=None,
+        subsection_slots=subsection_slots,
+        live_subsections=live_subsections,
+        subsection_by_label=subsection_by_label,
+        item_index=item_index,
+        row_anchor_index={},
+        container_member_labels=None,
+        lookups=ReplayLookups(
+            snapshot_rev=0,
+            unique_section_paths={},
+            chapter_members={},
+            part_members={},
+            all_section_labels=frozenset(),
+        ),
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="2",
+        target_paragraph=10,
+        lo=LegalOperation(
+            op_id="t1",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "2"), ("subsection", "10"))),
+        ),
+    )
+    amend_sub = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="10) uusi kohta"),),
+    )
+    muutos_ir = IRNode(kind=IRNodeKind.SECTION, label="2", children=(amend_sub,))
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.NORMALIZE_ITEM_LIKE_TARGET"
+    ]
+    assert hits, (
+        "item-like subsection mis-target did not surface "
+        "ELAB.NORMALIZE_ITEM_LIKE_TARGET on the payload elaboration ledger"
+    )
+    detail = hits[0].detail or {}
+    assert detail.get("rewrite_count") == 1
+    assert detail["rewrites"][0]["target_item"] == "10"
+
+
+def drill_named_row_compound_expression_bridge_payload_elaboration() -> None:
+    """ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` bridges paired-expression
+    compound named-row repeals through ``_rewrite_named_row_table_repeals`` when
+    the amendment payload carries a hyphenated row anchor spanning live table rows
+    (witness: ``test_named_row_repeal_bridges_paired_expression_compound_payload``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="10",
+                        attrs={"row_anchor": "kemi"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Kemi"),),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="11",
+                        attrs={"row_anchor": "torneå"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Torneå"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    live_subsections = tuple(
+        child for child in live_sec.children if child.kind is IRNodeKind.SUBSECTION
+    )
+    subsection_by_label = {
+        str(child.label): child
+        for child in live_subsections
+        if child.label
+    }
+    item_index: dict[tuple[int, str], IRNode] = {}
+    row_anchor_index: dict[str, IRNode] = {}
+    for ordinal, subsection in enumerate(live_subsections, start=1):
+        for grandchild in subsection.children:
+            if grandchild.kind is IRNodeKind.PARAGRAPH and grandchild.label:
+                item_index[(ordinal, grandchild.label)] = grandchild
+                row_anchor = grandchild.attrs.get("row_anchor", "")
+                if row_anchor:
+                    row_anchor_index[row_anchor] = grandchild
+    subsection_slots = tuple(
+        _make_subsection_slot(index + 1, subsection)
+        for index, subsection in enumerate(live_subsections)
+    )
+    ctx = PayloadElaborationContext(
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+        target_part=None,
+        live_node=live_sec,
+        parent_node=None,
+        subsection_slots=subsection_slots,
+        live_subsections=live_subsections,
+        subsection_by_label=subsection_by_label,
+        item_index=item_index,
+        row_anchor_index=row_anchor_index,
+        container_member_labels=None,
+        lookups=ReplayLookups(
+            snapshot_rev=0,
+            unique_section_paths={},
+            chapter_members={},
+            part_members={},
+            all_section_labels=frozenset({"1"}),
+        ),
+    )
+    ops = [
+        AmendmentOp(
+            op_type=OpType.REPEAL,
+            target_kind=TargetKind.SECTION,
+            target_section="1",
+            source_statute="2001/1172",
+            named_row_targets=("tornion",),
+        ),
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="1",
+            source_statute="2001/1172",
+            named_row_targets=("kemin",),
+        ),
+    ]
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        attrs={"row_anchor": "kemi-torneå"},
+                        children=(
+                            IRNode(kind=IRNodeKind.CONTENT, text="Kemi–Torneå"),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, ops, muutos_ir, set())
+
+    assert got.rejected_ops == ()
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE"
+    ]
+    assert hits, (
+        "paired-expression compound named-row repeal did not surface "
+        "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE on the payload elaboration ledger"
+    )
+    bridge = hits[0]
+    assert bridge.detail is not None
+    assert bridge.detail["rule_id"] == "fi.named_table_row_compound_expression_bridge.v1"
+    assert bridge.detail["bridges"][0]["live_row_anchor"] == "torneå"
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -6053,6 +6609,14 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE": (
         drill_sparse_plain_subsection_shell_continuation_merge_payload_elaboration
     ),
+    "ELAB.DROP_ITEM_REPLACES_MISSING": drill_drop_item_replaces_missing_payload_elaboration,
+    "ELAB.NORMALIZE_ITEM_LIKE_TARGET": drill_normalize_item_like_target_payload_elaboration,
+    "ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION": (
+        drill_split_final_list_item_trailing_subsection_payload_elaboration
+    ),
+    "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE": (
+        drill_named_row_compound_expression_bridge_payload_elaboration
+    ),
     "ELAB.REBASE_REPLACED_RENUMBER_SOURCE": drill_rebase_replaced_renumber_source_inspect_bundle,
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
     "PARSE.STRICT_REJECTED_TARGET_GUESSING": (
@@ -6082,6 +6646,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "APPLY.OPERATION_CLOSURE_REQUIRED": drill_operation_closure_required_apply_lane,
     "APPLY.OPERATION_FOOTPRINT_REQUIRED": drill_operation_footprint_required_apply_lane,
     "SOURCE.EXPRESSION_SOURCE_MISSING": drill_expression_source_missing_replay_lane,
+    "SOURCE.EXPRESSION_PAIR_CONTRADICTION": drill_expression_pair_contradiction_acquisition,
     "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED": drill_occupancy_policy_unresolved_apply_lane,
     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED": drill_replay_authorization_proof_required_apply_lane,
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
@@ -6194,6 +6759,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "uk_replay_text_patch_preimage_drift": (
         drill_uk_replay_text_patch_preimage_drift
     ),
+    "UNEXPECTED_PHASE_FAILURE": (
+        drill_unexpected_phase_failure_named_swallow_corpus_locators
+    ),
 }
 
 # A second, distinct surface for an already-covered code. Tracked separately so
@@ -6290,15 +6858,6 @@ def _is_blocking_code(spec: FindingSpec) -> bool:
 # a new entry you must first lower the ceiling somewhere else (drill an existing
 # entry); the allowlist can never silently grow.
 NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
-    "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="paired-expression named-row bridge is production-wired; needs a contradiction-aware replay fire-drill",
-        deletion_condition="a production fire-drill drives ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE from its live emit site "
-        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches the "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-08-09",
-    ),
     "ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE": GuardLivenessDebtEntry(
         owner="lawvm.finland.compile_group_elaboration",
         reason="paired-expression structural row bridge is production-wired; needs a replay fire-drill",
@@ -6313,15 +6872,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         reason="base paired-expression contradiction is production-wired; needs a strict replay fire-drill",
         deletion_condition="a production fire-drill drives SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION from its live emit site "
         "(lawvm.finland.replay_pipeline) into its guarded state and asserts it reaches the "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-08-09",
-    ),
-    "SOURCE.EXPRESSION_PAIR_CONTRADICTION": GuardLivenessDebtEntry(
-        owner="lawvm.finland.process_acquisition",
-        reason="paired source-expression contradiction is production-wired; needs a strict acquisition fire-drill",
-        deletion_condition="a production fire-drill drives SOURCE.EXPRESSION_PAIR_CONTRADICTION from its live emit site "
-        "(lawvm.finland.process_acquisition) into its guarded state and asserts it reaches the "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-08-09",
@@ -6597,15 +7147,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "ELAB.DROP_ITEM_REPLACES_MISSING": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="sparse-elaboration recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.DROP_ITEM_REPLACES_MISSING from its live emit site "
-        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT": GuardLivenessDebtEntry(
         owner="lawvm.finland.payload_normalize",
         reason="sparse-elaboration recovery; needs fixture",
@@ -6665,15 +7206,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         reason="payload-normalize ambiguity; needs fixture",
         deletion_condition="a production fire-drill drives ELAB.MIXED_SPARSE_SLOT_CROSS_PARAGRAPH from its live emit "
         "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.NORMALIZE_ITEM_LIKE_TARGET": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.NORMALIZE_ITEM_LIKE_TARGET from its live emit site "
-        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
@@ -6777,15 +7309,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
-    ),
-    "ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize source-shape recovery; covered by payload unit fixture",
-        deletion_condition="a production fire-drill drives ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION from its "
-        "live emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it "
-        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-23",
     ),
     "ELAB.SPLIT_MIXED_SPARSE_SLOT_CROSS_PARAGRAPH_PAYLOAD": GuardLivenessDebtEntry(
         owner="lawvm.finland.payload_normalize",
@@ -7122,15 +7645,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-27",
     ),
-    "UNEXPECTED_PHASE_FAILURE": GuardLivenessDebtEntry(
-        owner="lawvm.core.named_swallow",
-        reason="named_swallow primitive; needs pipeline-lane fixture",
-        deletion_condition="a production fire-drill drives UNEXPECTED_PHASE_FAILURE from its live emit site "
-        "(lawvm.core.named_swallow) into its guarded state and asserts it reaches its consumer "
-        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-27",
-    ),
     "APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION": GuardLivenessDebtEntry(
         owner="lawvm.us_federal.apply_profile",
         reason="US apply char-span REJECT; emit live in us_federal/apply_profile, US-lane, needs US "
@@ -7392,6 +7906,10 @@ _PRODUCTION_BUILDER_CALLS = (
     "admit_final_timeline_candidates(",
     "project_replay_products(",
     "compile_amendment_ops",
+    # named_swallow IO boundary: archive locator listing with findings_out sink.
+    "list_cached_consolidated_locators(",
+    # Paired FI/SV expression contradiction is recorded during acquisition.
+    "ProcessAcquisitionContext(",
     # The typed same-target compiler is the production deciding guard for
     # profile-bound paired-expression structure obligations.
     "compile_group_typed(",
