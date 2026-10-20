@@ -4257,6 +4257,30 @@ def drill_conflicting_effective_date_authority() -> None:
     )
 
 
+def drill_contingent_effective_date() -> None:
+    """TIME.CONTINGENT_EFFECTIVE_DATE fires from process temporal-authority derive.
+
+    Production lane: ``ProcessTemporalAuthorityContext.derive`` bridges a legacy
+    body-level ``contingent_text`` effective step (decree-set voimaantulo with no
+    fixed date) onto the contingent finding when the typed activation rule is
+    not itself contingent. Empty operative formula keeps the path off the
+    unresolved pending-decree barrier; the process finding ledger is the
+    consumer surface.
+    """
+    _drive_temporal_authority_guard(
+        source_bytes=(
+            b"<akomaNtoso><act><body>"
+            b'<hcontainer name="entryIntoForce"><content>'
+            b"<p>T\xc3\xa4m\xc3\xa4 laki tulee voimaan valtioneuvoston asetuksella "
+            b"s\xc3\xa4\xc3\xa4dett\xc3\xa4v\xc3\xa4n\xc3\xa4 ajankohtana.</p>"
+            b"</content></hcontainer></body></act></akomaNtoso>"
+        ),
+        operative_formula="",
+        expected_code="TIME.CONTINGENT_EFFECTIVE_DATE",
+        expected_exception=None,
+    )
+
+
 def drill_trigger_coverage_incomplete_process_compile_signals() -> None:
     """TIME.TRIGGER_COVERAGE_INCOMPLETE fires from process compile-signal projection.
 
@@ -5958,6 +5982,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "TIME.CONFLICTING_EFFECTIVE_DATE_AUTHORITY": (
         drill_conflicting_effective_date_authority
     ),
+    "TIME.CONTINGENT_EFFECTIVE_DATE": drill_contingent_effective_date,
     "TIME.ENTRY_INTO_FORCE_AUTHORITY_UNRESOLVED": (
         drill_entry_into_force_authority_unresolved
     ),
@@ -6955,15 +6980,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "(lawvm.finland.uncovered_body_findings) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "TIME.CONTINGENT_EFFECTIVE_DATE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.process_temporal_authority",
-        reason="timeline barrier; needs fixture",
-        deletion_condition="a production fire-drill drives TIME.CONTINGENT_EFFECTIVE_DATE from its live emit site "
-        "(lawvm.finland.process_temporal_authority) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "TIME.ESTIMATED_EFFECTIVE_DATE": GuardLivenessDebtEntry(
