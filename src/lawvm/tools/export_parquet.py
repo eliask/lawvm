@@ -26,6 +26,14 @@ from concurrent.futures import as_completed
 from pathlib import Path
 from typing import Any, Literal, cast
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.corpus_store import resolve_farchive_path
+
+_DEFAULT_HE_FARCHIVE = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 
 # Suppress chatty projection warnings during bulk export
 warnings.filterwarnings("ignore", message=".*out-of-order.*")
@@ -1011,7 +1019,7 @@ def export_projections(
     if include_he_corpus:
         print("\nExporting fi_he_corpus projection...")
         from lawvm.tools.export_fi_he_corpus import project_he_corpus
-        _he_farchive = he_farchive or "data/fi_government_proposal.farchive"
+        _he_farchive = he_farchive or _DEFAULT_HE_FARCHIVE
         _he_data_dir = he_data_dir or "data/fi/v1"
         he_counts = project_he_corpus(
             farchive_path=_he_farchive,
@@ -1039,7 +1047,7 @@ def export_projections(
     if include_inline_citations:
         print("\nExporting fi_inline_citations projection...")
         from lawvm.tools.export_fi_inline_citations import export_fi_inline_citations
-        _he_farchive_path = he_farchive or "data/fi_government_proposal.farchive"
+        _he_farchive_path = he_farchive or _DEFAULT_HE_FARCHIVE
         inline_count = export_fi_inline_citations(
             corpus,
             data_dir=data_dir,

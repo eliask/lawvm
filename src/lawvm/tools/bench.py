@@ -92,6 +92,7 @@ from lawvm.finland.sv_difference_attribution import (
     SvBaseSourceOracleDuplicateCandidate,
     SvBaseSourceOracleOmissionCandidate,
 )
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.transparent_store import is_known_missing_source
 from lawvm.finland.xml_statute import serialize_text as _serialize_ir_text
 from lawvm.semantic.projection import get_oracle_text_normalizer
@@ -8054,9 +8055,7 @@ def main(args) -> None:
             lang=lang,
             corpus_path=corpus_path,
             selection_as_of=selection_as_of.isoformat(),
-            source_archive_path=os.environ.get(
-                "LAWVM_FARCHIVE_DB", "data/finlex.farchive"
-            ),
+            source_archive_path=str(resolve_farchive_path("finlex.farchive")[0]),
             lock_path="uv.lock",
             dispositions=dispositions,
             repository_root=_runner_repository_root(),

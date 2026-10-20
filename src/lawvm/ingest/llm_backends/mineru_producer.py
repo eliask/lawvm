@@ -105,6 +105,7 @@ from html.parser import HTMLParser
 from typing import TYPE_CHECKING, cast
 from collections.abc import Sequence
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.op_equivalence import text_equivalence
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 
@@ -118,7 +119,12 @@ MINERU_VENV_DEFAULT = os.path.expanduser("~/.cache/lawvm/mineru_env")
 
 #: Default content-addressed MinerU output store (a farchive, sibling to the other
 #: derived / recovered-text stores). Gitignored; a cold store yields no subprocess call.
-MINERU_TABLE_STORE_DEFAULT = "data/fi_mineru_tables.farchive"
+MINERU_TABLE_STORE_DEFAULT = str(
+    resolve_farchive_path(
+        "fi_mineru_tables.farchive",
+        explicit_env="LAWVM_FI_MINERU_TABLES_FARCHIVE_DB",
+    )[0]
+)
 
 #: The model the assessment exercised. A model bump re-keys the store (part of the pin
 #: fingerprint), so a stale read is never served under a superseded model contract.

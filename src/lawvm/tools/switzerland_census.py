@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
-from lawvm.switzerland.acquisition import open_ch_farchive
+from lawvm.switzerland.acquisition import open_ch_farchive, resolve_ch_farchive_path
 from lawvm.switzerland.source_tree import parse_source_document
 from lawvm.switzerland.sources import (
     CHArtifactRole,
@@ -137,7 +137,7 @@ def run_census(
         archive.close()
     return CHCensusSummary(
         manifest_dir=str(manifest_dir),
-        db_path=str(db_path or "data/switzerland.farchive"),
+        db_path=str(db_path or resolve_ch_farchive_path()[0]),
         limit=limit,
         artifacts_considered=len(rows),
         parsed_artifacts=parsed,

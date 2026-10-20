@@ -48,6 +48,14 @@ from typing import TYPE_CHECKING
 from collections.abc import Callable, Sequence
 
 from lawvm.core.source_document.anchors import BBox
+from lawvm.corpus_store import resolve_farchive_path
+
+_DEFAULT_HE_FARCHIVE = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 from lawvm.ingest.page_elements import dehyphenate
 from lawvm.ingest.suspect_region import (
@@ -1053,7 +1061,7 @@ def _rank_report(result: SweepResult) -> str:
 
 def main(args: argparse.Namespace) -> None:
     """CLI: hermetic by default (no reads); ``--live`` runs the GPU sweep + warms the cache."""
-    farchive = args.farchive or "data/fi_government_proposal.farchive"
+    farchive = args.farchive or _DEFAULT_HE_FARCHIVE
     cache = PngReadCache(args.cache) if args.cache else None
     read_fn = make_read_fn(
         cache=cache, model=args.model, base_url=args.base_url, live=args.live
