@@ -553,6 +553,14 @@ def _ee_rt_xml_source_lane_detail(
     )
 
 
+def _nest_ee_rt_xml_source_lane_selection(
+    evidence: SourceLaneSelectionEvidence,
+) -> dict[str, Any]:
+    """Flatten RT-XML source-lane evidence only when nesting into adjudication detail."""
+
+    return evidence.to_diagnostic_detail()
+
+
 def _ee_orchestration_adjudication(
     *,
     kind: str,
@@ -643,6 +651,15 @@ def _ee_emit_prefilter_parse_failed_adjudication(
     """
     if adjudications_out is None:
         return
+    typed_source_lane = _ee_rt_xml_source_lane_detail(
+        rule_id=rule_id,
+        phase="parse",
+        reason=reason,
+        akt_viide=akt_viide,
+        attempt_status="selected_parse_failed",
+        selected_lane="riigi_teataja_xml",
+        selected=True,
+    )
     adjudications_out.append(
         _ee_orchestration_adjudication(
             kind=rule_id,
@@ -653,15 +670,9 @@ def _ee_emit_prefilter_parse_failed_adjudication(
                 "reason": reason,
                 "exception_type": type(failure).__name__,
                 "exception": str(failure),
-                "source_lane_selection": _ee_rt_xml_source_lane_detail(
-                    rule_id=rule_id,
-                    phase="parse",
-                    reason=reason,
-                    akt_viide=akt_viide,
-                    attempt_status="selected_parse_failed",
-                    selected_lane="riigi_teataja_xml",
-                    selected=True,
-                ).to_diagnostic_detail(),
+                "source_lane_selection": _nest_ee_rt_xml_source_lane_selection(
+                    typed_source_lane
+                ),
             },
             phase="parse",
             family="source_lane_failure",
@@ -693,6 +704,15 @@ def _ee_filter_cancelled_pending_refs(
         # exceptions are unexpected bugs and must propagate.
         except _EE_AMENDMENT_FETCH_EXPECTED_ERRORS as exc:
             if adjudications_out is not None:
+                typed_source_lane = _ee_rt_xml_source_lane_detail(
+                    rule_id=_EE_CANCELLED_PENDING_REF_FETCH_FAILED_RULE,
+                    phase="acquisition",
+                    reason="pending_ref_source_fetch_failed",
+                    akt_viide=ref.aktViide,
+                    attempt_status="fetch_failed",
+                    selected_lane="no_source_lane_selected_fetch_failed",
+                    selected=False,
+                )
                 adjudications_out.append(
                     _ee_orchestration_adjudication(
                         kind=_EE_CANCELLED_PENDING_REF_FETCH_FAILED_RULE,
@@ -709,18 +729,12 @@ def _ee_filter_cancelled_pending_refs(
                             "ref_amendment": ref.aktViide,
                             "reason": "pending_ref_source_fetch_failed",
                             "exception_type": type(exc).__name__,
-                            "source_lane_selection": _ee_rt_xml_source_lane_detail(
-                                rule_id=_EE_CANCELLED_PENDING_REF_FETCH_FAILED_RULE,
-                                phase="acquisition",
-                                reason="pending_ref_source_fetch_failed",
-                                akt_viide=ref.aktViide,
-                                attempt_status="fetch_failed",
-                                selected_lane="no_source_lane_selected_fetch_failed",
-                                selected=False,
-                            ).to_diagnostic_detail(),
+                            "source_lane_selection": _nest_ee_rt_xml_source_lane_selection(
+                                typed_source_lane
+                            ),
                         },
                     )
-            )
+                )
             continue
         try:
             ET.fromstring(xml_bytes)
@@ -1037,6 +1051,15 @@ def _ee_precompose_pending_source_act_commencements(
         # the amendment is skipped from precomposition. Other exceptions are
         # unexpected bugs and must propagate.
         except _EE_AMENDMENT_FETCH_EXPECTED_ERRORS as exc:
+            typed_source_lane = _ee_rt_xml_source_lane_detail(
+                rule_id=_EE_PENDING_SOURCE_ACT_COMMENCEMENT_FETCH_FAILED_RULE,
+                phase="acquisition",
+                reason="pending_source_act_commencement_source_fetch_failed",
+                akt_viide=ref.aktViide,
+                attempt_status="fetch_failed",
+                selected_lane="no_source_lane_selected_fetch_failed",
+                selected=False,
+            )
             adjudications.append(
                 _ee_orchestration_adjudication(
                     kind=_EE_PENDING_SOURCE_ACT_COMMENCEMENT_FETCH_FAILED_RULE,
@@ -1053,15 +1076,9 @@ def _ee_precompose_pending_source_act_commencements(
                         "effective": ref.joustumine,
                         "as_of": as_of,
                         "error": str(exc),
-                        "source_lane_selection": _ee_rt_xml_source_lane_detail(
-                            rule_id=_EE_PENDING_SOURCE_ACT_COMMENCEMENT_FETCH_FAILED_RULE,
-                            phase="acquisition",
-                            reason="pending_source_act_commencement_source_fetch_failed",
-                            akt_viide=ref.aktViide,
-                            attempt_status="fetch_failed",
-                            selected_lane="no_source_lane_selected_fetch_failed",
-                            selected=False,
-                        ).to_diagnostic_detail(),
+                        "source_lane_selection": _nest_ee_rt_xml_source_lane_selection(
+                            typed_source_lane
+                        ),
                     },
                 )
             )
@@ -1211,6 +1228,15 @@ def _ee_precompose_pending_amendment_text_patches(
                 # lawvm-failloud: named pending-amendment parse adjudication owns the source failure.
                 except Exception as e:
                     parsed = []
+                    typed_source_lane = _ee_rt_xml_source_lane_detail(
+                        rule_id=_EE_PENDING_AMENDMENT_METAPASS_PARSE_FAILED_RULE,
+                        phase="parse",
+                        reason="metapass_parse_failed",
+                        akt_viide=later_ref.aktViide,
+                        attempt_status="selected_parse_failed",
+                        selected_lane="riigi_teataja_xml",
+                        selected=True,
+                    )
                     adjudications.append(
                         _ee_orchestration_adjudication(
                             kind=_EE_PENDING_AMENDMENT_METAPASS_PARSE_FAILED_RULE,
@@ -1226,15 +1252,9 @@ def _ee_precompose_pending_amendment_text_patches(
                                 "reason": "metapass_parse_failed",
                                 "exception_type": type(e).__name__,
                                 "exception": str(e),
-                                "source_lane_selection": _ee_rt_xml_source_lane_detail(
-                                    rule_id=_EE_PENDING_AMENDMENT_METAPASS_PARSE_FAILED_RULE,
-                                    phase="parse",
-                                    reason="metapass_parse_failed",
-                                    akt_viide=later_ref.aktViide,
-                                    attempt_status="selected_parse_failed",
-                                    selected_lane="riigi_teataja_xml",
-                                    selected=True,
-                                ).to_diagnostic_detail(),
+                                "source_lane_selection": _nest_ee_rt_xml_source_lane_selection(
+                                    typed_source_lane
+                                ),
                             },
                             phase="parse",
                             family="source_lane_failure",
@@ -1891,6 +1911,15 @@ def replay_ee_to_pit(
         except _EE_AMENDMENT_FETCH_EXPECTED_ERRORS as e:
             _log(f"    fetch failed: {e}")
             result.amendments_failed.append(ref.aktViide)
+            typed_source_lane = _ee_rt_xml_source_lane_detail(
+                rule_id=_EE_AMENDMENT_SOURCE_FETCH_FAILED_RULE,
+                phase="acquisition",
+                reason="amendment_source_fetch_failed",
+                akt_viide=ref.aktViide,
+                attempt_status="fetch_failed",
+                selected_lane="no_source_lane_selected_fetch_failed",
+                selected=False,
+            )
             source_lane_failure_adjudications.append(
                 _ee_orchestration_adjudication(
                     kind=_EE_AMENDMENT_SOURCE_FETCH_FAILED_RULE,
@@ -1901,15 +1930,9 @@ def replay_ee_to_pit(
                         "reason": "amendment_source_fetch_failed",
                         "exception_type": type(e).__name__,
                         "exception": str(e),
-                        "source_lane_selection": _ee_rt_xml_source_lane_detail(
-                            rule_id=_EE_AMENDMENT_SOURCE_FETCH_FAILED_RULE,
-                            phase="acquisition",
-                            reason="amendment_source_fetch_failed",
-                            akt_viide=ref.aktViide,
-                            attempt_status="fetch_failed",
-                            selected_lane="no_source_lane_selected_fetch_failed",
-                            selected=False,
-                        ).to_diagnostic_detail(),
+                        "source_lane_selection": _nest_ee_rt_xml_source_lane_selection(
+                            typed_source_lane
+                        ),
                     },
                     phase="acquisition",
                     family="source_lane_failure",
@@ -1949,6 +1972,15 @@ def replay_ee_to_pit(
         except Exception as e:
             _log(f"    parse failed: {e}")
             result.amendments_failed.append(ref.aktViide)
+            typed_source_lane = _ee_rt_xml_source_lane_detail(
+                rule_id=_EE_AMENDMENT_PARSE_FAILED_RULE,
+                phase="parse",
+                reason="amendment_parse_failed",
+                akt_viide=ref.aktViide,
+                attempt_status="selected_parse_failed",
+                selected_lane="riigi_teataja_xml",
+                selected=True,
+            )
             source_lane_failure_adjudications.append(
                 _ee_orchestration_adjudication(
                     kind=_EE_AMENDMENT_PARSE_FAILED_RULE,
@@ -1959,15 +1991,9 @@ def replay_ee_to_pit(
                         "reason": "amendment_parse_failed",
                         "exception_type": type(e).__name__,
                         "exception": str(e),
-                        "source_lane_selection": _ee_rt_xml_source_lane_detail(
-                            rule_id=_EE_AMENDMENT_PARSE_FAILED_RULE,
-                            phase="parse",
-                            reason="amendment_parse_failed",
-                            akt_viide=ref.aktViide,
-                            attempt_status="selected_parse_failed",
-                            selected_lane="riigi_teataja_xml",
-                            selected=True,
-                        ).to_diagnostic_detail(),
+                        "source_lane_selection": _nest_ee_rt_xml_source_lane_selection(
+                            typed_source_lane
+                        ),
                     },
                     phase="parse",
                     family="source_lane_failure",
@@ -2065,6 +2091,15 @@ def replay_ee_to_pit(
             # lawvm-failloud: named temporal-source adjudication records a blocking source failure.
             except Exception as e:
                 _log(f"    temporal scan failed for {ref.aktViide}: {e}")
+                typed_source_lane = _ee_rt_xml_source_lane_detail(
+                    rule_id=_EE_TEMPORAL_SOURCE_SCAN_FAILED_RULE,
+                    phase="temporal",
+                    reason="temporal_source_scan_failed",
+                    akt_viide=ref.aktViide,
+                    attempt_status="selected_scan_failed",
+                    selected_lane="riigi_teataja_xml",
+                    selected=True,
+                )
                 source_lane_failure_adjudications.append(
                     _ee_orchestration_adjudication(
                         kind=_EE_TEMPORAL_SOURCE_SCAN_FAILED_RULE,
@@ -2075,15 +2110,9 @@ def replay_ee_to_pit(
                             "reason": "temporal_source_scan_failed",
                             "exception_type": type(e).__name__,
                             "exception": str(e),
-                            "source_lane_selection": _ee_rt_xml_source_lane_detail(
-                                rule_id=_EE_TEMPORAL_SOURCE_SCAN_FAILED_RULE,
-                                phase="temporal",
-                                reason="temporal_source_scan_failed",
-                                akt_viide=ref.aktViide,
-                                attempt_status="selected_scan_failed",
-                                selected_lane="riigi_teataja_xml",
-                                selected=True,
-                            ).to_diagnostic_detail(),
+                            "source_lane_selection": _nest_ee_rt_xml_source_lane_selection(
+                                typed_source_lane
+                            ),
                         },
                         phase="temporal",
                         family="source_lane_failure",

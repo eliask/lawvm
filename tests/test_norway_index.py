@@ -137,6 +137,7 @@ def test_build_no_amendment_index_records_identical_duplicate_logical_locator(tm
         selected=artifacts[0],
     )
     assert type(typed_selection) is SourceLaneSelectionEvidence
+    expected_source_lane_nest = typed_selection.to_diagnostic_detail()
 
     index = build_no_amendment_index(tmp_path)
 
@@ -159,6 +160,7 @@ def test_build_no_amendment_index_records_identical_duplicate_logical_locator(tm
     assert diagnostic["selected_source_locator"] == (
         "lovtidend-avd1-2025-2026.tar.bz2:lti/2025/nl-20250202-005.xml"
     )
+    assert diagnostic["source_lane_selection"] == expected_source_lane_nest
     assert diagnostic["source_lane_selection"] == {
         "rule_id": NO_ACQUISITION_DUPLICATE_LOGICAL_LOCATOR,
         "family": "source_lane_selection",

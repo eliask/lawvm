@@ -8,7 +8,11 @@ from typing import Any, cast
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
+from lawvm.core.source_lane import (
+    SourceLaneAttempt,
+    SourceLaneSelectionEvidence,
+    nest_source_lane_selection_detail,
+)
 from lawvm.norway.grafter import iter_no_document_change_ops, lovdata_amendment_filename_to_id
 from lawvm.norway.sources import (
     NOLocatedArtifact,
@@ -320,6 +324,13 @@ def _no_index_duplicate_logical_locator_diagnostic(
 ) -> dict[str, Any]:
     selected = min(artifacts, key=lambda item: (item.source_name, item.member_name)) if identical_payloads else None
     selected_locator = _no_artifact_source_lane_locator(selected)
+    source_lane_selection_evidence = _no_duplicate_logical_locator_source_lane_evidence(
+        logical_id=logical_id,
+        locator=locator,
+        artifacts=artifacts,
+        identical_payloads=identical_payloads,
+        selected=selected,
+    )
     return diagnostic_detail(
         rule_id=NO_ACQUISITION_DUPLICATE_LOGICAL_LOCATOR,
         family="source_pathology",
@@ -338,13 +349,7 @@ def _no_index_duplicate_logical_locator_diagnostic(
         duplicate_count=len(artifacts),
         identical_payloads=identical_payloads,
         payload_digests=sorted({_payload_digest(artifact.payload) for artifact in artifacts}),
-        source_lane_selection=_no_duplicate_logical_locator_source_lane_evidence(
-            logical_id=logical_id,
-            locator=locator,
-            artifacts=artifacts,
-            identical_payloads=identical_payloads,
-            selected=selected,
-        ).to_diagnostic_detail(),
+        source_lane_selection=nest_source_lane_selection_detail(source_lane_selection_evidence),
         candidates=[
             {
                 "archive": artifact.source_name,

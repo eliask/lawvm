@@ -28,7 +28,11 @@ from lawvm.core.archive_safety import (
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import RejectedItem
 from lawvm.core.ir_helpers import kind_str
-from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
+from lawvm.core.source_lane import (
+    SourceLaneAttempt,
+    SourceLaneSelectionEvidence,
+    nest_source_lane_selection_detail,
+)
 from lawvm.core.xml_parse import parse_recovering_lovdata_markup
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.norway.grafter import lovdata_amendment_filename_to_id, lovdata_filename_to_id
@@ -1037,6 +1041,11 @@ def ingest_no_public_archives(
     ) -> None:
         identical_payloads = existing_payload == artifact.payload
         report["duplicate_locator_count"] = cast(int, report["duplicate_locator_count"]) + 1
+        source_lane_selection_evidence = _no_ingest_duplicate_locator_source_lane_evidence(
+            artifact=artifact,
+            identical_payloads=identical_payloads,
+            existing_payload=existing_payload,
+        )
         duplicate_locator_entries.append(
             diagnostic_detail(
                 rule_id="no_acquisition_duplicate_logical_locator",
@@ -1060,11 +1069,7 @@ def ingest_no_public_archives(
                 existing_payload_digest=hashlib.sha256(existing_payload).hexdigest(),
                 new_payload_digest=hashlib.sha256(artifact.payload).hexdigest(),
                 identical_payloads=identical_payloads,
-                source_lane_selection=_no_ingest_duplicate_locator_source_lane_evidence(
-                    artifact=artifact,
-                    identical_payloads=identical_payloads,
-                    existing_payload=existing_payload,
-                ).to_diagnostic_detail(),
+                source_lane_selection=nest_source_lane_selection_detail(source_lane_selection_evidence),
             )
         )
 

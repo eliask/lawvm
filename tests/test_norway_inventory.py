@@ -266,6 +266,7 @@ def test_ingest_no_public_archives_reports_duplicate_logical_locators(tmp_path) 
         existing_payload=_amendment_xml("2025-02-10"),
     )
     assert type(typed_selection) is SourceLaneSelectionEvidence
+    expected_source_lane_nest = typed_selection.to_diagnostic_detail()
 
     report = ingest_no_public_archives(tmp_path, db_path)
 
@@ -289,6 +290,7 @@ def test_ingest_no_public_archives_reports_duplicate_logical_locators(tmp_path) 
     assert entry["blocking"] is True
     assert entry["strict_disposition"] == "block"
     assert entry["quirks_disposition"] == "block"
+    assert entry["source_lane_selection"] == expected_source_lane_nest
     assert entry["source_lane_selection"]["selected_source_lane"] == "existing_farchive_locator"
     assert entry["source_lane_selection"]["selected_source_locator"] == "no://lovtid/2025-02-02-5/amendment.xml"
     assert {

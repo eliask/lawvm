@@ -231,6 +231,37 @@ def test_fetch_manifest_cli_writes_failure_jsonl(monkeypatch, tmp_path, capsys) 
     assert [json.loads(line) for line in failures_jsonl.read_text(encoding="utf-8").splitlines()] == [row]
 
 
+def test_eu_manifest_request_failure_source_lane_stays_typed_until_nest() -> None:
+    notice = cellar.NoticeRequest(
+        celex="32016R0679",
+        notice_format="xml",
+        notice_type="tree",
+        decode_language="eng",
+    )
+    notice_url = notice.url()
+    accept_header = notice.accept_header()
+    request_path = "data/eu/gdpr/tree.xml"
+    typed = cellar._manifest_request_failure_source_lane_selection(
+        notice=notice,
+        notice_url=notice_url,
+        accept_header=accept_header,
+        request_path=request_path,
+    )
+    assert type(typed) is SourceLaneSelectionEvidence
+    expected_wire = typed.to_diagnostic_detail()
+    row = cellar._manifest_request_failure_row(
+        source_label="gdpr",
+        celex="32016R0679",
+        request_path=request_path,
+        notice=notice,
+        exc=URLError("network down"),
+    )
+    assert row["source_lane_selection"] == expected_wire
+    assert expected_wire["family"] == "source_lane_selection"
+    assert expected_wire["selected_source_lane"] == "no_source_lane_selected_request_failed"
+    assert expected_wire["source_lane_attempts"][0]["lane"] == "eu_cellar_tree_xml"
+
+
 def test_fetch_manifest_cli_projects_nested_failure_evidence(monkeypatch, tmp_path) -> None:
     failures_jsonl = tmp_path / "failures.jsonl"
     notice = cellar.NoticeRequest(

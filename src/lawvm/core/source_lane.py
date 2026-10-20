@@ -195,6 +195,14 @@ class SourceLaneSelectionEvidence:
         )
 
 
+def nest_source_lane_selection_detail(
+    evidence: SourceLaneSelectionEvidence,
+) -> dict[str, FrozenDiagnosticValue]:
+    """Flatten typed source-lane evidence only when nesting into diagnostic detail."""
+
+    return evidence.to_diagnostic_detail()
+
+
 def source_lane_attempt_from_mapping(row: Mapping[str, JsonValue]) -> SourceLaneAttempt:
     if not isinstance(row, Mapping):
         raise TypeError("source_lane_attempt row must be a mapping")
