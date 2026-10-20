@@ -9810,6 +9810,186 @@ def drill_lower_explicit_chunk_scope_normalize_and_compile_ops() -> None:
     assert hits[0].stage == "frontend_scope"
 
 
+def drill_lower_explicit_scope_rewrite_required_normalize_and_compile_ops() -> None:
+    """LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED reaches the strict verdict barrier.
+
+    Production lane: the same typed johtolause lowering + chapter-scope stripping
+    path as ``drill_lower_explicit_scope_rewrite_normalize_and_compile_ops`` stamps
+    scope provenance on lowered ops; the production
+    ``strict_fail_reasons_from_finding_ledger`` then surfaces
+    ``LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED`` in consumer-visible
+    ``CompileVerdict.barrier_codes``. Witness:
+    ``test_fi_compile.py::test_strict_fail_reasons_accept_chapter_scope_stripping_tags``.
+    """
+    from lawvm.finland.op_provenance import serialized_provenance_from_bags
+
+    johto = (
+        "muutetaan 3 §:n 3 momentti, 4, 7-9 ja 13 §, 3 luku, 23-25 §, "
+        "26 §:n 3 momentti sekä 43 §"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="3"),
+                        IRNode(kind=IRNodeKind.SECTION, label="4"),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="7"),
+                        IRNode(kind=IRNodeKind.SECTION, label="8"),
+                        IRNode(kind=IRNodeKind.SECTION, label="9"),
+                        IRNode(kind=IRNodeKind.SECTION, label="13"),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="3",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="14"),
+                        IRNode(kind=IRNodeKind.SECTION, label="15"),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="5",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="23"),
+                        IRNode(kind=IRNodeKind.SECTION, label="24"),
+                        IRNode(kind=IRNodeKind.SECTION, label="25"),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="6",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="26"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="9",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="43"),),
+                ),
+            ),
+        )
+    )
+    amendment_tree = etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>")
+    result = normalize_and_compile_ops(
+        johto,
+        amendment_tree,
+        master,
+        "2099/7",
+        "Explicit scope rewrite required guard drill",
+        False,
+        parent_id="2000/1",
+        strict_profile=None,
+    )
+    rewrite_hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "LOWER.EXPLICIT_SCOPE_REWRITE"
+    ]
+    assert rewrite_hits, (
+        "chapter scope stripping did not surface LOWER.EXPLICIT_SCOPE_REWRITE "
+        "on the frontend PhaseResult finding ledger"
+    )
+    witness = rewrite_hits[0]
+    scope_tag = str(witness.detail.get("tag") or "")
+    assert scope_tag.startswith("chapter_scope_stripped")
+    reasons = strict_fail_reasons_from_finding_ledger(
+        _DRILL_STRICT_PROFILE,
+        compiled_ops=[
+            {
+                "provenance": serialized_provenance_from_bags(scope_tags=(scope_tag,)),
+                "target_unit_kind": str(witness.detail.get("target_unit_kind") or "section"),
+                "target_section": str(witness.detail.get("target_norm") or ""),
+                "target_chapter": str(witness.detail.get("target_chapter") or ""),
+            }
+        ],
+        canonical_ops=[],
+        failures=[],
+        findings=list(result.findings()),
+    )
+    verdict = compute_verdict_from_registry(_DRILL_STRICT_PROFILE, reasons)
+    assert "LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED" in verdict.barrier_codes, (
+        "chapter scope stripping provenance did not surface "
+        "LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED on the strict verdict barrier"
+    )
+
+
+def drill_chapter_seed_repair_execute_replay_lane() -> None:
+    """ELAB.CHAPTER_SEED_REPAIR reaches the replay finding ledger.
+
+    Production lane: ``execute_replay_plan`` records chapter-seed repair
+    observations from ``seed_missing_chapters`` diagnostics before replay
+    (witness:
+    ``test_fi_replay_pipeline.py::test_execute_replay_plan_records_chapter_seed_repair_findings``).
+    """
+    from lawvm.core.quirks_disposition import QuirksDisposition
+    from lawvm.finland.chapter_seed import ChapterSeedDiagnostic
+    from lawvm.finland.process_request import ProcessAmendmentRequest
+    from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+
+    findings: list[Finding] = []
+
+    def fake_seed_missing_chapters(
+        ir: IRNode,
+        mids: list[str],
+        corpus: object,
+        diagnostics_out: list[ChapterSeedDiagnostic] | None = None,
+    ) -> tuple[IRNode, set[tuple[str, str]]]:
+        assert mids == ["1991/1"]
+        assert diagnostics_out is not None
+        diagnostics_out.append(
+            ChapterSeedDiagnostic(
+                rule_id="fi_chapter_seed_inserted_from_amendment_body",
+                family="ontology_normalization",
+                phase="payload_normalization",
+                reason="seeded missing chapter",
+                source_statute="1991/1",
+                chapter_label="7",
+                blocking=False,
+                strict_disposition="block",
+                quirks_disposition=QuirksDisposition.APPLY,
+            )
+        )
+        return ir, {("7", "1991/1")}
+
+    def fake_process_muutoslaki(
+        request: ProcessAmendmentRequest,
+        _sinks: ProcessAmendmentSinks,
+    ) -> PhaseResult[ReplayState]:
+        assert request.chapter_seed_skip == {("7", "1991/1")}
+        return PhaseResult(output=request.state)
+
+    execute_replay_plan(
+        _drill_replay_plan(),
+        corpus=cast(Any, object()),
+        process_muutoslaki=fake_process_muutoslaki,
+        seed_missing_chapters=fake_seed_missing_chapters,
+        pre_scan_repeal_targets=lambda request, sinks=None: [],
+        future_repeals_for_index=lambda schedule: [set() for _ in schedule],
+        post_process_tree=lambda ir, normalize: ir,
+        check_tree_invariants=check_invariants,
+        findings_out=findings,
+    )
+
+    hits = [finding for finding in findings if finding.kind == "ELAB.CHAPTER_SEED_REPAIR"]
+    assert hits, (
+        "chapter seed repair diagnostic did not surface ELAB.CHAPTER_SEED_REPAIR "
+        "on the replay finding ledger"
+    )
+    assert hits[0].source_statute == "1991/1"
+    assert hits[0].detail["rule_id"] == "fi_chapter_seed_inserted_from_amendment_body"
+    assert hits[0].detail["chapter_label"] == "7"
+
+
 def drill_preamble_body_pre_routing_fallback_acquisition() -> None:
     """FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK reaches the process finding ledger.
 
@@ -10533,6 +10713,10 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "LOWER.EXPLICIT_CHUNK_SCOPE": (
         drill_lower_explicit_chunk_scope_normalize_and_compile_ops
     ),
+    "LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED": (
+        drill_lower_explicit_scope_rewrite_required_normalize_and_compile_ops
+    ),
+    "ELAB.CHAPTER_SEED_REPAIR": drill_chapter_seed_repair_execute_replay_lane,
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
@@ -11025,15 +11209,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "ELAB.CHAPTER_SEED_REPAIR": GuardLivenessDebtEntry(
-        owner="lawvm.finland.replay_pipeline",
-        reason="chapter-seed recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.CHAPTER_SEED_REPAIR from its live emit site "
-        "(lawvm.finland.replay_pipeline) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY": GuardLivenessDebtEntry(
         owner="lawvm.finland.replay_pipeline",
         reason="chapter-seed pathology; needs fixture",
@@ -11201,15 +11376,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         owner="lawvm.core.compile_result",
         reason="scope barrier; needs fixture",
         deletion_condition="a production fire-drill drives LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED from its live emit "
-        "site (lawvm.core.compile_result) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED": GuardLivenessDebtEntry(
-        owner="lawvm.core.compile_result",
-        reason="scope barrier; needs fixture",
-        deletion_condition="a production fire-drill drives LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED from its live emit "
         "site (lawvm.core.compile_result) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
