@@ -30,6 +30,7 @@ from lawvm.core import tree_ops
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.finland._receipt_path_norm import (
+    _normalize_receipt_path_for_comparison,
     _qualify_canonical_receipt_storage_path,
     _resolve_canonical_receipt_path,
 )
@@ -1700,6 +1701,17 @@ def _receipt_subtree_hash_at_path(
     return structural_subtree_hash(node)
 
 
+def _receipt_path_matches_storage(
+    receipt_path: TreePath | None, storage_path: TreePath
+) -> bool:
+    """Compare receipt and storage paths under FI wrapper/kind canonical form."""
+    if receipt_path is None:
+        return False
+    return _normalize_receipt_path_for_comparison(
+        receipt_path
+    ) == _normalize_receipt_path_for_comparison(storage_path)
+
+
 def _transition_receipt_hashes_residual(
     *,
     before: IRNode,
@@ -1709,7 +1721,10 @@ def _transition_receipt_hashes_residual(
     receipt: WriteReceipt,
 ) -> SubsectionReplaceContextResidual | None:
     """Pair receipt pre/post hashes with structural hashes at the target path."""
-    key = receipt_address_string(storage_before)
+    # Receipts key hashes by wrapper-stripped canonical address strings.
+    key = receipt_address_string(
+        _normalize_receipt_path_for_comparison(storage_before)
+    )
     expected_pre = _receipt_subtree_hash_at_path(before, storage_before)
     expected_post = _receipt_subtree_hash_at_path(after, storage_after)
     if expected_pre is None or expected_post is None:
@@ -2451,14 +2466,24 @@ def check_subsection_replace_context_transition(
             ),
             prefix=prefix,
         )
-    if (
-        write_receipt.bound_target_path != storage_before
-        or write_receipt.landed_primary_path != storage_after
+    if not (
+        _receipt_path_matches_storage(write_receipt.bound_target_path, storage_before)
+        and _receipt_path_matches_storage(
+            write_receipt.landed_primary_path, storage_after
+        )
     ):
         return _unresolved(
             _residual(
                 SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
                 "receipt bound/landed paths must equal the qualified target storage path",
+                expected=str(
+                    _normalize_receipt_path_for_comparison(storage_before)
+                ),
+                observed=str(
+                    _normalize_receipt_path_for_comparison(
+                        write_receipt.bound_target_path or ()
+                    )
+                ),
             ),
             prefix=prefix,
         )
@@ -2470,11 +2495,21 @@ def check_subsection_replace_context_transition(
             ),
             prefix=prefix,
         )
-    if tuple(write_receipt.replaced_paths) != (storage_before,):
+    replaced_canonical = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in write_receipt.replaced_paths
+    )
+    if replaced_canonical != (
+        _normalize_receipt_path_for_comparison(storage_before),
+    ):
         return _unresolved(
             _residual(
                 SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
                 "receipt replaced_paths must be exactly the target storage path",
+                expected=str(
+                    _normalize_receipt_path_for_comparison(storage_before)
+                ),
+                observed=str(replaced_canonical),
             ),
             prefix=prefix,
         )
