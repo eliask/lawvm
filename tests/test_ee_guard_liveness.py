@@ -1105,8 +1105,10 @@ def _patch_replay_for_crash_drill(
     monkeypatch.setattr(
         ee_replay,
         "compile_timelines_ex",
-        lambda base_ir, lo_ops_out, temporal_events=(): SimpleNamespace(
-            timelines={}, absence_admission_context=None
+        lambda base_ir, lo_ops_out, temporal_events=(), checked_transition_history_input=None: SimpleNamespace(
+            timelines={},
+            absence_admission_context=None,
+            required_effect_influence_account=None,
         ),
     )
     monkeypatch.setattr(

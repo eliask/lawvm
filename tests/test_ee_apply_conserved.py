@@ -567,8 +567,10 @@ def test_replay_ee_to_pit_routes_apply_through_conserved_wrapper(monkeypatch) ->
     monkeypatch.setattr(
         ee_replay,
         "compile_timelines_ex",
-        lambda base_ir, lo_ops_out, temporal_events=(): SimpleNamespace(
-            timelines={}, absence_admission_context=None
+        lambda base_ir, lo_ops_out, temporal_events=(), checked_transition_history_input=None: SimpleNamespace(
+            timelines={},
+            absence_admission_context=None,
+            required_effect_influence_account=None,
         ),
     )
     monkeypatch.setattr(
@@ -774,8 +776,10 @@ def test_replay_ee_to_pit_propagates_partial_adjudications_on_apply_raise(monkey
     monkeypatch.setattr(
         ee_replay,
         "compile_timelines_ex",
-        lambda base_ir, lo_ops_out, temporal_events=(): SimpleNamespace(
-            timelines={}, absence_admission_context=None
+        lambda base_ir, lo_ops_out, temporal_events=(), checked_transition_history_input=None: SimpleNamespace(
+            timelines={},
+            absence_admission_context=None,
+            required_effect_influence_account=None,
         ),
     )
     monkeypatch.setattr(
