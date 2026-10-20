@@ -89,7 +89,15 @@ from lawvm.finland.expression_lane import (
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.metadata import get_johtolause
-from lawvm.finland.ops import OpType, AmendmentOp, ReplayProfile, get_replay_profile
+from lawvm.finland.ops import (
+    AmendmentOp,
+    OpType,
+    ReplayProfile,
+    ScopeConfidence,
+    ScopeResolutionConfidence,
+    ScopeResolutionSource,
+    get_replay_profile,
+)
 from lawvm.finland.apply_loop_state import admit_final_timeline_candidates
 from lawvm.finland.uncovered_kumotaan_recovery import (
     KumotaanRecoveryRequest,
@@ -929,6 +937,172 @@ def drill_body_chapter_descendant_scope_correction_compile_group_recovery() -> N
     # The guard genuinely retargeted: the descendant op rebounds onto the body chapter.
     assert result.output.effective_target_chapter == "2a"
     assert _target_chapter(result.output.group_ops[0]) == "2a"
+
+
+def drill_body_chapter_replace_to_insert_move_compile_group_recovery() -> None:
+    """LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE reaches the recovery ledger.
+
+    Production lane: ``resolve_compile_group_scope_recovery`` runs the production
+    pseudo-chapter body move recovery over a section REPLACE whose amendment
+    body places the payload under a freshly introduced ``7 c luku`` hcontainer
+    (witness: ``test_compile_group_reports_body_chapter_replace_to_insert_move_recovery``).
+    """
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="7",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="55", text="live"),
+                    ),
+                ),
+            ),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <hcontainer>
+              <section><num>7 c luku</num><heading>Ydinjätteiden tuonti ja vienti</heading></section>
+              <section><num>55 §</num><content><p>payload</p></content></section>
+            </hcontainer>
+          </body>
+        </act>
+        """
+    )
+    replace_op = AmendmentOp(
+        op_id="replace55",
+        op_type=OpType.REPLACE,
+        target_section="55",
+        target_unit_kind="section",
+        target_chapter="7",
+        source_statute="1996/473",
+        lo=LegalOperation(
+            op_id="replace55",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("chapter", "7"), ("section", "55"))),
+            payload=None,
+        ),
+    )
+
+    result = resolve_compile_group_scope_recovery(
+        CompileGroupScopeRecoveryRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="55",
+            target_chapter="7",
+            target_part=None,
+            group_ops=[replace_op],
+            inserted_chapter_labels=set(),
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            johto="",
+            strict_profile=None,
+        )
+    )
+
+    kinds = [finding.kind for finding in result.findings()]
+    assert "LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE" in kinds, (
+        "pseudo-chapter body move did not surface "
+        "LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE on the scope-recovery ledger"
+    )
+    finding = next(
+        f for f in result.findings() if f.kind == "LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE"
+    )
+    assert finding.detail["original_action"] == "REPLACE"
+    assert finding.detail["lowered_action"] == "INSERT"
+    assert finding.detail["body_chapter"] == "7c"
+    assert result.output.group_ops[0].op_type == OpType.INSERT
+    assert _target_chapter(result.output.group_ops[0]) == "7c"
+
+
+def drill_carry_forward_live_section_retarget_compile_group_recovery() -> None:
+    """LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET reaches the recovery ledger.
+
+    Production lane: ``resolve_compile_group_scope_recovery`` retargets an
+    explicit scope-rewrite section REPLACE onto the unique live chapter holding
+    the section (witness:
+    ``test_compile_group_retargets_explicit_scope_rewrite_live_section_to_unique_current_chapter``).
+    """
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="3",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="15", text="live 15"),),
+                ),
+            ),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <chapter>
+            <num>3 luku</num>
+            <section>
+              <num>15 §</num>
+              <content><p>payload</p></content>
+            </section>
+          </chapter>
+        </body>
+        """
+    )
+    replace_op = AmendmentOp(
+        op_id="replace_15_rewrite",
+        op_type=OpType.REPLACE,
+        target_section="15",
+        target_unit_kind="section",
+        target_chapter="2",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_stripped_unique_section",
+            source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+            confidence=ScopeResolutionConfidence.REWRITTEN,
+            resolved_chapter="2",
+        ),
+        source_statute="2016/533",
+        lo=LegalOperation(
+            op_id="replace_15_rewrite",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("chapter", "2"), ("section", "15"))),
+            payload=None,
+        ),
+    )
+
+    result = resolve_compile_group_scope_recovery(
+        CompileGroupScopeRecoveryRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="15",
+            target_chapter="2",
+            target_part=None,
+            group_ops=[replace_op],
+            inserted_chapter_labels=set(),
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            johto="",
+            strict_profile=None,
+        )
+    )
+
+    retarget = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET"
+    ]
+    assert retarget, (
+        "explicit scope rewrite did not surface "
+        "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET on the scope-recovery ledger"
+    )
+    assert retarget[0].detail["target_chapter"] == "2"
+    assert retarget[0].detail["resolved_live_chapter"] == "3"
+    assert retarget[0].detail["scope_source"] == "explicit_scope_rewrite"
+    assert result.output.group_ops[0].scope_confidence is not None
+    assert result.output.group_ops[0].scope_confidence.resolved_chapter == "3"
 
 
 def drill_restore_heading_for_explicit_facet_group_elaboration() -> None:
@@ -8786,6 +8960,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
         drill_mixed_sparse_slot_cross_paragraph_payload_elaboration
     ),
     "LOWER.BODY_CHAPTER_DESCENDANT_SCOPE_CORRECTION": drill_body_chapter_descendant_scope_correction_compile_group_recovery,
+    "LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE": (
+        drill_body_chapter_replace_to_insert_move_compile_group_recovery
+    ),
+    "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET": (
+        drill_carry_forward_live_section_retarget_compile_group_recovery
+    ),
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
@@ -9519,24 +9699,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
         "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
         "FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.compile_group_scope_recovery",
-        reason="scope recovery; needs fixture",
-        deletion_condition="a production fire-drill drives LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE from its live "
-        "emit site (lawvm.finland.compile_group_scope_recovery) into its guarded state and asserts "
-        "it reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET": GuardLivenessDebtEntry(
-        owner="lawvm.finland.compile_group_scope_recovery",
-        reason="scope recovery; needs fixture",
-        deletion_condition="a production fire-drill drives LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET from its live "
-        "emit site (lawvm.finland.compile_group_scope_recovery) into its guarded state and asserts "
-        "it reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "LOWER.CONTEXT_DEPENDENT_ANCHOR": GuardLivenessDebtEntry(
