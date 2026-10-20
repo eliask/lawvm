@@ -6222,6 +6222,146 @@ def drill_split_final_list_item_trailing_subsection_payload_elaboration() -> Non
     assert detail["shifted_subsection_count"] == 1
 
 
+def drill_split_single_target_subsection_carried_live_tail_payload_elaboration() -> None:
+    """ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL reaches payload elaboration.
+
+    Production lane: ``elaborate_payload_against_live`` splits a single-target
+    sparse subsection whose amendment text accidentally carries trailing live
+    subsection content (witness:
+    ``test_normalize_group_payload_splits_single_target_carried_live_tail``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="6",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text=(
+                            "Tietosuojavaltuutetun nimittää tasavallan presidentti "
+                            "valtioneuvoston esityksestä."
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text=(
+                            "Tietosuojavaltuutetuksi nimitetty vapautuu hoitamasta muuta virkaa "
+                            "tai tointa siksi ajaksi, jonka hän toimii tietosuojavaltuutettuna."
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Tietosuojavaltuutetusta ja toimistosta säädetään asetuksella.",
+                    ),
+                ),
+            ),
+        ),
+    )
+    live_subsections = tuple(
+        child for child in live_sec.children if child.kind is IRNodeKind.SUBSECTION
+    )
+    subsection_by_label = {
+        str(child.label): child for child in live_subsections if child.label
+    }
+    subsection_slots = tuple(
+        _make_subsection_slot(index + 1, subsection)
+        for index, subsection in enumerate(live_subsections)
+    )
+    ctx = PayloadElaborationContext(
+        target_unit_kind="section",
+        target_norm="6",
+        target_chapter=None,
+        target_part=None,
+        live_node=live_sec,
+        parent_node=None,
+        subsection_slots=subsection_slots,
+        live_subsections=live_subsections,
+        subsection_by_label=subsection_by_label,
+        item_index={},
+        row_anchor_index={},
+        container_member_labels=None,
+        lookups=ReplayLookups(
+            snapshot_rev=0,
+            unique_section_paths={},
+            chapter_members={},
+            part_members={},
+            all_section_labels=frozenset({"6"}),
+        ),
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="6",
+        target_paragraph=1,
+    )
+    carried_second = irnode_to_text(live_sec.children[1])
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="6",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="6 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text=(
+                            "Tietosuojavaltuutetun nimittää valtioneuvosto virkaa haettavaksi "
+                            f"julistamatta määräajaksi. {carried_second}"
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(kind=IRNodeKind.OMISSION),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    normalized = got.muutos_ir
+    assert normalized is not None
+    target_sub = next(
+        child
+        for child in normalized.children
+        if child.kind is IRNodeKind.SUBSECTION and child.label == "1"
+    )
+    target_text = irnode_to_text(target_sub)
+    assert "valtioneuvosto virkaa haettavaksi" in target_text
+    assert carried_second not in target_text
+    assert got.subsec_map[id(got.group_ops[0])] is target_sub
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL"
+    ]
+    assert hits, (
+        "single-target sparse subsection with carried live tail did not surface "
+        "ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL on the payload "
+        "elaboration ledger"
+    )
+    detail = hits[0].detail or {}
+    assert detail["target_subsection"] == "1"
+    assert detail["first_carried_subsection"] == "2"
+
+
 def drill_drop_item_replaces_missing_payload_elaboration() -> None:
     """ELAB.DROP_ITEM_REPLACES_MISSING reaches payload elaboration output.
 
@@ -6613,6 +6753,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.NORMALIZE_ITEM_LIKE_TARGET": drill_normalize_item_like_target_payload_elaboration,
     "ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION": (
         drill_split_final_list_item_trailing_subsection_payload_elaboration
+    ),
+    "ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL": (
+        drill_split_single_target_subsection_carried_live_tail_payload_elaboration
     ),
     "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE": (
         drill_named_row_compound_expression_bridge_payload_elaboration
@@ -7318,15 +7461,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "it reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
         "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-23",
-    ),
-    "ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="payload-normalize recovery; covered by sparse payload fixture",
-        deletion_condition="a production fire-drill drives ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL from "
-        "its live emit site (lawvm.finland.payload_normalize) into its guarded state and asserts "
-        "it reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-22",
     ),
     "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE": GuardLivenessDebtEntry(
         owner="lawvm.finland.payload_normalize",
