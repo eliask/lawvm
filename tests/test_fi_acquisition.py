@@ -1,7 +1,7 @@
 from lxml import etree
 
 from lawvm.core.compile_result import StrictProfile
-from lawvm.core.source_lane import SourceLaneSelectionEvidence
+from lawvm.core.source_lane import SourceLaneSelectionEvidence, nest_source_lane_selection_detail
 from lawvm.finland.acquisition import (
     build_amendment_acquisition_result,
     operative_lane_selection_evidence,
@@ -359,6 +359,8 @@ def test_phase_witness_acquisition_projects_shared_acquisition_result() -> None:
 
     typed_selection = operative_lane_selection_evidence(result)
     assert type(typed_selection) is SourceLaneSelectionEvidence
+    expected_nest = nest_source_lane_selection_detail(typed_selection)
+    assert expected_nest == typed_selection.to_diagnostic_detail()
 
     witness = _build_acquisition_witness(
         parent_id="1958/370",
@@ -373,6 +375,7 @@ def test_phase_witness_acquisition_projects_shared_acquisition_result() -> None:
     assert witness["route"]["should_apply"] == result.decision.should_apply
     assert witness["route"]["reason"] == result.decision.route_reason
     assert witness["route"]["target_amendment_id"] == result.decision.route_target_amendment_id
+    assert witness["source_lane_selection"] == expected_nest
     assert witness["source_lane_selection"]["family"] == "source_lane_selection"
     assert witness["source_lane_selection"]["selected_source_lane"] == "sec1_fallback_pre_routing"
     assert witness["source_lane_selection"]["source_lane_attempts"][1]["lane"] == "sec1_fallback"
@@ -413,18 +416,32 @@ def test_strict_profile_records_blocked_sec1_pre_routing_fallback() -> None:
 
 
 def test_phase_witness_projects_strict_blocked_acquisition_diagnostics() -> None:
+    strict_profile = StrictProfile(
+        name="test_strict",
+        allows_context_dependent_anchor_resolution=False,
+    )
+    result = build_amendment_acquisition_result(
+        xml_bytes=_sec1_fallback_xml(),
+        parent_id="1958/370",
+        amendment_id="1993/949",
+        source_title="Rakennuslain muuttamisesta",
+        parent_title="Rakennuslaki",
+        strict_profile=strict_profile,
+    )
+    typed_selection = operative_lane_selection_evidence(result)
+    assert type(typed_selection) is SourceLaneSelectionEvidence
+    expected_nest = nest_source_lane_selection_detail(typed_selection)
+
     witness = _build_acquisition_witness(
         parent_id="1958/370",
         parent_title="Rakennuslaki",
         source_id="1993/949",
         source_title="Rakennuslain muuttamisesta",
         xml_bytes=_sec1_fallback_xml(),
-        strict_profile=StrictProfile(
-            name="test_strict",
-            allows_context_dependent_anchor_resolution=False,
-        ),
+        strict_profile=strict_profile,
     )
 
+    assert witness["source_lane_selection"] == expected_nest
     assert witness["diagnostics"] == [
         {
             "rule_id": "ACQ.OPERATIVE_LANE_STRICT_BLOCKED",

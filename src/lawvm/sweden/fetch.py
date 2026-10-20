@@ -26,7 +26,11 @@ from lawvm.core.ir_helpers import ir_statute_from_dict
 from lawvm.core.phase_result import Finding
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
-from lawvm.core.source_lane import SourceLaneSelectionEvidence, source_lane_attempt_from_mapping
+from lawvm.core.source_lane import (
+    SourceLaneSelectionEvidence,
+    nest_source_lane_selection_detail,
+    source_lane_attempt_from_mapping,
+)
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 JsonObject = dict[str, Any]
@@ -1582,17 +1586,19 @@ def _record_se_official_artifacts_diagnostic(
         detail["pdf_source_attempts"] = pdf_source_attempts
     if selected_pdf_lane:
         diagnostics_out.append(
-            _se_pdf_source_lane_selection_evidence(
-                rule_id=rule_id,
-                phase=phase,
-                reason=reason,
-                selected_pdf_lane=selected_pdf_lane,
-                pdf_url=pdf_url,
-                locator=locator,
-                blocking=blocking,
-                pdf_source_attempts=pdf_source_attempts,
-                detail=detail,
-            ).to_diagnostic_detail()
+            nest_source_lane_selection_detail(
+                _se_pdf_source_lane_selection_evidence(
+                    rule_id=rule_id,
+                    phase=phase,
+                    reason=reason,
+                    selected_pdf_lane=selected_pdf_lane,
+                    pdf_url=pdf_url,
+                    locator=locator,
+                    blocking=blocking,
+                    pdf_source_attempts=pdf_source_attempts,
+                    detail=detail,
+                )
+            )
         )
         return
     diagnostic = diagnostic_detail(

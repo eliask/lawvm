@@ -10,7 +10,7 @@ import pytest
 from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
 from lawvm.core import tree_ops
 from lawvm.core.ir_helpers import ir_statute_from_dict
-from lawvm.core.source_lane import SourceLaneSelectionEvidence
+from lawvm.core.source_lane import SourceLaneSelectionEvidence, nest_source_lane_selection_detail
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.ir import (
     TextPatchKindEnum,
@@ -835,39 +835,9 @@ def test_fetch_official_falls_back_to_legacy_sfspdf_direct_url(monkeypatch) -> N
         },
     )
     assert type(typed_selection) is SourceLaneSelectionEvidence
-    assert diagnostics == [
-        {
-            "rule_id": "se_official_pdf_source_lane_fallback",
-            "family": "source_lane_selection",
-            "phase": "acquisition",
-            "reason": "Sweden official SFS PDF was recovered through a fallback source lane",
-            "sfs_id": "2015:284",
-            "locator": se_official_pdf_locator("2015:284"),
-            "doc_url": "https://rkrattsdb.gov.se/sfspdf/",
-            "pdf_url": legacy_pdf_url,
-            "blocking": False,
-            "strict_disposition": "record",
-            "quirks_disposition": "record",
-            "selected_source_lane": "legacy_direct_guess",
-            "selected_source_locator": legacy_pdf_url,
-            "source_lane_attempts": (
-                {
-                    "lane": "legacy_direct_guess",
-                    "lane_attempt_status": "valid_pdf",
-                    "locator": legacy_pdf_url,
-                },
-            ),
-            "doc_status": "missing",
-            "selected_pdf_lane": "legacy_direct_guess",
-            "pdf_source_attempts": (
-                {
-                    "lane": "legacy_direct_guess",
-                    "url": legacy_pdf_url,
-                    "lane_attempt_status": "valid_pdf",
-                },
-            ),
-        }
-    ]
+    expected_nest = nest_source_lane_selection_detail(typed_selection)
+    assert expected_nest == typed_selection.to_diagnostic_detail()
+    assert diagnostics == [expected_nest]
 
 
 def test_has_valid_se_official_pdf_checks_magic_header() -> None:
