@@ -286,7 +286,12 @@ class SubsectionReplaceCompileEvidenceBundle:
     def preparation_for_resolved_op(
         self, rop: ResolvedOp
     ) -> SubsectionReplacePreparationFrame | None:
-        """Join a retained preparation to an incoming source_rop by occurrence."""
+        """Join a retained preparation to an incoming source_rop by occurrence.
+
+        Requires exact ``slot_assignment`` object identity plus ``op_id``.
+        Equal-valued assignment/path copies are not a substitute for the
+        owned occurrence (design: no cache-value / foreign-process join).
+        """
         if type(rop) is not ResolvedOp:
             raise TypeError("rop must be exact ResolvedOp")
         matches = [
@@ -297,19 +302,6 @@ class SubsectionReplaceCompileEvidenceBundle:
         ]
         if len(matches) == 1:
             return matches[0]
-        # Fall back to value-equal assignment + target path when object identity
-        # was broken by projection, still requiring this bundle's call token.
-        path = _canonical_target_path(rop)
-        value_matches = [
-            prep
-            for prep in self.preparations
-            if prep.op_id == (rop.op_id or "")
-            and path is not None
-            and prep.target_canonical_path == path
-            and prep.slot_assignment == rop.slot_assignment
-        ]
-        if len(value_matches) == 1:
-            return value_matches[0]
         return None
 
 

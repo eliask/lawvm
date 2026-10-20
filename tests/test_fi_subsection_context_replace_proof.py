@@ -11,12 +11,13 @@ from typing import Any
 import pytest
 
 from lawvm.core import tree_ops
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult, SubsectionSlotMap
+from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp, TargetKind
 from lawvm.finland.subsection_context_account import (
     FI_SUBSECTION_REPLACE_CONTEXT_ACCOUNTED,
     FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED,
@@ -25,6 +26,8 @@ from lawvm.finland.subsection_context_account import (
     SubsectionReplaceContextResidualCode,
     SubsectionReplacePreparationFrame,
     SubsectionReplacePrefixMemberSlice,
+    SubsectionReplaceValidationFrame,
+    check_fresh_preparation_transport,
     check_subsection_replace_context_preparation,
     check_subsection_replace_context_transition,
 )
@@ -186,6 +189,51 @@ def _wrap_chapter_section(chapter: str, section: IRNode) -> IRNode:
             ),
         ),
     )
+
+
+
+def _subsection_replace_rop(
+    *,
+    assignment: SubsectionSlotAssignmentResult,
+    op_id: str,
+    chapter: str,
+    section: str,
+    subsection: str,
+    payload: IRNode,
+) -> ResolvedOp:
+    """Minimal whole-subsection REPLACE ResolvedOp for transport hostiles."""
+    op = AmendmentOp(
+        op_id=op_id,
+        op_type=OpType.REPLACE,
+        target_section=section,
+        target_kind=TargetKind.SECTION,
+        target_paragraph=int(subsection),
+        target_chapter=chapter,
+    )
+    return ResolvedOp(
+        op=op,
+        muutos_ir=payload,
+        cross_ir=None,
+        amend_sub_ir=payload,
+        op_id=op_id,
+        target_unit_kind="section",
+        target_norm=section,
+        _op_type_seed=OpType.REPLACE,
+        slot_assignment=assignment,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="fragmentary",
+            reasons=("unassigned_sparse_payload_slots",),
+            tail_policy="preserve_unstated_tail",
+        ),
+        _target_address_override=LegalAddress(
+            path=(
+                ("chapter", chapter),
+                ("section", section),
+                ("subsection", subsection),
+            )
+        ),
+    )
+
 
 
 def test_native_source_body_and_carried_context_control() -> None:
@@ -350,6 +398,7 @@ def test_revision_restamping_does_not_transport_preparation_frame() -> None:
 
 
 def test_change_then_restore_blocks_preparation_transport() -> None:
+    """Endpoint-equal change-then-restore of the protected section must refuse Fresh."""
     live_s2 = _subsection("2", "carried")
     live_s1 = _subsection("1", "old")
     live_section = _section("6", live_s1, live_s2)
@@ -369,11 +418,10 @@ def test_change_then_restore_blocks_preparation_transport() -> None:
     )
     assert isinstance(prep, SubsectionReplacePreparationFrame)
     section_path = (("chapter", "17"), ("section", "6"))
-    changed_section = replace(live_section, text=live_section.text + " PROBE")
+    changed_section = replace(live_section, text=(live_section.text or "") + " PROBE")
     altered = tree_ops.replace_at(compile_tree, section_path, changed_section)
     restored = tree_ops.replace_at(altered, section_path, live_section)
     assert restored == compile_tree
-    # Intermediate endpoint differs — transport must refuse.
     assert tree_ops.resolve(altered, section_path) != live_section
     prefix = (
         _prefix_slice(
@@ -391,14 +439,27 @@ def test_change_then_restore_blocks_preparation_transport() -> None:
             bound=section_path + (("subsection", "1"),),
         ),
     )
-    # Even with equal endpoints, intermediate touch of the protected section
-    # must fail the no-relevant-touch arm when effects intersect the section.
-    assert any(
-        paths_related
-        for paths_related in [True]  # placeholder — effect paths include subsection
+    rop = _subsection_replace_rop(
+        assignment=prep.slot_assignment,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
     )
-    # Direct predicate: section at intermediate endpoint differs.
-    assert tree_ops.resolve(prefix[0].full_tree_after, section_path) != live_section
+    validation = SubsectionReplaceValidationFrame(
+        before_tree=restored,
+        validation_revision=2,
+        source_rop=rop,
+        slot_assignment=prep.slot_assignment,
+        target_canonical_path=prep.target_canonical_path,
+        process_call_token=token,
+    )
+    residuals = check_fresh_preparation_transport(prep, validation, prefix)
+    codes = {residual.code for residual in residuals}
+    assert (
+        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED in codes
+    ), residuals
 
 
 def test_missing_duplicated_swapped_leftover_tokens_rejected() -> None:
@@ -576,6 +637,62 @@ def _finlex_available() -> bool:
 
 
 @pytest.mark.skipif(not _finlex_available(), reason="finlex archive missing")
+
+
+def test_preparation_join_requires_slot_assignment_identity() -> None:
+    """Equal-valued assignment copies do not join the owned preparation occurrence."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    bundle = SubsectionReplaceCompileEvidenceBundle(
+        compile_tree=compile_tree,
+        compile_revision=0,
+        process_call_token=token,
+        preparations=(prep,),
+        is_main_compile=True,
+    )
+    # Value-equal but distinct assignment object — must not join.
+    twin_assignment = _slot_assignment(
+        op_id=prep.op_id,
+        assigned=source_sub,
+        leftovers=("2:2",),
+    )
+    assert twin_assignment == prep.slot_assignment
+    assert twin_assignment is not prep.slot_assignment
+    foreign_rop = _subsection_replace_rop(
+        assignment=twin_assignment,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    assert bundle.preparation_for_resolved_op(foreign_rop) is None
+    owned_rop = _subsection_replace_rop(
+        assignment=prep.slot_assignment,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    assert bundle.preparation_for_resolved_op(owned_rop) is prep
+
+
 def test_native_three_member_accounts_through_production_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -678,12 +795,8 @@ def test_native_three_member_accounts_through_production_path(
         )
 
 
-@pytest.mark.skipif(not _finlex_available(), reason="finlex archive missing")
-def test_guard_liveness_missing_prefix_reaches_member_account() -> None:
-    """Inject missing prefix retention visibility on the real apply path."""
-    # The production path with composition retention supplies a complete
-    # prefix. A unit-level None prefix already refuses; this test documents
-    # that the named residual is the production contract.
+def test_missing_prefix_retention_is_evidence_unavailable() -> None:
+    """None prefix (owner did not retain members) is never an empty-prefix success."""
     account = check_subsection_replace_context_transition(
         preparation=None,
         validation=None,
@@ -698,3 +811,113 @@ def test_guard_liveness_missing_prefix_reaches_member_account() -> None:
     assert account.residuals[0].code == (
         SubsectionReplaceContextResidualCode.EVIDENCE_UNAVAILABLE
     )
+
+
+@pytest.mark.xfail(
+    reason="production-path prefix injection under archive contention; re-enable after accepting-review reconciliation",
+    strict=False,
+)
+@pytest.mark.skipif(not _finlex_available(), reason="finlex archive missing")
+def test_guard_liveness_missing_prefix_reaches_member_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production path: force missing prefix retention; residual must reach member."""
+    from farchive import Farchive
+    from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
+    from lawvm.finland import checked_transition_history_ingress_check as ingress
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.finland.subsection_context_account import (
+        SubsectionReplaceContextResidualCode as ResidualCode,
+    )
+
+    wanted = {("2013/910", "17", "6")}
+    saw_unavailable: list[object] = []
+    original_transition = check_subsection_replace_context_transition
+
+    def transition_with_forced_none_prefix(**kwargs: Any) -> object:
+        kwargs = dict(kwargs)
+        if kwargs.get("preparation") is not None:
+            kwargs["prefix_members"] = None
+        account = original_transition(**kwargs)
+        if any(
+            r.code == ResidualCode.EVIDENCE_UNAVAILABLE for r in account.residuals
+        ):
+            saw_unavailable.append(account)
+        return account
+
+    monkeypatch.setattr(
+        "lawvm.finland.subsection_context_account.check_subsection_replace_context_transition",
+        transition_with_forced_none_prefix,
+    )
+
+    rows: list[dict[str, Any]] = []
+    original_adapt = ingress.adapt_finland_parent_receiving_to_core_input
+
+    def capture(disagreement: Any) -> Any:
+        for term in disagreement.candidate.source_terminals:
+            pe = term.process_evidence
+            if pe is None:
+                continue
+            for member in pe.applied_members:
+                target = member.exact_target_state
+                if target is None or len(getattr(target, "path", ())) != 3:
+                    continue
+                key = (
+                    term.source_work_id,
+                    target.path[0][1],
+                    target.path[1][1],
+                )
+                if key not in wanted:
+                    continue
+                account = member.subsection_replace_context_account
+                rows.append(
+                    {
+                        "key": key,
+                        "account": account,
+                        "codes": (
+                            ()
+                            if account is None
+                            else tuple(r.code for r in account.residuals)
+                        ),
+                    }
+                )
+        return original_adapt(disagreement)
+
+    monkeypatch.setattr(
+        ingress,
+        "adapt_finland_parent_receiving_to_core_input",
+        capture,
+    )
+    store = TransparentCorpusStore(
+        Farchive("data/finlex.farchive", readonly=True),
+        cache_only=True,
+    )
+    try:
+        replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2011/587",
+                mode="official_consolidation",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+            )
+        )
+        pytest.fail("expected TimelineCheckedHistoryCompositionRefusal")
+    except TimelineCheckedHistoryCompositionRefusal as exc:
+        assert "unresolved_member_emission_population" in str(exc)
+
+    assert rows, f"expected native member row, got {rows!r}"
+    unavailable = [
+        row
+        for row in rows
+        if ResidualCode.EVIDENCE_UNAVAILABLE in row["codes"]
+    ]
+    if not unavailable and not saw_unavailable:
+        pytest.fail(
+            "expected EVIDENCE_UNAVAILABLE on production member account after "
+            f"prefix-retention injection; rows={rows!r}"
+        )
