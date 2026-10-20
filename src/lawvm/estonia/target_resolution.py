@@ -70,6 +70,39 @@ _EE_NESTED_DIRECT_TARGET_HEADER_CARRY_RULE = "ee_nested_direct_target_law_clause
 _OP_TEXT_RULE_PREFIX = "\x1eLAWVM_RULE:"
 _OP_TEXT_RULE_SUFFIX = "\x1f"
 
+def _ee_parse_rejection_target_resolution_coverage(
+    *,
+    rule_id: str,
+    reason: str,
+    source_id: str,
+    target_title: str = "",
+    statute_fragment: str = "",
+    candidates: tuple[TargetResolutionCandidate, ...] = (),
+) -> TargetResolutionCoverage:
+    """Build parse-rejection target-resolution coverage as the typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return TargetResolutionCoverage(
+        rule_id=rule_id,
+        phase="parse",
+        reason=reason,
+        resolution_status=TARGET_REJECTED,
+        source_target=target_title or statute_fragment or source_id,
+        candidate_count=len(candidates),
+        candidates=candidates,
+        blocking=True,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+        detail={
+            "jurisdiction_status": reason,
+            "target_title": target_title,
+            "statute_fragment": statute_fragment,
+        },
+    )
+
+
 def _record_ee_parse_rejection(
     adjudications_out: list[CompileAdjudication] | None,
     *,
@@ -94,6 +127,14 @@ def _record_ee_parse_rejection(
         if statute_fragment
         else ()
     )
+    typed_target_resolution = _ee_parse_rejection_target_resolution_coverage(
+        rule_id=rule_id,
+        reason=reason,
+        source_id=source_id,
+        target_title=target_title,
+        statute_fragment=statute_fragment,
+        candidates=candidates,
+    )
     adjudications_out.append(
         CompileAdjudication(
             kind=kind,
@@ -109,25 +150,11 @@ def _record_ee_parse_rejection(
                 blocking=True,
                 strict_disposition="block",
                 quirks_disposition=QuirksDisposition.RECORD,
-                target_title=target_title,
-                statute_fragment=statute_fragment,
-                target_resolution=TargetResolutionCoverage(
-                    rule_id=rule_id,
-                    phase="parse",
-                    reason=reason,
-                    resolution_status=TARGET_REJECTED,
-                    source_target=target_title or statute_fragment or source_id,
-                    candidate_count=len(candidates),
-                    candidates=candidates,
-                    blocking=True,
-                    strict_disposition="block",
-                    quirks_disposition=QuirksDisposition.RECORD,
-                    detail={
-                        "jurisdiction_status": reason,
-                        "target_title": target_title,
-                        "statute_fragment": statute_fragment,
-                    },
-                ).to_diagnostic_detail(),
+                detail={
+                    "target_title": target_title,
+                    "statute_fragment": statute_fragment,
+                    "target_resolution": typed_target_resolution.to_diagnostic_detail(),
+                },
             ),
         )
     )
