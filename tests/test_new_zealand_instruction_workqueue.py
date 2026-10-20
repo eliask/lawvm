@@ -3,6 +3,7 @@ import json
 from typing import Any, cast
 
 from lawvm.core.evidence_contracts import validate_corpus_operation_evidence_row
+from lawvm.core.target_resolution import TargetResolutionCoverage
 from lawvm.new_zealand.effect_readiness import (
     NZInstructionSemanticCandidateFamily,
     NZInstructionSemanticCandidateStatus,
@@ -12,7 +13,9 @@ from lawvm.new_zealand import instruction_workqueue
 from lawvm.new_zealand.instruction_workqueue import (
     NZInstructionWorkQueueReport,
     NZInstructionWorkQueueRow,
+    NZLatestOracleTargetResolutionStatus,
     NZWorkQueueStatus,
+    _latest_oracle_target_resolution_evidence,
     build_instruction_workqueue,
     write_evidence_jsonl,
 )
@@ -954,6 +957,68 @@ def test_build_instruction_workqueue_classifies_direct_single_text_substitution_
     assert evidence_detail["old_text"] == "old words"
 
 
+def test_latest_oracle_target_resolution_evidence_stays_typed_until_nest() -> None:
+    row = NZInstructionWorkQueueRow(
+        row_id="candidate-row",
+        operation_row_id="op-candidate",
+        effect_readiness_row_id="ready-candidate",
+        queue_status=NZWorkQueueStatus.CANDIDATE,
+        operation_family="amended",
+        target_address="section:21",
+        effect_readiness_status="blocked_text_or_structural_amendment_semantics_not_extracted",
+        blocking_rule_id="nz_effect_readiness_amendment_semantics_not_extracted",
+        amending_work_id="act_public_2025_4",
+        amending_provision_hrefs=("A3",),
+        instruction_semantic_candidate_status=(
+            NZInstructionSemanticCandidateStatus.CANDIDATE_ONLY_INSTRUCTION_SEMANTICS
+        ),
+        instruction_semantic_candidate_family=NZInstructionSemanticCandidateFamily.AMEND_INSTRUCTION,
+        instruction_semantic_rule_id="nz_instruction_semantics_candidate_direct_instruction",
+        payload_instruction_shape=NZPayloadInstructionShape.DIRECT_AMENDED_BY_INSTRUCTION,
+        payload_instruction_safety=NZPayloadInstructionSafety.CANDIDATE_ONLY_SEMANTIC_CLASSIFICATION,
+        payload_match_headings=("Amend",),
+        payload_text_snippets=(),
+        latest_oracle_target_resolution_status=(
+            NZLatestOracleTargetResolutionStatus.EXACT_SOURCE_PATH
+        ),
+        latest_oracle_target_resolution_rule_id=(
+            "nz_instruction_latest_oracle_target_exact_source_path"
+        ),
+        latest_oracle_target_source_path=("prov:21",),
+    )
+    coverage = _latest_oracle_target_resolution_evidence(row)
+    assert type(coverage) is TargetResolutionCoverage
+    detail = coverage.to_diagnostic_detail()
+    assert detail["family"] == "target_resolution"
+    assert detail["target_resolution_status"] == "resolved"
+    assert detail["selected_target"] == "prov:21"
+    assert detail["scope_confidence"] == "explicit_source"
+    assert detail["jurisdiction_status"] == "exact_source_path"
+    assert _latest_oracle_target_resolution_evidence(
+        NZInstructionWorkQueueRow(
+            row_id="empty-row",
+            operation_row_id="op-empty",
+            effect_readiness_row_id="ready-empty",
+            queue_status=NZWorkQueueStatus.BLOCKED,
+            operation_family="amended",
+            target_address="section:1",
+            effect_readiness_status="blocked_payload_witness_not_available",
+            blocking_rule_id="nz_effect_readiness_payload_witness_not_available",
+            amending_work_id="act_public_2025_5",
+            amending_provision_hrefs=(),
+            instruction_semantic_candidate_status=(
+                NZInstructionSemanticCandidateStatus.BLOCKED_PAYLOAD_WITNESS_NOT_AVAILABLE
+            ),
+            instruction_semantic_candidate_family=NZInstructionSemanticCandidateFamily.NONE,
+            instruction_semantic_rule_id="nz_instruction_semantics_payload_witness_not_available",
+            payload_instruction_shape=NZPayloadInstructionShape.NONE,
+            payload_instruction_safety=NZPayloadInstructionSafety.NONE,
+            payload_match_headings=(),
+            payload_text_snippets=(),
+        )
+    ) is None
+
+
 def test_build_instruction_workqueue_records_latest_oracle_text_witness_for_text_substitution() -> None:
     target_xml = b"""\
 <act>
@@ -1010,6 +1075,12 @@ def test_build_instruction_workqueue_records_latest_oracle_text_witness_for_text
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_detail["latest_oracle_text_status"] == "oracle_new_text_only"
     assert evidence_detail["latest_oracle_new_text_occurrences"] == 1
+    typed_coverage = _latest_oracle_target_resolution_evidence(row)
+    assert type(typed_coverage) is TargetResolutionCoverage
+    projected = typed_coverage.to_diagnostic_detail()
+    assert projected["family"] == "target_resolution"
+    assert projected["target_resolution_status"] == "resolved"
+    assert projected["selected_target"] == "prov:21"
     assert evidence_detail["latest_oracle_target_resolution"] == {
         "rule_id": "nz_instruction_latest_oracle_target_exact_source_path",
         "phase": "oracle",

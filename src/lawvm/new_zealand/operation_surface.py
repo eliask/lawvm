@@ -578,7 +578,7 @@ def build_operation_surface(
                             resolution_status=TARGET_REJECTED,
                             blocking=True,
                             scope_confidence="",
-                        )
+                        ).to_diagnostic_detail()
                     },
                 )
             )
@@ -604,7 +604,7 @@ def build_operation_surface(
                             blocking=False,
                             scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
                             candidate_reason="primary_non_skeleton_source_node",
-                        )
+                        ).to_diagnostic_detail()
                     },
                 )
             )
@@ -630,7 +630,7 @@ def build_operation_surface(
                             blocking=False,
                             scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
                             candidate_reason="attached_heading_source_context",
-                        )
+                        ).to_diagnostic_detail()
                     },
                 )
             )
@@ -1026,7 +1026,13 @@ def _target_resolution_evidence(
     blocking: bool,
     scope_confidence: str,
     candidate_reason: str = "",
-) -> dict[str, Any]:
+) -> TargetResolutionCoverage:
+    """Build target-resolution coverage as the typed carrier.
+
+    Projection to diagnostic/JSON detail is the caller's job at the
+    finding ``detail`` nest — this function does not flatten the typed evidence.
+    """
+
     candidate = row.target_address_candidate
     candidates = (
         (
@@ -1063,7 +1069,7 @@ def _target_resolution_evidence(
             "source_path": row.source_path,
             "source_xml_path": row.source_xml_path,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 def _source_target_for_resolution(row: NZOperationWitnessRow) -> str:

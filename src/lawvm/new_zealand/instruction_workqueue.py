@@ -733,16 +733,25 @@ def _workqueue_evidence_detail(row: NZInstructionWorkQueueRow, *, reason: str) -
         "canonical_effect_claims": False,
     }
     target_resolution = _latest_oracle_target_resolution_evidence(row)
-    if target_resolution:
-        detail["latest_oracle_target_resolution"] = target_resolution
+    if target_resolution is not None:
+        detail["latest_oracle_target_resolution"] = target_resolution.to_diagnostic_detail()
     return detail
 
 
-def _latest_oracle_target_resolution_evidence(row: NZInstructionWorkQueueRow) -> dict[str, Any]:
+def _latest_oracle_target_resolution_evidence(
+    row: NZInstructionWorkQueueRow,
+) -> TargetResolutionCoverage | None:
+    """Build latest-oracle target-resolution coverage as the typed carrier.
+
+    Projection to diagnostic/JSON detail is the caller's job at the
+    operation-evidence ``detail`` nest — this function does not flatten the
+    typed evidence.
+    """
+
     if not row.latest_oracle_target_resolution_status or not row.latest_oracle_target_resolution_rule_id:
-        return {}
+        return None
     if not row.latest_oracle_target_source_path:
-        return {}
+        return None
     status = (
         TARGET_RESOLVED
         if row.latest_oracle_target_resolution_status == NZLatestOracleTargetResolutionStatus.EXACT_SOURCE_PATH
@@ -766,7 +775,7 @@ def _latest_oracle_target_resolution_evidence(row: NZInstructionWorkQueueRow) ->
             "jurisdiction_status": row.latest_oracle_target_resolution_status,
             "source_path": row.latest_oracle_target_source_path,
         },
-    ).to_diagnostic_detail()
+    )
 
 
 @dataclass(frozen=True)

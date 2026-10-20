@@ -4,8 +4,14 @@ from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
     validate_corpus_operation_evidence_row,
 )
-from lawvm.new_zealand.operation_surface import build_operation_surface, classify_operation_family, parse_target_hint
-from lawvm.new_zealand.operation_surface import write_evidence_jsonl
+from lawvm.core.target_resolution import TARGET_RECOVERED, TargetResolutionCoverage
+from lawvm.new_zealand.operation_surface import (
+    _target_resolution_evidence,
+    build_operation_surface,
+    classify_operation_family,
+    parse_target_hint,
+    write_evidence_jsonl,
+)
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.tools.report_query import load_report_query_records
 from lawvm.tools.cli import _build_parser
@@ -448,6 +454,54 @@ def test_build_operation_surface_classifies_same_label_rebirth_duplicate_without
         "nz_lowering_readiness_blocked_same_label_rebirth_duplicate",
     ]
     assert all(finding["blocking"] is True for finding in report.findings)
+
+
+def test_target_resolution_evidence_stays_typed_until_nest() -> None:
+    xml = b"""\
+<act>
+  <body>
+    <prov id="S1"><label>1</label><heading>Live title</heading>
+      <notes>
+        <history-note id="HN1">
+          <amended-provision>Section 1</amended-provision>
+          <amending-operation>repealed</amending-operation>
+          Section 1: repealed by section 3 of the Example Amendment Act 2025 (2025 No 4).
+        </history-note>
+      </notes>
+    </prov>
+  </body>
+  <end>
+    <skeletons>
+      <skeleton.act>
+        <skeleton.act.body>
+          <prov id="SK1"><label>1</label><heading>Historical title</heading></prov>
+        </skeleton.act.body>
+      </skeleton.act>
+    </skeletons>
+  </end>
+</act>
+"""
+    report = build_operation_surface(
+        parse_nz_source_document(xml),
+        archived_dependency_work_ids=frozenset({"act_public_2025_4"}),
+    )
+    coverage = _target_resolution_evidence(
+        report.rows[0],
+        rule_id="nz_target_address_skeleton_duplicate_resolved",
+        phase="P6",
+        reason="source path duplicate is caused by non-current end skeleton nodes; primary node target kept",
+        resolution_status=TARGET_RECOVERED,
+        blocking=False,
+        scope_confidence="explicit_source",
+        candidate_reason="primary_non_skeleton_source_node",
+    )
+    assert type(coverage) is TargetResolutionCoverage
+    detail = coverage.to_diagnostic_detail()
+    assert detail["family"] == "target_resolution"
+    assert detail["target_resolution_status"] == "recovered"
+    assert detail["selected_target"] == "section:1"
+    assert detail["scope_confidence"] == "explicit_source"
+    assert report.findings[0]["target_resolution"] == detail
 
 
 def test_build_operation_surface_resolves_end_skeleton_duplicates_with_named_observation() -> None:
