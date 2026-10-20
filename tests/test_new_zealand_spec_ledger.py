@@ -20,6 +20,7 @@ from typing import List
 import pytest
 
 import lawvm.new_zealand.dry_run as dry_run
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.new_zealand.dry_run import (
     NZ_DRY_RUN_INSERT_AGREES_RULE_ID,
     NZ_DRY_RUN_INSERT_RESIDUAL_CONTENT_MISMATCH_RULE_ID,
@@ -96,6 +97,9 @@ _RESIDUAL_MATCH_FAMILIES = {
     "residual_insert_content_mismatch": "lawvm_wrong",
     "residual_insert_position_mismatch": "lawvm_wrong",
 }
+
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 
 def _proof(
@@ -424,7 +428,7 @@ def test_empty_reports_yield_no_inputs() -> None:
 def test_spec_ledger_smoke_corpus_end_to_end() -> None:
     from pathlib import Path
 
-    db_path = Path("data/nz_legislation.farchive")
+    db_path = _NZ_ARCHIVE
     corpus_path = Path("data/nz/bench_corpus_smoke.csv")
     if not db_path.exists() or not corpus_path.exists():
         pytest.skip("NZ farchive / smoke corpus not present in this checkout")

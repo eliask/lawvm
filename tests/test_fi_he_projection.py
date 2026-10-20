@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Mapping
 
 import pytest
+from lawvm.corpus_store import resolve_farchive_path
 
 if TYPE_CHECKING:
     from lawvm.tools.export_fi_he_corpus import HEProjectionResult
@@ -779,8 +780,8 @@ class TestRealCorpusProjection:
 # fi_he_signatures 0-row bug went undetected.  This test class directly
 # exercises the farchive path for signature extraction.
 
-_FI_HE_FARCHIVE = Path("data/fi_government_proposal.farchive")
-_SKIP_FARCHIVE = not _FI_HE_FARCHIVE.exists()
+_HE_ARCHIVE = resolve_farchive_path("fi_government_proposal.farchive", explicit_env="LAWVM_HE_FARCHIVE_DB")[0]
+_SKIP_FARCHIVE = not _HE_ARCHIVE.exists()
 _SKIP_FARCHIVE_REASON = "data/fi_government_proposal.farchive not available"
 
 
@@ -798,7 +799,7 @@ class TestFarchiveSignatureRegression:
         from farchive import Farchive
         from lawvm.tools.export_fi_he_corpus import project_he_from_xml
 
-        fa = Farchive(str(_FI_HE_FARCHIVE))
+        fa = Farchive(str(_HE_ARCHIVE))
         locator = f"akn/fi/doc/government-proposal/{year}/{number}/fin@/main.xml"
         xml_bytes = fa.get(locator)
         span = fa.resolve(locator)
@@ -854,7 +855,7 @@ class TestFarchiveSignatureRegression:
         from lawvm.tools.export_fi_he_corpus import project_he_corpus
 
         counts = project_he_corpus(
-            farchive_path=str(_FI_HE_FARCHIVE),
+            farchive_path=str(_HE_ARCHIVE),
             data_dir=str(tmp_path / "v1"),
             lang="fin",
             limit=10,

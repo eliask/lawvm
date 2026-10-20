@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.switzerland.acquisition import resolve_ch_farchive_path
 from lawvm.switzerland.acquisition import open_ch_farchive
 from lawvm.switzerland.corpus_acquisition import (
     CHAcquisitionOptions,
@@ -19,7 +20,7 @@ from tests._switzerland_test_support import archive_has_fixture_artifacts
 _FIXTURE = Path(
     "jurisdictions/switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json"
 )
-_ARCHIVE = Path("data/switzerland.farchive")
+_CH_ARCHIVE = resolve_ch_farchive_path()[0]
 _SOURCE_MANIFEST = Path(
     "data/switzerland/epochs/20260812-oc-2025-178-cohort-final/manifests/transition_bundles.jsonl"
 )
@@ -38,11 +39,11 @@ def test_fixture_manifest_is_non_authorizing_and_pins_twelve_artifacts() -> None
 
 
 @pytest.mark.skipif(
-    not (_SOURCE_MANIFEST.exists() and archive_has_fixture_artifacts(_ARCHIVE, _FIXTURE)),
+    not (_SOURCE_MANIFEST.exists() and archive_has_fixture_artifacts(_CH_ARCHIVE, _FIXTURE)),
     reason="live Swiss farchive cohort bytes are not present",
 )
 def test_live_fixture_verifies_source_complete_multilingual_dossier() -> None:
-    archive = open_ch_farchive(_ARCHIVE, readonly=True)
+    archive = open_ch_farchive(_CH_ARCHIVE, readonly=True)
     try:
         result = verify_fixture_manifest(_FIXTURE, archive)
     finally:
@@ -69,12 +70,12 @@ def test_live_fixture_verifies_source_complete_multilingual_dossier() -> None:
 
 
 @pytest.mark.skipif(
-    not _ARCHIVE.exists(),
+    not _CH_ARCHIVE.exists(),
     reason="live Swiss farchive is not present",
 )
 def test_live_manifestation_census_types_distinct_rendered_formats(tmp_path: Path) -> None:
     farchive = pytest.importorskip("farchive")
-    archive = farchive.Farchive(str(_ARCHIVE), readonly=True)
+    archive = farchive.Farchive(str(_CH_ARCHIVE), readonly=True)
     try:
         responses = archive.locators("%/manifestations/%")
         body = next(

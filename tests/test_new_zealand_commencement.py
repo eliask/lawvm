@@ -1,7 +1,7 @@
-from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.new_zealand.commencement import (
     NZ_COMMENCEMENT_RECORDED_RULE_ID,
     NZ_COMMENCEMENT_REFUSED_DATE_NOT_DETERMINATE_RULE_ID,
@@ -56,6 +56,9 @@ _COMMENCEMENT_XML = b"""\
   </body>
 </act>
 """
+
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 
 def _commencement_report_from_xml(xml: bytes):
@@ -166,7 +169,7 @@ def test_commencement_agreement_surface_never_claims_text_agreement() -> None:
     ],
 )
 def test_commencement_surface_records_archived_brought_into_force_rows(work_id: str) -> None:
-    db_path = Path("data/nz_legislation.farchive")
+    db_path = _NZ_ARCHIVE
     if not db_path.exists():
         pytest.skip("nz farchive not available in this environment")
     report = build_archived_work_commencement_surface(db_path, work_id)

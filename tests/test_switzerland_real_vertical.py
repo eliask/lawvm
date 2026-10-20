@@ -6,6 +6,7 @@ from typing import cast
 
 import pytest
 
+from lawvm.switzerland.acquisition import resolve_ch_farchive_path
 from lawvm.switzerland.alignment import build_alignment
 from lawvm.switzerland.amendment_surface import CHCandidateDisposition
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -41,10 +42,12 @@ from lawvm.switzerland.sources import (
 )
 from tests._switzerland_test_support import archive_has_manifest_artifacts
 
+_CH_ARCHIVE = resolve_ch_farchive_path()[0]
+
 pytestmark = pytest.mark.skipif(
     not (
         archive_has_manifest_artifacts(
-            Path("data/switzerland.farchive"),
+            _CH_ARCHIVE,
             (
                 Path("data/switzerland/epochs/20260812-oc-2025-178-html/manifests/artifact_manifest.jsonl"),
                 Path("data/switzerland/epochs/20260812-cc-1984-1122-20250101-current/manifests/artifact_manifest.jsonl"),
@@ -65,7 +68,6 @@ _CC_MANIFEST = Path(
 _CC_AFTER_MANIFEST = Path(
     "data/switzerland/epochs/20260812-cc-1984-1122-20250401-current/manifests/artifact_manifest.jsonl"
 )
-_ARCHIVE_PATH = Path("data/switzerland.farchive")
 _TARGET_WORK_URI = "https://fedlex.data.admin.ch/eli/cc/1984/1122_1122_1122"
 
 
@@ -95,7 +97,7 @@ def _artifacts(path: Path, role: CHArtifactRole) -> dict[CHLanguage, CHArtifactW
 
 
 def test_real_oc_cc_art24_three_language_vertical_slice() -> None:
-    archive = farchive.Farchive(str(_ARCHIVE_PATH), readonly=True)
+    archive = farchive.Farchive(str(_CH_ARCHIVE), readonly=True)
     try:
         oc_artifacts = _artifacts(_OC_MANIFEST, CHArtifactRole.OFFICIAL_XML)
         oc_rendered = _artifacts(_OC_MANIFEST, CHArtifactRole.OFFICIAL_RENDERED)
@@ -360,7 +362,7 @@ def test_real_oc_cc_art24_three_language_vertical_slice() -> None:
 def test_real_oc_article_reference_scanner_preserves_suffix_and_multi_target_residual() -> None:
     """The real OC amendment contains both suffixed and multi-target labels."""
 
-    archive = farchive.Farchive(str(_ARCHIVE_PATH), readonly=True)
+    archive = farchive.Farchive(str(_CH_ARCHIVE), readonly=True)
     try:
         oc_artifacts = _artifacts(_OC_MANIFEST, CHArtifactRole.OFFICIAL_XML)
         work = adapt_work_ref(_TARGET_WORK_URI)

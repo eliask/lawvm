@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.switzerland.acquisition import resolve_ch_farchive_path
 from lawvm.switzerland.agreement import CHAgreementRelation
 from lawvm.switzerland.replay_audit import (
     CHReplayAuditStatus,
@@ -12,10 +13,10 @@ from tests._switzerland_test_support import archive_has_fixture_artifacts
 _FIXTURE = Path(
     "jurisdictions/switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json"
 )
-_ARCHIVE = Path("data/switzerland.farchive")
+_CH_ARCHIVE = resolve_ch_farchive_path()[0]
 
 pytestmark = pytest.mark.skipif(
-    not archive_has_fixture_artifacts(_ARCHIVE, _FIXTURE),
+    not archive_has_fixture_artifacts(_CH_ARCHIVE, _FIXTURE),
     reason="verified Swiss source-complete fixture bytes are not present",
 )
 
@@ -23,7 +24,7 @@ farchive = pytest.importorskip("farchive")
 
 
 def test_source_complete_replay_audit_retains_blockers_and_proves_zero_error_replayable() -> None:
-    archive = farchive.Farchive(str(_ARCHIVE), readonly=True)
+    archive = farchive.Farchive(str(_CH_ARCHIVE), readonly=True)
     try:
         report = audit_source_complete_fixture(_FIXTURE, archive)
     finally:

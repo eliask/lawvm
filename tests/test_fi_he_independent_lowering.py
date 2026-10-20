@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import lawvm.finland.he_independent_lowering as he_lowering
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import LegalAddress
 from lawvm.core.source_document.disposition import (
     ReferenceExact,
@@ -33,7 +34,7 @@ from lawvm.finland.he_independent_lowering import (
 
 _SEC = "§"
 _SRC_PARSER = "lawvm.finland.he_branch_parser._parse_one_clause@b1"  # a distinct (shared) id
-_HE_ARCHIVE = Path("data/fi_government_proposal.farchive")
+_HE_ARCHIVE = resolve_farchive_path("fi_government_proposal.farchive", explicit_env="LAWVM_HE_ARCHIVE_DB")[0]
 _REAL_RESIDUAL_FIXTURES = Path(__file__).parent / "fixtures" / "he_candidate_frontier_sources"
 
 def _modern_xml(clause: str, bodies: dict[str, str] | None = None) -> bytes:

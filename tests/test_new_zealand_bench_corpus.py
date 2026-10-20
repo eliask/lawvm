@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.new_zealand.bench_corpus import (
     CORPUS_CSV_FIELDS,
     SMOKE_PINNED_WORK_IDS,
@@ -15,7 +16,7 @@ from lawvm.new_zealand.bench_corpus import (
     write_corpus_csv,
 )
 
-_FARCHIVE = Path("data/nz_legislation.farchive")
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_ARCHIVE_DB")[0]
 
 def _row(work_id: str, *, families: dict[str, int]) -> NZBenchCorpusRow:
     n = sum(families.values())
@@ -328,12 +329,12 @@ def test_bench_dash_j_nz_routes_to_nz_bench_not_finland(monkeypatch: pytest.Monk
 # --- scan filtering against the real archive (gated) -----------------------
 
 
-@pytest.mark.skipif(not _FARCHIVE.exists(), reason="NZ farchive not available")
+@pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="NZ farchive not available")
 @pytest.mark.slow
 def test_scan_keeps_only_amendment_bearing_works() -> None:
     # A narrow prefix keeps the scan fast. Every kept row must have >0 ops and
     # the stats must account for every scanned work (no silent drops).
-    rows, stats = scan_amendment_bearing_works(_FARCHIVE, work_id_prefix="act_public_2009_")
+    rows, stats = scan_amendment_bearing_works(_NZ_ARCHIVE, work_id_prefix="act_public_2009_")
     for row in rows:
         assert row.n_amendment_operations > 0
         assert row.work_id.startswith("act_public_2009_")

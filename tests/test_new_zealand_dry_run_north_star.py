@@ -3,11 +3,15 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.new_zealand.dry_run_north_star import (
     NZDryRunNorthStarReport,
     NZWorkNorthStarCensus,
     build_nz_dry_run_north_star_report,
 )
+
+
+_NZ_ARCHIVE = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")[0]
 
 def _census(
     work_id: str,
@@ -310,13 +314,13 @@ def test_corpus_run_cache_memoizes_parse_locators_and_bytes() -> None:
     assert active_corpus_run_cache() is None
     with corpus_run_cache() as cache:
         assert cache is not None
-        shared = cache.open_archive(Path("data/nz_legislation.farchive"), lambda _p: real)
+        shared = cache.open_archive(_NZ_ARCHIVE, lambda _p: real)
         # Same path returns the same shared handle (no re-open).
-        again = cache.open_archive(Path("data/nz_legislation.farchive"), lambda _p: real)
+        again = cache.open_archive(_NZ_ARCHIVE, lambda _p: real)
         assert shared is again
         writable_real = _FakeArchive("writable")
         writable = cache.open_archive(
-            Path("data/nz_legislation.farchive"),
+            _NZ_ARCHIVE,
             lambda _p: writable_real,
             readonly=False,
         )
