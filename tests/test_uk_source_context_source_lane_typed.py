@@ -1,5 +1,7 @@
 """UK source-lane selection evidence stays typed until nest in source_context."""
 
+from typing import TypedDict
+
 from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.uk_legislation.source_context import _nest_source_lane_selection_observation
 from lawvm.uk_legislation.source_state import (
@@ -16,7 +18,20 @@ from lawvm.uk_legislation.source_state import (
     uk_affecting_act_single_amendment_child_source_selected,
 )
 
-_CURRENT_ENACTED_FIXTURE = {
+
+class _CurrentEnactedFixture(TypedDict):
+    effect_id: str
+    affecting_act_id: str
+    affecting_provisions: str
+    current_locator: str
+    enacted_locator: str
+    current_source_size: int
+    enacted_source_size: int
+    current_text_preview: str
+    enacted_text_preview: str
+
+
+_CURRENT_ENACTED_FIXTURE: _CurrentEnactedFixture = {
     "effect_id": "eff-1",
     "affecting_act_id": "ukpga/2022/32",
     "affecting_provisions": "s. 175(2)(b)",
