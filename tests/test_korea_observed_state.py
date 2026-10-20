@@ -2,11 +2,11 @@
 
 import hashlib
 from datetime import datetime
-from pathlib import Path
 from typing import cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.korea.observed_state import (
     KoreanIdentityStatus,
     KoreanObservedNodeKind,
@@ -15,7 +15,7 @@ from lawvm.korea.observed_state import (
 )
 from lawvm.korea.acquisition import KoreanArchive
 
-_KOREA_FARCHIVE = Path("data/korea.farchive")
+_KOREA_FARCHIVE = resolve_farchive_path("korea.farchive", explicit_env="LAWVM_KOREA_FARCHIVE_DB")[0]
 
 
 # A compact excerpt copied from an archived Legalize raw detail response

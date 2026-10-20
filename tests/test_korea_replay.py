@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.korea.observed_state import parse_korean_law_xml
 from lawvm.korea.replay import (
@@ -35,7 +36,7 @@ from lawvm.korea.replay import (
     replay_korean_quoted_replacement,
 )
 
-_KOREA_FARCHIVE = Path("data/korea.farchive")
+_KOREA_FARCHIVE = resolve_farchive_path("korea.farchive", explicit_env="LAWVM_KOREA_FARCHIVE_DB")[0]
 _REPLAY_MODULE = Path(__file__).parents[1] / "src" / "lawvm" / "korea" / "replay.py"
 _REPLAY_PARSER_MODULE = _REPLAY_MODULE.with_name("replay_parser.py")
 _REPLAY_LOWERING_MODULE = _REPLAY_MODULE.with_name("replay_lowering.py")

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.korea.acquisition import (
     ALL_KOREAN_LANES,
     KOREAN_LANE_SPECS,
@@ -16,6 +17,9 @@ from lawvm.korea.acquisition import (
     _locator,
     sync_korea_corpus,
 )
+
+
+_KOREA_ARCHIVE = resolve_farchive_path("korea.farchive", explicit_env="LAWVM_KOREA_FARCHIVE_DB")[0]
 
 @dataclass
 class _MemoryArchive:
@@ -106,7 +110,7 @@ class _FakeTransportWithoutPost:
 
 def _all_lane_options() -> KoreanSyncOptions:
     return KoreanSyncOptions(
-        db_path=Path("data/korea.farchive"),
+        db_path=_KOREA_ARCHIVE,
         lanes=ALL_KOREAN_LANES,
         max_pages=1,
         max_items=1,
@@ -182,7 +186,7 @@ def test_government_draft_uses_documented_default_endpoint_and_pagination() -> N
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.GOVERNMENT_DRAFT,),
             max_pages=1,
             max_items=1,
@@ -207,7 +211,7 @@ def test_national_assembly_uses_published_allbill_endpoint_and_session_scope() -
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.NATIONAL_ASSEMBLY,),
             max_pages=1,
             max_items=1,
@@ -250,7 +254,7 @@ def test_national_assembly_provider_error_is_blocking_and_archived() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.NATIONAL_ASSEMBLY,),
             max_pages=1,
             delay_seconds=0,
@@ -302,7 +306,7 @@ def test_data_go_law_list_follows_exact_upstream_detail_link_without_oc_substitu
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.DATA_GO_LAW_LIST,),
             max_pages=1,
             max_items=1,
@@ -338,7 +342,7 @@ def test_data_go_law_list_requires_explicit_query_and_service_key() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.DATA_GO_LAW_LIST,),
             max_pages=1,
             delay_seconds=0,
@@ -368,7 +372,7 @@ def test_government_provider_error_envelope_is_blocking_even_with_http_200() -> 
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.GOVERNMENT_DRAFT,),
             max_pages=1,
             delay_seconds=0,
@@ -414,7 +418,7 @@ def test_http_success_provider_error_does_not_poison_resumable_locator() -> None
 
     transport = _RecoveringGovernment()
     options = KoreanSyncOptions(
-        db_path=Path("data/korea.farchive"),
+        db_path=_KOREA_ARCHIVE,
         lanes=(KoreanSourceLane.GOVERNMENT_DRAFT,),
         max_pages=1,
         include_bodies=False,
@@ -473,7 +477,7 @@ def test_data_go_provider_error_envelope_is_blocking_even_with_http_200() -> Non
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.GAZETTE,),
             max_pages=1,
             delay_seconds=0,
@@ -511,7 +515,7 @@ def test_law_center_provider_error_envelope_is_blocking_even_with_http_200() -> 
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_LAW,),
             max_pages=1,
             delay_seconds=0,
@@ -546,7 +550,7 @@ def test_non_html_lane_html_fallback_is_a_blocking_content_residual() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_HISTORY,),
             max_pages=1,
             delay_seconds=0,
@@ -593,7 +597,7 @@ def test_stale_canonical_provider_error_is_migrated_and_refetched() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_HISTORY,),
             max_pages=1,
             delay_seconds=0,
@@ -649,7 +653,7 @@ def test_provider_declared_html_body_is_not_rejected_as_list_fallback() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_ARTICLE_HISTORY,),
             max_pages=1,
             max_items=1,
@@ -682,7 +686,7 @@ def test_law_center_effective_and_admin_history_surfaces_use_documented_targets(
         stats = sync_korea_corpus(
             archive,
             options=KoreanSyncOptions(
-                db_path=Path("data/korea.farchive"),
+                db_path=_KOREA_ARCHIVE,
                 lanes=(lane,),
                 max_pages=1,
                 max_items=1,
@@ -717,7 +721,7 @@ def test_full_list_search_override_mirrors_provider_controls() -> None:
     fields = dict(
         _full_list_form_fields(
             KoreanSyncOptions(
-                db_path=Path("data/korea.farchive"),
+                db_path=_KOREA_ARCHIVE,
                 lanes=(KoreanSourceLane.LAW_CENTER_FULL_LIST,),
                 lane_parameters={
                     KoreanSourceLane.LAW_CENTER_FULL_LIST.value: (
@@ -742,7 +746,7 @@ def test_full_list_requires_post_form_transport() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_FULL_LIST,),
             delay_seconds=0,
             run_id="kr-test-full-list-no-post",
@@ -780,7 +784,7 @@ def test_full_list_http_success_error_page_is_blocking() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_FULL_LIST,),
             delay_seconds=0,
             run_id="kr-test-full-list-error-page",
@@ -876,7 +880,7 @@ def test_body_annex_links_are_archived_as_separate_raw_source_units() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_LAW,),
             max_pages=1,
             max_items=1,
@@ -901,7 +905,7 @@ def test_elis_uses_documented_html_catalogue_and_pagination() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.ELIS_LOCAL,),
             max_pages=1,
             max_items=1,
@@ -938,7 +942,7 @@ def test_missing_credentials_and_unconfigured_scopes_are_typed_blockers() -> Non
     credential_stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_LAW,),
             max_pages=1,
             delay_seconds=0,
@@ -950,7 +954,7 @@ def test_missing_credentials_and_unconfigured_scopes_are_typed_blockers() -> Non
     scope_stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.NATIONAL_ASSEMBLY,),
             max_pages=1,
             delay_seconds=0,
@@ -974,7 +978,7 @@ def test_date_scoped_lanes_require_explicit_scope() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_CHANGE_HISTORY,),
             max_pages=1,
             delay_seconds=0,
@@ -991,7 +995,7 @@ def test_date_scoped_lanes_require_explicit_scope() -> None:
     article_gap = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_ARTICLE_HISTORY,),
             max_pages=1,
             delay_seconds=0,
@@ -1006,7 +1010,7 @@ def test_date_scoped_lanes_require_explicit_scope() -> None:
     scoped = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_CHANGE_HISTORY,),
             max_pages=1,
             max_items=1,
@@ -1022,7 +1026,7 @@ def test_date_scoped_lanes_require_explicit_scope() -> None:
     article_scoped = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.LAW_CENTER_ARTICLE_HISTORY,),
             max_pages=1,
             max_items=1,
@@ -1144,7 +1148,7 @@ def test_http_failure_is_retained_as_receipt_and_diagnostic() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.GAZETTE,),
             max_pages=1,
             delay_seconds=0,
@@ -1177,7 +1181,7 @@ def test_http_failure_is_retained_as_receipt_and_diagnostic() -> None:
     second = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.GAZETTE,),
             max_pages=1,
             delay_seconds=0,
@@ -1210,7 +1214,7 @@ def test_transient_http_retry_is_accounted_as_network_requests() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.GAZETTE,),
             max_pages=1,
             delay_seconds=0,
@@ -1251,7 +1255,7 @@ def test_retry_timer_fields_are_honored_without_sleeping_on_fallback() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.GAZETTE,),
             max_pages=1,
             delay_seconds=0,
@@ -1279,7 +1283,7 @@ def test_repeated_list_page_is_a_blocking_pagination_residual() -> None:
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.GAZETTE,),
             max_pages=3,
             delay_seconds=0,
@@ -1318,7 +1322,7 @@ def test_credential_echo_is_recorded_without_leaking_secret_in_diagnostics() -> 
     stats = sync_korea_corpus(
         archive,
         options=KoreanSyncOptions(
-            db_path=Path("data/korea.farchive"),
+            db_path=_KOREA_ARCHIVE,
             lanes=(KoreanSourceLane.GAZETTE,),
             max_pages=1,
             delay_seconds=0,
