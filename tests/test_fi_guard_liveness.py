@@ -9357,6 +9357,173 @@ def drill_trailing_sparse_insert_binding_payload_elaboration() -> None:
     assert detail.get("payload_slot_label") == "2"
 
 
+def drill_elab_omission_expansion_uncovered_body_recovery() -> None:
+    """ELAB.OMISSION_EXPANSION reaches the uncovered-body recovery finding ledger.
+
+    Production lane: ``recover_uncovered_body_ops`` emits a merge recovery op
+    (``uncovered_merge_*``) for a sparse omission-bearing amendment section and
+    records the blocking omission-expansion obligation on ``findings_out`` (witness:
+    ``test_uncovered_body_omission_merge_allows_explicit_section_johto_witness``).
+    """
+    from lawvm.finland.uncovered_body_recovery import (
+        UncoveredBodyRecoveryRequest,
+        UncoveredBodyRecoverySinks,
+        recover_uncovered_body_ops,
+    )
+
+    state = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="13",
+                    children=(
+                        IRNode(kind=IRNodeKind.NUM, text="13 §"),
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="live one"),
+                    ),
+                ),
+            ),
+        )
+    )
+    ctx = StatuteContext(
+        id="guard-liveness/omission-expansion",
+        title="Omission expansion drill",
+        base_ir=state.ir,
+        base_xml_bytes=b"<body/>",
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <preamble>muutetaan asetuksen 13 § seuraavasti:</preamble>
+          <body>
+            <section>
+              <num>13 §</num>
+              <hcontainer name="omission"/>
+              <subsection><content><p>sparse addition</p></content></subsection>
+            </section>
+          </body>
+        </akn>
+        """
+    )
+    findings: list[Finding] = []
+    result = recover_uncovered_body_ops(
+        UncoveredBodyRecoveryRequest(
+            state=state,
+            ctx=ctx,
+            ops=[
+                AmendmentOp(
+                    op_id="unrelated_replace_99",
+                    op_type=OpType.REPLACE,
+                    target_section="99",
+                    target_unit_kind="section",
+                    source_statute="2010/625",
+                )
+            ],
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            amendment_id="2010/625",
+        ),
+        UncoveredBodyRecoverySinks(findings_out=findings),
+    )
+    assert [rop.op_id for rop in result.recovered_ops] == ["uncovered_merge_13"]
+    hits = [finding for finding in findings if finding.kind == "ELAB.OMISSION_EXPANSION"]
+    assert hits, (
+        "uncovered-body merge recovery did not surface ELAB.OMISSION_EXPANSION "
+        "on the recovery finding ledger"
+    )
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].detail.get("barrier_code") == "ELAB.OMISSION_EXPANSION"
+    assert (
+        "ELAB.OMISSION_EXPANSION"
+        in _verdict_barrier_codes_from_findings(findings=hits)
+    )
+
+
+def drill_parse_extraction_fallback_normalize_and_compile_ops() -> None:
+    """PARSE.EXTRACTION_FALLBACK reaches the strict verdict barrier from compile.
+
+    Production lane: ``normalize_and_compile_ops`` admits a fallback-heuristic op
+    tagged with ``extraction_fallback_heuristic`` when the typed parse is empty;
+    the production ``strict_fail_reasons_from_finding_ledger`` surfaces
+    ``PARSE.EXTRACTION_FALLBACK`` in consumer-visible ``CompileVerdict.barrier_codes``.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import patch as _patch
+
+    import lawvm.finland.frontend_compile as frontend_compile_module
+    from lawvm.finland.op_provenance import serialized_provenance_from_bags
+
+    amendment_tree = etree.fromstring(
+        "<akomaNtoso><act><body><section><num>1 §</num></section>"
+        "</body></act></akomaNtoso>".encode()
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+        )
+    )
+    fallback_op = AmendmentOp(
+        op_id="fallback-op",
+        op_type=OpType.REPLACE,
+        target_section="1",
+        target_unit_kind="section",
+        source_statute="2099/2",
+        source_issue_date=None,
+    )
+    permissive = StrictProfile(
+        name="extraction_fallback_fire_drill",
+        allows_target_guessing=True,
+    )
+    with (
+        _patch.object(
+            frontend_compile_module,
+            "extract_johtolause_legal_ops_from_parse_result",
+            lambda _result, diagnostics_out=None: [],
+        ),
+        _patch.object(
+            frontend_compile_module,
+            "parse_ops_fallback_heuristic_with_coverage",
+            lambda _johto, source_artifact_id="": SimpleNamespace(
+                ops=[fallback_op],
+                regex_recognition_coverage=(),
+            ),
+        ),
+    ):
+        result = normalize_and_compile_ops(
+            "Puuttuu johtolause.",
+            amendment_tree,
+            master,
+            "2099/2",
+            "Extraction fallback guard drill",
+            False,
+            parent_id="2000/1",
+            strict_profile=permissive,
+        )
+    ops = result.output or []
+    assert ops, "fallback compile path did not admit any ops"
+    assert "extraction_fallback_heuristic" in ops[0].extraction_provenance_tags
+    reasons = strict_fail_reasons_from_finding_ledger(
+        _DRILL_STRICT_PROFILE,
+        compiled_ops=[
+            {
+                "provenance": serialized_provenance_from_bags(
+                    extraction_tags=tuple(ops[0].extraction_provenance_tags),
+                ),
+            }
+        ],
+        canonical_ops=[],
+        failures=[],
+        findings=list(result.findings()),
+    )
+    verdict = compute_verdict_from_registry(_DRILL_STRICT_PROFILE, reasons)
+    assert "PARSE.EXTRACTION_FALLBACK" in verdict.barrier_codes, (
+        "extraction_fallback_heuristic provenance did not surface "
+        "PARSE.EXTRACTION_FALLBACK on the strict verdict barrier"
+    )
+
+
 def drill_preamble_body_pre_routing_fallback_acquisition() -> None:
     """FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK reaches the process finding ledger.
 
@@ -9466,6 +9633,185 @@ def drill_semantic_collapse_move_renumber_frontend_extraction() -> None:
     assert hits[0].detail.get("collapse_kind") == "renumber_backref_clause"
     assert hits[0].detail.get("target_norm") == "2"
     assert hits[1].detail.get("target_norm") == "3"
+
+
+def drill_coverage_unresolved_body_gap_uncovered_body_recovery() -> None:
+    """COVERAGE.UNRESOLVED_BODY_GAP reaches the recovery finding ledger.
+
+    Production lane: ``recover_uncovered_body_ops`` surfaces an unresolved
+    ambiguous body-coverage gap on ``findings_out`` when typed recovery cannot
+    adopt the unit (witness:
+    ``test_uncovered_body_surfaces_unresolved_coverage_gap_obligations``).
+    """
+    from unittest.mock import patch as _patch
+
+    from lawvm.core.coverage import CoverageClaim, CoverageGap, CoverageReport, CoverageUnit
+    from lawvm.finland.uncovered_body_recovery import (
+        UncoveredBodyRecoveryRequest,
+        UncoveredBodyRecoverySinks,
+        recover_uncovered_body_ops,
+    )
+
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY))
+    ctx = StatuteContext(
+        id="guard-liveness/unresolved-body-gap",
+        title="Unresolved body gap drill",
+        base_ir=state.ir,
+        base_xml_bytes=b"<body/>",
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <section>
+              <num>4 a §</num>
+              <subsection><content><p>foo</p></content></subsection>
+            </section>
+          </body>
+        </akn>
+        """
+    )
+
+    def _fake_analyze_coverage(
+        _units: list[CoverageUnit],
+        _claims: list[CoverageClaim],
+        **_kwargs: object,
+    ) -> CoverageReport:
+        unit = CoverageUnit(
+            unit_id="section_4a",
+            kind="section",
+            observed_label="4a",
+            parent_label=None,
+            payload_ref=None,
+            tags=frozenset(),
+        )
+        return CoverageReport(
+            units=(unit,),
+            claims=(),
+            gaps=(
+                CoverageGap(
+                    unit=unit,
+                    disposition="ambiguous_uncovered",
+                    suggested_target=None,
+                    evidence=("ambiguous_uncovered",),
+                ),
+            ),
+        )
+
+    findings: list[Finding] = []
+    with _patch(
+        "lawvm.finland.uncovered_body_recovery.analyze_coverage",
+        _fake_analyze_coverage,
+    ):
+        result = recover_uncovered_body_ops(
+            UncoveredBodyRecoveryRequest(
+                state=state,
+                ctx=ctx,
+                ops=[],
+                source_model=AmendmentSourceModel.from_tree(muutos_tree),
+                amendment_id="2021/1215",
+            ),
+            UncoveredBodyRecoverySinks(findings_out=findings),
+        )
+    assert result.recovered_ops == ()
+    hits = [finding for finding in findings if finding.kind == "COVERAGE.UNRESOLVED_BODY_GAP"]
+    assert hits, (
+        "uncovered-body recovery did not surface COVERAGE.UNRESOLVED_BODY_GAP "
+        "on the recovery finding ledger"
+    )
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].source_statute == "2021/1215"
+    assert hits[0].detail.get("disposition") == "ambiguous_uncovered"
+    assert hits[0].detail.get("unit_kind") == "section"
+    assert hits[0].detail.get("observed_label") == "4a"
+    assert "COVERAGE.UNRESOLVED_BODY_GAP" in _verdict_barrier_codes_from_findings(
+        findings=hits
+    )
+
+
+def drill_apply_uncovered_body_recovery_recover_uncovered_body_ops() -> None:
+    """APPLY.UNCOVERED_BODY_RECOVERY reaches the recovery finding ledger.
+
+    Production lane: ``recover_uncovered_body_ops`` appends uncovered-body INSERT
+    candidates and records the blocking recovery obligation on ``findings_out``
+    (witness: ``test_uncovered_body_insert_accepts_spaced_lettered_sibling_section_refs``).
+    """
+    from lawvm.finland.uncovered_body_recovery import (
+        UncoveredBodyRecoveryRequest,
+        UncoveredBodyRecoverySinks,
+        recover_uncovered_body_ops,
+    )
+
+    state = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="4",
+                    children=(IRNode(kind=IRNodeKind.NUM, text="4 §"),),
+                ),
+            ),
+        )
+    )
+    ctx = StatuteContext(
+        id="guard-liveness/uncovered-body-recovery",
+        title="Uncovered body recovery drill",
+        base_ir=state.ir,
+        base_xml_bytes=b"<body/>",
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <preamble>
+            <formula>
+              <blockContainer>
+                <block name="insertions">
+                  lisätään lakiin uusi 4 a ja 4 b § seuraavasti:
+                </block>
+              </blockContainer>
+            </formula>
+          </preamble>
+          <body>
+            <section>
+              <num>4 a §</num>
+              <subsection><content><p>foo</p></content></subsection>
+            </section>
+            <section>
+              <num>4 b §</num>
+              <subsection><content><p>bar</p></content></subsection>
+            </section>
+          </body>
+        </akn>
+        """
+    )
+    findings: list[Finding] = []
+    result = recover_uncovered_body_ops(
+        UncoveredBodyRecoveryRequest(
+            state=state,
+            ctx=ctx,
+            ops=[],
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            amendment_id="2021/1215",
+        ),
+        UncoveredBodyRecoverySinks(findings_out=findings),
+    )
+    assert [rop.op_id for rop in result.recovered_ops] == [
+        "uncovered_insert_4a",
+        "uncovered_insert_4b",
+    ]
+    hits = [finding for finding in findings if finding.kind == "APPLY.UNCOVERED_BODY_RECOVERY"]
+    assert len(hits) == 2
+    assert all(hit.role == "obligation" and hit.blocking for hit in hits)
+    assert all(hit.source_statute == "2021/1215" for hit in hits)
+    assert {hit.detail.get("op_id") for hit in hits} == {
+        "uncovered_insert_4a",
+        "uncovered_insert_4b",
+    }
+    assert "APPLY.UNCOVERED_BODY_RECOVERY" in _verdict_barrier_codes_from_findings(
+        findings=hits
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -9600,7 +9946,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.LOCAL_DENSE_SUBSECTION_NUMBERING": (
         drill_local_dense_subsection_numbering_payload_elaboration
     ),
+    "ELAB.OMISSION_EXPANSION": drill_elab_omission_expansion_uncovered_body_recovery,
     "ELAB.REBASE_REPLACED_RENUMBER_SOURCE": drill_rebase_replaced_renumber_source_inspect_bundle,
+    "PARSE.EXTRACTION_FALLBACK": drill_parse_extraction_fallback_normalize_and_compile_ops,
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
     "PARSE.STRICT_REJECTED_TARGET_GUESSING": (
         drill_strict_rejected_target_guessing_frontend_compile
@@ -9620,6 +9968,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "COVERAGE.CLAIM_UNMATCHED": drill_coverage_claim_unmatched_totality_audit,
     "COVERAGE.UNIT_UNCLASSIFIED": drill_coverage_unit_unclassified_totality_audit,
+    "COVERAGE.UNRESOLVED_BODY_GAP": drill_coverage_unresolved_body_gap_uncovered_body_recovery,
     "PROVENANCE.SOURCE_ANCHOR_MISSING": (
         drill_provenance_source_anchor_missing_totality_audit
     ),
@@ -9644,6 +9993,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED": drill_replay_authorization_proof_required_apply_lane,
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
     "APPLY.RECOVERED_OP_REJECTED_IN_STRICT": drill_recovered_op_rejected_in_strict_apply_lane,
+    "APPLY.UNCOVERED_BODY_RECOVERY": drill_apply_uncovered_body_recovery_recover_uncovered_body_ops,
     "APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH": (
         drill_strict_rejected_corrigendum_patch_full_replay
     ),
@@ -9995,15 +10345,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "APPLY.UNCOVERED_BODY_RECOVERY": GuardLivenessDebtEntry(
-        owner="lawvm.finland.uncovered_body_findings",
-        reason="recovery barrier; needs fixture",
-        deletion_condition="a production fire-drill drives APPLY.UNCOVERED_BODY_RECOVERY from its live emit site "
-        "(lawvm.finland.uncovered_body_findings) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "APPLY.WORD_SUBSTITUTION": GuardLivenessDebtEntry(
         owner="lawvm.core.compile_result",
         reason="word-substitution barrier; needs fixture",
@@ -10032,15 +10373,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "COVERAGE.UNRESOLVED_BODY_GAP": GuardLivenessDebtEntry(
-        owner="lawvm.finland.body_coverage_findings",
-        reason="coverage barrier; needs fixture",
-        deletion_condition="a production fire-drill drives COVERAGE.UNRESOLVED_BODY_GAP from its live emit site "
-        "(lawvm.finland.body_coverage_findings) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "ELAB.CHAPTER_SEED_REPAIR": GuardLivenessDebtEntry(
         owner="lawvm.finland.replay_pipeline",
         reason="chapter-seed recovery; needs fixture",
@@ -10055,15 +10387,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         reason="chapter-seed pathology; needs fixture",
         deletion_condition="a production fire-drill drives ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY from its live emit site "
         "(lawvm.finland.replay_pipeline) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.OMISSION_EXPANSION": GuardLivenessDebtEntry(
-        owner="lawvm.finland.uncovered_body_findings",
-        reason="omission-expansion barrier; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.OMISSION_EXPANSION from its live emit site "
-        "(lawvm.finland.uncovered_body_findings) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
@@ -10263,15 +10586,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         reason="scope recovery; needs fixture",
         deletion_condition="a production fire-drill drives LOWER.SCOPE_CARRY_FORWARD from its live emit site "
         "(lawvm.finland.frontend_observations) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "PARSE.EXTRACTION_FALLBACK": GuardLivenessDebtEntry(
-        owner="lawvm.core.section_evidence_context",
-        reason="parse barrier; needs fixture",
-        deletion_condition="a production fire-drill drives PARSE.EXTRACTION_FALLBACK from its live emit site "
-        "(lawvm.core.section_evidence_context) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
@@ -10586,6 +10900,7 @@ _PRODUCTION_BUILDER_CALLS = (
     "assemble_replay_products(",
     "apply_resolved_op_with_audit(",
     "_apply_uncovered_kumotaan_typed(",
+    "recover_uncovered_body_ops(",
     "admit_final_timeline_candidates(",
     "project_replay_products(",
     "compile_amendment_ops",
