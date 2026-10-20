@@ -1777,6 +1777,34 @@ def drill_effect_lifecycle_target_unresolved_apply_lane() -> None:
     assert "APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED" in verdict.barrier_codes
 
 
+def drill_apply_word_substitution_strict_fail_reasons_from_structural_enum() -> None:
+    """APPLY.WORD_SUBSTITUTION reaches the strict verdict barrier from canonical ops.
+
+    Production lane: ``strict_fail_reasons_from_finding_ledger`` (emit site
+    lawvm.core.compile_result) derives APPLY.WORD_SUBSTITUTION when
+    ``canonical_ops`` carries ``StructuralAction.TEXT_PATCH``; the consumer-visible
+    surface is ``CompileVerdict.barrier_codes``. Witness:
+    ``test_compile_result.py::TestStrictFailReasonsFromFindingLedger::test_strict_fail_reasons_detects_text_substitution_from_structural_enum``.
+    """
+    reasons = strict_fail_reasons_from_finding_ledger(
+        _DRILL_STRICT_PROFILE,
+        compiled_ops=(),
+        canonical_ops=(
+            LegalOperation(
+                op_id="op",
+                sequence=1,
+                action=StructuralAction.TEXT_PATCH,
+                target=LegalAddress(path=(("section", "1"),)),
+            ),
+        ),
+        failures=(),
+        findings=(),
+    )
+    assert reasons == ["APPLY.WORD_SUBSTITUTION"]
+    verdict = compute_verdict_from_registry(_DRILL_STRICT_PROFILE, reasons)
+    assert "APPLY.WORD_SUBSTITUTION" in verdict.barrier_codes
+
+
 def _route_rejection_findings(
     *,
     route_reason: str,
@@ -9990,6 +10018,149 @@ def drill_chapter_seed_repair_execute_replay_lane() -> None:
     assert hits[0].detail["chapter_label"] == "7"
 
 
+def drill_chapter_seed_source_pathology_execute_replay_lane() -> None:
+    """ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY reaches the replay finding ledger.
+
+    Production lane: ``execute_replay_plan`` records blocking chapter-seed
+    source-pathology obligations from ``seed_missing_chapters`` diagnostics
+    before replay (witness:
+    ``test_fi_replay_pipeline.py::test_execute_replay_plan_records_chapter_seed_source_pathology_findings``).
+    """
+    from lawvm.core.quirks_disposition import QuirksDisposition
+    from lawvm.finland.chapter_seed import ChapterSeedDiagnostic
+    from lawvm.finland.process_request import ProcessAmendmentRequest
+    from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+
+    findings: list[Finding] = []
+
+    def fake_seed_missing_chapters(
+        ir: IRNode,
+        mids: list[str],
+        corpus: object,
+        diagnostics_out: list[ChapterSeedDiagnostic] | None = None,
+    ) -> tuple[IRNode, set[tuple[str, str]]]:
+        assert mids == ["1991/1"]
+        assert diagnostics_out is not None
+        diagnostics_out.append(
+            ChapterSeedDiagnostic(
+                rule_id="fi_chapter_seed_source_missing",
+                family="source_pathology",
+                phase="acquisition",
+                reason="source unavailable during chapter seed scan",
+                source_statute="1991/1",
+                blocking=True,
+                strict_disposition="block",
+                quirks_disposition=QuirksDisposition.RECORD,
+            )
+        )
+        return ir, set()
+
+    def fake_process_muutoslaki(
+        request: ProcessAmendmentRequest,
+        _sinks: ProcessAmendmentSinks,
+    ) -> PhaseResult[ReplayState]:
+        return PhaseResult(output=request.state)
+
+    execute_replay_plan(
+        _drill_replay_plan(),
+        corpus=cast(Any, object()),
+        process_muutoslaki=fake_process_muutoslaki,
+        seed_missing_chapters=fake_seed_missing_chapters,
+        pre_scan_repeal_targets=lambda request, sinks=None: [],
+        future_repeals_for_index=lambda schedule: [set() for _ in schedule],
+        post_process_tree=lambda ir, normalize: ir,
+        check_tree_invariants=check_invariants,
+        findings_out=findings,
+    )
+
+    hits = [
+        finding for finding in findings if finding.kind == "ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY"
+    ]
+    assert hits, (
+        "chapter seed source-pathology diagnostic did not surface "
+        "ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY on the replay finding ledger"
+    )
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].source_statute == "1991/1"
+    assert hits[0].detail["rule_id"] == "fi_chapter_seed_source_missing"
+    assert hits[0].detail["family"] == "source_pathology"
+    assert hits[0].detail["phase"] == "acquisition"
+    assert hits[0].detail["strict_disposition"] == "block"
+
+
+def drill_lower_explicit_chunk_scope_required_normalize_and_compile_ops() -> None:
+    """LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED reaches the strict verdict barrier.
+
+    Production lane: typed johtolause lowering stamps
+    ``chapter_scope_from_explicit_chunk`` on lowered ops; the production
+    ``strict_fail_reasons_from_finding_ledger`` then surfaces
+    ``LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED`` in consumer-visible
+    ``CompileVerdict.barrier_codes``. Witness:
+    ``test_fi_compile.py::test_strict_fail_reasons_accept_explicit_chunk_scope_tags``.
+    """
+    from lawvm.finland.op_provenance import serialized_provenance_from_bags
+
+    johto = "muutetaan 3 luvun 15 §:n numero 16:ksi ja 16 §"
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="3",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="15"),
+                        IRNode(kind=IRNodeKind.SECTION, label="16"),
+                    ),
+                ),
+            ),
+        )
+    )
+    amendment_tree = etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>")
+    result = normalize_and_compile_ops(
+        johto,
+        amendment_tree,
+        master,
+        "2099/10",
+        "Explicit chunk scope required guard drill",
+        False,
+        parent_id="2000/1",
+        strict_profile=None,
+    )
+    chunk_hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "LOWER.EXPLICIT_CHUNK_SCOPE"
+    ]
+    assert chunk_hits, (
+        "explicit chunk scope did not surface LOWER.EXPLICIT_CHUNK_SCOPE "
+        "on the frontend PhaseResult finding ledger"
+    )
+    witness = chunk_hits[0]
+    scope_tag = str(witness.detail.get("tag") or "")
+    assert scope_tag == "chapter_scope_from_explicit_chunk"
+    reasons = strict_fail_reasons_from_finding_ledger(
+        _DRILL_STRICT_PROFILE,
+        compiled_ops=[
+            {
+                "provenance": serialized_provenance_from_bags(scope_tags=(scope_tag,)),
+                "target_unit_kind": str(witness.detail.get("target_unit_kind") or "section"),
+                "target_section": str(witness.detail.get("target_norm") or ""),
+                "target_chapter": str(witness.detail.get("target_chapter") or ""),
+            }
+        ],
+        canonical_ops=[],
+        failures=[],
+        findings=list(result.findings()),
+    )
+    verdict = compute_verdict_from_registry(_DRILL_STRICT_PROFILE, reasons)
+    assert "LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED" in verdict.barrier_codes, (
+        "explicit chunk scope provenance did not surface "
+        "LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED on the strict verdict barrier"
+    )
+
+
 def drill_preamble_body_pre_routing_fallback_acquisition() -> None:
     """FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK reaches the process finding ledger.
 
@@ -10713,10 +10884,14 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "LOWER.EXPLICIT_CHUNK_SCOPE": (
         drill_lower_explicit_chunk_scope_normalize_and_compile_ops
     ),
+    "LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED": (
+        drill_lower_explicit_chunk_scope_required_normalize_and_compile_ops
+    ),
     "LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED": (
         drill_lower_explicit_scope_rewrite_required_normalize_and_compile_ops
     ),
     "ELAB.CHAPTER_SEED_REPAIR": drill_chapter_seed_repair_execute_replay_lane,
+    "ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY": drill_chapter_seed_source_pathology_execute_replay_lane,
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
@@ -10860,6 +11035,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
     "APPLY.RECOVERED_OP_REJECTED_IN_STRICT": drill_recovered_op_rejected_in_strict_apply_lane,
     "APPLY.UNCOVERED_BODY_RECOVERY": drill_apply_uncovered_body_recovery_recover_uncovered_body_ops,
+    "APPLY.WORD_SUBSTITUTION": (
+        drill_apply_word_substitution_strict_fail_reasons_from_structural_enum
+    ),
     "APPLY.STRICT_REJECTED_UNCOVERED_BODY": (
         drill_apply_strict_rejected_uncovered_body_apply_lane
     ),
@@ -11190,15 +11368,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "APPLY.WORD_SUBSTITUTION": GuardLivenessDebtEntry(
-        owner="lawvm.core.compile_result",
-        reason="word-substitution barrier; needs fixture",
-        deletion_condition="a production fire-drill drives APPLY.WORD_SUBSTITUTION from its live emit site "
-        "(lawvm.core.compile_result) into its guarded state and asserts it reaches its consumer "
-        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "COMPARE.UNADJUDICATED_ORACLE_DIVERGENCE.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
         owner="lawvm.core.compile_result",
         reason="attestation-resolved; needs fixture",
@@ -11207,15 +11376,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
         "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
         "FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY": GuardLivenessDebtEntry(
-        owner="lawvm.finland.replay_pipeline",
-        reason="chapter-seed pathology; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY from its live emit site "
-        "(lawvm.finland.replay_pipeline) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "ELAB.POSITIONAL_FALLBACK_ORDER_MISMATCH": GuardLivenessDebtEntry(
@@ -11368,15 +11528,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         reason="scope barrier; needs fixture",
         deletion_condition="a production fire-drill drives LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION from its live "
         "emit site (lawvm.core.compile_result) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED": GuardLivenessDebtEntry(
-        owner="lawvm.core.compile_result",
-        reason="scope barrier; needs fixture",
-        deletion_condition="a production fire-drill drives LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED from its live emit "
-        "site (lawvm.core.compile_result) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
@@ -11756,6 +11907,9 @@ _PRODUCTION_BUILDER_CALLS = (
     # from_phase_result mints COMPILE.VALUE_UNAVAILABLE rather than an empty
     # successful bundle.
     "CompileDossier.from_phase_result(",
+    # APPLY.WORD_SUBSTITUTION: the TEXT_PATCH scan in
+    # ``strict_fail_reasons_from_finding_ledger`` is the production emit site.
+    "strict_fail_reasons_from_finding_ledger(",
 )
 
 # Codes whose ONLY honest production surface is the strict verdict mapping (a
