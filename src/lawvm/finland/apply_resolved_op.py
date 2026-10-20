@@ -208,7 +208,6 @@ from lawvm.finland.fi_creation_population import (
 # finalizer remains implemented in its FI-local module and has no mutation
 # authority.
 from lawvm.finland.promotion_apply_batch import (
-    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
     finalize_fi_promotion_apply_batch as finalize_fi_promotion_apply_batch,
 )
 from lawvm.finland.replay_notices import replay_print as _replay_print
