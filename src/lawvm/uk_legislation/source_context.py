@@ -7,6 +7,9 @@ from collections.abc import Mapping
 from typing import Any, NamedTuple
 from collections.abc import Callable, Sequence
 
+from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.source_lane import SourceLaneSelectionEvidence
+from lawvm.core.target_resolution import TargetResolutionCoverage
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.roman import (
     arabic_to_roman as _shared_arabic_to_roman,
@@ -37,6 +40,7 @@ from lawvm.uk_legislation.lowering_actions import (
     _uk_effect_type_action,
 )
 from lawvm.uk_legislation.source_state import (
+    _uk_affecting_source_recovered_target_resolution,
     uk_affecting_act_article_schedule_payload_source_extracted,
     uk_affecting_act_block_amendment_payload_descendant_ref_rejection,
     uk_affecting_act_block_amendment_target_source_selected,
@@ -59,7 +63,6 @@ from lawvm.uk_legislation.source_state import (
     uk_affecting_act_parenthesized_source_suffix_ambiguous_rejected,
     uk_affecting_act_parenthesized_source_suffix_selected,
     uk_affecting_act_same_level_parenthetical_source_component_selected,
-    uk_affecting_act_single_unnumbered_schedule_context_ignored,
     uk_affecting_act_schedule_part_standalone_split_rejection,
     uk_affecting_act_class_unmapped_rejection,
     uk_affecting_act_single_amendment_child_source_selected,
@@ -185,6 +188,230 @@ _NO_SHARED_PAYLOAD_SELECTION = UKSharedPayloadSelection(None, ())
 
 
 _NO_SOURCE_EXTRACTION = UKSourceExtractionResult(extracted_element=None, observations=())
+
+
+def _nest_source_lane_selection_observation(
+    evidence: SourceLaneSelectionEvidence,
+) -> dict[str, Any]:
+    """Flatten source-lane evidence only when nesting into observation tuples."""
+
+    return evidence.to_diagnostic_detail()
+
+
+def _nest_extraction_target_resolution_diagnostic(
+    *,
+    rule_id: str,
+    family: str,
+    reason: str,
+    blocking: bool,
+    target_resolution: TargetResolutionCoverage,
+    detail: dict[str, Any],
+) -> dict[str, Any]:
+    """Nest typed target-resolution coverage into an extraction diagnostic dict."""
+
+    return diagnostic_detail(
+        rule_id=rule_id,
+        family=family,
+        phase="extraction",
+        reason=reason,
+        blocking=blocking,
+        detail={
+            **detail,
+            "target_resolution": target_resolution.to_diagnostic_detail(),
+        },
+    )
+
+
+def _uk_source_context_single_unnumbered_schedule_target_resolution_coverage(
+    *,
+    affecting_provisions: str,
+    normalized_affecting_provisions: str,
+    requested_schedule_label: str,
+    schedule_element_id: str,
+    source_instruction_id: str,
+    extracted_element_id: str,
+    authority_layer: str,
+) -> TargetResolutionCoverage:
+    """Build single-unnumbered-schedule recovery coverage as typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return _uk_affecting_source_recovered_target_resolution(
+        rule_id="uk_affecting_act_single_unnumbered_schedule_context_ignored",
+        reason=(
+            "UK effects metadata named Schedule 1 while the affecting-source XML "
+            "exposes a single unnumbered Schedule context."
+        ),
+        source_target=affecting_provisions,
+        selected_target=normalized_affecting_provisions,
+        detail={
+            "requested_schedule_label": requested_schedule_label,
+            "schedule_element_id": schedule_element_id,
+            "source_instruction_id": source_instruction_id,
+            "extracted_element_id": extracted_element_id,
+            "authority_layer": authority_layer,
+            "jurisdiction_status": "single_unnumbered_schedule_context_ignored",
+        },
+    )
+
+
+def _single_unnumbered_schedule_context_ignored_observation(
+    *,
+    effect: UKEffectRecord,
+    context: UKAffectingSourceContext,
+    requested_schedule_label: str,
+    normalized_ref: str,
+    schedule_element_id: str,
+    source_instruction_id: str,
+    extracted_element_id: str,
+    target_resolution: TargetResolutionCoverage,
+) -> dict[str, Any]:
+    return _nest_extraction_target_resolution_diagnostic(
+        rule_id="uk_affecting_act_single_unnumbered_schedule_context_ignored",
+        family="target_resolution_recovery",
+        reason=(
+            "UK effects metadata named Schedule 1, but the affecting XML exposes a "
+            "single unnumbered Schedule; LawVM accepted the paragraph reference only "
+            "after proving there is exactly one unnumbered first-Schedule context."
+        ),
+        blocking=False,
+        target_resolution=target_resolution,
+        detail={
+            "effect_id": str(effect.effect_id or ""),
+            "affecting_act_id": str(effect.affecting_act_id or ""),
+            "affecting_provisions": str(effect.affecting_provisions or ""),
+            "locator": context.locator,
+            "authority_layer": context.authority_layer,
+            "requested_schedule_label": requested_schedule_label,
+            "normalized_affecting_provisions": normalized_ref,
+            "schedule_element_id": schedule_element_id,
+            "source_instruction_id": source_instruction_id,
+            "extracted_element_id": extracted_element_id,
+        },
+    )
+
+
+def _compound_payload_only_block_amendment_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    context: UKAffectingSourceContext,
+    el: ET._Element,
+    payload: ET._Element,
+) -> SourceLaneSelectionEvidence:
+    return uk_affecting_act_compound_payload_only_block_amendment_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=str(effect.affecting_act_id or ""),
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        locator=context.locator,
+        authority_layer=context.authority_layer,
+        source_row_tag=_tag(el),
+        source_row_id=str(el.get("id") or el.get("Id") or ""),
+        source_row_label=_clean_num(_direct_structural_num(el)),
+        payload_container_tag=_tag(payload),
+        payload_text_preview=_source_preview(_text_content(payload)),
+    )
+
+
+def _single_amendment_child_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    context: UKAffectingSourceContext,
+    el: ET._Element,
+    selected: ET._Element,
+) -> SourceLaneSelectionEvidence:
+    return uk_affecting_act_single_amendment_child_source_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=str(effect.affecting_act_id or ""),
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        locator=context.locator,
+        authority_layer=context.authority_layer,
+        source_container_id=str(el.get("id") or el.get("Id") or ""),
+        selected_child_id=str(selected.get("id") or selected.get("Id") or ""),
+        selected_child_label=_clean_num(_direct_structural_num(selected)),
+        selected_child_text_preview=_source_preview(_text_content(selected)),
+    )
+
+
+def _block_amendment_target_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    context: UKAffectingSourceContext,
+    source_instruction_ancestor: ET._Element,
+    amendment_container: ET._Element,
+    payload_target: ET._Element,
+    rejection: Mapping[str, Any],
+) -> SourceLaneSelectionEvidence:
+    source_instruction_id = str(
+        source_instruction_ancestor.get("id") or source_instruction_ancestor.get("Id") or ""
+    )
+    return uk_affecting_act_block_amendment_target_source_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=str(effect.affecting_act_id or ""),
+        affected_provisions=str(effect.affected_provisions or ""),
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        locator=context.locator,
+        authority_layer=context.authority_layer,
+        source_instruction_ancestor_tag=_tag(source_instruction_ancestor),
+        source_instruction_ancestor_id=source_instruction_id,
+        source_instruction_ancestor_label=_clean_num(
+            _direct_structural_num(source_instruction_ancestor)
+        ),
+        source_instruction_ancestor_text_preview=_source_preview(
+            _text_content(source_instruction_ancestor)
+        ),
+        payload_container_tag=_tag(amendment_container),
+        payload_target_tag=_tag(payload_target),
+        payload_target_id=str(payload_target.get("id") or payload_target.get("Id") or ""),
+        payload_target_label=_clean_num(_direct_structural_num(payload_target)),
+        rejected_extracted_tag=str(rejection.get("extracted_tag") or ""),
+        rejected_extracted_label=str(rejection.get("extracted_label") or ""),
+        rejected_extracted_text_preview=str(rejection.get("extracted_text_preview") or ""),
+    )
+
+
+def _article_schedule_payload_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    context: UKAffectingSourceContext,
+    article_ref: str,
+    article_el: ET._Element,
+    schedule_el: ET._Element,
+    article_text: str,
+) -> SourceLaneSelectionEvidence:
+    return uk_affecting_act_article_schedule_payload_source_extracted(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=str(effect.affecting_act_id or ""),
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        locator=context.locator,
+        authority_layer=context.authority_layer,
+        article_ref=article_ref,
+        article_element_id=str(article_el.get("id") or article_el.get("Id") or ""),
+        schedule_element_id=str(schedule_el.get("id") or schedule_el.get("Id") or ""),
+        article_text_preview=_source_preview(article_text),
+    )
+
+
+def _enacted_schedule_table_row_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    context: UKAffectingSourceContext,
+    target_schedule_label: str,
+    match: "UKEnactedScheduleTableRowMatch",
+    target_paragraph_label: str,
+) -> SourceLaneSelectionEvidence:
+    return uk_affecting_act_enacted_schedule_table_row_source_extracted(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=str(effect.affecting_act_id or ""),
+        affected_provisions=str(effect.affected_provisions or ""),
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        locator=context.locator,
+        authority_layer=context.authority_layer,
+        schedule_label=target_schedule_label,
+        part_label=match.part_label,
+        target_label=target_paragraph_label,
+        source_row_text=_text_content(match.row),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1437,19 +1664,16 @@ def _compound_payload_only_amendment_container(
     if re.search(r"[0-9A-Za-z]", " ".join(outside_text)):
         return UKSourceExtractionResult(el, ())
     payload = amendment_containers[0]
-    observation = uk_affecting_act_compound_payload_only_block_amendment_selected(
-        effect_id=str(effect.effect_id or ""),
-        affecting_act_id=str(effect.affecting_act_id or ""),
-        affecting_provisions=str(effect.affecting_provisions or ""),
-        locator=context.locator,
-        authority_layer=context.authority_layer,
-        source_row_tag=_tag(el),
-        source_row_id=str(el.get("id") or el.get("Id") or ""),
-        source_row_label=_clean_num(_direct_structural_num(el)),
-        payload_container_tag=_tag(payload),
-        payload_text_preview=_source_preview(_text_content(payload)),
-    ).to_diagnostic_detail()
-    return UKSourceExtractionResult(payload, (observation,))
+    evidence = _compound_payload_only_block_amendment_source_lane_evidence(
+        effect=effect,
+        context=context,
+        el=el,
+        payload=payload,
+    )
+    return UKSourceExtractionResult(
+        payload,
+        (_nest_source_lane_selection_observation(evidence),),
+    )
 
 
 def _has_amendment_payload_descendant(el: ET._Element) -> bool:
@@ -1488,18 +1712,16 @@ def _single_amendment_child_source(
     if len(candidates) != 1:
         return UKSourceExtractionResult(el, ())
     selected = candidates[0]
-    observation = uk_affecting_act_single_amendment_child_source_selected(
-        effect_id=str(effect.effect_id or ""),
-        affecting_act_id=str(effect.affecting_act_id or ""),
-        affecting_provisions=str(effect.affecting_provisions or ""),
-        locator=context.locator,
-        authority_layer=context.authority_layer,
-        source_container_id=str(el.get("id") or el.get("Id") or ""),
-        selected_child_id=str(selected.get("id") or selected.get("Id") or ""),
-        selected_child_label=_clean_num(_direct_structural_num(selected)),
-        selected_child_text_preview=_source_preview(_text_content(selected)),
-    ).to_diagnostic_detail()
-    return UKSourceExtractionResult(selected, (observation,))
+    evidence = _single_amendment_child_source_lane_evidence(
+        effect=effect,
+        context=context,
+        el=el,
+        selected=selected,
+    )
+    return UKSourceExtractionResult(
+        selected,
+        (_nest_source_lane_selection_observation(evidence),),
+    )
 
 
 def parse_uk_shared_block_amendment_placement(
@@ -1864,30 +2086,18 @@ def _block_amendment_target_source_recovery(
     )
     if not source_instruction_id:
         return None
-    observation = uk_affecting_act_block_amendment_target_source_selected(
-        effect_id=str(effect.effect_id or ""),
-        affecting_act_id=str(effect.affecting_act_id or ""),
-        affected_provisions=str(effect.affected_provisions or ""),
-        affecting_provisions=str(effect.affecting_provisions or ""),
-        locator=context.locator,
-        authority_layer=context.authority_layer,
-        source_instruction_ancestor_tag=_tag(source_instruction_ancestor),
-        source_instruction_ancestor_id=source_instruction_id,
-        source_instruction_ancestor_label=_clean_num(
-            _direct_structural_num(source_instruction_ancestor)
-        ),
-        source_instruction_ancestor_text_preview=_source_preview(
-            _text_content(source_instruction_ancestor)
-        ),
-        payload_container_tag=_tag(amendment_container),
-        payload_target_tag=_tag(payload_target),
-        payload_target_id=str(payload_target.get("id") or payload_target.get("Id") or ""),
-        payload_target_label=_clean_num(_direct_structural_num(payload_target)),
-        rejected_extracted_tag=str(rejection.get("extracted_tag") or ""),
-        rejected_extracted_label=str(rejection.get("extracted_label") or ""),
-        rejected_extracted_text_preview=str(rejection.get("extracted_text_preview") or ""),
-    ).to_diagnostic_detail()
-    return UKSourceExtractionResult(source_instruction_ancestor, (observation,))
+    evidence = _block_amendment_target_source_lane_evidence(
+        effect=effect,
+        context=context,
+        source_instruction_ancestor=source_instruction_ancestor,
+        amendment_container=amendment_container,
+        payload_target=payload_target,
+        rejection=rejection,
+    )
+    return UKSourceExtractionResult(
+        source_instruction_ancestor,
+        (_nest_source_lane_selection_observation(evidence),),
+    )
 
 
 def _schedule_part_context_normalized_ref(provision_ref: str) -> tuple[str, str] | None:
@@ -1994,17 +2204,27 @@ def _extract_single_unnumbered_schedule_context_source(
     normalized_el = _extract_from_affecting_source_context(context, normalized_ref)
     if normalized_el is None:
         return _NO_SOURCE_EXTRACTION
-    observation = uk_affecting_act_single_unnumbered_schedule_context_ignored(
-        effect_id=str(effect.effect_id or ""),
-        affecting_act_id=str(effect.affecting_act_id or ""),
+    schedule_element_id = str(schedule_el.get("id") or schedule_el.get("Id") or "")
+    source_instruction_id = _source_instruction_id_for_extracted(context, normalized_el)
+    extracted_element_id = str(normalized_el.get("id") or normalized_el.get("Id") or "")
+    target_resolution = _uk_source_context_single_unnumbered_schedule_target_resolution_coverage(
         affecting_provisions=str(effect.affecting_provisions or ""),
-        locator=context.locator,
-        authority_layer=context.authority_layer,
-        requested_schedule_label=requested_schedule_label,
         normalized_affecting_provisions=normalized_ref,
-        schedule_element_id=str(schedule_el.get("id") or schedule_el.get("Id") or ""),
-        source_instruction_id=_source_instruction_id_for_extracted(context, normalized_el),
-        extracted_element_id=str(normalized_el.get("id") or normalized_el.get("Id") or ""),
+        requested_schedule_label=requested_schedule_label,
+        schedule_element_id=schedule_element_id,
+        source_instruction_id=source_instruction_id,
+        extracted_element_id=extracted_element_id,
+        authority_layer=context.authority_layer,
+    )
+    observation = _single_unnumbered_schedule_context_ignored_observation(
+        effect=effect,
+        context=context,
+        requested_schedule_label=requested_schedule_label,
+        normalized_ref=normalized_ref,
+        schedule_element_id=schedule_element_id,
+        source_instruction_id=source_instruction_id,
+        extracted_element_id=extracted_element_id,
+        target_resolution=target_resolution,
     )
     return UKSourceExtractionResult(normalized_el, (observation,))
 
@@ -2059,18 +2279,18 @@ def _extract_article_schedule_payload_source(
     if schedule_el is None:
         return _NO_SOURCE_EXTRACTION
 
-    observation = uk_affecting_act_article_schedule_payload_source_extracted(
-        effect_id=str(effect.effect_id or ""),
-        affecting_act_id=str(effect.affecting_act_id or ""),
-        affecting_provisions=str(effect.affecting_provisions or ""),
-        locator=context.locator,
-        authority_layer=context.authority_layer,
+    evidence = _article_schedule_payload_source_lane_evidence(
+        effect=effect,
+        context=context,
         article_ref=article_ref,
-        article_element_id=str(article_el.get("id") or article_el.get("Id") or ""),
-        schedule_element_id=str(schedule_el.get("id") or schedule_el.get("Id") or ""),
-        article_text_preview=_source_preview(article_text),
-    ).to_diagnostic_detail()
-    return UKSourceExtractionResult(schedule_el, (observation,))
+        article_el=article_el,
+        schedule_el=schedule_el,
+        article_text=article_text,
+    )
+    return UKSourceExtractionResult(
+        schedule_el,
+        (_nest_source_lane_selection_observation(evidence),),
+    )
 
 
 def _has_matching_part_ancestor(
@@ -2391,19 +2611,17 @@ def _extract_enacted_schedule_table_row_source(
     )
     if synthetic is None:
         return _NO_SOURCE_EXTRACTION
-    observation = uk_affecting_act_enacted_schedule_table_row_source_extracted(
-        effect_id=str(effect.effect_id or ""),
-        affecting_act_id=str(effect.affecting_act_id or ""),
-        affected_provisions=str(effect.affected_provisions or ""),
-        affecting_provisions=str(effect.affecting_provisions or ""),
-        locator=context.locator,
-        authority_layer=context.authority_layer,
-        schedule_label=target_schedule_label,
-        part_label=match.part_label,
-        target_label=target_paragraph_label,
-        source_row_text=_text_content(match.row),
-    ).to_diagnostic_detail()
-    return UKSourceExtractionResult(synthetic, (observation,))
+    evidence = _enacted_schedule_table_row_source_lane_evidence(
+        effect=effect,
+        context=context,
+        target_schedule_label=target_schedule_label,
+        match=match,
+        target_paragraph_label=target_paragraph_label,
+    )
+    return UKSourceExtractionResult(
+        synthetic,
+        (_nest_source_lane_selection_observation(evidence),),
+    )
 
 
 def _extract_from_affecting_source_context_with_observations(
@@ -2818,6 +3036,142 @@ def _specified_provisions_editorial_gap_is_filled_by_enacted(
     return bool(enacted_text) and ". . . ." not in enacted_text
 
 
+def _current_placement_enacted_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    act_id: str,
+    current_context: UKAffectingSourceContext,
+    enacted_context: UKAffectingSourceContext,
+    current_el: ET._Element | None,
+    enacted_text: str,
+) -> SourceLaneSelectionEvidence:
+    return uk_affecting_act_current_placement_enacted_source_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=act_id,
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        current_locator=current_context.locator,
+        enacted_locator=enacted_context.locator,
+        current_source_size=current_context.source_size,
+        enacted_source_size=enacted_context.source_size,
+        current_text_preview=_preview_source_text(_extracted_element_text(current_el)),
+        enacted_text_preview=_preview_source_text(enacted_text),
+    )
+
+
+def _current_embedded_table_gap_enacted_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    act_id: str,
+    current_context: UKAffectingSourceContext,
+    enacted_context: UKAffectingSourceContext,
+    current_text: str,
+    enacted_text: str,
+    current_table_count: int,
+    enacted_table_count: int,
+) -> SourceLaneSelectionEvidence:
+    return uk_affecting_act_current_embedded_table_gap_enacted_source_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=act_id,
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        current_locator=current_context.locator,
+        enacted_locator=enacted_context.locator,
+        current_source_size=current_context.source_size,
+        enacted_source_size=enacted_context.source_size,
+        current_text_preview=_preview_source_text(current_text),
+        enacted_text_preview=_preview_source_text(enacted_text),
+        current_table_count=current_table_count,
+        enacted_table_count=enacted_table_count,
+    )
+
+
+def _current_nonoperative_enacted_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    act_id: str,
+    current_context: UKAffectingSourceContext,
+    enacted_context: UKAffectingSourceContext,
+    current_text: str,
+    enacted_text: str,
+    trigger: str,
+) -> SourceLaneSelectionEvidence:
+    return uk_affecting_act_current_nonoperative_enacted_source_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=act_id,
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        current_locator=current_context.locator,
+        enacted_locator=enacted_context.locator,
+        current_source_size=current_context.source_size,
+        enacted_source_size=enacted_context.source_size,
+        current_text_preview=_preview_source_text(current_text),
+        enacted_text_preview=_preview_source_text(enacted_text),
+        trigger=trigger,
+    )
+
+
+def _missing_current_enacted_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    act_id: str,
+    current_context: UKAffectingSourceContext,
+    enacted_context: UKAffectingSourceContext,
+    enacted_text: str,
+) -> SourceLaneSelectionEvidence:
+    return uk_affecting_act_missing_current_enacted_source_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=act_id,
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        current_locator=current_context.locator,
+        enacted_locator=enacted_context.locator,
+        current_source_size=current_context.source_size,
+        enacted_source_size=enacted_context.source_size,
+        enacted_text_preview=_preview_source_text(enacted_text),
+    )
+
+
+def _current_editorial_gap_enacted_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    act_id: str,
+    current_context: UKAffectingSourceContext,
+    enacted_context: UKAffectingSourceContext,
+    current_text: str,
+    enacted_text: str,
+) -> SourceLaneSelectionEvidence:
+    return uk_affecting_act_current_editorial_gap_enacted_source_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=act_id,
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        current_locator=current_context.locator,
+        enacted_locator=enacted_context.locator,
+        current_source_size=current_context.source_size,
+        enacted_source_size=enacted_context.source_size,
+        current_text_preview=_preview_source_text(current_text),
+        enacted_text_preview=_preview_source_text(enacted_text),
+    )
+
+
+def _current_shell_enacted_source_lane_evidence(
+    *,
+    effect: UKEffectRecord,
+    act_id: str,
+    current_context: UKAffectingSourceContext,
+    enacted_context: UKAffectingSourceContext,
+    current_text: str,
+    enacted_text: str,
+) -> SourceLaneSelectionEvidence:
+    return uk_affecting_act_current_shell_enacted_source_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=act_id,
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        current_locator=current_context.locator,
+        enacted_locator=enacted_context.locator,
+        current_source_size=current_context.source_size,
+        enacted_source_size=enacted_context.source_size,
+        current_text_preview=_preview_source_text(current_text),
+        enacted_text_preview=_preview_source_text(enacted_text),
+    )
+
+
 def _select_enacted_source_for_current_shell(
     *,
     effect: UKEffectRecord,
@@ -2963,43 +3317,43 @@ def _select_enacted_source_for_current_shell(
             # geometry is proven.  Preserve the current source rather than
             # promoting a merely similar placement instruction.
             return UKSelectedAffectingSource(current_context, current_el, ())
-        observation = uk_affecting_act_current_placement_enacted_source_selected(
-            effect_id=str(effect.effect_id or ""),
-            affecting_act_id=act_id,
-            affecting_provisions=str(effect.affecting_provisions or ""),
-            current_locator=current_context.locator,
-            enacted_locator=enacted_context.locator,
-            current_source_size=current_context.source_size,
-            enacted_source_size=enacted_context.source_size,
-            current_text_preview=_preview_source_text(_extracted_element_text(current_el)),
-            enacted_text_preview=_preview_source_text(enacted_text),
-        ).to_diagnostic_detail()
+        evidence = _current_placement_enacted_source_lane_evidence(
+            effect=effect,
+            act_id=act_id,
+            current_context=current_context,
+            enacted_context=enacted_context,
+            current_el=current_el,
+            enacted_text=enacted_text,
+        )
         return UKSelectedAffectingSource(
             enacted_context,
             enacted_el,
-            (observation, *enacted_source_observations),
+            (
+                _nest_source_lane_selection_observation(evidence),
+                *enacted_source_observations,
+            ),
         )
 
     enacted_table_count = _source_following_table_owner_count(enacted_el)
     current_table_count = _source_following_table_owner_count(current_el)
     if current_embedded_table_gap_candidate and enacted_table_count > 0:
-        observation = uk_affecting_act_current_embedded_table_gap_enacted_source_selected(
-            effect_id=str(effect.effect_id or ""),
-            affecting_act_id=act_id,
-            affecting_provisions=str(effect.affecting_provisions or ""),
-            current_locator=current_context.locator,
-            enacted_locator=enacted_context.locator,
-            current_source_size=current_context.source_size,
-            enacted_source_size=enacted_context.source_size,
-            current_text_preview=_preview_source_text(current_text),
-            enacted_text_preview=_preview_source_text(enacted_text),
+        evidence = _current_embedded_table_gap_enacted_source_lane_evidence(
+            effect=effect,
+            act_id=act_id,
+            current_context=current_context,
+            enacted_context=enacted_context,
+            current_text=current_text,
+            enacted_text=enacted_text,
             current_table_count=current_table_count,
             enacted_table_count=enacted_table_count,
-        ).to_diagnostic_detail()
+        )
         return UKSelectedAffectingSource(
             enacted_context,
             enacted_el,
-            (observation, *enacted_source_observations),
+            (
+                _nest_source_lane_selection_observation(evidence),
+                *enacted_source_observations,
+            ),
         )
 
     if current_nonoperative_candidate:
@@ -3012,22 +3366,22 @@ def _select_enacted_source_for_current_shell(
             if _looks_like_editorial_ellipsis_gap(current_text)
             else "current_nonoperative_consolidated_text"
         )
-        observation = uk_affecting_act_current_nonoperative_enacted_source_selected(
-            effect_id=str(effect.effect_id or ""),
-            affecting_act_id=act_id,
-            affecting_provisions=str(effect.affecting_provisions or ""),
-            current_locator=current_context.locator,
-            enacted_locator=enacted_context.locator,
-            current_source_size=current_context.source_size,
-            enacted_source_size=enacted_context.source_size,
-            current_text_preview=_preview_source_text(current_text),
-            enacted_text_preview=_preview_source_text(enacted_text),
+        evidence = _current_nonoperative_enacted_source_lane_evidence(
+            effect=effect,
+            act_id=act_id,
+            current_context=current_context,
+            enacted_context=enacted_context,
+            current_text=current_text,
+            enacted_text=enacted_text,
             trigger=trigger,
-        ).to_diagnostic_detail()
+        )
         return UKSelectedAffectingSource(
             enacted_context,
             enacted_el,
-            (observation, *enacted_source_observations),
+            (
+                _nest_source_lane_selection_observation(evidence),
+                *enacted_source_observations,
+            ),
         )
 
     current_editorial_gap = _specified_provisions_editorial_gap_is_filled_by_enacted(
@@ -3042,44 +3396,38 @@ def _select_enacted_source_for_current_shell(
     ):
         return UKSelectedAffectingSource(current_context, current_el, ())
     if current_missing:
-        observation = uk_affecting_act_missing_current_enacted_source_selected(
-            effect_id=str(effect.effect_id or ""),
-            affecting_act_id=act_id,
-            affecting_provisions=str(effect.affecting_provisions or ""),
-            current_locator=current_context.locator,
-            enacted_locator=enacted_context.locator,
-            current_source_size=current_context.source_size,
-            enacted_source_size=enacted_context.source_size,
-            enacted_text_preview=_preview_source_text(enacted_text),
-        ).to_diagnostic_detail()
+        evidence = _missing_current_enacted_source_lane_evidence(
+            effect=effect,
+            act_id=act_id,
+            current_context=current_context,
+            enacted_context=enacted_context,
+            enacted_text=enacted_text,
+        )
     elif current_editorial_gap:
         current_text = _extracted_element_text(current_el)
-        observation = uk_affecting_act_current_editorial_gap_enacted_source_selected(
-            effect_id=str(effect.effect_id or ""),
-            affecting_act_id=act_id,
-            affecting_provisions=str(effect.affecting_provisions or ""),
-            current_locator=current_context.locator,
-            enacted_locator=enacted_context.locator,
-            current_source_size=current_context.source_size,
-            enacted_source_size=enacted_context.source_size,
-            current_text_preview=_preview_source_text(current_text),
-            enacted_text_preview=_preview_source_text(enacted_text),
-        ).to_diagnostic_detail()
+        evidence = _current_editorial_gap_enacted_source_lane_evidence(
+            effect=effect,
+            act_id=act_id,
+            current_context=current_context,
+            enacted_context=enacted_context,
+            current_text=current_text,
+            enacted_text=enacted_text,
+        )
     else:
         current_text = _extracted_element_text(current_el)
-        observation = uk_affecting_act_current_shell_enacted_source_selected(
-            effect_id=str(effect.effect_id or ""),
-            affecting_act_id=act_id,
-            affecting_provisions=str(effect.affecting_provisions or ""),
-            current_locator=current_context.locator,
-            enacted_locator=enacted_context.locator,
-            current_source_size=current_context.source_size,
-            enacted_source_size=enacted_context.source_size,
-            current_text_preview=_preview_source_text(current_text),
-            enacted_text_preview=_preview_source_text(enacted_text),
-        ).to_diagnostic_detail()
+        evidence = _current_shell_enacted_source_lane_evidence(
+            effect=effect,
+            act_id=act_id,
+            current_context=current_context,
+            enacted_context=enacted_context,
+            current_text=current_text,
+            enacted_text=enacted_text,
+        )
     return UKSelectedAffectingSource(
         enacted_context,
         enacted_el,
-        (observation, *enacted_source_observations),
+        (
+            _nest_source_lane_selection_observation(evidence),
+            *enacted_source_observations,
+        ),
     )
