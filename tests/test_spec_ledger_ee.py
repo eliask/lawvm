@@ -133,7 +133,9 @@ def _install_fake_ee_surface(monkeypatch, *, result, summary=None):
 
     monkeypatch.setattr(fetch_mod, "open_rt_archive", lambda *a, **k: object())
     monkeypatch.setattr(
-        spec_ledger_adapter, "_ee_resolve_as_of", lambda oracle_id, archive: "2020-01-01"
+        spec_ledger_adapter,
+        "_ee_resolve_as_of",
+        lambda oracle_id, archive, **kw: "2020-01-01",
     )
     monkeypatch.setattr(
         replay_mod, "replay_ee_to_pit", lambda *a, **k: result
@@ -203,6 +205,43 @@ def test_ee_ledger_inputs_skips_malformed_sid(monkeypatch):
     _install_fake_ee_surface(monkeypatch, result=result, summary=None)
     # no "/" => skipped before any replay
     assert list(ee_ledger_inputs(["nopair"], "official_consolidation")) == []
+
+
+def test_ee_ledger_inputs_retains_as_of_swallow_in_diagnostics(monkeypatch):
+    """As-of fetch swallow must surface on the ledger input, not only log_emitter."""
+    import lawvm.estonia.rt_source_access as rt_access
+
+    monkeypatch.setattr(rt_access, "open_rt_archive", lambda: object())
+
+    def _boom_fetch(_oracle_id: str, _archive: object) -> bytes:
+        raise RuntimeError("simulated RT fetch boom")
+
+    monkeypatch.setattr(rt_access, "fetch_rt_xml", _boom_fetch)
+
+    inputs = list(ee_ledger_inputs(["100/200"], "official_consolidation"))
+    assert len(inputs) == 1
+    inp = inputs[0]
+    assert inp.sid == "100/200"
+    assert inp.rule_firings == {}
+    assert inp.divergences == []
+    assert [d.rule_id for d in inp.diagnostics] == ["ee_spec_ledger_fetch_rt_xml"]
+    assert inp.diagnostics[0].stage == "as_of"
+    assert "RuntimeError" in inp.diagnostics[0].detail
+    assert inp.diagnostics[0].blocking is True
+
+
+def test_ee_ledger_inputs_as_of_unresolved_without_swallow_finding(monkeypatch):
+    """Empty as-of with no swallow finding still yields a blocking diagnostic."""
+    monkeypatch.setattr(
+        spec_ledger_adapter, "_ee_resolve_as_of", lambda oracle_id, archive, **kw: ""
+    )
+    import lawvm.estonia.fetch as fetch_mod
+
+    monkeypatch.setattr(fetch_mod, "open_rt_archive", lambda *a, **k: object())
+
+    inputs = list(ee_ledger_inputs(["100/200"], "official_consolidation"))
+    assert len(inputs) == 1
+    assert inputs[0].diagnostics[0].rule_id == "ee_spec_ledger_as_of_unresolved"
 
 
 # --------------------------------------------------------------------------

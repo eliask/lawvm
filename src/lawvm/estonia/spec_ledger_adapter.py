@@ -19,6 +19,7 @@ from lawvm.core.named_swallow import swallow_call
 from lawvm.core.phase_result import Finding
 from lawvm.spec_ledger import (
     DivergenceRow,
+    LedgerInputDiagnostic,
     LedgerAdapter,
     Mode,
     StatuteLedgerInput,
@@ -133,6 +134,39 @@ def _ee_resolve_as_of(
     return extract_effective_date(xml_bytes)
 
 
+def _ee_ledger_diagnostic_from_finding(sid: str, finding: Finding) -> LedgerInputDiagnostic:
+    """Map a named-swallow Finding from as-of resolution into a ledger diagnostic."""
+    detail = finding.detail if isinstance(finding.detail, Mapping) else {}
+    rule_id = str(detail.get("rule_id") or "ee_spec_ledger_as_of_failed")
+    exc_type = detail.get("exception_type")
+    exc_msg = detail.get("exception_message")
+    if exc_type:
+        detail_text = f"{exc_type}: {exc_msg}" if exc_msg else str(exc_type)
+    else:
+        detail_text = str(detail.get("message") or finding.kind)
+    return LedgerInputDiagnostic(
+        rule_id=rule_id,
+        sid=sid,
+        stage="as_of",
+        detail=detail_text,
+    )
+
+
+def _ee_as_of_failure_diagnostics(
+    sid: str, findings: list[Finding]
+) -> tuple[LedgerInputDiagnostic, ...]:
+    if findings:
+        return tuple(_ee_ledger_diagnostic_from_finding(sid, f) for f in findings)
+    return (
+        LedgerInputDiagnostic(
+            rule_id="ee_spec_ledger_as_of_unresolved",
+            sid=sid,
+            stage="as_of",
+            detail="could not resolve oracle effective date",
+        ),
+    )
+
+
 def ee_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
     """Turn Estonia's replay/consistency surface into neutral ledger inputs.
 
@@ -153,16 +187,15 @@ def ee_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput
         base_id, _, oracle_id = sid.partition("/")
         if not base_id or not oracle_id:
             continue
-        # findings_out=None sanctioned: ``ee_ledger_inputs`` is a registered
-        # ``LedgerInputsFn = Callable[[List[str], Mode], Iterable[...]]`` — its
-        # signature is fixed by ``lawvm.tools.spec_ledger.LedgerAdapter`` and
-        # widening to accept a ``list[Finding]`` would cascade 5+ sites
-        # (LedgerInputsFn type + LedgerAdapter + run_ledger + the fi/ee/uk
-        # adapter functions + their tests). That is the documented structural
-        # gap for iter4 W2 — the swallow falls through to ``log_emitter``
-        # (core/named_swallow.py docstring's IO/utility carve-out) — never silent.
-        as_of = _ee_resolve_as_of(oracle_id, archive)
+        as_of_findings: list[Finding] = []
+        as_of = _ee_resolve_as_of(oracle_id, archive, findings_out=as_of_findings)
         if not as_of:
+            yield StatuteLedgerInput(
+                sid=sid,
+                rule_firings={},
+                divergences=[],
+                diagnostics=_ee_as_of_failure_diagnostics(sid, as_of_findings),
+            )
             continue
         result = replay_ee_to_pit(base_id, as_of, archive=archive, oracle_id=oracle_id)
         if result.error:

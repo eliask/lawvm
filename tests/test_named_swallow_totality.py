@@ -694,6 +694,26 @@ def test_spec_ledger_adapter_ee_resolve_as_of_witnesses_swallow(
     assert f.detail["source_artifact"] == "2023/100/oracle-123"
 
 
+def test_spec_ledger_adapter_ee_ledger_inputs_plumbs_findings_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``ee_ledger_inputs`` threads per-statute findings_out into as-of resolution."""
+    import lawvm.estonia.rt_source_access as rt_access
+    from lawvm.estonia.spec_ledger_adapter import ee_ledger_inputs
+
+    monkeypatch.setattr(rt_access, "open_rt_archive", lambda: object())
+
+    def _boom_fetch(_oracle_id: str, _archive: object) -> bytes:
+        raise OSError("offline archive miss")
+
+    monkeypatch.setattr(rt_access, "fetch_rt_xml", _boom_fetch)
+
+    inp = next(iter(ee_ledger_inputs(["base/oracle"], "official_consolidation")))
+    assert inp.diagnostics
+    assert inp.diagnostics[0].rule_id == "ee_spec_ledger_fetch_rt_xml"
+    assert "OSError" in inp.diagnostics[0].detail
+
+
 def test_sweden_grafter_pdf_bytes_to_text_witnesses_unexpected_subprocess_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
