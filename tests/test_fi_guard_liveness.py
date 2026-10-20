@@ -58,12 +58,17 @@ from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
     OperationSource,
+    TextPatchKindEnum,
+    TextPatchSpec,
+    TextSelector,
 )
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.tree_ops import check_invariants
+from lawvm.replay_adjudication import CompileAdjudication
+from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor
 from lawvm.finland.compile_amendment import compile_amendment_ops
 from lawvm.finland.compile_group_scope_recovery import (
     CompileGroupScopeRecoveryRequest,
@@ -5930,6 +5935,87 @@ def drill_expression_source_missing_replay_lane() -> None:
     assert hits and all(finding.blocking for finding in hits)
 
 
+def drill_uk_replay_text_patch_preimage_drift() -> None:
+    """uk_replay_text_patch_preimage_drift reaches the UK replay adjudication sink.
+
+    Production lane: ``UKReplayExecutor.apply_op`` applies real text patches and,
+    when a later same-target patch misses because an earlier patch changed the
+    preimage, classifies the miss via ``classify_uk_replay_text_miss`` and appends
+    through ``_append_uk_replay_adjudication``. The drill asserts the blocking
+    adjudication reaches the corpus evidence projection
+    (``adjudication_finding_evidence_rows``).
+    """
+    from lawvm.core.adjudication_evidence import adjudication_finding_evidence_rows
+    from lawvm.uk_legislation.source_adjudication import classify_uk_replay_adjudication_bucket
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            label=None,
+            text="",
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Alpha old Beta"),),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    source = OperationSource(statute_id="ukpga/2026/1", title="Amending Act")
+    target = LegalAddress(path=(("section", "1"),))
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_guard_liveness_text_replace_first",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="old", occurrence=0),
+                replacement="new",
+            ),
+            source=source,
+        )
+    )
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_guard_liveness_text_replace_preimage_drift",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="old", occurrence=0),
+                replacement="other",
+            ),
+            source=source,
+        )
+    )
+
+    hits = [adj for adj in adjudications if adj.kind == "uk_replay_text_patch_preimage_drift"]
+    assert len(hits) == 1, (
+        "same-target text patch preimage drift did not reach the UK replay adjudication sink"
+    )
+    adjudication = hits[0]
+    assert adjudication.blocking is True
+    assert adjudication.detail["blocking"] is True
+    assert adjudication.detail["strict_disposition"] == "block"
+    assert adjudication.detail["prior_same_target_text_patch_count"] == 1
+    assert classify_uk_replay_adjudication_bucket(adjudication.kind) == "text_surface"
+
+    evidence_rows = adjudication_finding_evidence_rows(
+        hits,
+        frontend_id="uk",
+        base_id="ukpga/2000/1",
+        as_of="2026-05-12",
+    )
+    assert len(evidence_rows) == 1
+    assert evidence_rows[0].family == "uk_replay_text_patch_preimage_drift"
+    assert evidence_rows[0].blocking is True
+    assert evidence_rows[0].strict_disposition == "block"
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -6104,6 +6190,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     # not a per-op apply barrier.
     "PROJECTION.REDERIVATION_DRIFT": (
         drill_projection_rederivation_drift_seam_projection_producer
+    ),
+    "uk_replay_text_patch_preimage_drift": (
+        drill_uk_replay_text_patch_preimage_drift
     ),
 }
 
@@ -7021,15 +7110,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "(lawvm.finland.uncovered_body_findings) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "uk_replay_text_patch_preimage_drift": GuardLivenessDebtEntry(
-        owner="lawvm.uk_legislation.replay_text_miss",
-        reason="UK replay text-patch drift; needs UK fixture",
-        deletion_condition="a production fire-drill drives uk_replay_text_patch_preimage_drift from its live emit "
-        "site (lawvm.uk_legislation.replay_text_miss) into its guarded state and asserts it "
-        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "EVID.OBSERVATION_PROMOTED_TO_AUTHORITY": GuardLivenessDebtEntry(
