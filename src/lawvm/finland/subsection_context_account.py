@@ -23,7 +23,6 @@ from lawvm.core.observed_write_audit import (
 from lawvm.core.mutation_boundary import TreePath, paths_related
 from lawvm.core.mutation_events import (
     MutationEvent,
-    mutation_event_declared_allowance_paths,
     mutation_event_touched_paths,
 )
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
@@ -1715,11 +1714,19 @@ def _ancestor_selector_spine(root: IRNode, path: TreePath) -> tuple[IRNode, ...]
 
 
 def _receipt_paths_related(left: TreePath, right: TreePath) -> bool:
-    """Compare effect paths after stripping FI body-wrapper spelling."""
-    return paths_related(
-        _normalize_receipt_path_for_comparison(left),
-        _normalize_receipt_path_for_comparison(right),
-    )
+    """Compare effect paths after wrapper-strip and shared label normalization.
+
+    Endpoint resolution uses ``normalized_label_key``; overlap must use the
+    same label key or alias spellings (e.g. trailing space) evade no-touch.
+    """
+
+    def _canon(path: TreePath) -> TreePath:
+        stripped = _normalize_receipt_path_for_comparison(path)
+        return tuple(
+            (kind, tree_ops.normalized_label_key(label)) for kind, label in stripped
+        )
+
+    return paths_related(_canon(left), _canon(right))
 
 
 def _effects_touch_section(
@@ -1760,9 +1767,12 @@ def _mutation_events_touch_section(
             event.parent_path, section_path
         ):
             return True
-        for allowance_path in mutation_event_declared_allowance_paths(event):
-            if _receipt_paths_related(allowance_path, section_path):
-                return True
+        # Do not drop empty allowance paths: ``()`` is the body root and
+        # overlaps every protected section under receipt comparison.
+        for allowance in event.declared_allowances:
+            for allowance_path in allowance.paths:
+                if _receipt_paths_related(allowance_path, section_path):
+                    return True
     return False
 
 
@@ -2640,22 +2650,50 @@ def check_fresh_preparation_transport(
                         observed=str(event.parent_path),
                     ),
                 )
-            for allowance_path in mutation_event_declared_allowance_paths(event):
-                if not (
-                    _mutation_event_path_resolves(step.full_tree_before, allowance_path)
-                    or _mutation_event_path_resolves(
-                        step.full_tree_after, allowance_path
-                    )
-                ):
+            for allowance in event.declared_allowances:
+                if not allowance.paths:
                     return (
                         _residual(
                             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
-                            "prefix mutation event declared allowance path is unresolved in the member trees",
+                            "prefix mutation event declared allowance has no paths",
                             member_ref=step.op_id,
                             missing_evidence="mutation_event.declared_allowances",
-                            observed=str(allowance_path),
+                            observed=allowance.kind,
                         ),
                     )
+                for allowance_path in allowance.paths:
+                    if not (
+                        _mutation_event_path_resolves(
+                            step.full_tree_before, allowance_path
+                        )
+                        or _mutation_event_path_resolves(
+                            step.full_tree_after, allowance_path
+                        )
+                    ):
+                        return (
+                            _residual(
+                                SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                                "prefix mutation event declared allowance path is unresolved in the member trees",
+                                member_ref=step.op_id,
+                                missing_evidence="mutation_event.declared_allowances",
+                                observed=str(allowance_path),
+                            ),
+                        )
+            if event.resolved_target_ordinals or event.resolved_destination_ordinals:
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                        "prefix mutation event address ordinals are unsupported on the initial transport arm",
+                        member_ref=step.op_id,
+                        missing_evidence="mutation_event.resolved_target_ordinals",
+                        observed=str(
+                            (
+                                event.resolved_target_ordinals,
+                                event.resolved_destination_ordinals,
+                            )
+                        ),
+                    ),
+                )
             if (event.action or "") != step.member_action:
                 return (
                     _residual(

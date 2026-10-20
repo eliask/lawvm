@@ -3679,6 +3679,59 @@ def test_fresh_rejects_prefix_protected_declared_allowance() -> None:
     )
 
 
+def test_fresh_rejects_prefix_root_declared_allowance() -> None:
+    """Empty allowance path is the body root and must not vanish from accounting."""
+    from lawvm.core.mutation_events import DeclaredMutationAllowance
+
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        declared_allowances=(
+            DeclaredMutationAllowance(kind="migration", paths=((),), rule_id="probe"),
+        ),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_prefix_protected_label_alias_coordinate() -> None:
+    """Label keys that resolve to the protected node must count as a touch."""
+    from lawvm.core.mutation_events import MutationEventCoordinate
+
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    target = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    alias = tuple(
+        (kind, "6 " if kind == "section" else label) for kind, label in target
+    )
+    event = _honest_foreign_applied_event(
+        step,
+        other_path,
+        replaced_coordinates=(MutationEventCoordinate(root=None, path=alias),),
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_prefix_resolved_target_ordinals() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    event = _honest_foreign_applied_event(
+        step, other_path, resolved_target_ordinals=((0, 999),)
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.resolved_target_ordinals"
+    )
+
+
 def test_fresh_rejects_prefix_foreign_member_source_with_echoed_event() -> None:
     """Event matching preparation source cannot hide a foreign retained member source."""
     prep, validation, step, other_path, rop = _foreign_prefix_fresh_scaffold()
