@@ -169,14 +169,19 @@ class KoreanAcquisitionDiagnostic:
     blocking: bool = False
     strict_disposition: str = "record"
     metadata: Mapping[str, object] = field(default_factory=dict)
-    source_lane_selection: Mapping[str, object] | None = None
+    source_lane_selection: SourceLaneSelectionEvidence | None = None
 
     def __post_init__(self) -> None:
         if not self.rule_id or not self.reason or not self.locator:
             raise ValueError("KoreanAcquisitionDiagnostic requires rule_id, reason, and locator")
         object.__setattr__(self, "metadata", freeze_mapping(self.metadata))
-        if self.source_lane_selection is not None:
-            object.__setattr__(self, "source_lane_selection", freeze_mapping(self.source_lane_selection))
+        if self.source_lane_selection is not None and not isinstance(
+            self.source_lane_selection, SourceLaneSelectionEvidence
+        ):
+            raise TypeError(
+                "KoreanAcquisitionDiagnostic.source_lane_selection must be "
+                "SourceLaneSelectionEvidence | None"
+            )
 
     def to_jsonable(self) -> dict[str, object]:
         result: dict[str, object] = {
@@ -192,7 +197,7 @@ class KoreanAcquisitionDiagnostic:
             "metadata": dict(self.metadata),
         }
         if self.source_lane_selection is not None:
-            result["source_lane_selection"] = dict(self.source_lane_selection)
+            result["source_lane_selection"] = dict(self.source_lane_selection.to_diagnostic_detail())
         return result
 
 
@@ -1686,7 +1691,13 @@ def _source_lane_evidence(
     reason: str,
     attempts: tuple[SourceLaneAttempt, ...],
     blocking: bool,
-) -> Mapping[str, object]:
+) -> SourceLaneSelectionEvidence:
+    """Build source-lane selection as the shared typed carrier.
+
+    Projection to diagnostic/JSON detail is the caller's job at the wire
+    boundary — this function does not flatten the typed evidence.
+    """
+
     return SourceLaneSelectionEvidence(
         rule_id="kr_acquisition_source_lane_selection",
         phase="acquisition",
@@ -1696,7 +1707,7 @@ def _source_lane_evidence(
         attempts=attempts,
         blocking=blocking,
         strict_disposition="block" if blocking else "record",
-    ).to_diagnostic_detail()
+    )
 
 
 def _append_diagnostic(stats: KoreanAcquisitionStats, diagnostic: KoreanAcquisitionDiagnostic, options: KoreanSyncOptions) -> None:
