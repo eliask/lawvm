@@ -7,6 +7,7 @@ from pathlib import Path
 from lxml import etree as ET
 
 from farchive import Farchive
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
@@ -25,6 +26,9 @@ from lawvm.uk_legislation.source_context import evict_source_root_caches
 from lawvm.tools.uk_effect import uk_effect_report_jsonable
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 
 def _effect(*, affecting_provisions: str) -> UKEffectRecord:
@@ -235,7 +239,7 @@ def test_source_entry_claim_is_not_invented_for_a_savings_note() -> None:
 def test_archive_savings_note_table_row_stays_conserved_manual_frontier() -> None:
     """The production feed note must not borrow its parent repeal-table row."""
     effect_id = "key-e735896d09388e44fac75ee92a98deb5"
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         effect = next(
             effect
             for effect in load_effects_for_statute_from_archive("ukpga/1970/9", archive)

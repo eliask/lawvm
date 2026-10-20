@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -17,6 +18,9 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor, UKReplayPipeline
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def _source() -> OperationSource:
     return OperationSource(
@@ -180,13 +184,13 @@ def test_terminology_table_quote_shape_recovery_rejects_ambiguous_target() -> No
 
 
 @pytest.mark.skipif(
-    not Path("data/uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not present",
 )
 def test_real_finance_act_effect_uses_whitespace_elision_recovery() -> None:
     from farchive import Farchive
 
-    archive = Farchive("data/uk_legislation.farchive", readonly=True)
+    archive = Farchive(str(_UK_ARCHIVE), readonly=True)
     try:
         effect = next(
             effect

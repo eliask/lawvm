@@ -1,9 +1,12 @@
 from hashlib import sha256
-from pathlib import Path
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import uk_live_targets
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def test_target_paths_from_ir_exports_kind_label_paths_without_body_root() -> None:
     statute = IRStatute(
@@ -145,7 +148,7 @@ def test_live_target_index_json_report_is_validation_evidence_only(tmp_path) -> 
             },
         ),
         source="current",
-        db_path=Path("data/uk_legislation.farchive"),
+        db_path=_UK_ARCHIVE,
         out_path=tmp_path / "live-targets.jsonl",
     )
 

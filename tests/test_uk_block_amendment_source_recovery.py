@@ -2,6 +2,7 @@ from dataclasses import replace
 
 from farchive import Farchive
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.effects import (
     UKEffectRecord,
     get_affecting_act_xml_from_archive,
@@ -19,6 +20,9 @@ from lawvm.uk_legislation.source_context import (
     evict_source_root_caches,
 )
 from lawvm.uk_legislation.uk_grafter import _LEG_NS
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def _effect(
     *,
@@ -252,7 +256,7 @@ def test_mismatched_payload_target_remains_a_blocking_residual() -> None:
 
 
 def test_real_1970_effect_recovers_finance_act_2020_payload_source() -> None:
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         effects = load_effects_for_statute_from_archive("ukpga/1970/9", archive)
         effect = next(
             row
@@ -453,7 +457,7 @@ def test_real_shared_block_placement_uses_enacted_payload_and_not_instruction_te
         "key-6b00a6a65a5c9af23464b42e02828a45": "In this section “bank” has the meaning given by section 840A of the principal Act.",
         "key-7ef42e74d68c451329c570127ac86b58": "In this section “bank” has the meaning given by section 840A of the principal Act.",
     }
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         effects = load_effects_for_statute_from_archive("ukpga/1970/9", archive)
         for effect_id, expected_text in selected_ids.items():
             effect = next(row for row in effects if row.effect_id == effect_id)
@@ -501,7 +505,7 @@ def test_real_consolidated_current_source_switches_to_operative_enacted_source()
         "key-a7bc607e4876041cd5e5d8060db1375d": "uk_affecting_act_current_nonoperative_enacted_source_selected",
         "key-d23687270d98614921c3503c1ae7b055": "uk_affecting_act_current_nonoperative_enacted_source_selected",
     }
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         effects = load_effects_for_statute_from_archive("ukpga/1970/9", archive)
         for effect_id, rule_id in selected_ids.items():
             effect = next(row for row in effects if row.effect_id == effect_id)
@@ -523,7 +527,7 @@ def test_real_consolidated_current_source_switches_to_operative_enacted_source()
 
 
 def test_real_1994_duplicate_label_source_branches_are_recovered() -> None:
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         effects = load_effects_for_statute_from_archive("ukpga/1970/9", archive)
         selected = {
             "key-0e22e5cb71598168209a3bc28b9bfb9e": "schedule-1-paragraph-12-an1",
@@ -549,7 +553,7 @@ def test_real_1994_duplicate_label_source_branches_are_recovered() -> None:
 
 
 def test_real_flattened_parenthesized_effects_select_operational_siblings() -> None:
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         effects = load_effects_for_statute_from_archive("ukpga/1970/9", archive)
         selected = {
             "key-577c776690515af233c431976834bc00": "schedule-2-paragraph-13-1-a",
@@ -572,7 +576,7 @@ def test_real_flattened_parenthesized_effects_select_operational_siblings() -> N
 
 
 def test_real_1996_effect_recovers_flattened_parenthesized_source_suffix() -> None:
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         effect = next(
             row
             for row in load_effects_for_statute_from_archive("ukpga/1970/9", archive)

@@ -8,6 +8,7 @@ is a retained source-chain residual, never permission to synthesize a parent.
 
 from farchive import Farchive
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.mutation_accounting import check_mutation_accounting
 from lawvm.core.mutation_events import MutationEvent
@@ -23,6 +24,9 @@ from lawvm.uk_legislation.source_fragment_context import (
     UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
 )
 from lawvm.uk_legislation.uk_grafter import parse_uk_statute_ir_bytes
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def _marker(*, start: str = "twenty years") -> dict[str, str]:
     return {
@@ -202,7 +206,7 @@ def test_flattened_child_range_recovery_withholds_ambiguous_preimage() -> None:
 
 
 def test_real_finance_1994_marker_does_not_override_missing_source_chain() -> None:
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         effects = load_effects_for_statute_from_archive("ukpga/1970/9", archive)
         effect = next(
             row

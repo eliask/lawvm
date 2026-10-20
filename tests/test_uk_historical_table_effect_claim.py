@@ -6,6 +6,7 @@ from typing import TypeVar
 
 from farchive import Farchive
 import pytest
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.effects import UKSourceTableColumnRecovery
@@ -191,6 +192,9 @@ _PARENT_TABLE_CONTEXT_SOURCE = '''<Legislation xmlns="http://www.legislation.gov
 _PARENT_TABLE_CONTEXT_SOURCE_HASH = hashlib.sha256(
     _PARENT_TABLE_CONTEXT_SOURCE
 ).hexdigest()
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 
 def _claim() -> HistoricalTableEffectClaim:
@@ -526,7 +530,7 @@ def test_child_table_clauses_inherit_only_their_typed_parent_table_context() -> 
 
 
 def test_real_archive_finance_1990_child_table_clauses_lower_as_source_owned_patches() -> None:
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         source = archive.get(
             "https://www.legislation.gov.uk/ukpga/1990/29/enacted/data.xml"
         )
@@ -561,7 +565,7 @@ def test_real_finance_1990_relating_patch_emits_exact_preimage_recovery_witness(
     carry that typed witness so replay can recover one unique cell without
     broadening the relation anchor.
     """
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         source = archive.get(
             "https://www.legislation.gov.uk/ukpga/1990/29/enacted/data.xml"
         )
@@ -1683,7 +1687,7 @@ def test_real_archive_each_column_before_anchor_claim_lowers() -> None:
         for claim in loaded.historical_table_effect_claims
         if claim.claim_id == "hist-1990-29-s28-2-tma98-table"
     )
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         claim = _repin_historical_claim(archive, claim)
         diagnostics: list[dict] = []
         ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
@@ -1719,7 +1723,7 @@ def test_real_archive_each_column_before_anchor_replays_independent_rows() -> No
         for claim in loaded.historical_table_effect_claims
         if claim.claim_id == "hist-1990-29-s28-2-tma98-table"
     )
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         chain_claim = _repin_historical_claim(archive, chain_claim)
         selected_claim = _repin_historical_claim(archive, selected_claim)
         base_bytes = archive.get(
@@ -1792,7 +1796,7 @@ def test_real_archive_each_column_final_words_claim_replays_as_owned_row() -> No
         for claim in loaded.historical_table_effect_claims
         if claim.claim_id == "hist-1989-26-s57-2-tma98-table"
     )
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         claim = _repin_historical_claim(archive, claim)
         diagnostics: list[dict] = []
         ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
@@ -1845,7 +1849,7 @@ def test_real_archive_first_second_columns_claim_lowers_as_owned_scope() -> None
         for claim in loaded.historical_table_effect_claims
         if claim.claim_id == "hist-1990-29-sch5-15-tma98-table"
     )
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         claim = _repin_historical_claim(archive, claim)
         diagnostics: list[dict] = []
         ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
@@ -1887,7 +1891,7 @@ def test_real_archive_first_second_columns_replay_uses_independent_column_anchor
         for claim in loaded.historical_table_effect_claims
         if claim.claim_id == "hist-1990-29-sch5-15-tma98-table"
     )
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         chain_claim = _repin_historical_claim(archive, chain_claim)
         selected_claim = _repin_historical_claim(archive, selected_claim)
         base_bytes = archive.get(
@@ -1960,7 +1964,7 @@ def test_real_archive_finance_1995_column_mismatch_remains_blocked() -> None:
         for claim in loaded.historical_table_chain_substitution_claims
         if claim.claim_id == "hist-1988-1-sch29-9-tma98"
     )
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         chain_claim = _repin_historical_claim(archive, chain_claim)
         source = archive.get(
             "https://www.legislation.gov.uk/ukpga/1995/4/enacted/data.xml"
@@ -2066,7 +2070,7 @@ def test_real_archive_finance_1995_source_live_column_recovery_replays_named_des
         for claim in loaded.historical_table_chain_substitution_claims
         if claim.claim_id == "hist-1988-1-sch29-9-tma98"
     )
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         chain_claim = _repin_historical_claim(archive, chain_claim)
         source = archive.get(
             "https://www.legislation.gov.uk/ukpga/1995/4/enacted/data.xml"
@@ -2152,7 +2156,7 @@ def test_real_archive_finance_1995_schedule_8_paragraph_50_replays_two_owned_cel
         Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()
     )["claims"]
     loaded = buckets_from_rows("ukpga/1970/9", rows)
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         source = archive.get(
             "https://www.legislation.gov.uk/ukpga/1995/4/enacted/data.xml"
         )
@@ -2241,7 +2245,7 @@ def test_real_archive_finance_1995_schedule_8_paragraph_50_replays_two_owned_cel
 
 
 def test_real_archive_finance_no2_1992_table_effects_enter_normal_compiler() -> None:
-    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+    with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:
         source = archive.get(
             "https://www.legislation.gov.uk/ukpga/1992/48/enacted/data.xml"
         )

@@ -1,11 +1,14 @@
-from pathlib import Path
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.tools.uk_misses import (
     _blocking_compile_records,
     _diagnostic_owner_phase_counts,
     _rejection_rule_histogram,
     uk_misses_report_jsonable,
 )
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def test_uk_misses_splits_blocking_compile_records() -> None:
     rows = [
@@ -59,7 +62,7 @@ def test_uk_misses_groups_compile_records_by_owner_phase() -> None:
 def test_uk_misses_report_envelope_preserves_legacy_fields() -> None:
     report = uk_misses_report_jsonable(
         statute_id="ukpga/1978/30",
-        db_path=Path("data/uk_legislation.farchive"),
+        db_path=_UK_ARCHIVE,
         similarity=0.75,
         replay_compare_eid_count=3,
         oracle_compare_eid_count=4,
@@ -114,7 +117,7 @@ def test_uk_misses_report_envelope_preserves_legacy_fields() -> None:
 def test_uk_misses_report_classifies_zero_oracle_retention() -> None:
     report = uk_misses_report_jsonable(
         statute_id="ukpga/1938/22",
-        db_path=Path("data/uk_legislation.farchive"),
+        db_path=_UK_ARCHIVE,
         similarity=0.0,
         replay_compare_eid_count=420,
         oracle_compare_eid_count=0,
@@ -142,7 +145,7 @@ def test_uk_misses_report_classifies_zero_oracle_retention() -> None:
 def test_uk_misses_report_classifies_exact_agreement() -> None:
     report = uk_misses_report_jsonable(
         statute_id="ukpga/1996/5",
-        db_path=Path("data/uk_legislation.farchive"),
+        db_path=_UK_ARCHIVE,
         similarity=1.0,
         replay_compare_eid_count=12,
         oracle_compare_eid_count=12,
