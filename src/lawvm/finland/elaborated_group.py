@@ -10,6 +10,9 @@ if TYPE_CHECKING:
     from lawvm.core.payload_surface import PayloadSurface
     from lawvm.finland.ops import AmendmentOp
     from lawvm.finland.payload_normalize import PayloadCompletenessWitness, SubsectionSlotAssignmentResult
+    from lawvm.finland.subsection_context_account import (
+        SubsectionReplacePreparationFrame,
+    )
 
 @dataclass(frozen=True)
 class ElaboratedGroup:
@@ -24,6 +27,9 @@ class ElaboratedGroup:
     was_filtered: bool = False
     payload_surface: "PayloadSurface | None" = None
     payload_completeness: "PayloadCompletenessWitness | None" = None
+    # Process-local preparation frame for Approach A carried-context account.
+    # Non-granting; absent when the group is outside the bounded domain.
+    subsection_replace_preparation: "SubsectionReplacePreparationFrame | None" = None
 
 
 def build_elaborated_group(
@@ -36,6 +42,7 @@ def build_elaborated_group(
     was_filtered: bool = False,
     payload_surface: "PayloadSurface | None" = None,
     payload_completeness: "PayloadCompletenessWitness | None" = None,
+    subsection_replace_preparation: "SubsectionReplacePreparationFrame | None" = None,
 ) -> ElaboratedGroup:
     """Build the Finland-local elaboration carrier from Stage-2 outputs."""
     return ElaboratedGroup(
@@ -48,4 +55,5 @@ def build_elaborated_group(
         was_filtered=was_filtered,
         payload_surface=payload_surface,
         payload_completeness=payload_completeness,
+        subsection_replace_preparation=subsection_replace_preparation,
     )

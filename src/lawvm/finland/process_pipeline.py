@@ -2248,6 +2248,9 @@ def process_muutoslaki_resolved(
     composition_member_emission_captures: list[
         FiAppliedMemberEmissionCapture
     ] | None = ([] if retain_composition_process_evidence else None)
+    # Main-fold only: process-local preparation evidence for the Approach A
+    # carried-context account. Observer compiles must not populate this.
+    subsection_context_compile_evidence: list[object] = []
     ctx = process_call.ctx
     replay_mode = process_call.replay_mode
     compiled_ops_out = process_call.compiled_ops_out
@@ -4619,6 +4622,9 @@ def process_muutoslaki_resolved(
             parse_result=canonical_parse_result,
             member_effect_inputs=member_effect_inputs,
             member_effect_populations_out=call_member_effect_populations,
+            subsection_context_compile_evidence_out=(
+                subsection_context_compile_evidence
+            ),
         )
     structural_replace_consumer_account = None
     if call_member_effect_populations is not None:
@@ -5461,6 +5467,11 @@ def process_muutoslaki_resolved(
             fi_member_slot_account=fi_member_slot_account_for_apply,
             target_version_recovery_bindings=target_version_recovery_bindings,
             expression_source_gap=process_call.expression_source_gap,
+            subsection_replace_compile_evidence=(
+                subsection_context_compile_evidence[0]
+                if len(subsection_context_compile_evidence) == 1
+                else None
+            ),
         ),
         ApplyOpsSinks(
             compiled_ops_out=compiled_ops_out,

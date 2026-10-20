@@ -369,6 +369,7 @@ def compile_amendment_ops(
     compile_group_observation: FinlandCompileGroupObservationRequest | None = None,
     member_effect_inputs: "FinlandMemberEffectCompileInputs | None" = None,
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None,
+    subsection_context_compile_evidence_out: list[object] | None = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
 
@@ -433,6 +434,12 @@ def compile_amendment_ops(
 
     precomputed_lookups = snapshot_replay_lookups(cast(Any, master))
     amendment_group_ops = tuple(op for ops in section_groups.values() for op in ops)
+    subsection_context_process_call_token: object | None = None
+    subsection_replace_preparations: list[object] = []
+    if subsection_context_compile_evidence_out is not None:
+        # One opaque process-call token per main compile invocation. Equal
+        # trees/bytes from another call cannot forge this join.
+        subsection_context_process_call_token = object()
 
     for group_key, group_ops in section_groups.items():
         target_unit_kind_value = cast(TargetUnitKind, group_key.unit_kind.value)
@@ -543,6 +550,20 @@ def compile_amendment_ops(
                         if compile_group_observation is not None and len(subgroups) == 1
                         else None
                     ),
+                    subsection_context_compile_tree=(
+                        master.ir
+                        if subsection_context_process_call_token is not None
+                        else None
+                    ),
+                    subsection_context_compile_revision=(
+                        precomputed_lookups.snapshot_rev
+                        if subsection_context_process_call_token is not None
+                        else None
+                    ),
+                    subsection_context_process_call_token=(
+                        subsection_context_process_call_token
+                    ),
+                    subsection_context_source_work_id=source_ref or source_model.source_ref,
                 ),
                 CompileGroupSinks(
                     compiled_ops_out=compiled_ops_out,
@@ -551,10 +572,39 @@ def compile_amendment_ops(
                         if compile_group_observation is not None and len(subgroups) == 1
                         else None
                     ),
+                    subsection_replace_preparations_out=(
+                        subsection_replace_preparations
+                        if subsection_context_process_call_token is not None
+                        else None
+                    ),
                 ),
             )
             resolved.extend(group_result.output)
             all_findings.extend(group_result.findings())
+
+    if (
+        subsection_context_compile_evidence_out is not None
+        and subsection_context_process_call_token is not None
+    ):
+        from lawvm.finland.subsection_context_account import (
+            SubsectionReplaceCompileEvidenceBundle,
+            SubsectionReplacePreparationFrame,
+        )
+
+        preparations = tuple(
+            prep
+            for prep in subsection_replace_preparations
+            if type(prep) is SubsectionReplacePreparationFrame
+        )
+        subsection_context_compile_evidence_out.append(
+            SubsectionReplaceCompileEvidenceBundle(
+                compile_tree=master.ir,
+                compile_revision=precomputed_lookups.snapshot_rev,
+                process_call_token=subsection_context_process_call_token,
+                preparations=preparations,
+                is_main_compile=True,
+            )
+        )
 
     if member_effect_inputs is not None and member_effect_populations_out is not None:
         from lawvm.finland.amendment_member_effect import (

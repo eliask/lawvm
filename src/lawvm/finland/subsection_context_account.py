@@ -1,0 +1,1763 @@
+"""Process-local account of carried live subsections in a sparse REPLACE.
+
+Approach A: independently check existing candidate landings. This module
+retains preparation/validation frames and proves the accepted conjunction
+
+    Fresh(P, V, H) ∧ D == tree_ops.replace_at(B, p, A)
+
+It never authorizes mutation, changes which replacement lands, relaxes
+strict mode, or makes an emission eligible. Frames are process-local
+immutable values — not a durable schema, codec, or portable permit.
+"""
+
+from dataclasses import dataclass, field, replace
+from enum import StrEnum
+from typing import ClassVar, Final
+
+from lawvm.core.ir import IRNode
+from lawvm.core.observed_write_audit import (
+    ObservedWriteAudit,
+    build_observed_write_audit,
+)
+from lawvm.core.mutation_boundary import TreePath, paths_related
+from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+from lawvm.core.phase_result import Finding
+from lawvm.core.provenance import MigrationEvent
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core import tree_ops
+from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland._receipt_path_norm import (
+    _qualify_canonical_receipt_storage_path,
+)
+from lawvm.finland.ops import OpType, ResolvedOp
+from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult
+
+SUBSECTION_REPLACE_CARRIED_CONTEXT_RULE_ID: Final = (
+    "fi.payload.subsection_replace_carried_context.v1"
+)
+FI_SUBSECTION_REPLACE_CONTEXT_ACCOUNTED: Final = (
+    "FI_SUBSECTION_REPLACE_CONTEXT_ACCOUNTED"
+)
+FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED: Final = (
+    "FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED"
+)
+_SNIPPET_BOUND: Final = 400
+
+
+class SubsectionReplaceContextResidualCode(StrEnum):
+    """Distinguishable residuals for the carried-context account."""
+
+    SOURCE_OCCURRENCE_UNBOUND = "source_occurrence_unbound"
+    SOURCE_BODY_NOT_CONSERVED = "source_body_not_conserved"
+    CARRIED_SLOT_ORIGIN_UNRESOLVED = "carried_slot_origin_unresolved"
+    SLOT_POPULATION_MISMATCH = "slot_population_mismatch"
+    PREPARATION_FRAME_STALE = "preparation_frame_stale"
+    PREPARATION_OCCURRENCE_MISMATCH = "preparation_occurrence_mismatch"
+    PREPARATION_TRANSPORT_INCOMPLETE = "preparation_transport_incomplete"
+    PREPARATION_DEPENDENCY_TOUCHED = "preparation_dependency_touched"
+    PREPARATION_DEPENDENCY_UNACCOUNTED = "preparation_dependency_unaccounted"
+    VALIDATION_FRAME_MISMATCH = "validation_frame_mismatch"
+    TARGET_STORAGE_PATH_UNRESOLVED = "target_storage_path_unresolved"
+    LANDED_TRANSITION_MISMATCH = "landed_transition_mismatch"
+    DOMAIN_OUTSIDE_INITIAL = "domain_outside_initial"
+    EVIDENCE_UNAVAILABLE = "evidence_unavailable"
+    PREFIX_RETENTION_UNAVAILABLE = "prefix_retention_unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class SubsectionReplaceContextResidual:
+    """Blocking residual for a failed preparation or transition check."""
+
+    code: SubsectionReplaceContextResidualCode
+    message: str
+    member_ref: str = ""
+    source_ref: str = ""
+    offending_unit: str = ""
+    expected: str = ""
+    observed: str = ""
+    missing_evidence: str = ""
+    source_snippet: str = ""
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not SubsectionReplaceContextResidualCode:
+            raise TypeError("residual code must use the exact enum")
+        for name in (
+            "message",
+            "member_ref",
+            "source_ref",
+            "offending_unit",
+            "expected",
+            "observed",
+            "missing_evidence",
+            "source_snippet",
+        ):
+            value = getattr(self, name)
+            if type(value) is not str:
+                raise TypeError(f"{name} must be exact str")
+        if len(self.source_snippet) > _SNIPPET_BOUND:
+            object.__setattr__(
+                self, "source_snippet", self.source_snippet[:_SNIPPET_BOUND]
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class SubsectionReplaceSlotOrigin:
+    """One expanded-payload subsection slot with checked origin."""
+
+    slot_token: str
+    slot_index: int
+    slot_label: str
+    role: str  # "replacement" | "carried_live_context"
+    node: IRNode
+    live_canonical_path: TreePath | None = None
+    preparation_revision: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.role not in {"replacement", "carried_live_context"}:
+            raise ValueError("slot origin role is not registered")
+        if type(self.slot_token) is not str or type(self.slot_index) is not int:
+            raise TypeError("slot token/index must be exact types")
+        if type(self.node) is not IRNode:
+            raise TypeError("slot node must be exact IRNode")
+        if self.role == "carried_live_context":
+            if self.live_canonical_path is None:
+                raise ValueError("carried slot requires a live canonical path")
+            if self.preparation_revision is None:
+                raise ValueError("carried slot requires preparation revision")
+
+
+@dataclass(frozen=True, slots=True)
+class SubsectionReplaceShellDisposition:
+    """Checked disposition for one section/input/output shell child."""
+
+    kind: str
+    label: str
+    disposition: str  # "replacement_shell" | "carried_shell" | "omission_accounted"
+    node: IRNode | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SubsectionReplacePreparationPartition:
+    """Checked source/live partition of an expanded section payload."""
+
+    replacement_slot: SubsectionReplaceSlotOrigin
+    carried_slots: tuple[SubsectionReplaceSlotOrigin, ...]
+    input_shell_dispositions: tuple[SubsectionReplaceShellDisposition, ...]
+    output_shell_dispositions: tuple[SubsectionReplaceShellDisposition, ...]
+    omission_shape: str  # "section_leading" | "section_trailing" | "terminal_inner"
+    source_body_before_expansion: IRNode
+    expanded_payload: IRNode
+    live_section: IRNode
+    assigned_replacement: IRNode
+    target_canonical_path: TreePath
+    residuals: tuple[SubsectionReplaceContextResidual, ...] = ()
+
+    @property
+    def resolved(self) -> bool:
+        return not self.residuals
+
+
+@dataclass(frozen=True, slots=True)
+class SubsectionReplacePreparationFrame:
+    """Immutable original preparation frame P (never restamped)."""
+
+    compile_tree: IRNode
+    preparation_revision: int
+    source_work_id: str
+    op_id: str
+    target_chapter: str
+    target_section: str
+    target_subsection: str
+    target_canonical_path: TreePath
+    source_body_before_expansion: IRNode
+    live_section: IRNode
+    expanded_payload: IRNode
+    slot_assignment: SubsectionSlotAssignmentResult
+    assigned_replacement: IRNode
+    partition: SubsectionReplacePreparationPartition
+    lookup_snapshot_rev: int
+    normalization_witness_ids: tuple[str, ...] = ()
+    payload_completeness: PayloadCompletenessWitness | None = None
+    process_call_token: object | None = field(default=None, compare=False, repr=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.compile_tree) is not IRNode:
+            raise TypeError("compile_tree must be exact IRNode")
+        if type(self.preparation_revision) is not int or self.preparation_revision < 0:
+            raise TypeError("preparation_revision must be a non-negative int")
+        if self.lookup_snapshot_rev != self.preparation_revision:
+            raise ValueError(
+                "preparation frame requires lookups.snapshot_rev == preparation_revision"
+            )
+        if type(self.slot_assignment) is not SubsectionSlotAssignmentResult:
+            raise TypeError("slot_assignment must be exact SubsectionSlotAssignmentResult")
+        # Retain immutable IR/assignment values; reject aliasing mutable ResolvedOp.
+        if type(self.assigned_replacement) is not IRNode:
+            raise TypeError("assigned_replacement must be exact IRNode")
+
+
+@dataclass(frozen=True, slots=True)
+class SubsectionReplacePrefixMemberSlice:
+    """One ordinary APPLIED prefix member with paired effect evidence."""
+
+    op_id: str
+    disposition: str
+    process_before_revision: int
+    process_after_revision: int
+    full_tree_before: IRNode
+    full_tree_after: IRNode
+    write_receipt: WriteReceipt
+    write_audit: ObservedWriteAudit
+    migration_events: tuple[MigrationEvent, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.disposition != "APPLIED":
+            raise ValueError("prefix member must be ordinary APPLIED")
+        if self.process_after_revision != self.process_before_revision + 1:
+            raise ValueError("prefix member must advance exactly one revision")
+        if type(self.full_tree_before) is not IRNode or type(self.full_tree_after) is not IRNode:
+            raise TypeError("prefix trees must be exact IRNode")
+        if type(self.write_receipt) is not WriteReceipt:
+            raise TypeError("prefix write_receipt must be exact WriteReceipt")
+        if type(self.write_audit) is not ObservedWriteAudit:
+            raise TypeError("prefix write_audit must be exact ObservedWriteAudit")
+
+
+@dataclass(frozen=True, slots=True)
+class SubsectionReplaceValidationFrame:
+    """Separately captured validation frame V at the member boundary."""
+
+    before_tree: IRNode
+    validation_revision: int
+    source_rop: ResolvedOp
+    slot_assignment: SubsectionSlotAssignmentResult
+    target_canonical_path: TreePath
+    process_call_token: object | None = field(default=None, compare=False, repr=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.before_tree) is not IRNode:
+            raise TypeError("before_tree must be exact IRNode")
+        if type(self.validation_revision) is not int or self.validation_revision < 0:
+            raise TypeError("validation_revision must be a non-negative int")
+        if type(self.source_rop) is not ResolvedOp:
+            raise TypeError("source_rop must be exact ResolvedOp")
+        if type(self.slot_assignment) is not SubsectionSlotAssignmentResult:
+            raise TypeError("slot_assignment must be exact")
+
+
+@dataclass(frozen=True, slots=True)
+class SubsectionReplaceCompileEvidenceBundle:
+    """Process-owned compile evidence for one main-fold compile call."""
+
+    compile_tree: IRNode
+    compile_revision: int
+    process_call_token: object
+    preparations: tuple[SubsectionReplacePreparationFrame, ...] = ()
+    is_main_compile: bool = True
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.compile_tree) is not IRNode:
+            raise TypeError("compile_tree must be exact IRNode")
+        if type(self.compile_revision) is not int or self.compile_revision < 0:
+            raise TypeError("compile_revision must be non-negative int")
+        if not self.is_main_compile:
+            raise ValueError("observer/alternate compile cannot supply this bundle")
+        for prep in self.preparations:
+            if prep.compile_tree is not self.compile_tree and prep.compile_tree != self.compile_tree:
+                raise ValueError("preparation compile tree must join the bundle anchor")
+            if prep.preparation_revision != self.compile_revision:
+                raise ValueError("preparation revision must equal compile revision")
+            if prep.process_call_token is not self.process_call_token:
+                raise ValueError("preparation process-call token must join the bundle")
+
+    def preparation_for_resolved_op(
+        self, rop: ResolvedOp
+    ) -> SubsectionReplacePreparationFrame | None:
+        """Join a retained preparation to an incoming source_rop by occurrence."""
+        if type(rop) is not ResolvedOp:
+            raise TypeError("rop must be exact ResolvedOp")
+        matches = [
+            prep
+            for prep in self.preparations
+            if prep.op_id == (rop.op_id or "")
+            and prep.slot_assignment is rop.slot_assignment
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        # Fall back to value-equal assignment + target path when object identity
+        # was broken by projection, still requiring this bundle's call token.
+        path = _canonical_target_path(rop)
+        value_matches = [
+            prep
+            for prep in self.preparations
+            if prep.op_id == (rop.op_id or "")
+            and path is not None
+            and prep.target_canonical_path == path
+            and prep.slot_assignment == rop.slot_assignment
+        ]
+        if len(value_matches) == 1:
+            return value_matches[0]
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class SubsectionReplaceContextAccount:
+    """Checked pairing of preparation, validation, prefix, and transition."""
+
+    rule_id: str
+    outcome: str  # "accounted" | "unresolved"
+    preparation: SubsectionReplacePreparationFrame | None
+    validation: SubsectionReplaceValidationFrame | None
+    prefix: tuple[SubsectionReplacePrefixMemberSlice, ...]
+    after_tree: IRNode | None
+    after_revision: int | None
+    storage_path: TreePath | None
+    residuals: tuple[SubsectionReplaceContextResidual, ...] = ()
+    finding_kind: str = FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if self.rule_id != SUBSECTION_REPLACE_CARRIED_CONTEXT_RULE_ID:
+            raise ValueError("account rule_id is not registered")
+        if self.outcome not in {"accounted", "unresolved"}:
+            raise ValueError("account outcome is not registered")
+        if self.outcome == "accounted":
+            if self.residuals:
+                raise ValueError("accounted outcome cannot carry residuals")
+            if (
+                self.preparation is None
+                or self.validation is None
+                or self.after_tree is None
+                or self.after_revision is None
+                or self.storage_path is None
+            ):
+                raise ValueError("accounted outcome requires complete frames")
+            if self.finding_kind != FI_SUBSECTION_REPLACE_CONTEXT_ACCOUNTED:
+                raise ValueError("accounted finding kind mismatch")
+        else:
+            if not self.residuals:
+                raise ValueError("unresolved outcome requires residuals")
+            if self.finding_kind != FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED:
+                raise ValueError("unresolved finding kind mismatch")
+
+    @property
+    def accounted(self) -> bool:
+        return self.outcome == "accounted"
+
+
+def _snippet(text: str) -> str:
+    return text[:_SNIPPET_BOUND] if type(text) is str else ""
+
+
+def _residual(
+    code: SubsectionReplaceContextResidualCode,
+    message: str,
+    *,
+    member_ref: str = "",
+    source_ref: str = "",
+    offending_unit: str = "",
+    expected: str = "",
+    observed: str = "",
+    missing_evidence: str = "",
+    source_snippet: str = "",
+) -> SubsectionReplaceContextResidual:
+    return SubsectionReplaceContextResidual(
+        code=code,
+        message=message,
+        member_ref=member_ref,
+        source_ref=source_ref,
+        offending_unit=offending_unit,
+        expected=expected,
+        observed=observed,
+        missing_evidence=missing_evidence,
+        source_snippet=_snippet(source_snippet),
+    )
+
+
+def _slot_token(index: int, label: str | None) -> str:
+    if label:
+        return f"{index + 1}:{label}"
+    return f"{index + 1}:(unlabeled)"
+
+
+def _section_subsections(section: IRNode) -> tuple[IRNode, ...]:
+    return tuple(
+        child for child in section.children if child.kind is IRNodeKind.SUBSECTION
+    )
+
+
+def _is_omission(node: IRNode) -> bool:
+    return node.kind is IRNodeKind.OMISSION
+
+
+def _body_children(node: IRNode) -> tuple[IRNode, ...]:
+    return tuple(
+        child
+        for child in node.children
+        if child.kind
+        not in {
+            IRNodeKind.NUM,
+            IRNodeKind.HEADING,
+            IRNodeKind.OMISSION,
+        }
+    )
+
+
+def _finite_body_domain_ok(subsection: IRNode) -> tuple[bool, str]:
+    """Finite initial body: one CONTENT, or INTRO + labelled PARAGRAPHs."""
+    if subsection.kind is not IRNodeKind.SUBSECTION:
+        return False, "not_subsection"
+    if subsection.text:
+        return False, "nonempty_subsection_text"
+    body = _body_children(subsection)
+    if not body:
+        return False, "empty_body"
+    if len(body) == 1 and body[0].kind is IRNodeKind.CONTENT:
+        if body[0].children:
+            return False, "content_has_children"
+        return True, "single_content"
+    if body[0].kind is not IRNodeKind.INTRO:
+        return False, "expected_intro_or_content"
+    paragraphs = body[1:]
+    if not paragraphs:
+        return False, "intro_without_paragraphs"
+    seen: set[str] = set()
+    for para in paragraphs:
+        if para.kind is not IRNodeKind.PARAGRAPH:
+            return False, "non_paragraph_body_child"
+        if not para.label or para.label in seen:
+            return False, "duplicate_or_missing_paragraph_label"
+        if para.text:
+            return False, "nonempty_paragraph_text"
+        seen.add(para.label)
+        para_kids = para.children
+        has_num = any(c.kind is IRNodeKind.NUM for c in para_kids)
+        content_kids = [c for c in para_kids if c.kind is IRNodeKind.CONTENT]
+        other = [
+            c
+            for c in para_kids
+            if c.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT}
+        ]
+        if not has_num or len(content_kids) != 1 or other:
+            return False, "paragraph_roster_shape"
+        if content_kids[0].children:
+            return False, "nested_paragraph_content"
+    return True, "intro_paragraphs"
+
+
+def _strip_terminal_omission(subsection: IRNode) -> tuple[IRNode, bool]:
+    """Strip one terminal omission annotation from a subsection body."""
+    kids = list(subsection.children)
+    if kids and _is_omission(kids[-1]):
+        return replace(subsection, children=tuple(kids[:-1])), True
+    return subsection, False
+
+
+def _account_source_input_children(
+    source_section: IRNode,
+) -> tuple[
+    tuple[SubsectionReplaceShellDisposition, ...],
+    IRNode | None,
+    str | None,
+    SubsectionReplaceContextResidual | None,
+]:
+    """Account every input source child of the pre-expansion section payload."""
+    dispositions: list[SubsectionReplaceShellDisposition] = []
+    replacement: IRNode | None = None
+    omission_shape: str | None = None
+    subsections = [c for c in source_section.children if c.kind is IRNodeKind.SUBSECTION]
+    omissions = [c for c in source_section.children if _is_omission(c)]
+    for child in source_section.children:
+        if child.kind in {IRNodeKind.NUM, IRNodeKind.HEADING}:
+            dispositions.append(
+                SubsectionReplaceShellDisposition(
+                    kind=child.kind.value,
+                    label=child.label or "",
+                    disposition="replacement_shell",
+                    node=child,
+                )
+            )
+            continue
+        if _is_omission(child):
+            dispositions.append(
+                SubsectionReplaceShellDisposition(
+                    kind=child.kind.value,
+                    label=child.label or "",
+                    disposition="omission_accounted",
+                    node=child,
+                )
+            )
+            continue
+        if child.kind is IRNodeKind.SUBSECTION:
+            if replacement is not None:
+                return (
+                    (),
+                    None,
+                    None,
+                    _residual(
+                        SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                        "initial domain admits exactly one source subsection",
+                        offending_unit=child.label or "",
+                        source_snippet=child.text,
+                    ),
+                )
+            replacement = child
+            dispositions.append(
+                SubsectionReplaceShellDisposition(
+                    kind=child.kind.value,
+                    label=child.label or "",
+                    disposition="replacement_shell",
+                    node=child,
+                )
+            )
+            continue
+        return (
+            (),
+            None,
+            None,
+            _residual(
+                SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+                "unknown source child remains unaccounted",
+                offending_unit=f"{child.kind.value}:{child.label or ''}",
+                source_snippet=child.text,
+                missing_evidence="explicit child disposition",
+            ),
+        )
+    if replacement is None:
+        return (
+            (),
+            None,
+            None,
+            _residual(
+                SubsectionReplaceContextResidualCode.SOURCE_OCCURRENCE_UNBOUND,
+                "source section supplies no replacement subsection",
+                missing_evidence="uniquely bound source subsection",
+            ),
+        )
+    # Section-level omission shape.
+    if omissions:
+        if len(omissions) != 1:
+            return (
+                (),
+                None,
+                None,
+                _residual(
+                    SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                    "multiple section-level omissions are outside the initial domain",
+                ),
+            )
+        kids = list(source_section.children)
+        first_sub_i = next(
+            i for i, c in enumerate(kids) if c.kind is IRNodeKind.SUBSECTION
+        )
+        last_sub_i = next(
+            i for i in range(len(kids) - 1, -1, -1) if kids[i].kind is IRNodeKind.SUBSECTION
+        )
+        om_i = next(i for i, c in enumerate(kids) if _is_omission(c))
+        if om_i < first_sub_i:
+            omission_shape = "section_leading"
+        elif om_i > last_sub_i:
+            omission_shape = "section_trailing"
+        else:
+            return (
+                (),
+                None,
+                None,
+                _residual(
+                    SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                    "intervening section-level omission is outside the initial domain",
+                ),
+            )
+    else:
+        # Terminal inner omission inside the replacement subsection.
+        stripped, had = _strip_terminal_omission(replacement)
+        if not had:
+            return (
+                (),
+                None,
+                None,
+                _residual(
+                    SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                    "source body has no accounted omission shape",
+                ),
+            )
+        # No body after the omission; omission must be terminal.
+        if any(_is_omission(c) for c in stripped.children):
+            return (
+                (),
+                None,
+                None,
+                _residual(
+                    SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                    "nested or non-terminal inner omission is outside the initial domain",
+                ),
+            )
+        replacement = stripped
+        omission_shape = "terminal_inner"
+        dispositions.append(
+            SubsectionReplaceShellDisposition(
+                kind=IRNodeKind.OMISSION.value,
+                label="",
+                disposition="omission_accounted",
+                node=None,
+            )
+        )
+    if len(subsections) != 1:
+        return (
+            (),
+            None,
+            None,
+            _residual(
+                SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                "initial domain requires exactly one source subsection body",
+            ),
+        )
+    return tuple(dispositions), replacement, omission_shape, None
+
+
+def _empty_inner_remainder(
+    source_body: IRNode, live_target: IRNode
+) -> SubsectionReplaceContextResidual | None:
+    """Terminal-inner omission: every live body facet must be source-supplied."""
+    ok_s, shape_s = _finite_body_domain_ok(source_body)
+    ok_l, shape_l = _finite_body_domain_ok(live_target)
+    if not ok_s:
+        return _residual(
+            SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+            f"source body outside finite domain: {shape_s}",
+            source_snippet=source_body.text,
+        )
+    if not ok_l:
+        return _residual(
+            SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+            f"live target body outside finite domain: {shape_l}",
+        )
+    src_body = _body_children(source_body)
+    live_body = _body_children(live_target)
+    if len(src_body) != len(live_body):
+        return _residual(
+            SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+            "terminal-inner omission requires identical body-facet roster",
+            expected=str(len(src_body)),
+            observed=str(len(live_body)),
+            missing_evidence="empty target remainder",
+        )
+    for s_child, l_child in zip(src_body, live_body, strict=True):
+        if s_child.kind != l_child.kind or (s_child.label or "") != (l_child.label or ""):
+            return _residual(
+                SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+                "body-facet typed identity mismatch under terminal-inner omission",
+                expected=f"{s_child.kind.value}:{s_child.label or ''}",
+                observed=f"{l_child.kind.value}:{l_child.label or ''}",
+            )
+    return None
+
+
+def _canonical_target_path(rop: ResolvedOp) -> TreePath | None:
+    address = rop.resolved_target_address
+    if address is None or not address.path:
+        return None
+    return tuple((str(kind), str(label)) for kind, label in address.path)
+
+
+def _section_path_from_target(target: TreePath) -> TreePath:
+    if len(target) < 2:
+        raise ValueError("subsection target path too short for section")
+    return target[:-1]
+
+
+def _unique_live_sibling(
+    live_section: IRNode,
+    *,
+    label: str,
+    exclude_label: str,
+) -> IRNode | None:
+    matches = [
+        child
+        for child in _section_subsections(live_section)
+        if (child.label or "") == label and (child.label or "") != exclude_label
+    ]
+    if exclude_label and label == exclude_label:
+        return None
+    if len(matches) != 1:
+        return None
+    return matches[0]
+
+
+def check_subsection_replace_context_preparation(
+    *,
+    source_body_before_expansion: IRNode,
+    live_section: IRNode,
+    expanded_payload: IRNode,
+    slot_assignment: SubsectionSlotAssignmentResult,
+    op_id: str,
+    target_canonical_path: TreePath,
+    compile_tree: IRNode,
+    preparation_revision: int,
+    lookup_snapshot_rev: int,
+    source_work_id: str,
+    target_chapter: str,
+    target_section: str,
+    target_subsection: str,
+    payload_completeness: PayloadCompletenessWitness | None = None,
+    normalization_witness_ids: tuple[str, ...] = (),
+    process_call_token: object | None = None,
+    group_op_count: int = 1,
+    action_is_replace: bool = True,
+) -> SubsectionReplacePreparationFrame | tuple[SubsectionReplaceContextResidual, ...]:
+    """Preparation checker: partition expanded payload by source vs live origin.
+
+    Does not call the candidate merger to obtain an expected answer.
+    """
+    residuals: list[SubsectionReplaceContextResidual] = []
+    if not action_is_replace or group_op_count != 1:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                "initial domain admits exactly one whole-subsection REPLACE",
+            ),
+        )
+    if lookup_snapshot_rev != preparation_revision:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_FRAME_STALE,
+                "lookups.snapshot_rev must equal preparation revision",
+                expected=str(preparation_revision),
+                observed=str(lookup_snapshot_rev),
+            ),
+        )
+    if type(source_body_before_expansion) is not IRNode:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.SOURCE_OCCURRENCE_UNBOUND,
+                "source body before expansion is unbound",
+            ),
+        )
+    if source_body_before_expansion.kind is not IRNodeKind.SECTION:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                "source body must be a section payload",
+            ),
+        )
+    if live_section.kind is not IRNodeKind.SECTION:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                "live preparation section is missing",
+            ),
+        )
+    # Independently resolve L in compile tree scope.
+    section_path = _section_path_from_target(target_canonical_path)
+    storage_section = _qualify_canonical_receipt_storage_path(compile_tree, section_path)
+    if storage_section is None:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                "live section path is absent or ambiguous in the compile tree",
+                offending_unit=str(section_path),
+            ),
+        )
+    resolved_live = tree_ops.resolve(compile_tree, storage_section)
+    if resolved_live != live_section:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "retained live section does not join the compile-tree occurrence",
+            ),
+        )
+
+    input_disps, source_sub, omission_shape, input_err = _account_source_input_children(
+        source_body_before_expansion
+    )
+    if input_err is not None or source_sub is None or omission_shape is None:
+        return (input_err,) if input_err is not None else (
+            _residual(
+                SubsectionReplaceContextResidualCode.SOURCE_OCCURRENCE_UNBOUND,
+                "source subsection unbound",
+            ),
+        )
+
+    ok_body, body_shape = _finite_body_domain_ok(source_sub)
+    if not ok_body:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                f"source replacement body outside finite domain: {body_shape}",
+                source_snippet=source_sub.text,
+            ),
+        )
+
+    assigned = slot_assignment.for_stable_op_id(op_id)
+    if assigned is None:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.SOURCE_OCCURRENCE_UNBOUND,
+                "assignment has no replacement slot for this op_id",
+                member_ref=op_id,
+            ),
+        )
+    if assigned != source_sub:
+        # Allow only the explicit terminal-omission strip already applied.
+        if omission_shape != "terminal_inner" or assigned != source_sub:
+            # Re-check equality after stripping omission from assigned if present.
+            assigned_stripped, _ = _strip_terminal_omission(assigned)
+            if assigned_stripped != source_sub and assigned != source_sub:
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+                        "assigned replacement is not the source-derived subsection",
+                        member_ref=op_id,
+                        source_snippet=source_sub.text,
+                        expected="source subsection after named transformations",
+                        observed="assigned slot",
+                    ),
+                )
+            assigned = assigned_stripped if assigned_stripped == source_sub else assigned
+
+    if omission_shape == "terminal_inner":
+        live_target_path = _qualify_canonical_receipt_storage_path(
+            compile_tree, target_canonical_path
+        )
+        if live_target_path is None:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                    "live target path unresolved for empty-remainder check",
+                ),
+            )
+        live_target = tree_ops.resolve(compile_tree, live_target_path)
+        if live_target is None:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                    "live target subsection unresolved for empty-remainder check",
+                ),
+            )
+        remainder_err = _empty_inner_remainder(source_sub, live_target)
+        if remainder_err is not None:
+            return (remainder_err,)
+
+    if expanded_payload.kind is not IRNodeKind.SECTION:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "expanded payload is not a section",
+            ),
+        )
+
+    expanded_subs = _section_subsections(expanded_payload)
+    if not expanded_subs:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "expanded payload has no subsection slots",
+            ),
+        )
+
+    # Partition: exactly one replacement slot (= assigned), rest carried live.
+    replacement_indices = [
+        i for i, node in enumerate(expanded_subs) if node == assigned
+    ]
+    if len(replacement_indices) != 1:
+        # Also accept assigned with terminal omission still attached.
+        replacement_indices = [
+            i
+            for i, node in enumerate(expanded_subs)
+            if _strip_terminal_omission(node)[0] == assigned or node == assigned
+        ]
+    if len(replacement_indices) != 1:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "expanded payload must contain exactly one replacement slot",
+                expected="1",
+                observed=str(len(replacement_indices)),
+            ),
+        )
+    rep_i = replacement_indices[0]
+    replacement_origin = SubsectionReplaceSlotOrigin(
+        slot_token=_slot_token(rep_i, expanded_subs[rep_i].label),
+        slot_index=rep_i,
+        slot_label=expanded_subs[rep_i].label or "",
+        role="replacement",
+        node=expanded_subs[rep_i],
+    )
+
+    live_subs = _section_subsections(live_section)
+    target_label = target_subsection
+    complementary_live = tuple(
+        child for child in live_subs if (child.label or "") != target_label
+    )
+    carried: list[SubsectionReplaceSlotOrigin] = []
+    for i, node in enumerate(expanded_subs):
+        if i == rep_i:
+            continue
+        label = node.label or ""
+        live_match = [
+            live
+            for live in complementary_live
+            if live == node and (live.label or "") == label
+        ]
+        if len(live_match) != 1:
+            residuals.append(
+                _residual(
+                    SubsectionReplaceContextResidualCode.CARRIED_SLOT_ORIGIN_UNRESOLVED,
+                    "carried slot does not uniquely equal a complementary live sibling",
+                    offending_unit=_slot_token(i, label),
+                    source_snippet=node.text,
+                )
+            )
+            continue
+        live_path: TreePath = (*section_path, ("subsection", label))
+        carried.append(
+            SubsectionReplaceSlotOrigin(
+                slot_token=_slot_token(i, label),
+                slot_index=i,
+                slot_label=label,
+                role="carried_live_context",
+                node=node,
+                live_canonical_path=live_path,
+                preparation_revision=preparation_revision,
+            )
+        )
+    if residuals:
+        return tuple(residuals)
+
+    carried_nodes = tuple(slot.node for slot in carried)
+    if carried_nodes != complementary_live:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "carried population must equal the entire complementary live subsection population in order",
+                expected=str(tuple(c.label or "" for c in complementary_live)),
+                observed=str(tuple(c.slot_label for c in carried)),
+            ),
+        )
+
+    leftover_tokens = tuple(slot_assignment.unassigned_payload_slots)
+    expected_tokens = tuple(slot.slot_token for slot in carried)
+    if leftover_tokens != expected_tokens:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "leftover tokens must bijectively match the carried population",
+                expected=str(expected_tokens),
+                observed=str(leftover_tokens),
+            ),
+        )
+    if not leftover_tokens:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                "initial domain requires nonempty carried leftovers",
+            ),
+        )
+
+    # Output shell dispositions: every expanded child accounted.
+    output_disps: list[SubsectionReplaceShellDisposition] = []
+    for child in expanded_payload.children:
+        if child.kind in {IRNodeKind.NUM, IRNodeKind.HEADING}:
+            output_disps.append(
+                SubsectionReplaceShellDisposition(
+                    kind=child.kind.value,
+                    label=child.label or "",
+                    disposition="carried_shell",
+                    node=child,
+                )
+            )
+        elif child.kind is IRNodeKind.SUBSECTION:
+            role = (
+                "replacement_shell"
+                if child is expanded_subs[rep_i] or child == expanded_subs[rep_i]
+                else "carried_shell"
+            )
+            output_disps.append(
+                SubsectionReplaceShellDisposition(
+                    kind=child.kind.value,
+                    label=child.label or "",
+                    disposition=role,
+                    node=child,
+                )
+            )
+        elif _is_omission(child):
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+                    "expanded payload still carries an unaccounted omission child",
+                ),
+            )
+        else:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+                    "expanded payload has an unaccounted child",
+                    offending_unit=f"{child.kind.value}:{child.label or ''}",
+                ),
+            )
+
+    partition = SubsectionReplacePreparationPartition(
+        replacement_slot=replacement_origin,
+        carried_slots=tuple(carried),
+        input_shell_dispositions=input_disps,
+        output_shell_dispositions=tuple(output_disps),
+        omission_shape=omission_shape,
+        source_body_before_expansion=source_body_before_expansion,
+        expanded_payload=expanded_payload,
+        live_section=live_section,
+        assigned_replacement=assigned,
+        target_canonical_path=target_canonical_path,
+    )
+    return SubsectionReplacePreparationFrame(
+        compile_tree=compile_tree,
+        preparation_revision=preparation_revision,
+        source_work_id=source_work_id,
+        op_id=op_id,
+        target_chapter=target_chapter,
+        target_section=target_section,
+        target_subsection=target_subsection,
+        target_canonical_path=target_canonical_path,
+        source_body_before_expansion=source_body_before_expansion,
+        live_section=live_section,
+        expanded_payload=expanded_payload,
+        slot_assignment=slot_assignment,
+        assigned_replacement=assigned,
+        partition=partition,
+        lookup_snapshot_rev=lookup_snapshot_rev,
+        normalization_witness_ids=normalization_witness_ids,
+        payload_completeness=payload_completeness,
+        process_call_token=process_call_token,
+    )
+
+
+def _ancestor_selector_spine(root: IRNode, path: TreePath) -> tuple[IRNode, ...]:
+    spine: list[IRNode] = []
+    for n in range(len(path)):
+        if n == 0:
+            node = root
+        else:
+            resolved = tree_ops.resolve(root, path[:n])
+            if resolved is None:
+                raise ValueError("ancestor path prefix is unresolved")
+            node = resolved
+        spine.append(replace(node, children=()))
+    return tuple(spine)
+
+
+def _effects_touch_section(
+    *,
+    receipt: WriteReceipt,
+    audit: ObservedWriteAudit,
+    section_path: TreePath,
+) -> bool:
+    paths: list[TreePath | None] = [
+        *audit.observed_changed_paths,
+        *receipt.declared_footprint,
+        receipt.bound_target_path,
+        receipt.landed_primary_path,
+    ]
+    for path in paths:
+        if path is None:
+            return True
+        if paths_related(path, section_path):
+            return True
+    return False
+
+
+def _prefix_from_member_evidence(
+    members: tuple[object, ...],
+) -> tuple[SubsectionReplacePrefixMemberSlice, ...] | SubsectionReplaceContextResidual:
+    """Build immutable prefix slices from owner-retained AppliedGroupMemberEvidence."""
+    slices: list[SubsectionReplacePrefixMemberSlice] = []
+    for member in members:
+        disposition = getattr(member, "disposition", None)
+        receipt = getattr(member, "write_receipt", None)
+        audit = getattr(member, "write_audit", None)
+        before_rev = getattr(member, "process_before_revision", None)
+        after_rev = getattr(member, "process_after_revision", None)
+        before_tree = getattr(member, "full_tree_before", None)
+        after_tree = getattr(member, "full_tree_after", None)
+        migrations = tuple(getattr(member, "migration_events", ()) or ())
+        rop = getattr(member, "source_rop", None) or getattr(member, "rop", None)
+        op_id = getattr(rop, "op_id", "") if rop is not None else ""
+        if disposition != "APPLIED":
+            return _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                "prefix member is not an ordinary APPLIED unit transition",
+                member_ref=str(op_id),
+                observed=str(disposition),
+            )
+        if (
+            receipt is None
+            or audit is None
+            or before_rev is None
+            or after_rev is None
+            or before_tree is None
+            or after_tree is None
+        ):
+            return _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                "prefix member is missing paired tree/receipt/audit/revision evidence",
+                member_ref=str(op_id),
+                missing_evidence="complete APPLIED unit evidence",
+            )
+        if migrations:
+            return _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+                "initial transport arm rejects prefix migration events",
+                member_ref=str(op_id),
+            )
+        try:
+            slices.append(
+                SubsectionReplacePrefixMemberSlice(
+                    op_id=str(op_id or ""),
+                    disposition=disposition,
+                    process_before_revision=before_rev,
+                    process_after_revision=after_rev,
+                    full_tree_before=before_tree,
+                    full_tree_after=after_tree,
+                    write_receipt=receipt,
+                    write_audit=audit,
+                    migration_events=migrations,
+                )
+            )
+        except (TypeError, ValueError) as exc:
+            return _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                f"prefix member evidence rejected: {exc}",
+                member_ref=str(op_id),
+            )
+    return tuple(slices)
+
+
+def check_fresh_preparation_transport(
+    preparation: SubsectionReplacePreparationFrame,
+    validation: SubsectionReplaceValidationFrame,
+    prefix: tuple[SubsectionReplacePrefixMemberSlice, ...],
+) -> tuple[SubsectionReplaceContextResidual, ...]:
+    """Fresh(P, V, H): owned occurrence, complete prefix, no touch, current recheck."""
+    residuals: list[SubsectionReplaceContextResidual] = []
+
+    # 1. Owned occurrence
+    if (
+        preparation.process_call_token is not None
+        and validation.process_call_token is not None
+        and preparation.process_call_token is not validation.process_call_token
+    ):
+        residuals.append(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "preparation and validation belong to different process calls",
+            )
+        )
+    if preparation.op_id != (validation.source_rop.op_id or ""):
+        residuals.append(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "preparation op_id does not join the validation source_rop",
+                expected=preparation.op_id,
+                observed=validation.source_rop.op_id or "",
+            )
+        )
+    if preparation.slot_assignment != validation.slot_assignment:
+        # Prefer identity; value inequality is still a mismatch.
+        if preparation.slot_assignment is not validation.source_rop.slot_assignment:
+            if preparation.slot_assignment != validation.source_rop.slot_assignment:
+                residuals.append(
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                        "preparation assignment does not join the incoming source_rop",
+                    )
+                )
+    if preparation.target_canonical_path != validation.target_canonical_path:
+        residuals.append(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "preparation target path does not join validation",
+            )
+        )
+    if residuals:
+        return tuple(residuals)
+
+    # 2. Complete anchored prefix
+    r_p = preparation.preparation_revision
+    r_v = validation.validation_revision
+    if r_v < r_p:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                "validation revision precedes preparation revision",
+                expected=f">={r_p}",
+                observed=str(r_v),
+            ),
+        )
+    if len(prefix) != r_v - r_p:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                "prefix length must equal validation_revision - preparation_revision",
+                expected=str(r_v - r_p),
+                observed=str(len(prefix)),
+            ),
+        )
+    if not prefix:
+        if preparation.compile_tree != validation.before_tree or r_p != r_v:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                    "empty prefix requires identical owned compile/apply frame",
+                ),
+            )
+    else:
+        first = prefix[0]
+        if first.full_tree_before != preparation.compile_tree or first.process_before_revision != r_p:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                    "first prefix member must anchor at the compile frame",
+                ),
+            )
+        cursor_tree = first.full_tree_before
+        cursor_rev = first.process_before_revision
+        for step in prefix:
+            if (
+                step.full_tree_before != cursor_tree
+                or step.process_before_revision != cursor_rev
+                or step.process_after_revision != cursor_rev + 1
+            ):
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                        "prefix unit-step chain is broken",
+                        member_ref=step.op_id,
+                    ),
+                )
+            cursor_tree = step.full_tree_after
+            cursor_rev = step.process_after_revision
+        if cursor_tree != validation.before_tree or cursor_rev != r_v:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                    "prefix does not join the validation before frame",
+                ),
+            )
+
+    # 3. No relevant intervening touch
+    section_path = _section_path_from_target(preparation.target_canonical_path)
+    anchor_storage = _qualify_canonical_receipt_storage_path(
+        preparation.compile_tree, section_path
+    )
+    target_storage = _qualify_canonical_receipt_storage_path(
+        preparation.compile_tree, preparation.target_canonical_path
+    )
+    if anchor_storage is None or target_storage is None:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                "protected section/target paths unresolved at preparation anchor",
+            ),
+        )
+    anchor_spine = _ancestor_selector_spine(preparation.compile_tree, anchor_storage)
+    endpoints: list[IRNode] = [preparation.compile_tree]
+    for step in prefix:
+        endpoints.append(step.full_tree_after)
+    endpoints.append(validation.before_tree)
+    # Deduplicate consecutive identical roots while still checking each step.
+    check_roots = [preparation.compile_tree]
+    for step in prefix:
+        check_roots.append(step.full_tree_before)
+        check_roots.append(step.full_tree_after)
+    check_roots.append(validation.before_tree)
+
+    for root in check_roots:
+        sp = _qualify_canonical_receipt_storage_path(root, section_path)
+        tp = _qualify_canonical_receipt_storage_path(root, preparation.target_canonical_path)
+        if sp is None or tp is None:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                    "protected storage paths absent on a transport prefix root",
+                ),
+            )
+        if sp != anchor_storage or tp != target_storage:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+                    "protected storage paths changed across the transport prefix",
+                ),
+            )
+        if tree_ops.resolve(root, sp) != preparation.live_section:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+                    "protected section IR changed across the transport prefix",
+                ),
+            )
+        if _ancestor_selector_spine(root, sp) != anchor_spine:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+                    "ancestor selector spine changed across the transport prefix",
+                ),
+            )
+
+    for step in prefix:
+        # Recompute audit independently; require equality with retained audit.
+        wrapper = anchor_storage[: max(0, len(anchor_storage) - len(section_path))]
+        rebuilt = build_observed_write_audit(
+            step.full_tree_before,
+            step.full_tree_after,
+            step.write_receipt,
+            strip_root_prefix=wrapper,
+        )
+        if rebuilt != step.write_audit:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                    "recomputed prefix audit does not equal retained audit",
+                    member_ref=step.op_id,
+                ),
+            )
+        if _effects_touch_section(
+            receipt=step.write_receipt,
+            audit=step.write_audit,
+            section_path=section_path,
+        ):
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+                    "declared or observed effect touches the protected section",
+                    member_ref=step.op_id,
+                ),
+            )
+
+    # 4. Fresh current-state recheck against V.B
+    current_section_storage = _qualify_canonical_receipt_storage_path(
+        validation.before_tree, section_path
+    )
+    if current_section_storage is None:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                "protected section unresolved in the validation before tree",
+            ),
+        )
+    current_live = tree_ops.resolve(validation.before_tree, current_section_storage)
+    if current_live is None:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                "protected section IR unresolved in the validation before tree",
+            ),
+        )
+    current = check_subsection_replace_context_preparation(
+        source_body_before_expansion=preparation.source_body_before_expansion,
+        live_section=current_live,
+        expanded_payload=preparation.expanded_payload,
+        slot_assignment=preparation.slot_assignment,
+        op_id=preparation.op_id,
+        target_canonical_path=preparation.target_canonical_path,
+        compile_tree=validation.before_tree,
+        preparation_revision=validation.validation_revision,
+        lookup_snapshot_rev=validation.validation_revision,
+        source_work_id=preparation.source_work_id,
+        target_chapter=preparation.target_chapter,
+        target_section=preparation.target_section,
+        target_subsection=preparation.target_subsection,
+        payload_completeness=preparation.payload_completeness,
+        normalization_witness_ids=preparation.normalization_witness_ids,
+        process_call_token=preparation.process_call_token,
+        group_op_count=1,
+        action_is_replace=True,
+    )
+    if isinstance(current, tuple):
+        return tuple(
+            replace(
+                residual,
+                code=(
+                    SubsectionReplaceContextResidualCode.PREPARATION_FRAME_STALE
+                    if residual.code
+                    == SubsectionReplaceContextResidualCode.PREPARATION_FRAME_STALE
+                    else residual.code
+                ),
+                message=f"current-state recheck failed: {residual.message}",
+            )
+            for residual in current
+        )
+    # Current recheck must reproduce the same partition roles/tokens.
+    if (
+        current.partition.replacement_slot.slot_token
+        != preparation.partition.replacement_slot.slot_token
+        or tuple(s.slot_token for s in current.partition.carried_slots)
+        != tuple(s.slot_token for s in preparation.partition.carried_slots)
+        or current.assigned_replacement != preparation.assigned_replacement
+    ):
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_FRAME_STALE,
+                "current-state recheck changed the source/live partition",
+            ),
+        )
+    return ()
+
+
+def check_subsection_replace_context_transition(
+    *,
+    preparation: SubsectionReplacePreparationFrame | None,
+    validation: SubsectionReplaceValidationFrame | None,
+    prefix_members: tuple[object, ...] | None,
+    after_tree: IRNode | None,
+    after_revision: int | None,
+    write_receipt: WriteReceipt | None,
+    write_audit: ObservedWriteAudit | None,
+    boundary_clear: bool,
+    migration_events: tuple[MigrationEvent, ...] = (),
+) -> SubsectionReplaceContextAccount:
+    """Applied-transition checker beside the apply owner.
+
+    Requires Fresh(P,V,H) and D == replace_at(B, p, A). Never grants authority.
+    """
+    rule_id = SUBSECTION_REPLACE_CARRIED_CONTEXT_RULE_ID
+
+    def _unresolved(
+        *residuals: SubsectionReplaceContextResidual,
+        prep: SubsectionReplacePreparationFrame | None = preparation,
+        val: SubsectionReplaceValidationFrame | None = validation,
+        prefix: tuple[SubsectionReplacePrefixMemberSlice, ...] = (),
+    ) -> SubsectionReplaceContextAccount:
+        return SubsectionReplaceContextAccount(
+            rule_id=rule_id,
+            outcome="unresolved",
+            preparation=prep,
+            validation=val,
+            prefix=prefix,
+            after_tree=after_tree,
+            after_revision=after_revision,
+            storage_path=None,
+            residuals=residuals,
+            finding_kind=FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED,
+        )
+
+    if preparation is None:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.EVIDENCE_UNAVAILABLE,
+                "no retained preparation frame for this member",
+                missing_evidence="SubsectionReplacePreparationFrame",
+            )
+        )
+    if validation is None:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
+                "validation frame was not captured at the member boundary",
+            )
+        )
+    if prefix_members is None:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREFIX_RETENTION_UNAVAILABLE,
+                "owner-retained complete prefix is unavailable; None is not an empty valid prefix",
+                missing_evidence="composition_member_evidence",
+            )
+        )
+
+    prefix_result = _prefix_from_member_evidence(prefix_members)
+    if isinstance(prefix_result, SubsectionReplaceContextResidual):
+        return _unresolved(prefix_result)
+    prefix = prefix_result
+
+    fresh_residuals = check_fresh_preparation_transport(
+        preparation, validation, prefix
+    )
+    if fresh_residuals:
+        return _unresolved(*fresh_residuals, prefix=prefix)
+
+    rop = validation.source_rop
+    if rop.op.op_type is not OpType.REPLACE and getattr(rop, "_op_type_seed", None) is not OpType.REPLACE:
+        # Prefer typed intent / op_type when available.
+        op_type = getattr(rop.op, "op_type", None)
+        if op_type is not OpType.REPLACE:
+            return _unresolved(
+                _residual(
+                    SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                    "transition account requires REPLACE",
+                ),
+                prefix=prefix,
+            )
+    if not rop.targets_subsection_only():
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                "transition account requires whole-subsection target",
+            ),
+            prefix=prefix,
+        )
+    witness = rop.payload_completeness
+    assignment = rop.slot_assignment
+    if (
+        witness is None
+        or assignment is None
+        or not assignment.unassigned_payload_slots
+        or witness.kind != "fragmentary"
+        or witness.tail_policy != "preserve_unstated_tail"
+        or "unassigned_sparse_payload_slots" not in tuple(witness.reasons or ())
+    ):
+        # Still allow when reasons carry the sparse witness under detail.
+        reasons = tuple(getattr(witness, "reasons", ()) or ()) if witness else ()
+        detail = dict(getattr(witness, "detail", {}) or {}) if witness else {}
+        sparse_ok = (
+            "unassigned_sparse_payload_slots" in reasons
+            or detail.get("unassigned_sparse_payload_slots")
+            or detail.get("reason") == "unassigned_sparse_payload_slots"
+        )
+        if (
+            witness is None
+            or assignment is None
+            or not assignment.unassigned_payload_slots
+            or getattr(witness, "kind", None) != "fragmentary"
+            or getattr(witness, "tail_policy", None) != "preserve_unstated_tail"
+            or not sparse_ok
+        ):
+            return _unresolved(
+                _residual(
+                    SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                    "transition requires fragmentary/preserve_unstated_tail/unassigned_sparse witness with leftovers",
+                ),
+                prefix=prefix,
+            )
+    if tuple(assignment.unassigned_payload_slots) != tuple(
+        preparation.slot_assignment.unassigned_payload_slots
+    ):
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "incoming assignment leftovers do not match preparation",
+            ),
+            prefix=prefix,
+        )
+
+    if (
+        after_tree is None
+        or after_revision is None
+        or write_receipt is None
+        or write_audit is None
+        or not boundary_clear
+        or migration_events
+    ):
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "transition requires CLEAR boundary, full trees, paired receipt/audit, and no migration",
+                missing_evidence="landed write evidence",
+            ),
+            prefix=prefix,
+        )
+
+    if write_receipt.op_id != (rop.op_id or ""):
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "receipt op_id does not match this occurrence",
+                expected=rop.op_id or "",
+                observed=write_receipt.op_id,
+            ),
+            prefix=prefix,
+        )
+
+    before = validation.before_tree
+    target_path = preparation.target_canonical_path
+    storage_before = _qualify_canonical_receipt_storage_path(before, target_path)
+    storage_after = _qualify_canonical_receipt_storage_path(after_tree, target_path)
+    if storage_before is None or storage_after is None or storage_before != storage_after:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                "target storage path absent, ambiguous, or diverged across the write",
+            ),
+            prefix=prefix,
+        )
+    assigned = preparation.assigned_replacement
+    after_target = tree_ops.resolve(after_tree, storage_after)
+    if after_target != assigned:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "landed target is not the assigned replacement",
+            ),
+            prefix=prefix,
+        )
+    expected_after = tree_ops.replace_at(before, storage_before, assigned)
+    if after_tree != expected_after:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "full-tree transition is not exact replace_at(B, p, A)",
+            ),
+            prefix=prefix,
+        )
+
+    # Carried slots preserved outside the target.
+    for slot in preparation.partition.carried_slots:
+        assert slot.live_canonical_path is not None
+        for root, label in (
+            (preparation.live_section, "L"),
+            (before, "B"),
+            (after_tree, "D"),
+        ):
+            if root is preparation.live_section:
+                # Compare against live section child directly.
+                if slot.node not in _section_subsections(preparation.live_section):
+                    return _unresolved(
+                        _residual(
+                            SubsectionReplaceContextResidualCode.CARRIED_SLOT_ORIGIN_UNRESOLVED,
+                            "carried slot missing from preparation live section",
+                            offending_unit=slot.slot_token,
+                        ),
+                        prefix=prefix,
+                    )
+                continue
+            storage = _qualify_canonical_receipt_storage_path(
+                root, slot.live_canonical_path
+            )
+            if storage is None:
+                return _unresolved(
+                    _residual(
+                        SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                        f"carried path unresolved in {label}",
+                        offending_unit=slot.slot_token,
+                    ),
+                    prefix=prefix,
+                )
+            if tree_ops.resolve(root, storage) != slot.node:
+                return _unresolved(
+                    _residual(
+                        SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                        f"carried slot not preserved in {label}",
+                        offending_unit=slot.slot_token,
+                    ),
+                    prefix=prefix,
+                )
+
+    return SubsectionReplaceContextAccount(
+        rule_id=rule_id,
+        outcome="accounted",
+        preparation=preparation,
+        validation=validation,
+        prefix=prefix,
+        after_tree=after_tree,
+        after_revision=after_revision,
+        storage_path=storage_before,
+        residuals=(),
+        finding_kind=FI_SUBSECTION_REPLACE_CONTEXT_ACCOUNTED,
+    )
+
+
+def account_finding(account: SubsectionReplaceContextAccount) -> Finding:
+    """Non-granting observation for the account outcome.
+
+    An unresolved account blocks *this proof*, never the enclosing apply
+    fold: the observation must not introduce a new execution veto.
+    """
+    detail: dict[str, object] = {
+        "rule_id": account.rule_id,
+        "outcome": account.outcome,
+        "family": "ontology_normalization",
+        "authorizes_mutation": False,
+        "replay_authorized": False,
+        "proof_blocked": account.outcome == "unresolved",
+    }
+    if account.preparation is not None:
+        detail["preparation_revision"] = account.preparation.preparation_revision
+        detail["op_id"] = account.preparation.op_id
+        detail["target_path"] = list(account.preparation.target_canonical_path)
+    if account.validation is not None:
+        detail["validation_revision"] = account.validation.validation_revision
+    if account.residuals:
+        detail["residuals"] = [
+            {
+                "code": residual.code.value,
+                "message": residual.message,
+                "member_ref": residual.member_ref,
+                "source_ref": residual.source_ref,
+                "offending_unit": residual.offending_unit,
+                "expected": residual.expected,
+                "observed": residual.observed,
+                "missing_evidence": residual.missing_evidence,
+                "source_snippet": residual.source_snippet,
+            }
+            for residual in account.residuals
+        ]
+    return Finding(
+        kind=account.finding_kind,
+        role="observation",
+        stage="apply_resolved_op",
+        detail=detail,
+        source_statute=(
+            account.preparation.source_work_id if account.preparation is not None else ""
+        ),
+        blocking=False,
+    )
+
+
+def domain_candidate_for_resolved_op(rop: ResolvedOp) -> bool:
+    """Whether this resolved op is inside the initial sparse-replace domain gate."""
+    if type(rop) is not ResolvedOp:
+        return False
+    if not rop.targets_subsection_only():
+        return False
+    assignment = rop.slot_assignment
+    witness = rop.payload_completeness
+    if assignment is None or witness is None:
+        return False
+    if not assignment.unassigned_payload_slots:
+        return False
+    if witness.kind != "fragmentary" or witness.tail_policy != "preserve_unstated_tail":
+        return False
+    reasons = tuple(witness.reasons or ())
+    detail = dict(witness.detail or {})
+    return (
+        "unassigned_sparse_payload_slots" in reasons
+        or bool(detail.get("unassigned_sparse_payload_slots"))
+        or detail.get("reason") == "unassigned_sparse_payload_slots"
+    )
+
+
+def build_validation_frame(
+    *,
+    before_tree: IRNode,
+    validation_revision: int,
+    source_rop: ResolvedOp,
+    process_call_token: object | None,
+) -> SubsectionReplaceValidationFrame | None:
+    """Capture V beside the apply fold's before-state snapshot."""
+    if source_rop.slot_assignment is None:
+        return None
+    path = _canonical_target_path(source_rop)
+    if path is None:
+        return None
+    return SubsectionReplaceValidationFrame(
+        before_tree=before_tree,
+        validation_revision=validation_revision,
+        source_rop=source_rop,
+        slot_assignment=source_rop.slot_assignment,
+        target_canonical_path=path,
+        process_call_token=process_call_token,
+    )

@@ -26,6 +26,9 @@ from lawvm.core.observed_write_audit import (
     ObservedCompleteSectionReplaceAuditRefinement,
     ObservedWriteAudit,
 )
+from lawvm.finland.subsection_context_account import (
+    SubsectionReplaceContextAccount,
+)
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -2694,6 +2697,11 @@ class AppliedGroupMemberEvidence:
     complete_section_replace_audit_refinement: (
         ObservedCompleteSectionReplaceAuditRefinement | None
     ) = None
+    # Process-local Approach A account of carried subsection context. Non-
+    # granting; absent outside the bounded domain or when evidence is missing.
+    subsection_replace_context_account: (
+        SubsectionReplaceContextAccount | None
+    ) = None
 
     def __post_init__(self) -> None:
         if self.disposition not in ("APPLIED", "APPLY_FAILED", "NO_APPLY_PASS"):
@@ -2706,6 +2714,14 @@ class AppliedGroupMemberEvidence:
         if type(self.boundary_account) is not FiMutationBoundaryAccount:
             raise TypeError(
                 "boundary_account must be exactly FiMutationBoundaryAccount"
+            )
+        if (
+            self.subsection_replace_context_account is not None
+            and type(self.subsection_replace_context_account)
+            is not SubsectionReplaceContextAccount
+        ):
+            raise TypeError(
+                "subsection_replace_context_account must use its exact carrier"
             )
         if (
             self.expired_temporary_section_insert_proof is not None
@@ -2836,6 +2852,9 @@ class ApplyGroupState:
         complete_section_replace_audit_refinement: (
             ObservedCompleteSectionReplaceAuditRefinement | None
         ) = None,
+        subsection_replace_context_account: (
+            SubsectionReplaceContextAccount | None
+        ) = None,
     ) -> None:
         """Append a processed op to the current group and record its audit."""
         # Native XML parser-order labels are source evidence, not legal-state
@@ -2880,6 +2899,9 @@ class ApplyGroupState:
                 ),
                 complete_section_replace_audit_refinement=(
                     complete_section_replace_audit_refinement
+                ),
+                subsection_replace_context_account=(
+                    subsection_replace_context_account
                 ),
                 apply_sequence=self.next_apply_sequence,
             )

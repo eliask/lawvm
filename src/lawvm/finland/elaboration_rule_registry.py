@@ -187,6 +187,15 @@ ELABORATION_RULE_REGISTRY: tuple[ElaborationRuleSpec, ...] = (
         owner_phase="process",
         description="Record governed findings for process_muutoslaki phases.",
     ),
+    ElaborationRuleSpec(
+        rule_id="fi.payload.subsection_replace_carried_context.v1",
+        module="subsection_context_account",
+        owner_phase="payload_normalize",
+        description=(
+            "Account carried live subsections in a sparse whole-subsection "
+            "REPLACE without granting replay or emission authority."
+        ),
+    ),
 )
 
 _ELABORATION_RULE_BY_ID = {

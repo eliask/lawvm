@@ -191,9 +191,22 @@ def compile_group_typed(
             profile=profile,
             strict_profile=strict_profile,
             sparse_omission_tail_claims=sparse_omission_tail_claims,
+            subsection_context_compile_tree=request.subsection_context_compile_tree,
+            subsection_context_compile_revision=request.subsection_context_compile_revision,
+            subsection_context_process_call_token=(
+                request.subsection_context_process_call_token
+            ),
+            subsection_context_source_work_id=request.subsection_context_source_work_id,
         )
     )
     elaborated = elab_result.output
+    if (
+        elaborated.subsection_replace_preparation is not None
+        and sinks.subsection_replace_preparations_out is not None
+    ):
+        sinks.subsection_replace_preparations_out.append(
+            elaborated.subsection_replace_preparation
+        )
     if elaborated.was_filtered or not elaborated.group_ops:
         if observation_supported:
             _emit_observation_terminal(

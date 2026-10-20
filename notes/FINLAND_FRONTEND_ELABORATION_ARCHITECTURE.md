@@ -318,6 +318,11 @@ The elaboration phase owns:
 - content-only table-row materialization
 - explicit source-pathology detection
 - scoped broad-to-narrow rewriting
+- process-local accounting of carried live subsections on a sparse
+  whole-subsection REPLACE
+  (`fi.payload.subsection_replace_carried_context.v1` /
+  `lawvm.finland.subsection_context_account`), which independently checks
+  existing landings and never grants replay or emission authority
 
 That keeps the architecture honest.
 

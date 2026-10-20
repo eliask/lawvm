@@ -53,6 +53,12 @@ class CompileGroupRequest:
     # Explicit, detached observation context.  It contains only source/group
     # correlation facts and never carries amendment operations or live state.
     observation_context: FinlandCompileGroupObservationContext | None = None
+    # Main-fold compile anchor for the process-local carried-context account.
+    # Observer/alternate compiles leave these unset.
+    subsection_context_compile_tree: object | None = None
+    subsection_context_compile_revision: int | None = None
+    subsection_context_process_call_token: object | None = None
+    subsection_context_source_work_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,3 +67,6 @@ class CompileGroupSinks:
 
     compiled_ops_out: list[dict[str, object]] | None = None
     terminal_observer: FinlandCompileGroupTerminalObserver | None = None
+    # Optional process-local preparation frames for the sparse REPLACE
+    # carried-context account. Observation-only; never authorizes replay.
+    subsection_replace_preparations_out: list[object] | None = None

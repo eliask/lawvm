@@ -40,6 +40,9 @@ from lawvm.finland.payload_normalize import (
     prepare_payload_surface,
 )
 from lawvm.finland.replay_findings import _strict_rejected_source_pathology_finding
+from lawvm.finland.subsection_context_account import (
+    check_subsection_replace_context_preparation,
+)
 
 _PAYLOAD_NORMALIZATION_RULE_ATTR = "lawvm_payload_normalization_rule"
 _RESTORE_HEADING_FOR_EXPLICIT_FACET = "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET"
@@ -549,6 +552,109 @@ def _payload_normalization_observation_rows(
     return rows
 
 
+def _capture_subsection_replace_preparation(
+    *,
+    request: "ElaborateGroupRequest",
+    raw_muutos_ir: IRNode | None,
+    expanded_muutos_ir: IRNode | None,
+    slot_assignment: object | None,
+    payload_completeness: PayloadCompletenessWitness | None,
+    group_ops: list[AmendmentOp],
+    target_norm: str,
+    target_chapter: str,
+) -> object | None:
+    """Retain a process-local preparation frame when the bounded domain matches.
+
+    Returns None outside the domain or when the compile anchor was not
+    supplied (observer compiles). Never authorizes replay.
+    """
+    from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult
+
+    compile_tree = request.subsection_context_compile_tree
+    compile_rev = request.subsection_context_compile_revision
+    process_token = request.subsection_context_process_call_token
+    if (
+        compile_tree is None
+        or compile_rev is None
+        or process_token is None
+        or raw_muutos_ir is None
+        or expanded_muutos_ir is None
+        or type(slot_assignment) is not SubsectionSlotAssignmentResult
+        or not slot_assignment.unassigned_payload_slots
+        or payload_completeness is None
+        or payload_completeness.kind != "fragmentary"
+        or payload_completeness.tail_policy != "preserve_unstated_tail"
+    ):
+        return None
+    reasons = tuple(payload_completeness.reasons or ())
+    detail = dict(payload_completeness.detail or {})
+    sparse_ok = (
+        "unassigned_sparse_payload_slots" in reasons
+        or bool(detail.get("unassigned_sparse_payload_slots"))
+        or detail.get("reason") == "unassigned_sparse_payload_slots"
+    )
+    if not sparse_ok:
+        return None
+    replace_ops = [
+        op
+        for op in group_ops
+        if op.op_type == OpType.REPLACE
+        and _container_target_view(op).target_paragraph is not None
+        and not _container_target_view(op).target_item
+        and not _container_target_view(op).target_special
+    ]
+    if len(group_ops) != 1 or len(replace_ops) != 1:
+        return None
+    op = replace_ops[0]
+    op_id = op.op_id or ""
+    if not op_id or not slot_assignment.has_stable_op_id(op_id):
+        return None
+    target_paragraph = _container_target_view(op).target_paragraph
+    if target_paragraph is None:
+        return None
+    target_subsection = str(target_paragraph)
+    chapter = target_chapter or (_container_target_view(op).target_chapter or "")
+    if not chapter:
+        return None
+    target_path = (
+        ("chapter", chapter),
+        ("section", target_norm),
+        ("subsection", target_subsection),
+    )
+    live_section = request.target_ctx.live_node
+    if live_section is None or type(live_section) is not IRNode:
+        return None
+    if type(compile_tree) is not IRNode:
+        return None
+    result = check_subsection_replace_context_preparation(
+        source_body_before_expansion=raw_muutos_ir,
+        live_section=live_section,
+        expanded_payload=expanded_muutos_ir,
+        slot_assignment=slot_assignment,
+        op_id=op_id,
+        target_canonical_path=target_path,
+        compile_tree=compile_tree,
+        preparation_revision=compile_rev,
+        lookup_snapshot_rev=request.lookups.snapshot_rev,
+        source_work_id=request.subsection_context_source_work_id
+        or request.source_model.source_ref,
+        target_chapter=chapter,
+        target_section=target_norm,
+        target_subsection=target_subsection,
+        payload_completeness=payload_completeness,
+        process_call_token=process_token,
+        group_op_count=1,
+        action_is_replace=True,
+    )
+    if isinstance(result, tuple):
+        # Domain/proof residual at preparation: retain nothing rather than a
+        # forged success; transition checker will report evidence_unavailable
+        # or a later recheck residual. Preparation residuals stay visible via
+        # existing ELAB leftovers / completeness findings.
+        return None
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class ElaborateGroupRequest:
     """Typed inputs for compile-group payload elaboration."""
@@ -568,6 +674,11 @@ class ElaborateGroupRequest:
     foreign_scoped_descendant_section_targets: set[str] = field(default_factory=set)
     foreign_scoped_replace_section_target_scopes: frozenset[StandaloneSectionTarget] = frozenset()
     sparse_omission_tail_claims: tuple[SparseOmissionTailClaim, ...] = ()
+    # Main-fold compile anchor for Approach A preparation capture.
+    subsection_context_compile_tree: object | None = None
+    subsection_context_compile_revision: int | None = None
+    subsection_context_process_call_token: object | None = None
+    subsection_context_source_work_id: str = ""
 
 
 def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGroup]:
@@ -658,6 +769,9 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
                 target_chapter=target_chapter,
             )
         )
+    # Source body after named pre-prepare dispositions, before live-context
+    # expansion — the Approach A preparation frame's S.
+    source_body_before_expansion = muutos_ir
     muutos_ir = prepare_payload_surface(
         payload_ctx,
         group_ops,
@@ -955,6 +1069,16 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
         remapped_target_norm = remapped.target_norm
         muutos_ir = remapped.muutos_ir
         group_ops = remapped.group_ops
+        subsection_replace_preparation = _capture_subsection_replace_preparation(
+            request=request,
+            raw_muutos_ir=source_body_before_expansion,
+            expanded_muutos_ir=muutos_ir,
+            slot_assignment=slot_assignment,
+            payload_completeness=payload_completeness,
+            group_ops=group_ops,
+            target_norm=remapped_target_norm,
+            target_chapter=target_chapter or "",
+        )
         elaborated = build_elaborated_group(
             muutos_ir=muutos_ir,
             cross_ir=group_surface.cross_heading_ir,
@@ -965,6 +1089,7 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
             was_filtered=False,
             payload_surface=surface,
             payload_completeness=payload_completeness,
+            subsection_replace_preparation=subsection_replace_preparation,
         )
 
     b = PhaseBuilder()

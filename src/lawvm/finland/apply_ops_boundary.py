@@ -65,6 +65,9 @@ if TYPE_CHECKING:
         FiOrdinaryApplySubjectCrosswalkRejection,
     )
     from lawvm.finland.fi_creation_population import FiCreationApplyObservation
+    from lawvm.finland.subsection_context_account import (
+        SubsectionReplaceCompileEvidenceBundle,
+    )
 
 @dataclass(frozen=True, slots=True)
 class ApplyOpsRequest:
@@ -118,6 +121,11 @@ class ApplyOpsRequest:
     # When the selected expression payload is absent, supplemental recovery
     # must not mine Finnish source text for replacement bodies.
     expression_source_gap: FinlandExpressionSourceGap | None = None
+    # Private process-owned preparation evidence from the main compile call.
+    # Observation-only; never selects or authorizes a mutation.
+    subsection_replace_compile_evidence: (
+        "SubsectionReplaceCompileEvidenceBundle | None"
+    ) = None
 
 
 @dataclass(frozen=True, slots=True)

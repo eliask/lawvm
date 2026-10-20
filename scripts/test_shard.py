@@ -1636,6 +1636,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_operation_outcome_qualification.py",
         "test_fi_apply_authority_stage.py",
         "test_fi_apply_loop_state.py",
+        # Approach A process-local account of carried live subsections on a
+        # sparse whole-subsection REPLACE; observation-only, no emission reopen.
+        "test_fi_subsection_context_replace_proof.py",
         "test_fi_dotted_subprovision.py",
         "test_fi_replay_cache_scope.py",
         "test_fi_broken_detection.py",

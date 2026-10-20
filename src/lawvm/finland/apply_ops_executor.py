@@ -386,6 +386,93 @@ def _retarget_same_wave_shifted_subsection_repeals(
     return next_resolved
 
 
+def _maybe_check_subsection_replace_context_account(
+    *,
+    request: ApplyOpsRequest,
+    source_rop: object,
+    state_before_ir: object,
+    process_before_revision: int,
+    process_after_revision: int,
+    landed_evidence: object | None,
+    bound_migration_events: tuple[object, ...],
+    group_member_evidence_out: list[object] | None,
+    findings_out: list[Finding] | None,
+) -> object | None:
+    """Invoke the Approach A transition checker before member attachment.
+
+    Runs only for the bounded sparse-REPLACE domain. Absence of owner-retained
+    prefix evidence yields an explicit unavailable residual, never a silent
+    empty-prefix success. Observation-only; does not change landing.
+    """
+    from lawvm.core.ir import IRNode
+    from lawvm.finland.ops import ResolvedOp
+    from lawvm.finland.subsection_context_account import (
+        account_finding,
+        build_validation_frame,
+        check_subsection_replace_context_transition,
+        domain_candidate_for_resolved_op,
+    )
+
+    if type(source_rop) is not ResolvedOp:
+        return None
+    if not domain_candidate_for_resolved_op(source_rop):
+        return None
+    bundle = request.subsection_replace_compile_evidence
+    preparation = (
+        bundle.preparation_for_resolved_op(source_rop)
+        if bundle is not None
+        else None
+    )
+    # Quiet on ordinary replays that neither retained a preparation frame nor
+    # requested complete member-evidence accumulation. Assessed runs (member
+    # evidence out) and captured preparations always produce an account.
+    if preparation is None and group_member_evidence_out is None:
+        return None
+    if type(state_before_ir) is not IRNode:
+        return None
+    validation = build_validation_frame(
+        before_tree=state_before_ir,
+        validation_revision=process_before_revision,
+        source_rop=source_rop,
+        process_call_token=(
+            bundle.process_call_token if bundle is not None else None
+        ),
+    )
+    boundary_clear = False
+    receipt = None
+    audit = None
+    after_tree = None
+    if landed_evidence is not None:
+        boundary = getattr(landed_evidence, "boundary_account", None)
+        boundary_clear = (
+            boundary is not None
+            and getattr(boundary, "disposition", None)
+            is FiMutationBoundaryDisposition.CLEAR
+        )
+        receipt = getattr(landed_evidence, "receipt", None)
+        audit = getattr(landed_evidence, "audit", None)
+        after_tree = getattr(landed_evidence, "full_tree_after", None)
+    prefix_members: tuple[object, ...] | None
+    if group_member_evidence_out is None:
+        prefix_members = None
+    else:
+        prefix_members = tuple(group_member_evidence_out)
+    account = check_subsection_replace_context_transition(
+        preparation=preparation,
+        validation=validation,
+        prefix_members=prefix_members,
+        after_tree=after_tree if type(after_tree) is IRNode else None,
+        after_revision=process_after_revision,
+        write_receipt=receipt,
+        write_audit=audit,
+        boundary_clear=boundary_clear,
+        migration_events=tuple(bound_migration_events),  # type: ignore[arg-type]
+    )
+    if findings_out is not None:
+        findings_out.append(account_finding(account))
+    return account
+
+
 def _apply_ops_to_tree_typed(
     request: ApplyOpsRequest,
     sinks: ApplyOpsSinks,
@@ -1421,6 +1508,19 @@ def _apply_ops_to_tree_typed(
                     )
                 )
             )
+        subsection_replace_context_account = (
+            _maybe_check_subsection_replace_context_account(
+                request=request,
+                source_rop=rop,
+                state_before_ir=_state_before_ir,
+                process_before_revision=_process_before_revision,
+                process_after_revision=_process_after_revision,
+                landed_evidence=_landed_evidence,
+                bound_migration_events=bound_migration_events,
+                group_member_evidence_out=group_member_evidence_out,
+                findings_out=findings_out,
+            )
+        )
         grp.append_rop(
             rop,
             disposition=_disposition,
@@ -1527,6 +1627,9 @@ def _apply_ops_to_tree_typed(
                 _landed_evidence.complete_section_replace_audit_refinement
                 if _landed_evidence is not None
                 else None
+            ),
+            subsection_replace_context_account=(
+                subsection_replace_context_account
             ),
         )
         if group_member_evidence_out is not None:

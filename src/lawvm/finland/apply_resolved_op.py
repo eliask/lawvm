@@ -1220,6 +1220,20 @@ _APPLY_PATH_RESOLUTION_SCOPE: contextvars.ContextVar[
 )
 
 
+def check_subsection_replace_context_transition(*args, **kwargs):
+    """Independent applied-transition checker for carried subsection context.
+
+    Owned beside this apply module; invoked from the executor after pairing
+    the actual result/slices and immediately before ``append_rop``. Does not
+    change dispatch, landing, receipt generation, or authorization.
+    """
+    from lawvm.finland.subsection_context_account import (
+        check_subsection_replace_context_transition as _check,
+    )
+
+    return _check(*args, **kwargs)
+
+
 def apply_resolved_op_with_audit(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,

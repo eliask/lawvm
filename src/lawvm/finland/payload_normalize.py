@@ -3323,6 +3323,19 @@ def _normalize_assigned_intro_subparagraphs(subsec_map: SubsectionSlotMap) -> No
             subsec_map[op_id] = _tops._with_children(sub, new_children)
 
 
+def check_subsection_replace_context_preparation(*args, **kwargs):
+    """Preparation checker owner for carried live-subsection context.
+
+    Retains/checks the independent source/live partition around the unchanged
+    candidate producer. Does not authorize replay or change landing.
+    """
+    from lawvm.finland.subsection_context_account import (
+        check_subsection_replace_context_preparation as _check,
+    )
+
+    return _check(*args, **kwargs)
+
+
 def prepare_payload_surface(
     ctx: PayloadElaborationContext,
     group_ops: list[AmendmentOp],
