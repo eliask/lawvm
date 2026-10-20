@@ -341,6 +341,55 @@ def _cross_source_qualification(
     )
 
 
+def _fused_same_sentence_qualification(
+    source_ref: str = "2022/1145",
+) -> FixedEntryIntoForceQualification:
+    source_bytes = get_corpus().read_source(source_ref)
+    assert source_bytes is not None
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+    assert qualification.same_sentence_whole_act_validity is not None
+    return qualification
+
+
+def _input_with_fused_same_sentence_qualification(
+    plan_input: FinlandActualEnactedFixedDatePlanInput,
+    *,
+    source_ref: str = "2022/1145",
+) -> FinlandActualEnactedFixedDatePlanInput:
+    qualification = _fused_same_sentence_qualification(source_ref=source_ref)
+    first = plan_input.date_facts.facts[0]
+    assert qualification.authority is not None
+    return _replace_first_fact(
+        dataclasses.replace(
+            plan_input,
+            law_wide_effective_date=qualification.authority.effective_date,
+        ),
+        dataclasses.replace(first, qualification=qualification),
+    )
+
+
+def _input_with_fused_validity_parse_calendar_gap(
+    plan_input: FinlandActualEnactedFixedDatePlanInput,
+    *,
+    clear_valid_until: bool = False,
+    clear_effective_from: bool = False,
+) -> FinlandActualEnactedFixedDatePlanInput:
+    changed = _input_with_fused_same_sentence_qualification(plan_input)
+    first = changed.date_facts.facts[0]
+    qualification = first.qualification
+    assert qualification is not None and qualification.same_sentence_whole_act_validity is not None
+    parse = qualification.same_sentence_whole_act_validity.validity_parse
+    if clear_valid_until:
+        object.__setattr__(parse, "valid_until", None)
+    if clear_effective_from:
+        object.__setattr__(parse, "effective_from", None)
+    return changed
+
+
 def _cross_act_plan_input(
     plan_input: FinlandActualEnactedFixedDatePlanInput,
 ) -> FinlandActualEnactedFixedDatePlanInput:
