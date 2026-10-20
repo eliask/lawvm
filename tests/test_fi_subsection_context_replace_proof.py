@@ -2069,6 +2069,182 @@ def test_preparation_rejects_terminal_inner_missing_num_nested_content() -> None
     )
 
 
+def test_preparation_rejects_identity_lane_divergence() -> None:
+    """Preparation must reject when identity and stable lanes disagree."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    assignment = _slot_assignment(
+        op_id="op_1", assigned=source_sub, leftovers=("2:2",)
+    )
+    op = AmendmentOp(
+        op_id="op_1",
+        op_type=OpType.REPLACE,
+        target_section="6",
+        target_kind=TargetKind.SECTION,
+        target_paragraph=1,
+        target_chapter="17",
+        source_statute="2013/910",
+    )
+    divergent = _subsection("1", "divergent identity lane")
+    smap = assignment.subsec_map
+    smap.assign(op, source_sub)
+    smap._by_op_id[id(op)] = divergent
+    target = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    prep = check_subsection_replace_context_preparation(
+        source_body_before_expansion=source_body,
+        live_section=live_section,
+        expanded_payload=expanded,
+        slot_assignment=assignment,
+        op_id="op_1",
+        target_canonical_path=target,
+        compile_tree=_wrap_chapter_section("17", live_section),
+        preparation_revision=0,
+        lookup_snapshot_rev=0,
+        source_work_id="2013/910",
+        target_chapter="17",
+        target_section="6",
+        target_subsection="1",
+        payload_completeness=PayloadCompletenessWitness(
+            kind="fragmentary",
+            reasons=("unassigned_sparse_payload_slots",),
+            tail_policy="preserve_unstated_tail",
+        ),
+        process_call_token=object(),
+    )
+    assert isinstance(prep, tuple)
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH
+        and "resolution lanes diverge" in r.message
+        for r in prep
+    )
+
+
+def test_preparation_rejects_foreign_stable_binding_outside_inventory() -> None:
+    """Stable id mapped to a body outside expanded inventory Q is unaccounted."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    assignment = _slot_assignment(
+        op_id="op_1", assigned=source_sub, leftovers=("2:2",)
+    )
+    foreign_body = _subsection("9", "outside inventory Q")
+    assignment.subsec_map.bind_stable_op_id("foreign", foreign_body)
+    target = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    prep = check_subsection_replace_context_preparation(
+        source_body_before_expansion=source_body,
+        live_section=live_section,
+        expanded_payload=expanded,
+        slot_assignment=assignment,
+        op_id="op_1",
+        target_canonical_path=target,
+        compile_tree=_wrap_chapter_section("17", live_section),
+        preparation_revision=0,
+        lookup_snapshot_rev=0,
+        source_work_id="2013/910",
+        target_chapter="17",
+        target_section="6",
+        target_subsection="1",
+        payload_completeness=PayloadCompletenessWitness(
+            kind="fragmentary",
+            reasons=("unassigned_sparse_payload_slots",),
+            tail_policy="preserve_unstated_tail",
+        ),
+        process_call_token=object(),
+        group_op_count=1,
+        action_is_replace=True,
+    )
+    assert isinstance(prep, tuple)
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH
+        and "outside the one-op inventory" in r.message
+        for r in prep
+    )
+
+
+def test_fresh_rejects_identity_lane_divergence_from_stable_binding() -> None:
+    """Identity-keyed and stable lanes must agree for the incoming member."""
+    from types import SimpleNamespace
+    from typing import cast
+
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest
+    from lawvm.finland.apply_ops_executor import (
+        _maybe_check_subsection_replace_context_account,
+    )
+
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    divergent_body = _subsection("1", "identity-lane divergent body")
+    smap = rop.slot_assignment.subsec_map
+    identity_key = id(rop.op)
+    try:
+        smap._by_op_id[identity_key] = divergent_body
+        bundle = SubsectionReplaceCompileEvidenceBundle(
+            compile_tree=prep.compile_tree,
+            compile_revision=prep.preparation_revision,
+            process_call_token=token,
+            preparations=(prep,),
+            is_main_compile=True,
+        )
+        account = _maybe_check_subsection_replace_context_account(
+            request=cast(
+                ApplyOpsRequest,
+                SimpleNamespace(
+                    subsection_replace_compile_evidence=bundle,
+                    subsection_replace_sealed_process_call_token=token,
+                    subsection_replace_sealed_compile_tree=prep.compile_tree,
+                    subsection_replace_sealed_compile_revision=prep.preparation_revision,
+                ),
+            ),
+            source_rop=rop,
+            state_before_ir=prep.compile_tree,
+            process_before_revision=0,
+            process_after_revision=1,
+            landed_evidence=None,
+            bound_migration_events=(),
+            group_member_evidence_out=[],
+            findings_out=[],
+        )
+        assert account is not None
+        assert account.outcome == "unresolved"
+        assert any(
+            r.code is SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH
+            and "resolution lanes diverge" in r.message
+            for r in account.residuals
+        )
+    finally:
+        smap._by_op_id.pop(identity_key, None)
+
+
 def test_preparation_rejects_foreign_stable_op_in_assignment_map() -> None:
     """Extra stable binding for a foreign op on a carried sibling is contradictory."""
     live_s2 = _subsection("2", "carried")

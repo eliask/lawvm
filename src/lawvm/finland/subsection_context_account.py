@@ -34,7 +34,7 @@ from lawvm.finland._receipt_path_norm import (
     _qualify_canonical_receipt_storage_path,
     _resolve_canonical_receipt_path,
 )
-from lawvm.finland.ops import OpType, ResolvedOp
+from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.finland.payload_normalize import (
     SubsectionSlotAssignmentResult,
     SubsectionSlotMap,
@@ -1016,18 +1016,59 @@ def _source_subsection_binds_target(
     )
 
 
+def _verify_member_slot_resolution_lanes_agree(
+    slot_assignment: SubsectionSlotAssignmentResult,
+    *,
+    op_id: str,
+    op: AmendmentOp | None = None,
+) -> SubsectionReplaceContextResidual | None:
+    """Identity-keyed and stable-op-id lanes must agree for the incoming member."""
+    smap = slot_assignment.subsec_map
+    stable_node = smap.for_stable_op_id(op_id)
+    if op is not None:
+        identity_node = smap.for_op(op)
+        if identity_node is not None and stable_node is not None:
+            if identity_node != stable_node:
+                return _residual(
+                    SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                    "assignment identity and stable resolution lanes diverge for member",
+                    member_ref=op_id,
+                    expected="matching identity and stable bindings",
+                    observed="divergent IRNode values",
+                )
+    stable_keys = getattr(smap, "_stable_id_by_identity_key", {})
+    by_op = getattr(smap, "_by_op_id", {})
+    for identity_key, bound_stable_id in stable_keys.items():
+        if bound_stable_id != op_id:
+            continue
+        identity_node = by_op.get(identity_key)
+        if identity_node is None or stable_node is None:
+            continue
+        if identity_node != stable_node:
+            return _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "assignment identity and stable resolution lanes diverge for member",
+                member_ref=op_id,
+                expected="matching identity and stable bindings",
+                observed="divergent IRNode values",
+            )
+    return None
+
+
 def _verify_stable_assignment_against_carried(
     slot_assignment: SubsectionSlotAssignmentResult,
     *,
     op_id: str,
     assigned: IRNode,
     carried_nodes: tuple[IRNode, ...],
+    group_op_count: int = 1,
 ) -> SubsectionReplaceContextResidual | None:
     """Account stable-map population relative to this member's carried slots.
 
-    Group mates may bind other replacement bodies in the same map. A foreign
-    stable id must not claim this member's assigned replacement or any carried
-    live-context sibling for this preparation.
+    Group mates may bind other replacement bodies in the same map when
+    ``group_op_count`` is greater than one. For the one-operation domain, every
+    stable binding must map only to this member's assigned replacement or a
+    carried live-context sibling accounted in the partition.
     """
     bindings = slot_assignment.subsec_map.stable_op_id_bindings()
     if not any(bound_id == op_id for bound_id, _ in bindings):
@@ -1065,6 +1106,16 @@ def _verify_stable_assignment_against_carried(
                 "assignment stable map contains contradictory op_id binding",
                 member_ref=op_id,
                 expected="carried live context unbound",
+                observed=bound_id,
+            )
+        # One-op domain: any other stable binding is outside accounted inventory.
+        # (Do not put IRNode in a set — attrs carry unhashable FrozenDict.)
+        if group_op_count == 1:
+            return _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "assignment stable map binds a body outside the one-op inventory",
+                member_ref=op_id,
+                expected="assigned or carried population only",
                 observed=bound_id,
             )
     return None
@@ -1370,11 +1421,18 @@ def check_subsection_replace_context_preparation(
                 observed=str(tuple(c.slot_label for c in carried)),
             ),
         )
+    lane_err = _verify_member_slot_resolution_lanes_agree(
+        slot_assignment,
+        op_id=op_id,
+    )
+    if lane_err is not None:
+        return (lane_err,)
     population_err = _verify_stable_assignment_against_carried(
         slot_assignment,
         op_id=op_id,
         assigned=assigned,
         carried_nodes=carried_nodes,
+        group_op_count=group_op_count,
     )
     if population_err is not None:
         return (population_err,)
@@ -1877,6 +1935,13 @@ def _validation_live_occurrence_residual(
             SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
             "live source_rop lost slot_assignment after validation capture",
         )
+    lane_err = _verify_member_slot_resolution_lanes_agree(
+        rop.slot_assignment,
+        op_id=rop.op_id or validation.captured_op_id,
+        op=rop.op,
+    )
+    if lane_err is not None:
+        return lane_err
     if _detach_slot_assignment(rop.slot_assignment) != validation.slot_assignment:
         return _residual(
             SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
