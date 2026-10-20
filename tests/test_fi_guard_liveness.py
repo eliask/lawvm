@@ -1720,6 +1720,86 @@ def drill_meta_repeal_effect_unresolved_route_rejection_barrier() -> None:
     assert "APPLY.META_REPEAL_EFFECT_UNRESOLVED" in barrier_codes
 
 
+def drill_source_corrected_by_patch_execute_replay_lane() -> None:
+    """APPLY.SOURCE_CORRECTED_BY_PATCH reaches the replay finding ledger.
+
+    Production lane: ``execute_replay_plan`` extends the finding ledger with
+    base-source correction obligations for each ``base_source_correction_op_id``
+    on the plan (witness:
+    ``test_fi_replay_pipeline::test_execute_replay_plan_emits_base_source_correction_finding``).
+    """
+    from lawvm.finland.process_request import ProcessAmendmentRequest
+    from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+
+    plan = ReplayPlan(
+        parent_id="1989/354",
+        replay_mode="legal_pit",
+        replay_profile=ReplayProfile(
+            mode="legal_pit",
+            synthesize_repeal_placeholders=False,
+            replace_same_numbered_section_insert=False,
+            replace_same_numbered_container_insert=False,
+            normalize_replay_text=False,
+        ),
+        ctx=StatuteContext(
+            id="1989/354",
+            title="Test",
+            base_ir=IRNode(kind=IRNodeKind.BODY),
+            base_xml_bytes=b"<body/>",
+        ),
+        initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
+        amendment_records=[],
+        amendment_ids=[],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+        base_source_correction_op_ids=("body_patch/1989/354/0",),
+    )
+    findings: list[Finding] = []
+
+    def fail_process_muutoslaki(
+        _request: ProcessAmendmentRequest,
+        _sinks: ProcessAmendmentSinks,
+    ) -> PhaseResult[ReplayState]:
+        raise AssertionError("no amendments should be processed")
+
+    execute_replay_plan(
+        plan,
+        corpus=cast(Any, object()),
+        process_muutoslaki=fail_process_muutoslaki,
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        pre_scan_repeal_targets=lambda request, sinks=None: [],
+        future_repeals_for_index=lambda schedule: [],
+        post_process_tree=lambda ir, normalize: ir,
+        check_tree_invariants=lambda ir: [],
+        findings_out=findings,
+    )
+
+    hits = [finding for finding in findings if finding.kind == "APPLY.SOURCE_CORRECTED_BY_PATCH"]
+    assert hits, "base source correction did not reach the finding ledger"
+    finding = hits[0]
+    assert finding.source_statute == "1989/354"
+    assert finding.detail["op_id"] == "body_patch/1989/354/0"
+    assert finding.detail["source_role"] == "base_statute_xml"
+
+
+def drill_source_incomplete_num_collision_route_rejection_barrier() -> None:
+    """APPLY.SOURCE_INCOMPLETE fires from NUM-collision route rejection.
+
+    Production lane: ``ProcessRouteRejectionContext.handle`` classifies a
+    ``num_collision_skip`` routing rejection, records the blocking
+    ``APPLY.SOURCE_INCOMPLETE`` finding, and the real strict verdict mapping
+    exposes it in ``CompileVerdict.barrier_codes``.
+    """
+    findings = _route_rejection_findings(route_reason="num_collision_skip")
+    incomplete = [finding for finding in findings if finding.kind == "APPLY.SOURCE_INCOMPLETE"]
+    assert len(incomplete) == 1
+    assert incomplete[0].detail["route_reason"] == "num_collision_skip"
+    assert incomplete[0].detail["rule_id"] == "fi.route_rejection.num_collision"
+    barrier_codes = _verdict_barrier_codes_from_findings(findings=findings)
+    assert "APPLY.SOURCE_INCOMPLETE" in barrier_codes
+
+
 def drill_frontend_internal_error_parse_surface() -> None:
     """PARSE.FRONTEND_INTERNAL_ERROR reaches the parse-layer findings surface.
 
@@ -2569,6 +2649,85 @@ def drill_strict_rejected_target_guessing_frontend_compile() -> None:
     assert hits[0].blocking is True
     assert result.has_blocking
     assert result.output == []
+
+
+def drill_unowned_body_section_normalize_and_compile_ops() -> None:
+    """PARSE.UNOWNED_BODY_SECTION reaches the frontend compile ledger.
+
+    Production lane: ``normalize_and_compile_ops`` records body sections that
+    survive after insert-fallback targeting when plain-number sections are not
+    owned by accepted insert targets (witness:
+    ``test_fi_compile.py::test_normalize_and_compile_ops_records_unowned_enacting_formula_body_sections``).
+    """
+    from unittest.mock import patch as _patch
+
+    import lawvm.finland.frontend_compile as frontend_compile_module
+
+    muutos_tree = etree.fromstring(
+        """
+        <act xmlns="urn:test">
+          <body>
+            <section><num>5 §</num><subsection><content><p>existing section body</p></content></subsection></section>
+            <section><num>5 a §</num><subsection><content><p>new section body</p></content></subsection></section>
+          </body>
+        </act>
+        """
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="5"),),
+        )
+    )
+    with (
+        _patch.object(
+            frontend_compile_module,
+            "extract_johtolause_legal_ops_from_parse_result",
+            lambda _result, diagnostics_out=None: [],
+        ),
+        _patch.object(
+            frontend_compile_module,
+            "parse_ops_fallback_heuristic_with_coverage",
+            lambda _johto, source_artifact_id="": SimpleNamespace(
+                ops=[],
+                regex_recognition_coverage=(),
+            ),
+        ),
+        _patch.object(
+            frontend_compile_module,
+            "_extract_root_replace_ops_from_body_fallback",
+            lambda _johto, _tree: [],
+        ),
+        _patch.object(
+            frontend_compile_module,
+            "parse_ops_title_fallback",
+            lambda _title: [],
+        ),
+    ):
+        result = normalize_and_compile_ops(
+            johto="Eduskunnan päätöksen mukaisesti",
+            muutos_tree=muutos_tree,
+            master=master,
+            amendment_id="2020/3",
+            source_title="Test title",
+            used_preamble_body_fallback=False,
+            parent_id="2019/1",
+            strict_profile=None,
+        )
+
+    assert [_target_section(op) for op in result.output] == ["5a"]
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "PARSE.UNOWNED_BODY_SECTION"
+    ]
+    assert len(hits) == 1, (
+        "plain-number insert fallback did not surface PARSE.UNOWNED_BODY_SECTION "
+        "on the frontend PhaseResult finding ledger"
+    )
+    assert hits[0].detail["reason_code"] == "plain_number_not_owned_by_insert_fallback"
+    assert hits[0].detail["num_text"] == "5 §"
+    assert hits[0].detail["accepted_insert_targets"] == ("5a",)
 
 
 def drill_dotted_subprovision_source_proof_blocked_frontend_compile() -> None:
@@ -6115,6 +6274,88 @@ def drill_expression_pair_contradiction_acquisition() -> None:
     assert hits[0].detail.get("missing_payload_section_labels") == ("12",)
 
 
+def drill_expression_base_pair_contradiction_replay_lane() -> None:
+    """SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION fires from execute_replay_plan.
+
+    Production lane: when ``ReplayPlan.base_expression_source_pair`` carries
+    missing payload section labels, ``execute_replay_plan`` projects the blocking
+    contradiction onto the replay finding ledger during base source acquisition.
+    Cousin of ``drill_expression_pair_contradiction_acquisition`` /
+    ``ProcessAcquisitionContext.expression_source_pair``.
+    """
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    operation_bytes = (
+        b"<akomaNtoso><act><body><section><num>12</num></section></body></act>"
+        b"</akomaNtoso>"
+    )
+    payload_bytes = (
+        b"<akomaNtoso><act><formula name=\"enactingClause\">"
+        b"<p>\xc3\xa4ndras 12 \xc2\xa7</p></formula>"
+        b"<body></body></act></akomaNtoso>"
+    )
+    pair = lane.source_pair_from_bytes(
+        "1974/911",
+        operation_bytes=operation_bytes,
+        payload_bytes=payload_bytes,
+    )
+    assert pair.missing_payload_section_labels == ("12",)
+
+    plan = ReplayPlan(
+        parent_id="1974/911",
+        replay_mode="legal_pit",
+        replay_profile=ReplayProfile(
+            mode="legal_pit",
+            synthesize_repeal_placeholders=False,
+            replace_same_numbered_section_insert=False,
+            replace_same_numbered_container_insert=False,
+            normalize_replay_text=False,
+        ),
+        ctx=StatuteContext(
+            id="1974/911",
+            title="Base expression pair guard drill",
+            base_ir=IRNode(kind=IRNodeKind.BODY),
+            base_xml_bytes=operation_bytes,
+        ),
+        initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
+        amendment_records=[],
+        amendment_ids=[],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+        base_expression_source_pair=pair,
+    )
+    findings: list[Finding] = []
+
+    def fail_process_muutoslaki(_request: Any, _sinks: Any) -> PhaseResult[ReplayState]:
+        raise AssertionError("no amendments should be processed")
+
+    execute_replay_plan(
+        plan,
+        corpus=cast(Any, object()),
+        process_muutoslaki=fail_process_muutoslaki,
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        pre_scan_repeal_targets=lambda request, sinks=None: [],
+        future_repeals_for_index=lambda schedule: [],
+        post_process_tree=lambda ir, normalize: ir,
+        check_tree_invariants=lambda ir: [],
+        findings_out=findings,
+    )
+
+    hits = [
+        finding
+        for finding in findings
+        if finding.kind == "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION"
+        and finding.source_statute == "1974/911"
+    ]
+    assert hits, (
+        "base paired-expression contradiction did not surface "
+        "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION on the replay finding ledger"
+    )
+    assert all(finding.blocking for finding in hits)
+    assert hits[0].detail.get("missing_payload_section_labels") == ("12",)
+    assert hits[0].detail.get("source_role") == "base_statute_body_xml"
+
+
 def drill_split_final_list_item_trailing_subsection_payload_elaboration() -> None:
     """ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION reaches payload elaboration output.
 
@@ -8337,6 +8578,178 @@ def drill_renumber_destination_payload_slot_payload_elaboration() -> None:
     )
 
 
+def drill_numbered_table_target_merge_payload_elaboration() -> None:
+    """ELAB.NUMBERED_TABLE_TARGET_MERGE reaches payload elaboration output.
+
+    Production lane: ``prepare_payload_surface`` merges an explicit numbered-table
+    target into the live section payload (witness:
+    ``test_numbered_table_target_merge_replaces_only_table_child``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="13",
+        children=(
+            IRNode(kind=IRNodeKind.HEADING, text="Live heading"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="live prose"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Taulukko 4. Paloluokat",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.TABLE,
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.ROW,
+                                        children=(
+                                            IRNode(kind=IRNodeKind.CELL, text="old table"),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="trailing prose"),),
+            ),
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("13", live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="13",
+        numbered_table_targets=("4",),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="13",
+        children=(
+            IRNode(kind=IRNodeKind.HEADING, text="Copied heading"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CONTENT,
+                        text="Taulukko 4. Paloluokat",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.TABLE,
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.ROW,
+                                        children=(
+                                            IRNode(kind=IRNodeKind.CELL, text="new table"),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    prepared = prepare_payload_surface(
+        ctx,
+        [op],
+        muutos_ir,
+        get_replay_profile("legal_pit"),
+        None,
+    )
+    assert prepared is not None
+    table_hits = [
+        child
+        for child in prepared.children
+        if child.kind is IRNodeKind.SUBSECTION
+        and child.attrs.get("lawvm_payload_normalization_rule")
+        == ("ELAB.NUMBERED_TABLE_TARGET_MERGE",)
+    ]
+    assert table_hits, (
+        "numbered table target merge did not stamp "
+        "ELAB.NUMBERED_TABLE_TARGET_MERGE on the prepared payload IR"
+    )
+
+
+def drill_trailing_sparse_insert_binding_payload_elaboration() -> None:
+    """ELAB.TRAILING_SPARSE_INSERT_BINDING reaches payload elaboration output.
+
+    Production lane: ``elaborate_payload_against_live`` binds a trailing sparse
+    insert to the last unused payload slot (witness:
+    ``test_assign_subsection_slots_keeps_exact_first_target_and_owned_trailing_insert_binding``).
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="87",
+        children=tuple(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label=str(moment),
+                children=(IRNode(kind=IRNodeKind.CONTENT, text=f"mom {moment}"),),
+            )
+            for moment in range(1, 7)
+        ),
+    )
+    ctx = _payload_elaboration_ctx_for_live_section("87", live_sec)
+    op_replace = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="87",
+        target_paragraph=1,
+    )
+    op_insert = AmendmentOp(
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="87",
+        target_paragraph=6,
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="87",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="uusi 1 mom"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="uusi 6 mom"),),
+            ),
+        ),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op_replace, op_insert], muutos_ir, set())
+
+    observations = got.elaboration_observations
+    assert observations is not None
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "ELAB.TRAILING_SPARSE_INSERT_BINDING"
+    ]
+    assert hits, (
+        "trailing sparse insert binding did not surface "
+        "ELAB.TRAILING_SPARSE_INSERT_BINDING on the payload elaboration ledger"
+    )
+    detail = hits[0].detail or {}
+    assert detail.get("target_paragraph") == 6
+    assert detail.get("payload_slot_label") == "2"
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -8354,6 +8767,8 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
         drill_pending_amendment_cross_act_target_mismatch_barrier
     ),
     "APPLY.PENDING_AMENDMENT_EFFECT_UNRESOLVED": drill_pending_amendment_effect_unresolved_route_rejection_barrier,
+    "APPLY.SOURCE_CORRECTED_BY_PATCH": drill_source_corrected_by_patch_execute_replay_lane,
+    "APPLY.SOURCE_INCOMPLETE": drill_source_incomplete_num_collision_route_rejection_barrier,
     "APPLY.SOURCE_PATHOLOGY_DETECTED": drill_source_pathology_detected_apply_lane,
     "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED": (
         drill_atomic_subsection_relabel_wave_blocked_apply_lane
@@ -8388,6 +8803,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
         drill_drop_redundant_item_ops_in_sparse_slot_payload_elaboration
     ),
     "ELAB.NORMALIZE_ITEM_LIKE_TARGET": drill_normalize_item_like_target_payload_elaboration,
+    "ELAB.NUMBERED_TABLE_TARGET_MERGE": (
+        drill_numbered_table_target_merge_payload_elaboration
+    ),
     "ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL": (
         drill_rebase_item_target_to_sparse_slot_label_payload_elaboration
     ),
@@ -8433,6 +8851,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.TEXT_TABLE_ROW_CONTINUATION": (
         drill_text_table_row_continuation_payload_elaboration
     ),
+    "ELAB.TRAILING_SPARSE_INSERT_BINDING": (
+        drill_trailing_sparse_insert_binding_payload_elaboration
+    ),
     "ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST": (
         drill_collapse_flattened_first_subsection_list_payload_elaboration
     ),
@@ -8444,6 +8865,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "PARSE.STRICT_REJECTED_TARGET_GUESSING": (
         drill_strict_rejected_target_guessing_frontend_compile
     ),
+    "PARSE.UNOWNED_BODY_SECTION": drill_unowned_body_section_normalize_and_compile_ops,
     "FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED": (
         drill_dotted_subprovision_source_proof_blocked_frontend_compile
     ),
@@ -8469,6 +8891,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "APPLY.OPERATION_FOOTPRINT_REQUIRED": drill_operation_footprint_required_apply_lane,
     "SOURCE.EXPRESSION_SOURCE_MISSING": drill_expression_source_missing_replay_lane,
     "SOURCE.EXPRESSION_PAIR_CONTRADICTION": drill_expression_pair_contradiction_acquisition,
+    "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION": (
+        drill_expression_base_pair_contradiction_replay_lane
+    ),
     "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED": drill_occupancy_policy_unresolved_apply_lane,
     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED": drill_replay_authorization_proof_required_apply_lane,
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
@@ -8689,15 +9114,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-08-09",
     ),
-    "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION": GuardLivenessDebtEntry(
-        owner="lawvm.finland.replay_pipeline",
-        reason="base paired-expression contradiction is production-wired; needs a strict replay fire-drill",
-        deletion_condition="a production fire-drill drives SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION from its live emit site "
-        "(lawvm.finland.replay_pipeline) into its guarded state and asserts it reaches the "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-08-09",
-    ),
     "TEMPORAL.FIXED_TERM_EXPIRY_AMBIGUOUS": GuardLivenessDebtEntry(
         owner="lawvm.finland.fixed_term_expiry",
         reason="fixed-term seam; flag-gated, drill when default-on",
@@ -8824,24 +9240,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "APPLY.SOURCE_CORRECTED_BY_PATCH": GuardLivenessDebtEntry(
-        owner="lawvm.finland.process_acquisition",
-        reason="corrigendum-patch barrier; needs fixture",
-        deletion_condition="a production fire-drill drives APPLY.SOURCE_CORRECTED_BY_PATCH from its live emit site "
-        "(lawvm.finland.process_acquisition) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "APPLY.SOURCE_INCOMPLETE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.process_route_rejection",
-        reason="source-incomplete barrier; needs fixture",
-        deletion_condition="a production fire-drill drives APPLY.SOURCE_INCOMPLETE from its live emit site "
-        "(lawvm.finland.process_route_rejection) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "APPLY.STRICT_REJECTED_UNCOVERED_BODY": GuardLivenessDebtEntry(
         owner="lawvm.finland.uncovered_body_findings",
         reason="strict-mode barrier; needs fixture",
@@ -8951,15 +9349,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "ELAB.NUMBERED_TABLE_TARGET_MERGE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.table_target_merge",
-        reason="payload-normalize recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.NUMBERED_TABLE_TARGET_MERGE from its live emit site "
-        "(lawvm.finland.table_target_merge) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "ELAB.OMISSION_EXPANSION": GuardLivenessDebtEntry(
         owner="lawvm.finland.uncovered_body_findings",
         reason="omission-expansion barrier; needs fixture",
@@ -9042,15 +9431,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
         "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
         "FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "ELAB.TRAILING_SPARSE_INSERT_BINDING": GuardLivenessDebtEntry(
-        owner="lawvm.finland.payload_normalize",
-        reason="sparse-elaboration recovery; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.TRAILING_SPARSE_INSERT_BINDING from its live emit "
-        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "ELAB.UNCLASSIFIED_MODAL_SURFACE.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
@@ -9265,15 +9645,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         deletion_condition="a production fire-drill drives PARSE.TARGET_GUESSING from its live emit site "
         "(lawvm.core.compile_result) into its guarded state and asserts it reaches its consumer "
         "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "PARSE.UNOWNED_BODY_SECTION": GuardLivenessDebtEntry(
-        owner="lawvm.finland.frontend_compile",
-        reason="frontend recovery; needs fixture",
-        deletion_condition="a production fire-drill drives PARSE.UNOWNED_BODY_SECTION from its live emit site "
-        "(lawvm.finland.frontend_compile) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
