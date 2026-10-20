@@ -4302,6 +4302,24 @@ def drill_estimated_effective_date() -> None:
     )
 
 
+def drill_missing_effective_date() -> None:
+    """TIME.MISSING_EFFECTIVE_DATE fires from process temporal-authority derive.
+
+    Production lane: ``ProcessTemporalAuthorityContext.derive`` records the
+    timeline barrier when the source-model effective-date ladder reaches step
+    ``absent`` (no metadata, voimaantulo text, or publication date). Empty
+    operative formula keeps the path off commencement-clause barriers; the
+    process finding ledger is the consumer surface (barrier codes are projected
+    through ``strict_fail_reasons_from_finding_ledger`` at compile time).
+    """
+    _drive_temporal_authority_guard(
+        source_bytes=b"<akomaNtoso><act><body/></act></akomaNtoso>",
+        operative_formula="",
+        expected_code="TIME.MISSING_EFFECTIVE_DATE",
+        expected_exception=None,
+    )
+
+
 def drill_trigger_coverage_incomplete_process_compile_signals() -> None:
     """TIME.TRIGGER_COVERAGE_INCOMPLETE fires from process compile-signal projection.
 
@@ -6005,6 +6023,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "TIME.CONTINGENT_EFFECTIVE_DATE": drill_contingent_effective_date,
     "TIME.ESTIMATED_EFFECTIVE_DATE": drill_estimated_effective_date,
+    "TIME.MISSING_EFFECTIVE_DATE": drill_missing_effective_date,
     "TIME.ENTRY_INTO_FORCE_AUTHORITY_UNRESOLVED": (
         drill_entry_into_force_authority_unresolved
     ),
@@ -7001,15 +7020,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         deletion_condition="a production fire-drill drives RUNTIME.VIOLATION from its live emit site "
         "(lawvm.finland.uncovered_body_findings) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "TIME.MISSING_EFFECTIVE_DATE": GuardLivenessDebtEntry(
-        owner="lawvm.core.compile_result",
-        reason="timeline barrier; needs fixture",
-        deletion_condition="a production fire-drill drives TIME.MISSING_EFFECTIVE_DATE from its live emit site "
-        "(lawvm.core.compile_result) into its guarded state and asserts it reaches its consumer "
-        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),

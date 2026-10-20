@@ -657,6 +657,16 @@ class ProcessTemporalAuthorityContext:
                 role="obligation",
                 blocking=False,
             )
+        elif effective_step == "absent":
+            self.record_finding(
+                kind="TIME.MISSING_EFFECTIVE_DATE",
+                message=(
+                    "No explicit effective date is available from entry-into-force "
+                    "metadata, voimaantulo text, or publication metadata."
+                ),
+                source_statute=self.amendment_id,
+                detail={"step": effective_step},
+            )
 
         if typed_contingent and effective_step not in ("contingent_text",):
             logger.debug(
