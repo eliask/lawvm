@@ -1918,14 +1918,17 @@ def test_section_attrs_conserved_source_to_expanded_accounts() -> None:
 
 
 def test_section_attrs_divergent_expanded_rejects() -> None:
-    """Expanded attrs that diverge from source without a witness residual."""
+    """Expanded public attrs that diverge from live residual."""
     live_s2 = _subsection("2", "carried")
     live_section = _section(
         "6", _subsection("1", "old"), live_s2, attrs={"eId": "live"}
     )
     source_sub = _subsection("1", "new")
     source_body = _section(
-        "6", source_sub, _omission(), attrs={"eId": "source"}
+        "6",
+        source_sub,
+        _omission(),
+        attrs={"lawvm_expression_payload_projection": "marker"},
     )
     expanded = _section(
         "6", source_sub, live_s2, attrs={"eId": "expanded_forged"}
@@ -1943,9 +1946,33 @@ def test_section_attrs_divergent_expanded_rejects() -> None:
     )
     assert isinstance(prep, tuple)
     assert any(
-        "attrs diverge" in r.message
+        "public attrs diverge from live" in r.message
         for r in prep
     )
+
+
+def test_section_projection_marker_source_attrs_account_with_live_eid() -> None:
+    """Source lawvm_* markers need not appear on expanded; live eId binds."""
+    live_s2 = _subsection("2", "carried")
+    attrs = {"eId": "ch17_sec_6"}
+    live_section = _section("6", _subsection("1", "old"), live_s2, attrs=attrs)
+    source_sub = _subsection("1", "new")
+    source_body = _section(
+        "6",
+        source_sub,
+        _omission(),
+        attrs={"lawvm_expression_payload_projection": "fi.expression_payload.operation_structure_projection.v1"},
+    )
+    expanded = _section("6", source_sub, live_s2, attrs=attrs)
+    prep = _make_preparation(
+        compile_tree=_wrap_chapter_section("17", live_section),
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
 
 
 def test_preparation_rejects_section_trailing_plus_inner_omission() -> None:

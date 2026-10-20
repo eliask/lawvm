@@ -857,14 +857,25 @@ def _section_attr_items(section: IRNode) -> tuple[tuple[str, str], ...]:
     return tuple(sorted(items))
 
 
+def _public_section_attr_items(section: IRNode) -> tuple[tuple[str, str], ...]:
+    """Identity/shell attrs excluding internal ``lawvm_*`` projection markers."""
+    return tuple(
+        (key, value)
+        for key, value in _section_attr_items(section)
+        if not key.startswith("lawvm_")
+    )
+
+
 def _account_section_containers(
     *labeled_sections: tuple[str, IRNode],
 ) -> SubsectionReplaceContextResidual | None:
     """Account section container text/attrs as shell evidence.
 
-    Nonempty attrs are allowed and conserved: source and expanded must
-    agree exactly. Live section attrs are independently retained for the
-    live join (full IR equality elsewhere). Unknown attr types residual.
+    Nonempty attrs are allowed. Internal ``lawvm_*`` projection markers on the
+    source body are not required on the expanded payload. Public attrs on the
+    expanded payload must equal the live section's public attrs (identity
+    conserved through expansion). Source public attrs, when present, must also
+    match that live/expanded public set. Never erase attrs.
     """
     by_label: dict[str, IRNode] = {}
     for label, section in labeled_sections:
@@ -887,16 +898,28 @@ def _account_section_containers(
             )
     source = by_label.get("source")
     expanded = by_label.get("expanded")
+    live = by_label.get("live")
+    if expanded is not None and live is not None:
+        expanded_pub = _public_section_attr_items(expanded)
+        live_pub = _public_section_attr_items(live)
+        if expanded_pub != live_pub:
+            return _residual(
+                SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+                "expanded section public attrs diverge from live without a named normalization witness",
+                offending_unit="expanded",
+                expected=repr(dict(live_pub)),
+                observed=repr(dict(expanded_pub)),
+            )
     if source is not None and expanded is not None:
-        source_attrs = _section_attr_items(source)
-        expanded_attrs = _section_attr_items(expanded)
-        if source_attrs != expanded_attrs:
+        source_pub = _public_section_attr_items(source)
+        expanded_pub = _public_section_attr_items(expanded)
+        if source_pub and source_pub != expanded_pub:
             return _residual(
                 SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
                 "expanded section attrs diverge from source without a named normalization witness",
                 offending_unit="expanded",
-                expected=repr(dict(source_attrs)),
-                observed=repr(dict(expanded_attrs)),
+                expected=repr(dict(source_pub)),
+                observed=repr(dict(expanded_pub)),
             )
     return None
 
@@ -907,16 +930,21 @@ def _verify_sparse_bindings_for_replacement_slot(
     op_id: str,
     replacement_slot_index: int,
 ) -> SubsectionReplaceContextResidual | None:
-    """Sparse bindings for this op must select only the replacement payload slot."""
+    """Sparse bindings for this op must select only the replacement payload slot.
+
+    ``SparsePayloadSlotBinding.payload_slot_index`` is 1-based (owner:
+    ``payload_normalize``); ``replacement_slot_index`` is 0-based enumerate.
+    """
+    expected_binding_index = replacement_slot_index + 1
     for binding in slot_assignment.sparse_slot_bindings:
         if binding.op_id and binding.op_id != op_id:
             continue
-        if binding.payload_slot_index != replacement_slot_index:
+        if binding.payload_slot_index != expected_binding_index:
             return _residual(
                 SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
                 "sparse slot binding does not select the replacement payload index",
                 member_ref=op_id,
-                expected=str(replacement_slot_index),
+                expected=str(expected_binding_index),
                 observed=str(binding.payload_slot_index),
             )
     return None
