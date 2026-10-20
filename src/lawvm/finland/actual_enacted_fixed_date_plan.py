@@ -52,10 +52,12 @@ from lawvm.finland.effective_date_authority import (
     CrossActCommencementResidual,
     CrossSourceCommencementTrigger,
     ExcludedTargetStateCommencement,
+    FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID,
     FixedEntryIntoForceAuthority,
     OwnLawProvisionScopedCommencement,
     FixedEntryIntoForceQualification,
     FixedEntryIntoForceQualificationStatus,
+    SameSentenceWholeActValidity,
 )
 from lawvm.finland.johtolause.surface_model import (
     MetaClauseScope,
@@ -576,6 +578,127 @@ def _provision_scoped_commencement_evidence(
             }
         ]
     return companions
+
+
+def _same_sentence_whole_act_validity_evidence(
+    companion_value: SameSentenceWholeActValidity | None,
+    *,
+    authority: FixedEntryIntoForceAuthority | None,
+    failures: list[str],
+) -> dict[str, JsonValue] | None:
+    if companion_value is None:
+        return None
+    companion = _phase_a_exact(
+        companion_value,
+        None,
+        SameSentenceWholeActValidity,
+        "date_fact.qualification.same_sentence_whole_act_validity",
+        failures,
+    )
+    if companion is None:
+        return None
+    sentence_text = _phase_a_exact(
+        companion,
+        "sentence_text",
+        str,
+        "date_fact.qualification.same_sentence_whole_act_validity.sentence_text",
+        failures,
+    )
+    parse = _phase_a_exact(
+        companion,
+        "validity_parse",
+        object,
+        "date_fact.qualification.same_sentence_whole_act_validity.validity_parse",
+        failures,
+    )
+    anchor_value = _phase_a_exact(
+        companion,
+        "source_anchor",
+        SourceAnchor,
+        "date_fact.qualification.same_sentence_whole_act_validity.source_anchor",
+        failures,
+    )
+    valid_until = getattr(parse, "valid_until", None) if parse is not None else None
+    effective_from = getattr(parse, "effective_from", None) if parse is not None else None
+    if authority is not None and effective_from is not None:
+        authority_date = _phase_a_exact(
+            authority,
+            "effective_date",
+            date,
+            "date_fact.qualification.authority.effective_date",
+            failures,
+        )
+        if (
+            authority_date is not None
+            and effective_from != authority_date
+            and not failures
+        ):
+            failures.append(
+                "date_fact.qualification.same_sentence_whole_act_validity.effective_from.coherence"
+            )
+    return {
+        "rule_id": _phase_a_exact(
+            companion,
+            "rule_id",
+            str,
+            "date_fact.qualification.same_sentence_whole_act_validity.rule_id",
+            failures,
+        ),
+        "sentence_text_digest": _text_digest(sentence_text)
+        if sentence_text is not None
+        else None,
+        "valid_until": date.isoformat(valid_until)
+        if isinstance(valid_until, date)
+        else None,
+        "effective_from": date.isoformat(effective_from)
+        if isinstance(effective_from, date)
+        else None,
+        "source_anchor": _anchor_evidence(
+            source_id=_phase_a_exact(
+                anchor_value,
+                "source_artifact_id",
+                str,
+                "date_fact.qualification.same_sentence_whole_act_validity.source_anchor.source_artifact_id",
+                failures,
+            )
+            if anchor_value is not None
+            else None,
+            quote_hash=_phase_a_exact(
+                anchor_value,
+                "quote_hash",
+                str,
+                "date_fact.qualification.same_sentence_whole_act_validity.source_anchor.quote_hash",
+                failures,
+            )
+            if anchor_value is not None
+            else None,
+            offset=_phase_a_exact(
+                anchor_value,
+                "byte_offset",
+                int,
+                "date_fact.qualification.same_sentence_whole_act_validity.source_anchor.byte_offset",
+                failures,
+            )
+            if anchor_value is not None
+            else None,
+            length=_phase_a_exact(
+                anchor_value,
+                "byte_len",
+                int,
+                "date_fact.qualification.same_sentence_whole_act_validity.source_anchor.byte_len",
+                failures,
+            )
+            if anchor_value is not None
+            else None,
+            witness_text=sentence_text,
+            include_span=True,
+            failures=failures,
+            mismatch_path=(
+                "date_fact.qualification.same_sentence_whole_act_validity."
+                "source_anchor.clause_anchor_coherence"
+            ),
+        ),
+    }
 
 
 def _decide_fixed_authority(
@@ -1768,12 +1891,37 @@ def _decide_qualification(
                 _phase_a_exact(qualification, 'reason_code', str, 'date_fact.qualification.reason_code', failures),
                 _phase_a_exact(qualification, 'clause_snippet', str, 'date_fact.qualification.clause_snippet', failures),
             )
-            authority, cross_source, cross_act, cross_act_residual = (
+            authority, cross_source, cross_act, cross_act_residual, fused_validity = (
                 _phase_a_exact(qualification, 'authority', FixedEntryIntoForceAuthority, 'date_fact.qualification.authority', failures, allow_none=True),
                 _phase_a_exact(qualification, 'cross_source_commencement_trigger', CrossSourceCommencementTrigger, 'date_fact.qualification.cross_source_commencement_trigger', failures, allow_none=True),
                 _phase_a_exact(qualification, 'cross_act_commencement_change', CrossActCommencementChange, 'date_fact.qualification.cross_act_commencement_change', failures, allow_none=True),
                 _phase_a_exact(qualification, 'cross_act_commencement_residual', CrossActCommencementResidual, 'date_fact.qualification.cross_act_commencement_residual', failures, allow_none=True),
+                _phase_a_exact(qualification, 'same_sentence_whole_act_validity', SameSentenceWholeActValidity, 'date_fact.qualification.same_sentence_whole_act_validity', failures, allow_none=True),
             )
+            fused_evidence = _same_sentence_whole_act_validity_evidence(
+                fused_validity,
+                authority=authority,
+                failures=failures,
+            )
+            if fused_evidence is not None:
+                values["same_sentence_whole_act_validity"] = fused_evidence
+            if (
+                reason_code
+                == FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID
+                and fused_evidence is None
+                and not failures
+            ):
+                failures.append(
+                    "date_fact.qualification.same_sentence_whole_act_validity.required"
+                )
+            if (
+                reason_code != FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID
+                and fused_validity is not None
+                and not failures
+            ):
+                failures.append(
+                    "date_fact.qualification.same_sentence_whole_act_validity.unexpected"
+                )
             values = {
                 **values,
                 "qualification_status": _phase_a_exact(status, 'value', str, 'date_fact.qualification.qualification_status', failures) if status is not None else None,

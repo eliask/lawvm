@@ -24,6 +24,7 @@ from lawvm.finland.effective_date_authority import (
     FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID,
     FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID,
     FI_ENACTING_CLAUSE_EMBEDDED_FIXED_DATE_RULE_ID,
+    FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID,
     FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
     FI_OWN_LAW_PROVISION_SCOPED_COMMENCEMENT_RULE_ID,
     FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID,
@@ -4832,20 +4833,71 @@ def test_special_right_continuation_stays_inside_one_extraction() -> None:
     assert successive.reason_code == _SEPARATE_PARAGRAPH_UNACCOUNTED_TAIL
 
 
-def test_fused_sunset_container_stays_deferred() -> None:
-    source_bytes = get_corpus_store().read_source("2022/1145")
+def _assert_fused_same_sentence_qualification(
+    source_ref: str,
+    *,
+    commencement: dt.date,
+    inclusive_sunset: dt.date,
+) -> FixedEntryIntoForceQualification:
+    source_bytes = get_corpus_store().read_source(source_ref)
     assert source_bytes is not None
     qualification = qualify_fixed_entry_into_force_authority(
         etree.fromstring(source_bytes),
-        source_ref="2022/1145",
+        source_ref=source_ref,
         source_bytes=source_bytes,
     )
     assert qualification.qualification_status is (
-        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
     )
-    assert qualification.authority is None
-    assert qualification.reason_code == (
-        "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+    assert (
+        qualification.reason_code
+        == FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID
+    )
+    authority = qualification.authority
+    assert authority is not None
+    assert authority.rule_id == FI_FIXED_ENTRY_INTO_FORCE_RULE_ID
+    assert authority.effective_date == commencement
+    companion = qualification.same_sentence_whole_act_validity
+    assert companion is not None
+    assert companion.validity_parse.valid_until == inclusive_sunset
+    assert companion.validity_parse.effective_from == commencement
+    assert companion.sentence_text in source_bytes.decode("utf-8")
+    projection = project_fixed_entry_into_force_qualification(qualification)
+    assert (
+        restore_fixed_entry_into_force_qualification(projection)
+        == qualification
+    )
+    return qualification
+
+
+@pytest.mark.parametrize(
+    ("source_ref", "commencement", "inclusive_sunset"),
+    (
+        ("2022/1145", dt.date(2023, 1, 1), dt.date(2028, 12, 31)),
+        ("2022/1146", dt.date(2023, 1, 1), dt.date(2028, 12, 31)),
+        ("2022/1147", dt.date(2023, 1, 1), dt.date(2028, 12, 31)),
+        ("1995/910", dt.date(1995, 7, 1), dt.date(1995, 8, 31)),
+    ),
+)
+def test_fused_same_sentence_whole_act_validity_qualifies_on_archive(
+    source_ref: str,
+    commencement: dt.date,
+    inclusive_sunset: dt.date,
+) -> None:
+    _assert_fused_same_sentence_qualification(
+        source_ref,
+        commencement=commencement,
+        inclusive_sunset=inclusive_sunset,
+    )
+
+
+def test_fused_sunset_container_qualifies_with_pending_appeal_sibling() -> None:
+    source_bytes = get_corpus_store().read_source("2022/1145")
+    assert source_bytes is not None
+    qualification = _assert_fused_same_sentence_qualification(
+        "2022/1145",
+        commencement=dt.date(2023, 1, 1),
+        inclusive_sunset=dt.date(2028, 12, 31),
     )
     paragraphs = _entry_paragraph_texts(etree.fromstring(source_bytes))
     sunset_clauses = extract_meta_surface_clauses(paragraphs[0])
@@ -4858,11 +4910,11 @@ def test_fused_sunset_container_stays_deferred() -> None:
     assert appeal_clauses[0].witness is not None
     assert appeal_clauses[0].witness.rule_id == PENDING_APPEAL_UNDER_NEW_LAW_RULE_ID
     assert appeal_clauses[0].effective_date == ""
-    assert PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID not in _witness_ids(
-        paragraphs[0]
-    )
-    assert PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID not in _witness_ids(
-        paragraphs[1]
+    assert qualification.same_sentence_whole_act_validity is not None
+    assert (
+        qualification.authority is not None
+        and qualification.authority.clause_text
+        in qualification.same_sentence_whole_act_validity.sentence_text
     )
 
     fused = (
@@ -4874,10 +4926,58 @@ def test_fused_sunset_container_stays_deferred() -> None:
         "valitukset ratkaistaan noudattaen tätä lakia."
     )
     synthetic = _qualify(_xml(f"<p>{fused}</p><p>{appeal}</p>"))
-    assert synthetic.authority is None
-    assert synthetic.reason_code == (
-        "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+    assert synthetic.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
     )
+    assert (
+        synthetic.reason_code
+        == FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID
+    )
+
+
+def test_plain_fixed_date_qualification_rejects_fused_companion() -> None:
+    source_bytes = get_corpus_store().read_source("2019/766")
+    assert source_bytes is not None
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2019/766",
+        source_bytes=source_bytes,
+    )
+    assert qualification.reason_code == FI_FIXED_ENTRY_INTO_FORCE_RULE_ID
+    assert qualification.same_sentence_whole_act_validity is None
+
+
+def test_fused_same_sentence_rejects_equal_commencement_and_sunset() -> None:
+    fused = (
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2023 ja on voimassa "
+        "1 päivään tammikuuta 2023."
+    )
+    qualification = _qualify(_xml(f"<p>{fused}</p>"))
+    assert qualification.authority is None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+
+
+def test_fused_same_sentence_rejects_sunset_before_commencement() -> None:
+    fused = (
+        "Tämä laki tulee voimaan 31 päivänä joulukuuta 2028 ja on voimassa "
+        "1 päivään tammikuuta 2023."
+    )
+    qualification = _qualify(_xml(f"<p>{fused}</p>"))
+    assert qualification.authority is None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+
+
+def test_separated_commencement_and_expiry_paragraphs_stay_deferred() -> None:
+    commencement = "Tämä laki tulee voimaan 1 päivänä tammikuuta 2023."
+    expiry = "Tämä laki on voimassa 31 päivään joulukuuta 2028."
+    qualification = _qualify(_xml(f"<p>{commencement}</p><p>{expiry}</p>"))
+    assert qualification.authority is None
+    assert qualification.reason_code == _SEPARATE_PARAGRAPH_UNACCOUNTED_TAIL
+    assert qualification.same_sentence_whole_act_validity is None
 
 
 _PENDING_PRIOR_RULES_MEMBERS = (
@@ -5001,14 +5101,7 @@ def test_2019_766_leaves_the_2011_587_selection_residual() -> None:
         FixedEntryIntoForceQualificationStatus.QUALIFIED
     )
     assert qualification.reason_code == FI_FIXED_ENTRY_INTO_FORCE_RULE_ID
-    fused = next(
-        residual
-        for residual in residuals
-        if residual.amendment_id == "2022/1145"
-    )
-    assert fused.blocking is False
-    assert fused.family == "temporal_recovery"
-    assert fused.rule_id == _SEPARATE_PARAGRAPH_UNACCOUNTED_TAIL
+    assert all(residual.amendment_id != "2022/1145" for residual in residuals)
 
 
 def test_typed_seed_step_requires_exact_qualification_carrier() -> None:

@@ -10,10 +10,11 @@ beside that date.
 
 import datetime as dt
 import hashlib
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import TypedDict, cast
+from typing import Literal, TypedDict, cast
 
 import lxml.etree as etree
 
@@ -59,9 +60,13 @@ from lawvm.finland.johtolause.surface_model import (
 from lawvm.finland.metadata import (
     CommencementTemporalQualifier,
     ExactAddressCommencementOverride,
+    RULE_FI_FIXED_TERM_DAY_FIRST,
     SeparateCommencementLawWitness,
+    WholeLawValidityParse,
     _complete_section_subsection_commencement_effective_overrides_from_text,
+    _normalize_fi_parse_text,
     _section_subsection_commencement_effective_overrides_from_text,
+    parse_whole_law_validity,
     separate_commencement_law_witness,
 )
 from lawvm.finland.source_verb import SourceVerb
@@ -70,6 +75,17 @@ from lawvm.finland.temporal_lowering import (
 )
 
 FI_FIXED_ENTRY_INTO_FORCE_RULE_ID = "fi_entry_into_force_fixed_date_v1"
+FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID = (
+    "fi_entry_into_force_same_sentence_whole_act_validity_v1"
+)
+# Companion carrier rule_id matches the qualification family reason.
+FI_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID = (
+    FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID
+)
+_FUSED_COMMENCEMENT_COORDINATOR_RE = re.compile(
+    r"\s+ja\s+on\s+voimassa\b",
+    re.IGNORECASE,
+)
 FI_OWN_LAW_PROVISION_SCOPED_COMMENCEMENT_RULE_ID = (
     "fi_own_law_provision_scoped_commencement_v1"
 )
@@ -161,6 +177,22 @@ class ExcludedTargetStateCommencementProjection(TypedDict):
     anchor_quote_hash: str
 
 
+class SameSentenceWholeActValidityProjection(TypedDict):
+    """Typed projection of one fused whole-act validity companion."""
+
+    rule_id: str
+    sentence_text: str
+    validity_rule_id: str
+    bound_kind: str
+    valid_until: str
+    effective_from: str
+    earlier_termination_possible: bool
+    source_artifact_id: str
+    anchor_byte_offset: int
+    anchor_byte_len: int
+    anchor_quote_hash: str
+
+
 class OwnLawProvisionScopedCommencementProjection(TypedDict):
     """Typed projection of one earlier provision-scoped commencement."""
 
@@ -219,6 +251,9 @@ class FixedEntryIntoForceQualificationProjection(TypedDict):
     )
     cross_act_commencement_residual: (
         CrossActCommencementResidualProjection | None
+    )
+    same_sentence_whole_act_validity: (
+        SameSentenceWholeActValidityProjection | None
     )
 
 
@@ -291,6 +326,9 @@ _QUALIFICATION_REASON_STATUS = {
     FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     FI_CROSS_SOURCE_COMMENCEMENT_TRIGGER_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
+    FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID: (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    ),
     "fi_entry_into_force_explicit_metadata_present": FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA,
     "fi_entry_into_force_source_unavailable": FixedEntryIntoForceQualificationStatus.ABSENT,
     "fi_entry_into_force_act_absent": FixedEntryIntoForceQualificationStatus.ABSENT,
@@ -772,6 +810,43 @@ class ExcludedTargetStateCommencement:
 
 
 @dataclass(frozen=True, slots=True)
+class SameSentenceWholeActValidity:
+    """Whole-act inclusive sunset cited from one unsplit fused sentence."""
+
+    sentence_text: str
+    validity_parse: WholeLawValidityParse
+    source_anchor: SourceAnchor
+    rule_id: str = FI_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID
+
+    def __post_init__(self) -> None:
+        if type(self.sentence_text) is not str or not self.sentence_text:
+            raise ValueError("fused whole-act validity requires sentence text")
+        if type(self.validity_parse) is not WholeLawValidityParse:
+            raise TypeError("fused whole-act validity requires WholeLawValidityParse")
+        parse = self.validity_parse
+        if parse.bound_kind != "stated_expiry":
+            raise ValueError("fused whole-act validity requires stated_expiry")
+        if parse.earlier_termination_possible:
+            raise ValueError("fused whole-act validity forbids earlier termination")
+        if parse.valid_until is None or parse.effective_from is None:
+            raise ValueError("fused whole-act validity requires both calendar bounds")
+        if parse.valid_until <= parse.effective_from:
+            raise ValueError("fused whole-act sunset must be strictly after commencement")
+        if parse.ambiguous_years:
+            raise ValueError("fused whole-act validity cannot carry ambiguous years")
+        if self.rule_id != FI_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID:
+            raise ValueError("fused whole-act validity has an unknown rule id")
+        if type(self.source_anchor) is not SourceAnchor:
+            raise TypeError("fused whole-act validity requires exact SourceAnchor")
+        sentence_bytes = self.sentence_text.encode("utf-8")
+        if self.source_anchor.byte_len != len(sentence_bytes):
+            raise ValueError("fused whole-act validity anchor length disagrees")
+        expected_hash = "sha256:" + hashlib.sha256(sentence_bytes).hexdigest()
+        if self.source_anchor.quote_hash != expected_hash:
+            raise ValueError("fused whole-act validity anchor hash disagrees")
+
+
+@dataclass(frozen=True, slots=True)
 class OwnLawProvisionScopedCommencement:
     """Earlier commencement of one chapter/section in the affected statute.
 
@@ -972,6 +1047,7 @@ class FixedEntryIntoForceQualification:
     cross_source_commencement_trigger: CrossSourceCommencementTrigger | None = None
     cross_act_commencement_change: CrossActCommencementChange | None = None
     cross_act_commencement_residual: CrossActCommencementResidual | None = None
+    same_sentence_whole_act_validity: SameSentenceWholeActValidity | None = None
 
     def __post_init__(self) -> None:
         if type(self.qualification_status) is not FixedEntryIntoForceQualificationStatus:
@@ -1009,6 +1085,15 @@ class FixedEntryIntoForceQualification:
             raise TypeError(
                 "qualification cross-act residual must be exact "
                 "CrossActCommencementResidual"
+            )
+        if (
+            self.same_sentence_whole_act_validity is not None
+            and type(self.same_sentence_whole_act_validity)
+            is not SameSentenceWholeActValidity
+        ):
+            raise TypeError(
+                "qualification fused validity must be exact "
+                "SameSentenceWholeActValidity"
             )
         if len(self.clause_snippet) > 400:
             raise ValueError("fixed entry-into-force qualification clause snippet must be bounded")
@@ -1067,6 +1152,57 @@ class FixedEntryIntoForceQualification:
                 raise ValueError(
                     "cross-act commencement residual source disagrees with authority"
                 )
+        fused_reason = (
+            self.reason_code
+            == FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID
+        )
+        if fused_reason:
+            if self.same_sentence_whole_act_validity is None or self.authority is None:
+                raise ValueError(
+                    "fused whole-act qualification requires authority and companion"
+                )
+            if self.authority.rule_id != FI_FIXED_ENTRY_INTO_FORCE_RULE_ID:
+                raise ValueError(
+                    "fused whole-act authority must remain the ordinary fixed-date rule"
+                )
+        elif self.same_sentence_whole_act_validity is not None:
+            raise ValueError(
+                "same-sentence whole-act validity is admitted only on the fused reason"
+            )
+        if self.same_sentence_whole_act_validity is not None:
+            companion = self.same_sentence_whole_act_validity
+            authority = self.authority
+            assert authority is not None
+            parse = companion.validity_parse
+            if parse.effective_from != authority.effective_date:
+                raise ValueError(
+                    "fused whole-act validity commencement disagrees with authority"
+                )
+            if authority.clause_text not in companion.sentence_text:
+                raise ValueError(
+                    "fused whole-act sentence must contain the essive prefix clause"
+                )
+            if (
+                companion.source_anchor.source_artifact_id
+                != authority.source_anchor.source_artifact_id
+            ):
+                raise ValueError(
+                    "fused whole-act validity artifact disagrees with authority"
+                )
+            prefix_bytes = authority.clause_text.encode("utf-8")
+            sentence_bytes = companion.sentence_text.encode("utf-8")
+            if not sentence_bytes.startswith(prefix_bytes):
+                raise ValueError(
+                    "fused whole-act sentence must begin with the essive prefix"
+                )
+            if (
+                authority.source_anchor.byte_offset
+                != companion.source_anchor.byte_offset
+                or authority.source_anchor.byte_len != len(prefix_bytes)
+            ):
+                raise ValueError(
+                    "fused whole-act essive prefix anchor disagrees with sentence"
+                )
 
 
 def _qualification(
@@ -1078,6 +1214,7 @@ def _qualification(
     cross_source_commencement_trigger: CrossSourceCommencementTrigger | None = None,
     cross_act_commencement_change: CrossActCommencementChange | None = None,
     cross_act_commencement_residual: CrossActCommencementResidual | None = None,
+    same_sentence_whole_act_validity: SameSentenceWholeActValidity | None = None,
 ) -> FixedEntryIntoForceQualification:
     return FixedEntryIntoForceQualification(
         qualification_status=qualification_status,
@@ -1087,6 +1224,7 @@ def _qualification(
         cross_source_commencement_trigger=cross_source_commencement_trigger,
         cross_act_commencement_change=cross_act_commencement_change,
         cross_act_commencement_residual=cross_act_commencement_residual,
+        same_sentence_whole_act_validity=same_sentence_whole_act_validity,
     )
 
 
@@ -1223,6 +1361,102 @@ def _accounted_fixed_commencement(
     return _AccountedFixedCommencement(selected, provision_clauses)
 
 
+@dataclass(frozen=True, slots=True)
+class _FusedSameSentenceAccount:
+    """Closed fused sentence with parser-owned commencement and validity facts."""
+
+    sentence_text: str
+    commencement_clause: SurfaceMetaClause
+    commencement_prefix_text: str
+    validity_parse: WholeLawValidityParse
+
+
+def _paragraph_is_one_closed_sentence(paragraph_text: str) -> bool:
+    normalized = " ".join(_normalize_fi_parse_text(paragraph_text).split())
+    sentences = [
+        segment.strip()
+        for segment in _META_SENTENCE_SPLIT.split(normalized)
+        if segment.strip()
+    ]
+    return len(sentences) == 1 and sentences[0] == normalized
+
+
+def _try_closed_fused_same_sentence_paragraph(
+    paragraph_text: str,
+) -> _FusedSameSentenceAccount | None:
+    """Admit one closed ``tulee voimaan … ja on voimassa …`` sentence."""
+
+    if not _paragraph_is_one_closed_sentence(paragraph_text):
+        return None
+    coordinator = _FUSED_COMMENCEMENT_COORDINATOR_RE.search(paragraph_text)
+    if coordinator is None:
+        return None
+    commencement_prefix_text = paragraph_text[: coordinator.start()].strip()
+    if not commencement_prefix_text:
+        return None
+    normalized_sentence = _normalize_fi_parse_text(paragraph_text)
+    validity_parse = parse_whole_law_validity(normalized_sentence)
+    if validity_parse is None:
+        return None
+    if validity_parse.bound_kind != "stated_expiry":
+        return None
+    if validity_parse.earlier_termination_possible:
+        return None
+    if validity_parse.valid_until is None or validity_parse.effective_from is None:
+        return None
+    if validity_parse.valid_until <= validity_parse.effective_from:
+        return None
+    if validity_parse.ambiguous_years:
+        return None
+    if validity_parse.rule_id != RULE_FI_FIXED_TERM_DAY_FIRST:
+        return None
+    surface_clauses = tuple(extract_meta_surface_clauses(normalized_sentence))
+    if len(surface_clauses) != 1:
+        return None
+    expiry_clause = surface_clauses[0]
+    expiry_witness = expiry_clause.witness
+    if (
+        expiry_clause.kind is not MetaClauseKind.EXPIRY
+        or expiry_witness is None
+        or expiry_witness.rule_id != "meta_parse:expiry"
+    ):
+        return None
+    normalized_clauses = " ".join(
+        " ".join(clause.text.split()) for clause in surface_clauses
+    )
+    if " ".join(normalized_sentence.split()) != normalized_clauses:
+        return None
+    commencement_clauses = tuple(
+        extract_meta_surface_clauses(
+            _normalize_fi_parse_text(commencement_prefix_text)
+        )
+    )
+    if len(commencement_clauses) != 1:
+        return None
+    commencement_clause = commencement_clauses[0]
+    if (
+        commencement_clause.kind is not MetaClauseKind.COMMENCEMENT
+        or commencement_clause.scope is not MetaClauseScope.LAW_WIDE
+        or commencement_clause.temporal_shape
+        is not MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+        or commencement_clause.witness is None
+        or commencement_clause.witness.rule_id != "meta_parse:commencement"
+    ):
+        return None
+    try:
+        commencement_date = dt.date.fromisoformat(commencement_clause.effective_date)
+    except ValueError:
+        return None
+    if commencement_date != validity_parse.effective_from:
+        return None
+    return _FusedSameSentenceAccount(
+        sentence_text=paragraph_text.strip(),
+        commencement_clause=commencement_clause,
+        commencement_prefix_text=commencement_prefix_text,
+        validity_parse=validity_parse,
+    )
+
+
 # Transition witnesses that may sit beside one law-wide ordering date.
 # ``meta_parse:transition`` is the broad classifier and is not an account.
 _ACCOUNTED_TRANSITION_TAIL_WITNESSES = frozenset(
@@ -1239,6 +1473,101 @@ _ACCOUNTED_TRANSITION_TAIL_WITNESSES = frozenset(
         PRECOMMENCEMENT_PENDING_PRIOR_RULES_RULE_ID,
     }
 )
+
+
+def _clause_is_accounted_transition_tail(clause: SurfaceMetaClause) -> bool:
+    witness = clause.witness
+    if witness is None:
+        return False
+    if (
+        clause.kind is MetaClauseKind.OTHER
+        and witness.rule_id == ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID
+    ):
+        return True
+    if clause.kind is not MetaClauseKind.TRANSITION:
+        return False
+    return witness.rule_id in _ACCOUNTED_TRANSITION_TAIL_WITNESSES
+
+
+def _try_fused_same_sentence_across_paragraphs(
+    paragraphs: tuple[etree._Element, ...],
+) -> _FusedSameSentenceAccount | None:
+    """Admit fused paragraph 0 plus only already-accounted sibling tails."""
+
+    if not paragraphs:
+        return None
+    fused = _try_closed_fused_same_sentence_paragraph(_paragraph_text(paragraphs[0]))
+    if fused is None:
+        return None
+    for paragraph in paragraphs[1:]:
+        paragraph_text = _paragraph_text(paragraph)
+        paragraph_clauses = tuple(extract_meta_surface_clauses(paragraph_text))
+        if len(paragraph_clauses) != 1:
+            return None
+        clause = paragraph_clauses[0]
+        if not _clause_is_accounted_transition_tail(clause):
+            return None
+        normalized_source = " ".join(paragraph_text.split())
+        normalized_clauses = " ".join(
+            " ".join(item.text.split()) for item in paragraph_clauses
+        )
+        if normalized_source != normalized_clauses:
+            return None
+    return fused
+
+
+def _qualify_fused_same_sentence_whole_act_validity(
+    account: _FusedSameSentenceAccount,
+    *,
+    source_ref: str,
+    source_bytes: bytes,
+) -> FixedEntryIntoForceQualification:
+    commencement_clause = replace(
+        account.commencement_clause,
+        text=account.commencement_prefix_text,
+    )
+    base = _qualify_validated_fixed_clause(
+        clause=commencement_clause,
+        clause_text=account.commencement_prefix_text,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+        source_locator=_ENTRY_INTO_FORCE_SOURCE_LOCATOR,
+        rule_id=FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
+    )
+    if (
+        base.qualification_status
+        is not FixedEntryIntoForceQualificationStatus.QUALIFIED
+        or base.authority is None
+    ):
+        return base
+    sentence_anchor = compute_source_anchor(
+        source_artifact_id=source_ref,
+        raw_bytes=source_bytes,
+        clause_text=account.sentence_text,
+    )
+    if sentence_anchor is None:
+        occurrence_count = source_bytes.count(account.sentence_text.encode("utf-8"))
+        return _qualification(
+            FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+            (
+                "fi_entry_into_force_anchor_nonunique_legacy_deferred"
+                if occurrence_count > 1
+                else "fi_entry_into_force_anchor_noncontiguous_legacy_deferred"
+            ),
+            clause_snippet=account.sentence_text,
+        )
+    companion = SameSentenceWholeActValidity(
+        sentence_text=account.sentence_text,
+        validity_parse=account.validity_parse,
+        source_anchor=sentence_anchor,
+    )
+    return _qualification(
+        FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        FI_ENTRY_INTO_FORCE_SAME_SENTENCE_WHOLE_ACT_VALIDITY_RULE_ID,
+        clause_snippet=account.commencement_prefix_text,
+        authority=base.authority,
+        same_sentence_whole_act_validity=companion,
+    )
 
 
 def _typed_commencement_with_accounted_tail(
@@ -1394,6 +1723,9 @@ def _attach_cross_act_commencement_residual(
             qualification.cross_source_commencement_trigger
         ),
         cross_act_commencement_residual=residual,
+        same_sentence_whole_act_validity=(
+            qualification.same_sentence_whole_act_validity
+        ),
     )
 
 
@@ -4810,6 +5142,16 @@ def qualify_fixed_entry_into_force_authority(
                 ),
                 reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
+        fused_account = _try_fused_same_sentence_across_paragraphs(paragraphs)
+        if fused_account is not None and source_bytes is not None:
+            return with_cross_act_residual(
+                _qualify_fused_same_sentence_whole_act_validity(
+                    fused_account,
+                    source_ref=source_ref,
+                    source_bytes=source_bytes,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
+            )
         return with_cross_act_residual(
             _qualification(
                 FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
@@ -4823,6 +5165,16 @@ def qualify_fixed_entry_into_force_authority(
     if any(type(part) is not str for part in text_parts):
         raise TypeError("entry-into-force paragraph text must contain exact strings")
     clause_text = "".join(cast(tuple[str, ...], text_parts)).strip()
+    fused_account = _try_closed_fused_same_sentence_paragraph(clause_text)
+    if fused_account is not None and source_bytes is not None:
+        return with_cross_act_residual(
+            _qualify_fused_same_sentence_whole_act_validity(
+                fused_account,
+                source_ref=source_ref,
+                source_bytes=source_bytes,
+            ),
+            reason_code="fi_cross_act_commencement_wrapper_unqualified",
+        )
     clauses = _bind_own_law_provision_statute(
         act,
         tuple(extract_meta_surface_clauses(clause_text)),
@@ -4834,6 +5186,16 @@ def qualify_fixed_entry_into_force_authority(
         else _typed_commencement_with_accounted_tail(clauses, clause_text)
     )
     if accounted is None:
+        fused_account = _try_closed_fused_same_sentence_paragraph(clause_text)
+        if fused_account is not None and source_bytes is not None:
+            return with_cross_act_residual(
+                _qualify_fused_same_sentence_whole_act_validity(
+                    fused_account,
+                    source_ref=source_ref,
+                    source_bytes=source_bytes,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
+            )
         if _legacy_family_has_conflicting_law_wide_rules(paragraphs):
             return with_cross_act_residual(
                 _qualification(
@@ -4859,6 +5221,16 @@ def qualify_fixed_entry_into_force_authority(
         or (len(clauses) == 1 and clause.text != clause_text)
         or clause.temporal_shape is not MetaClauseTemporalShape.SIMPLE_FIXED_DATE
     ):
+        fused_account = _try_closed_fused_same_sentence_paragraph(clause_text)
+        if fused_account is not None and source_bytes is not None:
+            return with_cross_act_residual(
+                _qualify_fused_same_sentence_whole_act_validity(
+                    fused_account,
+                    source_ref=source_ref,
+                    source_bytes=source_bytes,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
+            )
         if _legacy_family_has_conflicting_law_wide_rules(paragraphs):
             return with_cross_act_residual(
                 _qualification(
@@ -5579,6 +5951,95 @@ def _restore_cross_source_commencement_trigger(
         ) from exc
 
 
+def _project_same_sentence_whole_act_validity(
+    companion: SameSentenceWholeActValidity | None,
+) -> SameSentenceWholeActValidityProjection | None:
+    if companion is None:
+        return None
+    parse = companion.validity_parse
+    anchor = companion.source_anchor
+    if parse.valid_until is None or parse.effective_from is None:
+        raise EffectiveDateAuthorityProjectionError(
+            "fused whole-act validity projection requires both calendar bounds"
+        )
+    return {
+        "rule_id": companion.rule_id,
+        "sentence_text": companion.sentence_text,
+        "validity_rule_id": parse.rule_id,
+        "bound_kind": parse.bound_kind,
+        "valid_until": parse.valid_until.isoformat(),
+        "effective_from": parse.effective_from.isoformat(),
+        "earlier_termination_possible": parse.earlier_termination_possible,
+        "source_artifact_id": anchor.source_artifact_id,
+        "anchor_byte_offset": anchor.byte_offset,
+        "anchor_byte_len": anchor.byte_len,
+        "anchor_quote_hash": anchor.quote_hash,
+    }
+
+
+def _restore_same_sentence_whole_act_validity(
+    value: object,
+) -> SameSentenceWholeActValidity | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise EffectiveDateAuthorityProjectionError(
+            "fused whole-act validity projection must be a mapping"
+        )
+    record = cast(Mapping[str, object], value)
+    expected_keys = {
+        "rule_id",
+        "sentence_text",
+        "validity_rule_id",
+        "bound_kind",
+        "valid_until",
+        "effective_from",
+        "earlier_termination_possible",
+        "source_artifact_id",
+        "anchor_byte_offset",
+        "anchor_byte_len",
+        "anchor_quote_hash",
+    }
+    if set(record.keys()) != expected_keys:
+        raise EffectiveDateAuthorityProjectionError(
+            "fused whole-act validity has missing or surplus fields"
+        )
+    try:
+        return SameSentenceWholeActValidity(
+            sentence_text=_required_str(record, "sentence_text"),
+            validity_parse=WholeLawValidityParse(
+                valid_until=dt.date.fromisoformat(
+                    _required_str(record, "valid_until")
+                ),
+                rule_id=_required_str(record, "validity_rule_id"),
+                bound_kind=cast(
+                    Literal["stated_expiry", "upper_cap"],
+                    _required_str(record, "bound_kind"),
+                ),
+                source_phrase_kind=None,
+                earlier_termination_possible=bool(
+                    record["earlier_termination_possible"]
+                ),
+                effective_from=dt.date.fromisoformat(
+                    _required_str(record, "effective_from")
+                ),
+            ),
+            source_anchor=SourceAnchor(
+                source_artifact_id=_required_str(record, "source_artifact_id"),
+                byte_offset=_required_int(record, "anchor_byte_offset"),
+                byte_len=_required_int(record, "anchor_byte_len"),
+                quote_hash=_required_str(record, "anchor_quote_hash"),
+            ),
+            rule_id=_required_str(record, "rule_id"),
+        )
+    except EffectiveDateAuthorityProjectionError:
+        raise
+    except (TypeError, ValueError) as exc:
+        raise EffectiveDateAuthorityProjectionError(
+            "fused whole-act validity fields fail carrier validation"
+        ) from exc
+
+
 def project_fixed_entry_into_force_qualification(
     qualification: FixedEntryIntoForceQualification | None,
 ) -> FixedEntryIntoForceQualificationProjection | None:
@@ -5608,6 +6069,11 @@ def project_fixed_entry_into_force_qualification(
                 qualification.cross_act_commencement_residual
             )
         ),
+        "same_sentence_whole_act_validity": (
+            _project_same_sentence_whole_act_validity(
+                qualification.same_sentence_whole_act_validity
+            )
+        ),
     }
 
 
@@ -5631,6 +6097,7 @@ def restore_fixed_entry_into_force_qualification(
         "cross_source_commencement_trigger",
         "cross_act_commencement_change",
         "cross_act_commencement_residual",
+        "same_sentence_whole_act_validity",
     }:
         raise EffectiveDateAuthorityProjectionError(
             "typed entry-into-force qualification has missing or surplus fields"
@@ -5659,6 +6126,11 @@ def restore_fixed_entry_into_force_qualification(
             cross_act_commencement_residual=(
                 _restore_cross_act_commencement_residual(
                     record["cross_act_commencement_residual"]
+                )
+            ),
+            same_sentence_whole_act_validity=(
+                _restore_same_sentence_whole_act_validity(
+                    record["same_sentence_whole_act_validity"]
                 )
             ),
         )
