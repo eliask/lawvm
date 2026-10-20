@@ -1573,6 +1573,25 @@ def check_subsection_replace_context_transition(
             ),
             prefix=prefix,
         )
+    if write_receipt.action != "replace":
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "receipt action must be replace for this sparse subsection REPLACE",
+                expected="replace",
+                observed=str(write_receipt.action),
+            ),
+            prefix=prefix,
+        )
+    if not write_receipt.divergence_explained:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "receipt carries unexplained bound/landed divergence",
+                observed=str(write_receipt.divergence_kind),
+            ),
+            prefix=prefix,
+        )
 
     before = validation.before_tree
     target_path = preparation.target_canonical_path
@@ -1583,6 +1602,58 @@ def check_subsection_replace_context_transition(
             _residual(
                 SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
                 "target storage path absent, ambiguous, or diverged across the write",
+            ),
+            prefix=prefix,
+        )
+    if (
+        write_receipt.bound_target_path != storage_before
+        or write_receipt.landed_primary_path != storage_after
+    ):
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "receipt bound/landed paths must equal the qualified target storage path",
+            ),
+            prefix=prefix,
+        )
+    if write_receipt.created_paths or write_receipt.removed_paths:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "subsection REPLACE account admits no created/removed sibling paths",
+            ),
+            prefix=prefix,
+        )
+    if tuple(write_receipt.replaced_paths) != (storage_before,):
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "receipt replaced_paths must be exactly the target storage path",
+            ),
+            prefix=prefix,
+        )
+    section_path = _section_path_from_target(target_path)
+    section_storage = _qualify_canonical_receipt_storage_path(before, section_path)
+    if section_storage is None:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                "protected section storage unresolved for audit recompute",
+            ),
+            prefix=prefix,
+        )
+    wrapper = section_storage[: max(0, len(section_storage) - len(section_path))]
+    rebuilt_audit = build_observed_write_audit(
+        before,
+        after_tree,
+        write_receipt,
+        strip_root_prefix=wrapper,
+    )
+    if rebuilt_audit != write_audit:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+                "recomputed write audit does not equal retained audit",
             ),
             prefix=prefix,
         )
