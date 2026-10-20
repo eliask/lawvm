@@ -278,6 +278,12 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
             return None
         return self._by_stable_op_id.get(op_id)
 
+    def stable_op_id_bindings(self) -> tuple[tuple[str, IRNode], ...]:
+        """Read-only stable-id population for assignment accounting."""
+        return tuple(
+            sorted(self._by_stable_op_id.items(), key=lambda item: item[0])
+        )
+
     def copy(self) -> "SubsectionSlotMap":
         return SubsectionSlotMap(
             self._by_op_id,

@@ -583,15 +583,18 @@ def _finite_body_domain_ok(subsection: IRNode) -> tuple[bool, str]:
             return False, "nonempty_paragraph_text"
         seen.add(para.label)
         para_kids = para.children
-        has_num = any(c.kind is IRNodeKind.NUM for c in para_kids)
+        num_kids = [c for c in para_kids if c.kind is IRNodeKind.NUM]
         content_kids = [c for c in para_kids if c.kind is IRNodeKind.CONTENT]
         other = [
             c
             for c in para_kids
             if c.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT}
         ]
-        if not has_num or len(content_kids) != 1 or other:
+        if len(num_kids) != 1 or len(content_kids) != 1 or other:
             return False, "paragraph_roster_shape"
+        # Finite grammar: NUM is a leaf; nested body under NUM is outside domain.
+        if num_kids[0].children:
+            return False, "num_has_nested_body"
         if content_kids[0].children:
             return False, "nested_paragraph_content"
     return True, "intro_paragraphs"
@@ -754,6 +757,18 @@ def _account_source_input_children(
                 node=None,
             )
         )
+    # Section-level omission does not authorize an inner omission hole in the
+    # replacement subsection; that remains outside the initial domain.
+    if replacement is not None and any(_is_omission(c) for c in replacement.children):
+        return (
+            (),
+            None,
+            None,
+            _residual(
+                SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                "nested or non-terminal inner omission is outside the initial domain",
+            ),
+        )
     if len(subsections) != 1:
         return (
             (),
@@ -907,6 +922,81 @@ def _verify_sparse_bindings_for_replacement_slot(
     return None
 
 
+def _source_subsection_binds_target(
+    source_sub: IRNode,
+    *,
+    target_subsection: str,
+) -> SubsectionReplaceContextResidual | None:
+    """Source label or positional witness must bind the resolved target."""
+    label = source_sub.label or ""
+    if label == target_subsection:
+        return None
+    positional = (source_sub.attrs or {}).get("lawvm_source_positional_label")
+    if positional is not None and str(positional) == target_subsection:
+        return None
+    return _residual(
+        SubsectionReplaceContextResidualCode.SOURCE_OCCURRENCE_UNBOUND,
+        "source subsection label does not bind to the resolved target subsection",
+        expected=target_subsection,
+        observed=label,
+        source_snippet=source_snippet_from_node(source_sub) or "",
+    )
+
+
+def _verify_stable_assignment_against_carried(
+    slot_assignment: SubsectionSlotAssignmentResult,
+    *,
+    op_id: str,
+    assigned: IRNode,
+    carried_nodes: tuple[IRNode, ...],
+) -> SubsectionReplaceContextResidual | None:
+    """Account stable-map population relative to this member's carried slots.
+
+    Group mates may bind other replacement bodies in the same map. A foreign
+    stable id must not claim this member's assigned replacement or any carried
+    live-context sibling for this preparation.
+    """
+    bindings = slot_assignment.subsec_map.stable_op_id_bindings()
+    if not any(bound_id == op_id for bound_id, _ in bindings):
+        return _residual(
+            SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+            "assignment stable map contains contradictory op_id binding",
+            member_ref=op_id,
+            expected=op_id,
+            observed="missing",
+        )
+    assigned_stripped, _ = _strip_terminal_omission(assigned)
+    carried_ids = {id(node) for node in carried_nodes}
+    for bound_id, node in bindings:
+        if bound_id == op_id:
+            if node != assigned and node != assigned_stripped:
+                return _residual(
+                    SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                    "assignment stable map contains contradictory op_id binding",
+                    member_ref=op_id,
+                    expected="assigned replacement",
+                    observed=_slot_token(-1, node.label or ""),
+                )
+            continue
+        if node == assigned or node == assigned_stripped:
+            return _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "assignment stable map contains contradictory op_id binding",
+                member_ref=op_id,
+                expected=op_id,
+                observed=bound_id,
+            )
+        if id(node) in carried_ids or any(node == carried for carried in carried_nodes):
+            return _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "assignment stable map contains contradictory op_id binding",
+                member_ref=op_id,
+                expected="carried live context unbound",
+                observed=bound_id,
+            )
+    return None
+
+
 def _canonical_target_path(rop: ResolvedOp) -> TreePath | None:
     address = rop.resolved_target_address
     if address is None or not address.path:
@@ -1048,6 +1138,11 @@ def check_subsection_replace_context_preparation(
                 source_snippet=source_sub.text,
             ),
         )
+    label_err = _source_subsection_binds_target(
+        source_sub, target_subsection=target_subsection
+    )
+    if label_err is not None:
+        return (label_err,)
 
     assigned = slot_assignment.for_stable_op_id(op_id)
     if assigned is None:
@@ -1202,6 +1297,14 @@ def check_subsection_replace_context_preparation(
                 observed=str(tuple(c.slot_label for c in carried)),
             ),
         )
+    population_err = _verify_stable_assignment_against_carried(
+        slot_assignment,
+        op_id=op_id,
+        assigned=assigned,
+        carried_nodes=carried_nodes,
+    )
+    if population_err is not None:
+        return (population_err,)
 
     leftover_tokens = tuple(slot_assignment.unassigned_payload_slots)
     expected_tokens = tuple(slot.slot_token for slot in carried)

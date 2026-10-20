@@ -1944,3 +1944,158 @@ def test_section_attrs_divergent_expanded_rejects() -> None:
         "attrs diverge" in r.message
         for r in prep
     )
+
+
+def test_preparation_rejects_section_trailing_plus_inner_omission() -> None:
+    """Section omission does not authorize a nested inner omission hole."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    base = _subsection("1", "new")
+    mixed = replace(base, children=(_omission(), *base.children))
+    source_body = _section("6", mixed, _omission())
+    expanded = _section("6", mixed, live_s2)
+    prep = _make_preparation(
+        compile_tree=_wrap_chapter_section("17", live_section),
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=mixed,
+        leftovers=("2:2",),
+    )
+    assert isinstance(prep, tuple)
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL
+        and "nested or non-terminal inner omission" in r.message
+        for r in prep
+    )
+
+
+def test_preparation_rejects_terminal_inner_missing_num_nested_content() -> None:
+    """Live NUM nested body is outside the finite domain / not conserved."""
+    nested_num = IRNode(
+        kind=IRNodeKind.NUM,
+        text="1",
+        children=(_content("UNSUPPLIED LIVE FACET"),),
+    )
+    live_para = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="1",
+        children=(nested_num, _content("live")),
+    )
+    live_body = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="intro"),
+            live_para,
+        ),
+    )
+    source_para = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1"),
+            _content("live"),
+        ),
+    )
+    source_sub = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="intro"),
+            source_para,
+            _omission(),
+        ),
+    )
+    live_section = _section("11", live_body)
+    source_body = _section("11", source_sub)
+    stripped = replace(source_sub, children=source_sub.children[:-1])
+    expanded = _section("11", stripped)
+    prep = _make_preparation(
+        compile_tree=_wrap_chapter_section("17", live_section),
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=stripped,
+        leftovers=(),
+        section="11",
+        subsection="1",
+    )
+    assert isinstance(prep, tuple)
+    assert any(
+        (
+            r.code is SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL
+            and "num_has_nested_body" in r.message
+        )
+        or (
+            r.code is SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED
+            and "identical typed body facets" in r.message
+        )
+        for r in prep
+    )
+
+
+def test_preparation_rejects_foreign_stable_op_in_assignment_map() -> None:
+    """Extra stable binding for a foreign op on a carried sibling is contradictory."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    assignment = _slot_assignment(
+        op_id="op_1", assigned=source_sub, leftovers=("2:2",)
+    )
+    assignment.subsec_map.bind_stable_op_id("foreign_op", live_s2)
+    target = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    token = object()
+    prep = check_subsection_replace_context_preparation(
+        source_body_before_expansion=source_body,
+        live_section=live_section,
+        expanded_payload=expanded,
+        slot_assignment=assignment,
+        op_id="op_1",
+        target_canonical_path=target,
+        compile_tree=_wrap_chapter_section("17", live_section),
+        preparation_revision=0,
+        lookup_snapshot_rev=0,
+        source_work_id="2013/910",
+        target_chapter="17",
+        target_section="6",
+        target_subsection="1",
+        payload_completeness=PayloadCompletenessWitness(
+            kind="fragmentary",
+            reasons=("unassigned_sparse_payload_slots",),
+            tail_policy="preserve_unstated_tail",
+        ),
+        process_call_token=token,
+    )
+    assert isinstance(prep, tuple)
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH
+        and "contradictory op_id binding" in r.message
+        for r in prep
+    )
+
+
+def test_preparation_rejects_source_subsection_label_unbound_to_target() -> None:
+    """Source label 9 does not bind target subsection 1 without a witness."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("9", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    prep = _make_preparation(
+        compile_tree=_wrap_chapter_section("17", live_section),
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        subsection="1",
+    )
+    assert isinstance(prep, tuple)
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.SOURCE_OCCURRENCE_UNBOUND
+        and "does not bind to the resolved target subsection" in r.message
+        for r in prep
+    )
