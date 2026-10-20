@@ -1226,6 +1226,81 @@ def drill_restore_heading_for_explicit_facet_group_elaboration() -> None:
     ), "guard fired but did not restore the source heading onto the payload"
 
 
+def drill_strict_rejected_operation_group_elaboration() -> None:
+    """ELAB.STRICT_REJECTED_OPERATION reaches the group elaboration ledger.
+
+    Production lane: ``elaborate_group`` runs the production phase-1 constraint
+    filter (``_filter_ops_by_constraints``) over a Swedish-only johtolause with
+    no FI payload; the language-variant guard rejects the sole group op and
+    ``rejected_operation_findings`` projects the blocking
+    ``ELAB.STRICT_REJECTED_OPERATION`` obligation onto the ``PhaseResult``
+    finding ledger (witness:
+    ``test_elaborate_group_phase1_constraint_filter_records_rejected_op_obligation``).
+    """
+    from lawvm.core.elaboration_context import (
+        snapshot_replay_lookups,
+        snapshot_target_context,
+    )
+    from lawvm.finland.compile_group_elaboration import (
+        ElaborateGroupRequest,
+        elaborate_group,
+    )
+
+    muutos_tree = etree.fromstring(
+        '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0" />'
+    )
+    source_model = AmendmentSourceModel.from_tree(muutos_tree)
+    op = AmendmentOp(
+        op_id="replace_5",
+        op_type=OpType.REPLACE,
+        target_section="5",
+        target_unit_kind="section",
+        source_statute="2099/1",
+    )
+    group_surface_result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            target_unit_kind="section",
+            target_norm="5",
+            target_chapter=None,
+            target_part=None,
+            source_model=source_model,
+        )
+    )
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY))
+    lookups = snapshot_replay_lookups(state)
+    result = elaborate_group(
+        ElaborateGroupRequest(
+            target_ctx=snapshot_target_context(state, "section", "5", None, lookups),
+            lookups=lookups,
+            group_surface=group_surface_result.output,
+            group_ops=[op],
+            standalone_section_targets=set(),
+            foreign_scoped_standalone_section_targets=set(),
+            foreign_scoped_replace_section_targets=set(),
+            effective_target_part=None,
+            source_model=source_model,
+            johto="ruotsinkielinen sanamuoto",
+            profile=get_replay_profile("legal_pit"),
+            strict_profile=None,
+        )
+    )
+
+    assert result.output.was_filtered is True
+    failures = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+    ]
+    assert failures, (
+        "language-variant constraint filter did not surface "
+        "ELAB.STRICT_REJECTED_OPERATION on the group elaboration finding ledger"
+    )
+    assert failures[0].role == "obligation"
+    assert failures[0].blocking is True
+    assert failures[0].detail.get("reason_code") == "ELAB.REJECTED_LANGUAGE_VARIANT_ONLY"
+
+
 def drill_sparse_omission_tail_claim_group_surface() -> None:
     """ELAB.SPARSE_OMISSION_TAIL_CLAIM reaches group-surface findings.
 
@@ -10161,6 +10236,188 @@ def drill_lower_explicit_chunk_scope_required_normalize_and_compile_ops() -> Non
     )
 
 
+def drill_lower_context_dependent_anchor_normalize_and_compile_ops() -> None:
+    """LOWER.CONTEXT_DEPENDENT_ANCHOR reaches the frontend compile finding ledger.
+
+    Production lane: typed johtolause lowering stamps
+    ``chapter_scope_from_preamble`` on a grouped part/chapter op;
+    ``normalize_and_compile_ops`` then projects
+    ``_scope_anchor_dependence_observations`` onto the PhaseResult finding
+    ledger. Witness:
+    ``test_fi_scope.py::test_assign_chapter_scope_from_johtolause_respects_part_scope``
+    and ``test_fi_frontend_observations.py::test_scope_anchor_observations_surface_grouped_part_scope_witness``.
+    """
+    johto = (
+        "muutetaan II osan 1 luvun 1 §:n numero 3:ksi, 2 §:n numero 4:ksi "
+        "ja 3 §:n numero 5:ksi, 2 luvun 1 §:n numero 19:ksi"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="I",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="1",
+                            children=(
+                                IRNode(kind=IRNodeKind.SECTION, label="1"),
+                                IRNode(kind=IRNodeKind.SECTION, label="2"),
+                            ),
+                        ),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="II",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="1",
+                            children=(
+                                IRNode(kind=IRNodeKind.SECTION, label="1"),
+                                IRNode(kind=IRNodeKind.SECTION, label="2"),
+                                IRNode(kind=IRNodeKind.SECTION, label="3"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="2",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="3"),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    amendment_tree = etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>")
+    result = normalize_and_compile_ops(
+        johto,
+        amendment_tree,
+        master,
+        "2099/11",
+        "Context-dependent anchor guard drill",
+        False,
+        parent_id="2000/1",
+        strict_profile=None,
+    )
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "LOWER.CONTEXT_DEPENDENT_ANCHOR"
+    ]
+    assert hits, (
+        "preamble chapter scope did not surface LOWER.CONTEXT_DEPENDENT_ANCHOR "
+        "on the frontend PhaseResult finding ledger"
+    )
+    assert hits[0].detail.get("tag") == "chapter_scope_from_preamble"
+    assert hits[0].detail.get("scope_source") == "preamble"
+    assert hits[0].stage == "frontend_scope"
+
+
+def drill_lower_context_dependent_anchor_resolution_normalize_and_compile_ops() -> None:
+    """LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION reaches the strict verdict barrier.
+
+    Production lane: the same typed johtolause lowering path stamps
+    ``chapter_scope_from_preamble`` on compiled ops; the production
+    ``strict_fail_reasons_from_finding_ledger`` then surfaces
+    ``LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION`` in consumer-visible
+    ``CompileVerdict.barrier_codes``. Witness:
+    ``test_fi_compile.py::test_strict_fail_reasons_detect_known_recovery_paths``.
+    """
+    from lawvm.finland.op_provenance import serialized_provenance_from_bags
+
+    johto = (
+        "muutetaan II osan 1 luvun 1 §:n numero 3:ksi, 2 §:n numero 4:ksi "
+        "ja 3 §:n numero 5:ksi, 2 luvun 1 §:n numero 19:ksi"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="I",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="1",
+                            children=(
+                                IRNode(kind=IRNodeKind.SECTION, label="1"),
+                                IRNode(kind=IRNodeKind.SECTION, label="2"),
+                            ),
+                        ),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="II",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="1",
+                            children=(
+                                IRNode(kind=IRNodeKind.SECTION, label="1"),
+                                IRNode(kind=IRNodeKind.SECTION, label="2"),
+                                IRNode(kind=IRNodeKind.SECTION, label="3"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="2",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="3"),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    amendment_tree = etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>")
+    result = normalize_and_compile_ops(
+        johto,
+        amendment_tree,
+        master,
+        "2099/12",
+        "Context-dependent anchor resolution guard drill",
+        False,
+        parent_id="2000/1",
+        strict_profile=None,
+    )
+    anchor_hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "LOWER.CONTEXT_DEPENDENT_ANCHOR"
+    ]
+    assert anchor_hits, (
+        "preamble chapter scope did not surface LOWER.CONTEXT_DEPENDENT_ANCHOR "
+        "on the frontend PhaseResult finding ledger"
+    )
+    witness = anchor_hits[0]
+    scope_tag = str(witness.detail.get("tag") or "")
+    assert scope_tag == "chapter_scope_from_preamble"
+    reasons = strict_fail_reasons_from_finding_ledger(
+        _DRILL_STRICT_PROFILE,
+        compiled_ops=[
+            {
+                "provenance": serialized_provenance_from_bags(scope_tags=(scope_tag,)),
+                "target_unit_kind": str(witness.detail.get("target_unit_kind") or "section"),
+                "target_section": str(witness.detail.get("target_norm") or ""),
+                "target_chapter": str(witness.detail.get("target_chapter") or ""),
+            }
+        ],
+        canonical_ops=[],
+        failures=[],
+        findings=list(result.findings()),
+    )
+    verdict = compute_verdict_from_registry(_DRILL_STRICT_PROFILE, reasons)
+    assert "LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION" in verdict.barrier_codes, (
+        "chapter_scope_from_preamble provenance did not surface "
+        "LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION on the strict verdict barrier"
+    )
+
+
 def drill_preamble_body_pre_routing_fallback_acquisition() -> None:
     """FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK reaches the process finding ledger.
 
@@ -10875,6 +11132,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET": (
         drill_carry_forward_live_section_retarget_compile_group_recovery
     ),
+    "LOWER.CONTEXT_DEPENDENT_ANCHOR": (
+        drill_lower_context_dependent_anchor_normalize_and_compile_ops
+    ),
+    "LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION": (
+        drill_lower_context_dependent_anchor_resolution_normalize_and_compile_ops
+    ),
     "LOWER.EXPLICIT_SCOPE_REWRITE": (
         drill_lower_explicit_scope_rewrite_normalize_and_compile_ops
     ),
@@ -10893,6 +11156,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.CHAPTER_SEED_REPAIR": drill_chapter_seed_repair_execute_replay_lane,
     "ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY": drill_chapter_seed_source_pathology_execute_replay_lane,
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
+    "ELAB.STRICT_REJECTED_OPERATION": drill_strict_rejected_operation_group_elaboration,
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
         drill_typed_descendant_payload_projection
@@ -11406,15 +11670,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "ELAB.STRICT_REJECTED_OPERATION": GuardLivenessDebtEntry(
-        owner="lawvm.finland.compile_group_elaboration",
-        reason="strict-mode barrier; needs fixture",
-        deletion_condition="a production fire-drill drives ELAB.STRICT_REJECTED_OPERATION from its live emit site "
-        "(lawvm.finland.compile_group_elaboration) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY": GuardLivenessDebtEntry(
         owner="lawvm.core.compile_views",
         reason="consumer APPLY.SOURCE_PATHOLOGY_DETECTED has a drill",
@@ -11512,24 +11767,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
         "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
         "FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "LOWER.CONTEXT_DEPENDENT_ANCHOR": GuardLivenessDebtEntry(
-        owner="lawvm.finland.frontend_observations",
-        reason="scope recovery; needs fixture",
-        deletion_condition="a production fire-drill drives LOWER.CONTEXT_DEPENDENT_ANCHOR from its live emit site "
-        "(lawvm.finland.frontend_observations) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION": GuardLivenessDebtEntry(
-        owner="lawvm.core.compile_result",
-        reason="scope barrier; needs fixture",
-        deletion_condition="a production fire-drill drives LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION from its live "
-        "emit site (lawvm.core.compile_result) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "PARSE.FRONTEND_BLOCKING_DIAGNOSTIC": GuardLivenessDebtEntry(
