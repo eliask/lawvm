@@ -26,6 +26,7 @@ which is how real Finland replay timelines are structured.
 import pytest
 from lxml import etree
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind as NK
@@ -511,7 +512,7 @@ class TestCollectAndCrossCheck:
 # ---------------------------------------------------------------------------
 
 @pytest.mark.skipif(
-    not __import__("pathlib").resolve_farchive_path("finlex.farchive")[0].exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="Requires data/finlex.farchive",
 )
 class TestIntegration2013331:

@@ -17,6 +17,7 @@ See notes/2013_331_UNNUMBERED_PEER_CASE_STUDY.md §4 for the stub anatomy.
 import pytest
 from lxml import etree
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.inline_repeal_stub import (
     _is_paragraph_level_kumottu_stub,
     extract_paragraph_stub_amendment_id,
@@ -245,7 +246,7 @@ class TestProjectionStripping:
 # ---------------------------------------------------------------------------
 
 @pytest.mark.skipif(
-    not __import__("pathlib").resolve_farchive_path("finlex.farchive")[0].exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="Requires data/finlex.farchive",
 )
 class TestIntegration2013331:

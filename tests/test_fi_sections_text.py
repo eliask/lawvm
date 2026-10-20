@@ -19,6 +19,7 @@ from typing import Any, cast, Dict
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.section_text import SectionText, section_text_to_row
 from tests.fi_conformance_corpus.sections_text.fixtures import (
     ALL_FIXTURES,
@@ -161,7 +162,7 @@ class TestCorpusFixtureExtraction:
 
 
 @pytest.mark.skipif(
-    not __import__("pathlib").resolve_farchive_path("finlex.farchive")[0].exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="finlex.farchive not present; skipping real-corpus test",
 )
 @pytest.mark.slow
