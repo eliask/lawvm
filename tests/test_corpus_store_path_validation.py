@@ -19,6 +19,7 @@ import pytest
 
 from lawvm.corpus_store import (
     FarchivePathOutsideDataRoot,
+    resolve_data_path,
     validate_farchive_create_path,
 )
 
@@ -28,6 +29,24 @@ def _resolve_root(path: Path) -> Path:
         return path.resolve(strict=False)
     except OSError:
         return path
+
+
+def test_resolve_data_path_honours_canonical_data_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    resolved = resolve_data_path("fi", "v1", "evidence_policy", "policy.json")
+    assert resolved == tmp_path / "data" / "fi" / "v1" / "evidence_policy" / "policy.json"
+
+
+def test_resolve_data_path_defaults_to_repo_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LAWVM_CANONICAL_DATA_ROOT", raising=False)
+    resolved = resolve_data_path("uk", "manual_claims")
+    assert resolved.is_absolute()
+    assert resolved.parts[-2:] == ("uk", "manual_claims")
+    assert resolved.parent.parent.name == "data"
 
 
 def test_validate_rejects_extensionless_dest(tmp_path: Path) -> None:

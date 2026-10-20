@@ -186,11 +186,13 @@ def test_finland_xml_manual_frontier_kinds_are_registered() -> None:
 
 def test_shipped_evidence_policy_covers_xml_manual_frontier_kinds() -> None:
     import json
-    from pathlib import Path
 
     from lawvm.core.evidence_policy import registry_from_dict
+    from lawvm.corpus_store import resolve_data_path
 
-    policy_path = Path("data/fi/v1/evidence_policy/lawvm.fi.v1.evidence_policy.v0.json")
+    policy_path = resolve_data_path(
+        "fi", "v1", "evidence_policy", "lawvm.fi.v1.evidence_policy.v0.json"
+    )
     registry = registry_from_dict(json.loads(policy_path.read_text(encoding="utf-8")))
     for kind in _XML_FRONTIER_KINDS:
         predicate = registry.get_predicate_for_claim_kind(kind)

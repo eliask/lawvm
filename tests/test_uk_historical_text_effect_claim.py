@@ -137,10 +137,10 @@ def test_real_archive_claim_row_is_source_validated() -> None:
         pytest.skip("UK farchive is not available")
     from farchive import Farchive
 
+    from lawvm.uk_legislation.manual_claim_store import statute_claim_path
+
     payload = json.loads(
-        (Path(__file__).resolve().parents[1] / "data/uk/manual_claims/ukpga__1970__9.json").read_text(
-            encoding="utf-8"
-        )
+        statute_claim_path("ukpga/1970/9").read_text(encoding="utf-8")
     )
     row = next(
         row

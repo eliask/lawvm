@@ -111,6 +111,20 @@ def _data_root() -> Path:
     return _repo_root() / "data"
 
 
+def resolve_data_path(*parts: str) -> Path:
+    """Resolve a path under the canonical ``data/`` root.
+
+    Same precedence spine as :func:`resolve_farchive_path` steps 2–3 (no
+    per-file ``LAWVM_*_FARCHIVE_DB`` override): ``$LAWVM_CANONICAL_DATA_ROOT/data``
+    when set, else ``<repo_root>/data``. Callers join jurisdiction-local
+    relative segments (e.g. ``\"fi\", \"v1\", \"manual_claims\"``).
+    """
+    root = _data_root()
+    if not parts:
+        return root
+    return root.joinpath(*parts)
+
+
 def _is_within(path: Path, root: Path) -> bool:
     """Return True iff ``path`` is ``root`` itself or a descendant of it.
 

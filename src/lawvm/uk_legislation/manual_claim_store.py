@@ -151,14 +151,11 @@ def uk_manual_claims_enabled() -> bool:
 
 
 # ── Store location ───────────────────────────────────────────────────────────
-def _repo_root() -> Path:
-    # src/lawvm/uk_legislation/manual_claim_store.py → parents[3] == repo root.
-    return Path(__file__).resolve().parents[3]
-
-
 def default_store_dir() -> Path:
     """Directory holding the per-statute authored-claim JSON files."""
-    return _repo_root() / "data" / "uk" / "manual_claims"
+    from lawvm.corpus_store import resolve_data_path
+
+    return resolve_data_path("uk", "manual_claims")
 
 
 def _statute_file_stem(statute_id: str) -> str:

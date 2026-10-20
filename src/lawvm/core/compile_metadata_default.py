@@ -25,6 +25,7 @@ from lawvm.core.compile_result import StrictProfile
 from lawvm.core.evidence_policy import EvidencePolicyRegistry
 from lawvm.core.provenance_graph import attestation_kind_registry_hash
 from lawvm.core.strict_profile_registry import get_default_strict_profile
+from lawvm.corpus_store import resolve_data_path
 
 # ---------------------------------------------------------------------------
 # Typed fail-loud diagnostics for §1.10 — replacing silent ``except Exception: pass``
@@ -130,7 +131,7 @@ def build_default_compile_metadata(
         evidence_policy:    Override the EvidencePolicyRegistry. Defaults to
                             a minimal empty registry for the jurisdiction.
         graph_store_root:   Root path for GraphStore snapshot discovery.
-                            Defaults to Path("data/{jurisdiction}").
+                            Defaults to resolve_data_path(jurisdiction).
 
     Returns:
         CompileMetadata with all 5 required fields populated.
@@ -206,7 +207,7 @@ def _default_evidence_policy(
     must not silently become the empty registry).
     """
     if graph_store_root is None:
-        graph_store_root = Path("data") / jurisdiction
+        graph_store_root = resolve_data_path(jurisdiction)
 
     policy_path = (
         graph_store_root
@@ -263,7 +264,7 @@ def _discover_graph_hash(
     must not silently become the empty-graph fallback).
     """
     if graph_store_root is None:
-        graph_store_root = Path("data") / jurisdiction
+        graph_store_root = resolve_data_path(jurisdiction)
 
     snapshots_dir = graph_store_root / "v1" / "graph_snapshots"
     if snapshots_dir.exists():

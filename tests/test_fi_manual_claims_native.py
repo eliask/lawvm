@@ -866,9 +866,9 @@ def test_migration_one_shot_idempotent(tmp_path):
 def test_existing_v2_2_data_migrates_cleanly(tmp_path):
     """Real data/fi/v1/manual_claims/ migrates without loss."""
     from lawvm.tools.cmd_migrate_manual_claims import migrate_manual_claims_to_graph
-    import pathlib
+    from lawvm.corpus_store import resolve_data_path
 
-    real_manual_dir = pathlib.Path("data/fi/v1/manual_claims")
+    real_manual_dir = resolve_data_path("fi", "v1", "manual_claims")
     if not real_manual_dir.exists():
         pytest.skip("no real v2.2 manual_claims data on disk")
 

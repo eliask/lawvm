@@ -24,6 +24,7 @@ from lawvm.uk_legislation.historical_table_effect_claim import (
 from lawvm.uk_legislation.manual_claim_store import (
     BUCKET_HISTORICAL_TABLE_EFFECT,
     buckets_from_rows,
+    statute_claim_path,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 from lawvm.uk_legislation.table_selectors import (
@@ -1679,7 +1680,7 @@ def test_each_column_entry_duplicate_anchor_is_strictly_blocked() -> None:
 
 def test_real_archive_each_column_before_anchor_claim_lowers() -> None:
     rows = json.loads(
-        Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()
+        statute_claim_path("ukpga/1970/9").read_text()
     )["claims"]
     loaded = buckets_from_rows("ukpga/1970/9", rows)
     claim = next(
@@ -1710,7 +1711,7 @@ def test_real_archive_each_column_before_anchor_claim_lowers() -> None:
 
 def test_real_archive_each_column_before_anchor_replays_independent_rows() -> None:
     rows = json.loads(
-        Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()
+        statute_claim_path("ukpga/1970/9").read_text()
     )["claims"]
     loaded = buckets_from_rows("ukpga/1970/9", rows)
     chain_claim = next(
@@ -1788,7 +1789,7 @@ def test_real_archive_each_column_before_anchor_replays_independent_rows() -> No
 
 def test_real_archive_each_column_final_words_claim_replays_as_owned_row() -> None:
     rows = json.loads(
-        Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()
+        statute_claim_path("ukpga/1970/9").read_text()
     )["claims"]
     loaded = buckets_from_rows("ukpga/1970/9", rows)
     claim = next(
@@ -1841,7 +1842,7 @@ def test_real_archive_each_column_final_words_claim_replays_as_owned_row() -> No
 
 def test_real_archive_first_second_columns_claim_lowers_as_owned_scope() -> None:
     rows = json.loads(
-        Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()
+        statute_claim_path("ukpga/1970/9").read_text()
     )["claims"]
     loaded = buckets_from_rows("ukpga/1970/9", rows)
     claim = next(
@@ -1878,7 +1879,7 @@ def test_real_archive_first_second_columns_claim_lowers_as_owned_scope() -> None
 
 def test_real_archive_first_second_columns_replay_uses_independent_column_anchors() -> None:
     rows = json.loads(
-        Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()
+        statute_claim_path("ukpga/1970/9").read_text()
     )["claims"]
     loaded = buckets_from_rows("ukpga/1970/9", rows)
     chain_claim = next(
@@ -1956,7 +1957,7 @@ def test_real_archive_first_second_columns_replay_uses_independent_column_anchor
 def test_real_archive_finance_1995_column_mismatch_remains_blocked() -> None:
     """The enacted witness compiles, but a source/live column conflict may not widen scope."""
     rows = json.loads(
-        Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()
+        statute_claim_path("ukpga/1970/9").read_text()
     )["claims"]
     loaded = buckets_from_rows("ukpga/1970/9", rows)
     chain_claim = next(
@@ -2062,7 +2063,7 @@ def test_real_archive_finance_1995_column_mismatch_remains_blocked() -> None:
 
 def test_real_archive_finance_1995_source_live_column_recovery_replays_named_destinations() -> None:
     rows = json.loads(
-        Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()
+        statute_claim_path("ukpga/1970/9").read_text()
     )["claims"]
     loaded = buckets_from_rows("ukpga/1970/9", rows)
     chain_claim = next(
@@ -2153,7 +2154,7 @@ def test_real_archive_finance_1995_source_live_column_recovery_replays_named_des
 
 def test_real_archive_finance_1995_schedule_8_paragraph_50_replays_two_owned_cells() -> None:
     rows = json.loads(
-        Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()
+        statute_claim_path("ukpga/1970/9").read_text()
     )["claims"]
     loaded = buckets_from_rows("ukpga/1970/9", rows)
     with Farchive(str(_UK_ARCHIVE), readonly=True) as archive:

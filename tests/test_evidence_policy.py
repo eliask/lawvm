@@ -455,8 +455,11 @@ def test_registry_get_predicate_for_claim_kind():
 
 
 def test_shipped_policy_file_loads_and_verifies():
-    import pathlib
-    policy_path = pathlib.Path("data/fi/v1/evidence_policy/lawvm.fi.v1.evidence_policy.v0.json")
+    from lawvm.corpus_store import resolve_data_path
+
+    policy_path = resolve_data_path(
+        "fi", "v1", "evidence_policy", "lawvm.fi.v1.evidence_policy.v0.json"
+    )
     if not policy_path.exists():
         pytest.skip("shipped policy file not present")
     d = json.loads(policy_path.read_text(encoding="utf-8"))
