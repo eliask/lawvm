@@ -64,6 +64,7 @@ from typing import TYPE_CHECKING
 from collections.abc import Mapping
 
 from lawvm.core.bench_contract import BenchStatus, BenchUnitResult, check_residue_reconciliation
+from lawvm.corpus_store import resolve_data_path
 from lawvm.tools.section_keys import extract_ir_sections
 
 if TYPE_CHECKING:
@@ -245,7 +246,7 @@ def _resolve_corpus_path(path_str: str | None) -> "Path":
     if path_str:
         candidate = Path(path_str)
     else:
-        candidate = Path("data/norway/bench_corpus.csv")
+        candidate = resolve_data_path("norway", "bench_corpus.csv")
     if not candidate.exists():
         raise FileNotFoundError(
             f"Norway bench corpus not found: {candidate}. "

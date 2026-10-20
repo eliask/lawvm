@@ -17,6 +17,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from lawvm.corpus_store import resolve_data_path
+
 def _first_present_column(
     rows: list[dict[str, str]],
     candidates: tuple[str, ...],
@@ -48,9 +50,10 @@ def _load_rows(run_arg: str) -> tuple[Path, list[dict[str, str]]]:
     if run_arg:
         path = Path(run_arg)
     else:
-        candidates = sorted(Path("data/bench_runs").glob("*.csv"), reverse=True)
+        bench_runs = resolve_data_path("bench_runs")
+        candidates = sorted(bench_runs.glob("*.csv"), reverse=True)
         if not candidates:
-            print("No CSV files found in data/bench_runs/", file=sys.stderr)
+            print(f"No CSV files found in {bench_runs}/", file=sys.stderr)
             sys.exit(1)
         path = candidates[0]
 

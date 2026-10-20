@@ -20,6 +20,7 @@ import sys
 import time
 from pathlib import Path
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.us_federal.classification_tables import (
     ClassificationEntry,
     ClassificationIndex,
@@ -33,7 +34,7 @@ from lawvm.us_federal.classification_tables import (
 DEFAULT_CONGRESSES: tuple[int, ...] = tuple(range(108, 119))
 DEFAULT_SESSIONS: tuple[int, ...] = (1, 2)
 
-DEFAULT_OUTPUT_PATH = Path("data/us_classification_index.json")
+DEFAULT_OUTPUT_PATH = resolve_data_path("us_classification_index.json")
 
 # ---------------------------------------------------------------------------
 # fetch
