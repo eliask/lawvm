@@ -1422,6 +1422,62 @@ def _target_address_at_granularity(addr: str, granularity: str) -> bool:
     return last_step.split(":", 1)[0] == granularity
 
 
+def _covering_state_trace_hash(bare_hex: str) -> str:
+    return ("sha256:" + bare_hex) if bare_hex else ""
+
+
+def _trace_hash_from_receipt_digest(value: str) -> str:
+    """Normalize a receipt-side digest to certified-core trace hash form."""
+    if value == "":
+        return ""
+    if value.startswith("sha256:"):
+        digest = value.removeprefix("sha256:")
+        if len(digest) == 64 and all(ch in "0123456789abcdef" for ch in digest):
+            return value
+        raise ValueError(f"invalid sha256 digest: {value!r}")
+    if len(value) == 64 and all(ch in "0123456789abcdef" for ch in value):
+        return f"sha256:{value}"
+    raise ValueError(f"receipt hash must be empty or a lowercase sha256 digest: {value!r}")
+
+
+def _receipt_hash_pair_for_body_address(
+    receipt: WriteReceipt, target_address: str
+) -> tuple[str, str] | None:
+    for path in receipt.declared_footprint:
+        rendered = receipt_address_string(path)
+        body_relative = rendered
+        if body_relative.startswith(_RECEIPT_BODY_ROOT_PREFIX):
+            body_relative = body_relative[len(_RECEIPT_BODY_ROOT_PREFIX) :]
+        if body_relative != target_address:
+            continue
+        key = receipt_address_string(path)
+        if key not in receipt.pre_hashes or key not in receipt.post_hashes:
+            return None
+        return (receipt.pre_hashes[key], receipt.post_hashes[key])
+    return None
+
+
+def _receipt_footprint_hashes_align_with_covering_state(
+    receipt: WriteReceipt,
+    target_address: str,
+    prev_state_at_date: Mapping[str, str],
+    cur_state_at_date: Mapping[str, str],
+) -> bool:
+    """True when receipt pre/post digests match covering-state at a boundary date."""
+    pair = _receipt_hash_pair_for_body_address(receipt, target_address)
+    if pair is None:
+        return False
+    pre_r, post_r = pair
+    try:
+        pre_trace = _trace_hash_from_receipt_digest(pre_r)
+        post_trace = _trace_hash_from_receipt_digest(post_r)
+    except ValueError:
+        return False
+    pre_cov = _covering_state_trace_hash(prev_state_at_date.get(target_address, ""))
+    post_cov = _covering_state_trace_hash(cur_state_at_date.get(target_address, ""))
+    return pre_trace == pre_cov and post_trace == post_cov
+
+
 def cross_check_transitions_against_receipts(
     *,
     transition_rows: Sequence[Mapping[str, Any]],
@@ -2241,6 +2297,8 @@ def build_certificate_bundle(
     # matches anchor.source_artifact_id (which is the canonical statute id)
     # after the same normalizer.
     eff_date_by_sid: Dict[str, str] = {}
+    eff_date_by_op_id: Dict[str, str] = {}
+    source_artifact_by_op_id: Dict[str, str] = {}
     for _lo_op in bundle.lo_ops:
         if _lo_op.source is None:
             continue
@@ -2250,6 +2308,46 @@ def build_certificate_bundle(
             _sid = _engine_statute_id(_sid_raw)
             if _sid not in eff_date_by_sid:
                 eff_date_by_sid[_sid] = _eff
+        if _lo_op.op_id and _eff:
+            eff_date_by_op_id.setdefault(_lo_op.op_id, _eff)
+        if _lo_op.op_id and _sid_raw:
+            _sid = _engine_statute_id(_sid_raw)
+            _aid = artifact_id_by_engine_sid.get(_sid)
+            if _aid is not None:
+                source_artifact_by_op_id.setdefault(_lo_op.op_id, _aid)
+
+    # --- covering-state snapshots per boundary date (shared by typed + diff) ---
+    prev_state: Dict[str, str] = {}
+    states_by_date: Dict[str, Dict[str, str]] = {}
+    prev_states_by_date: Dict[str, Dict[str, str]] = {}
+    blobs: Dict[str, Dict[str, Any]] = {}
+    checkpoint_rows: List[Dict[str, Any]] = []
+    for date in boundary:
+        prev_states_by_date[date] = dict(prev_state)
+        tree = materialize_oracle_tree(bundle, date)
+        units = covering_units(tree, "", granularity)
+        cur_state: Dict[str, str] = {}
+        cur_order: List[str] = []
+        for addr, node in units:
+            h = structural_subtree_hash(node)
+            cur_state[addr] = h
+            cur_order.append(addr)
+            if h not in blobs:
+                blobs[h] = node.to_jsonable_dict()
+        states_by_date[date] = dict(cur_state)
+
+        from lawvm.tools.export_transition_graph import reproducible_tree_hash
+
+        tree_hash = reproducible_tree_hash(list(cur_state.items()))
+        checkpoint_rows.append(
+            {
+                "date": date,
+                "address_prefix": "",
+                "tree_hash": "sha256:" + tree_hash,
+                "active_unit_count": len(cur_state),
+            }
+        )
+        prev_state = cur_state
 
     # --- typed producer pre-pass (§1.12 no representation regression) ----------
     # Per AGENTS.md §1.12 + notes/CERTIFICATE_SCHEMA_V0.md §5.1 + the
@@ -2261,12 +2359,14 @@ def build_certificate_bundle(
     # the verified anchor directly into the certified core — no state-diff
     # reach-back).
     #
-    # Fall-back derivation for receipts lacking ``source_anchor`` (legacy
-    # receipts pre-threading) lives in the state-diff loop below: this is the
-    # documented §1.12 reach-back exception. The typed producer is
-    # authoritative when ``source_anchor`` is present; the state-diff
-    # transition loop SKIPS any (eff_date, target_address) pair already owned
-    # by a typed transition so the canonical typed row is not double-emitted.
+    # Receipts lacking ``source_anchor`` still project through the typed producer
+    # when their landed footprint hashes align with covering-state at the
+    # driving op's boundary date (empty ``source_anchors``; fail-loud
+    # SOURCE_ANCHOR_UNAVAILABLE residuals remain honest). State-diff below
+    # retains first materialization, temporary-act lapse, granularity mismatch,
+    # and hash-mismatch cases. The typed producer is authoritative for every
+    # (eff_date, target_address) pair it owns; the state-diff loop SKIPS those
+    # pairs so canonical typed rows are not double-emitted.
     #
     # Anchors are joined on the SOURCE ARTIFACT, not on op_id (per the
     # overlay-step contract above). The same verified_anchor_by_artifact map
@@ -2288,26 +2388,40 @@ def build_certificate_bundle(
     _typed_seq = 0
     for _receipt in bundle.result.write_receipts:
         anchor = _receipt.source_anchor
-        if anchor is None:
-            continue  # legacy receipt — §1.12 reach-back exception in state-diff below
-        artifact_id = artifact_id_by_engine_sid.get(
-            _engine_statute_id(anchor.source_artifact_id)
+        verified_anchor: Optional[Dict[str, Any]] = None
+        artifact_id: Optional[str] = None
+        eff_date: Optional[str] = None
+        footprint_only = False
+        if anchor is not None:
+            artifact_id = artifact_id_by_engine_sid.get(
+                _engine_statute_id(anchor.source_artifact_id)
+            )
+            if artifact_id is None:
+                continue  # source not bundled — fall back to state-diff
+            verified_anchor = verified_anchor_by_artifact.get(artifact_id)
+            if verified_anchor is None:
+                continue  # anchor did not verify against bundled bytes — fail-loud residual
+            eff_date = eff_date_by_sid.get(_engine_statute_id(anchor.source_artifact_id))
+            if not eff_date:
+                continue  # no source-statute effective date — fall back to state-diff
+        else:
+            footprint_only = True
+            eff_date = eff_date_by_op_id.get(_receipt.op_id)
+            if not eff_date or eff_date not in prev_states_by_date:
+                continue
+            artifact_id = source_artifact_by_op_id.get(_receipt.op_id)
+            if artifact_id is None:
+                continue
+        source_anchors_arg: tuple[Dict[str, Any], ...] = (
+            (verified_anchor,) if verified_anchor is not None else ()
         )
-        if artifact_id is None:
-            continue  # source not bundled — fall back to state-diff
-        verified = verified_anchor_by_artifact.get(artifact_id)
-        if verified is None:
-            continue  # anchor did not verify against bundled bytes — fail-loud residual
-        eff_date = eff_date_by_sid.get(_engine_statute_id(anchor.source_artifact_id))
-        if not eff_date:
-            continue  # no source-statute effective date — fall back to state-diff
         try:
             typed_rows = certified_tree_transitions_from_receipt(
                 _receipt,
                 effective_date=eff_date,
                 sequence_start=_typed_seq + 1,
                 source_refs=(artifact_id,),
-                source_anchors=(verified,),
+                source_anchors=source_anchors_arg,
             )
         except ValueError:
             # Receipt's hashes not transition-projectable (e.g. declared
@@ -2315,6 +2429,8 @@ def build_certificate_bundle(
             # back to state-diff for this receipt's footprint — fail-loud
             # residual will fire.
             continue
+        prev_at_date = prev_states_by_date.get(eff_date, {})
+        cur_at_date = states_by_date.get(eff_date, {})
         for _typed in typed_rows:
             _typed_seq = _typed.sequence
             # Normalize the typed producer's target_address to match the
@@ -2348,6 +2464,20 @@ def build_certificate_bundle(
             # source_ref.
             if not _target_address_at_granularity(target_address, granularity):
                 continue
+            if footprint_only:
+                if (
+                    prev_at_date.get(target_address, "") == ""
+                    and cur_at_date.get(target_address, "") != ""
+                ):
+                    # First materialization stays on the state-diff path.
+                    continue
+                if not _receipt_footprint_hashes_align_with_covering_state(
+                    _receipt,
+                    target_address,
+                    prev_at_date,
+                    cur_at_date,
+                ):
+                    continue
             typed_owned_pairs.add((eff_date, target_address))
             _row = _typed.to_jsonable_dict()
             _row["target_address"] = target_address
@@ -2362,67 +2492,38 @@ def build_certificate_bundle(
                     "flags": {"typed_producer": True},
                 }
             )
-            typed_anchor_refs.append((len(typed_transition_rows), artifact_id))
+            if verified_anchor is not None:
+                typed_anchor_refs.append((len(typed_transition_rows), artifact_id))
             typed_transition_rows.append(_row)
 
-    # --- state-diff derivation (§1.12 reach-back EXCEPTION for legacy receipts) -
-    # Fall-back derivation for receipts lacking ``source_anchor`` (legacy
-    # receipts pre-threading); the typed producer is authoritative when
-    # source_anchor is present, so this loop SKIPS any (eff_date,
-    # target_address) pair already owned by a typed transition above. The
-    # state-diff remains canonical for first-materialization rows (pre == "")
-    # and temporary-act lapse restoration (flags.temporary_expiry), neither of
-    # which carries a receipt anchor.
+    # --- state-diff derivation (§1.12 reach-back EXCEPTION) -------------------
+    # Canonical for first-materialization rows (pre == ""), temporary-act lapse
+    # restoration (flags.temporary_expiry), granularity/hash mismatch, and any
+    # receipt footprint the typed producer above declined. This loop SKIPS any
+    # (eff_date, target_address) pair already owned by a typed transition.
     #
     # Placeholder sequences here (``_state_seq``) are REASSIGNED post-merge
     # below; ``op_transitions`` is keyed by these placeholder ids and rebuilt
     # at the same point so cross_check_transitions_against_receipts (which
     # reads ``op_transitions``) sees the final ids.
-    prev_state: Dict[str, str] = {}
-    states_by_date: Dict[str, Dict[str, str]] = {}
-    blobs: Dict[str, Dict[str, Any]] = {}  # bare-hex structural hash -> §2.1 node json
     state_diff_transition_rows: List[Dict[str, Any]] = []
-    checkpoint_rows: List[Dict[str, Any]] = []
     op_transitions: Dict[str, List[str]] = {}
     _state_seq = 0
     for date in boundary:
-        tree = materialize_oracle_tree(bundle, date)
-        units = covering_units(tree, "", granularity)
-        cur_state: Dict[str, str] = {}
-        cur_order: List[str] = []
-        for addr, node in units:
-            h = structural_subtree_hash(node)
-            cur_state[addr] = h
-            cur_order.append(addr)
-            if h not in blobs:
-                blobs[h] = node.to_jsonable_dict()
-        states_by_date[date] = dict(cur_state)
-
-        # §8.1 covering-state checkpoint hash (frozen byte recipe, reused from
-        # the engine via reproducible_tree_hash's exact algorithm below in
-        # verify; here computed through the same engine primitive).
-        from lawvm.tools.export_transition_graph import reproducible_tree_hash
-
-        tree_hash = reproducible_tree_hash(list(cur_state.items()))
-        checkpoint_rows.append(
-            {
-                "date": date,
-                "address_prefix": "",
-                "tree_hash": "sha256:" + tree_hash,
-                "active_unit_count": len(cur_state),
-            }
-        )
+        cur_state = states_by_date[date]
+        prev_state_at = prev_states_by_date[date]
+        cur_order = list(cur_state.keys())
 
         ops_on_date = ops_by_date.get(date, [])
         expiring_on_date = expiry_ops_by_date.get(date, [])
-        all_addrs = list(dict.fromkeys(list(prev_state.keys()) + cur_order))
+        all_addrs = list(dict.fromkeys(list(prev_state_at.keys()) + cur_order))
         for addr in all_addrs:
             if (date, addr) in typed_owned_pairs:
                 # Owned by the typed producer (§1.12 no reach-back): the typed
                 # transition row above is canonical for this (date, addr);
                 # skip the state-diff derivation so it is not double-emitted.
                 continue
-            pre = prev_state.get(addr, "")
+            pre = prev_state_at.get(addr, "")
             post = cur_state.get(addr, "")
             if pre == post:
                 continue
@@ -2492,7 +2593,6 @@ def build_certificate_bundle(
             state_diff_transition_rows.append(row)
             for op in ops + expiring:
                 op_transitions.setdefault(op.op_id, []).append(transition_id)
-        prev_state = cur_state
 
     # --- merge: typed + state-diff in date-ascending global sequence ----------
     # The verifier (verify_bundle TRACE-MUST) requires every transition's

@@ -961,15 +961,16 @@ def test_typed_producer_emits_canonical_transitions_when_granularity_matches(
     not _FINLEX_ARCHIVE.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus test",
 )
-def test_typed_producer_skipped_for_receipts_without_source_anchor(tmp_path: Any) -> None:
-    """When NO receipt carries a source_anchor (the legacy production case),
-    the typed-producer pre-pass emits zero typed rows and the certificate
-    writhes through the §1.12 reach-back state-diff path with the fail-loud
-    SOURCE_ANCHOR_UNAVAILABLE residual for every (transition, ref) pair. This
-    is the no-anchor / legacy fallback guaranteeing honest failure when
-    source_anchor threading is absent — never a silent upgrade.
+def test_typed_producer_prefers_receipt_footprint_when_no_source_anchor(
+    tmp_path: Any,
+) -> None:
+    """Production receipts lack ``source_anchor``, but aligned footprint hashes
+    still project through the typed producer (empty ``source_anchors``). The
+    fail-loud ``CERT.SOURCE_ANCHOR_UNAVAILABLE`` residual remains for every
+    (transition, ref) pair — honest absence, not a silent anchor upgrade.
+    First-materialization and other true residuals stay on the state-diff path.
     """
-    from lawvm.tools.certificate_bundle import build_certificate_bundle
+    from lawvm.tools.certificate_bundle import build_certificate_bundle, verify_bundle
 
     out = tmp_path / "bundle"
     build_certificate_bundle(
@@ -980,13 +981,41 @@ def test_typed_producer_skipped_for_receipts_without_source_anchor(tmp_path: Any
     )
 
     rows = _read_jsonl(out / "trace" / "certified_tree_transitions.jsonl")
-    assert all(not r.get("flags", {}).get("typed_producer") for r in rows), (
-        "no receipt carries source_anchor in production — typed-producer pre-pass"
-        " must be empty and all transitions come from the state-diff path"
+    typed_rows = [r for r in rows if r.get("flags", {}).get("typed_producer")]
+    assert typed_rows, (
+        "aligned receipt footprints must emit typed-producer transitions even"
+        " without source_anchor threading"
     )
-    # No transition carries source_anchors (no anchored receipt to verify).
-    assert all(not r.get("source_anchors") for r in rows)
+    assert all(not r.get("source_anchors") for r in rows), (
+        "no receipt carries a byte anchor — certified core source_anchors stay empty"
+    )
+    created_state_diff = [
+        r
+        for r in rows
+        if not r.get("flags", {}).get("typed_producer")
+        and r.get("flags", {}).get("created")
+    ]
+    assert created_state_diff, "first materialization must remain state-diff derived"
+
     residuals = _read_jsonl(out / "residue" / "residuals.jsonl")
     assert any(
         r.get("diagnostic_code") == "CERT.SOURCE_ANCHOR_UNAVAILABLE" for r in residuals
-    ), "legacy receipts MUST emit the fail-loud SOURCE_ANCHOR_UNAVAILABLE residual"
+    ), "no-anchor receipts MUST still emit the fail-loud SOURCE_ANCHOR_UNAVAILABLE residual"
+
+    typed_pairs: set[tuple[str, str]] = set()
+    for row in typed_rows:
+        for ref in row["source_refs"]:
+            typed_pairs.add((row["transition_id"], ref))
+    unavailable_pairs: set[tuple[str, str]] = set()
+    for resid in residuals:
+        if resid.get("diagnostic_code") != "CERT.SOURCE_ANCHOR_UNAVAILABLE":
+            continue
+        tid = resid.get("transition_id", "")
+        for ref in resid.get("source_refs", []):
+            unavailable_pairs.add((tid, ref))
+    assert typed_pairs <= unavailable_pairs, (
+        "footprint-only typed transitions must still carry SOURCE_ANCHOR_UNAVAILABLE"
+        " for every source_ref"
+    )
+
+    verify_bundle(out)

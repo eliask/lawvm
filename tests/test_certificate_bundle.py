@@ -60,6 +60,7 @@ from lawvm.tools.certificate_bundle import (
     check_seam_row_state_payload,
     compute_certificate_status,
     cross_check_transitions_against_receipts,
+    _receipt_footprint_hashes_align_with_covering_state,
     disposition_matrix_root,
     leaf_hash,
     list_root,
@@ -1745,6 +1746,40 @@ def test_cross_check_quiet_on_legitimate_zero_receipt_transition() -> None:
     assert divergences == []
     assert "1 legitimate zero-receipt" in notes[0]
     assert "0 diff-vs-receipt divergence" in notes[0]
+
+
+_HASH_A = "a" * 64
+_HASH_B = "b" * 64
+
+
+def test_receipt_footprint_alignment_accepts_matching_covering_state() -> None:
+    import dataclasses
+
+    receipt = dataclasses.replace(
+        _receipt("op_align", "section:7"),
+        pre_hashes={"hcontainer:/section:7": _HASH_A},
+        post_hashes={"hcontainer:/section:7": _HASH_B},
+    )
+    prev = {"section:7": _HASH_A}
+    cur = {"section:7": _HASH_B}
+    assert _receipt_footprint_hashes_align_with_covering_state(
+        receipt, "section:7", prev, cur
+    )
+
+
+def test_receipt_footprint_alignment_rejects_hash_mismatch() -> None:
+    import dataclasses
+
+    receipt = dataclasses.replace(
+        _receipt("op_mismatch", "section:7"),
+        pre_hashes={"hcontainer:/section:7": _HASH_A},
+        post_hashes={"hcontainer:/section:7": _HASH_B},
+    )
+    prev = {"section:7": _HASH_A}
+    cur = {"section:7": "c" * 64}
+    assert not _receipt_footprint_hashes_align_with_covering_state(
+        receipt, "section:7", prev, cur
+    )
 
 
 # ---------------------------------------------------------------------------
