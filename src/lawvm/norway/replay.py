@@ -17,6 +17,14 @@ from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import FilterResult, RejectedItem
+from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.target_resolution import (
+    SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
+    TARGET_REJECTED,
+    TARGET_RESOLUTION_FAMILY,
+    TargetResolutionCandidate,
+    TargetResolutionCoverage,
+)
 from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.temporal_resolution import (
@@ -57,6 +65,86 @@ NO_REPLAY_NO_MATCHING_CHANGE_GROUP = "no_replay_no_matching_change_group"
 
 # Back-compat for tests and call sites that imported the helper from replay.py.
 _effective_date_from_amendment = effective_date_from_amendment
+
+
+def _no_replay_no_matching_change_group_target_resolution_coverage(
+    *,
+    rule_id: str,
+    reason: str,
+    expected_base_id: str,
+    parsed_group_bases: tuple[str, ...],
+) -> TargetResolutionCoverage:
+    """Build no-matching-change-group coverage as the typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    candidates = tuple(
+        TargetResolutionCandidate(
+            target=base,
+            reason="parsed_change_group_base",
+        )
+        for base in parsed_group_bases
+    )
+    return TargetResolutionCoverage(
+        rule_id=rule_id,
+        phase="replay",
+        reason=reason,
+        resolution_status=TARGET_REJECTED,
+        source_target=expected_base_id,
+        candidate_count=len(candidates),
+        candidates=candidates,
+        scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
+        blocking=True,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+        detail={"expected_base_id": expected_base_id},
+    )
+
+
+def _no_replay_no_matching_change_group_adjudication(
+    *,
+    source_id: str,
+    norm_base_id: str,
+    effective_date: str,
+    parsed_group_bases: tuple[str, ...],
+    parser_adjudication_count: int,
+) -> CompileAdjudication:
+    rule_id = NO_REPLAY_NO_MATCHING_CHANGE_GROUP
+    reason = "parsed_change_groups_did_not_target_indexed_base"
+    message = (
+        "Norway replay skipped amendment: parsed change groups did not target "
+        "the indexed base act."
+    )
+    typed_target_resolution = _no_replay_no_matching_change_group_target_resolution_coverage(
+        rule_id=rule_id,
+        reason=reason,
+        expected_base_id=norm_base_id,
+        parsed_group_bases=parsed_group_bases,
+    )
+    return CompileAdjudication(
+        kind=rule_id,
+        message=message,
+        source_statute=source_id,
+        blocking=True,
+        phase="replay",
+        detail=diagnostic_detail(
+            rule_id=rule_id,
+            phase="replay",
+            family=TARGET_RESOLUTION_FAMILY,
+            reason=reason,
+            blocking=True,
+            strict_disposition="block",
+            quirks_disposition=QuirksDisposition.RECORD,
+            detail={
+                "base_id": norm_base_id,
+                "effective_date": effective_date,
+                "parsed_group_bases": parsed_group_bases,
+                "parser_adjudication_count": parser_adjudication_count,
+                "target_resolution": typed_target_resolution.to_diagnostic_detail(),
+            },
+        ),
+    )
 
 
 def _no_replay_skip_adjudication(
@@ -399,18 +487,14 @@ def replay_no_to_pit(
         ]
         if not groups:
             result.adjudications.append(
-                _no_replay_skip_adjudication(
-                    kind=NO_REPLAY_NO_MATCHING_CHANGE_GROUP,
-                    message="Norway replay skipped amendment: parsed change groups did not target the indexed base act.",
+                _no_replay_no_matching_change_group_adjudication(
                     source_id=source_id,
-                    phase="replay",
-                    blocking=True,
-                    detail={
-                        "base_id": norm_base_id,
-                        "effective_date": effective_date,
-                        "parsed_group_bases": [group_base for group_base, _group_ops in parsed_groups],
-                        "parser_adjudication_count": len(parser_adjudications),
-                    },
+                    norm_base_id=norm_base_id,
+                    effective_date=effective_date,
+                    parsed_group_bases=tuple(
+                        group_base for group_base, _group_ops in parsed_groups
+                    ),
+                    parser_adjudication_count=len(parser_adjudications),
                 )
             )
             continue
