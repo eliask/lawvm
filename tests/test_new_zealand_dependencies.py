@@ -1,15 +1,27 @@
 import json
 from argparse import Namespace
 
-from lawvm.core.source_lane import SourceLaneSelectionEvidence
+from lawvm.core.source_lane import SourceLaneSelectionEvidence, nest_source_lane_selection_detail
 from lawvm.new_zealand import dependencies as nz_dependencies
 from lawvm.new_zealand.corpus_cache import corpus_run_cache
 from lawvm.new_zealand.dependencies import (
+    _latest_xml_locator_candidate_diagnostic,
     _latest_xml_locator_candidate_source_lane_selection,
     extract_dependency_report,
     latest_xml_locator_selection_for_work,
     parse_public_act_citation,
 )
+
+
+def _assert_nz_latest_xml_source_lane_stays_typed_until_nest(
+    typed: SourceLaneSelectionEvidence,
+) -> dict[str, object]:
+    assert type(typed) is SourceLaneSelectionEvidence
+    expected_wire = typed.to_diagnostic_detail()
+    nest = nest_source_lane_selection_detail(typed)
+    assert nest == expected_wire
+    assert nest["family"] == "source_lane_selection"
+    return nest
 
 class _MemoryArchive:
     def __init__(self, rows: dict[str, bytes]):
@@ -122,26 +134,37 @@ def test_extract_dependency_report_parses_history_note_act_title_after_connector
 
 
 def test_latest_xml_locator_candidate_source_lane_selection_stays_typed_until_nest() -> None:
+    work_id = "act_public_2020_1"
+    version_id = "act_public_2020_1_en_2025-01-01"
+    version_locator = f"https://api.legislation.govt.nz/v0/versions/{version_id}"
+    xml_locator = "https://www.legislation.govt.nz/act/public/2020/1/en/2025-01-01.xml"
+    reason_code = "xml_not_archived"
+    reason = "XML locator not archived"
+    lane_detail = {"xml_locator": xml_locator}
     evidence = _latest_xml_locator_candidate_source_lane_selection(
-        work_id="act_public_2020_1",
-        version_id="act_public_2020_1_en_2025-01-01",
-        version_locator="https://api.legislation.govt.nz/v0/versions/act_public_2020_1_en_2025-01-01",
-        reason_code="xml_not_archived",
-        reason="XML locator not archived",
-        detail={
-            "xml_locator": "https://www.legislation.govt.nz/act/public/2020/1/en/2025-01-01.xml",
-        },
+        work_id=work_id,
+        version_id=version_id,
+        version_locator=version_locator,
+        reason_code=reason_code,
+        reason=reason,
+        detail=lane_detail,
     )
-    assert type(evidence) is SourceLaneSelectionEvidence
-    detail = evidence.to_diagnostic_detail()
-    assert detail["family"] == "source_lane_selection"
-    assert detail["selected_source_lane"] == "no_source_lane_selected_candidate_rejected"
-    assert detail["selected_source_locator"] == ""
-    assert detail["source_lane_attempts"][0]["lane"] == "nz_api_v0_version_detail"
-    assert detail["source_lane_attempts"][0]["lane_attempt_status"] == "xml_not_archived"
-    assert detail["source_lane_attempts"][0]["xml_locator"] == (
-        "https://www.legislation.govt.nz/act/public/2020/1/en/2025-01-01.xml"
+    nest = _assert_nz_latest_xml_source_lane_stays_typed_until_nest(evidence)
+    assert nest["selected_source_lane"] == "no_source_lane_selected_candidate_rejected"
+    assert nest["selected_source_locator"] == ""
+    assert nest["source_lane_attempts"][0]["lane"] == "nz_api_v0_version_detail"
+    assert nest["source_lane_attempts"][0]["lane_attempt_status"] == reason_code
+    assert nest["source_lane_attempts"][0]["xml_locator"] == xml_locator
+
+    diagnostic = _latest_xml_locator_candidate_diagnostic(
+        work_id=work_id,
+        version_id=version_id,
+        version_locator=version_locator,
+        reason_code=reason_code,
+        reason=reason,
+        detail=lane_detail,
     )
+    assert diagnostic["source_lane_selection"] == nest
 
 
 def test_latest_xml_locator_selection_records_rejected_newer_source_lanes() -> None:

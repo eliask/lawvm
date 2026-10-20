@@ -4,8 +4,9 @@ from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
     validate_corpus_operation_evidence_row,
 )
-from lawvm.core.target_resolution import TARGET_RECOVERED, TargetResolutionCoverage
+from lawvm.core.target_resolution import TARGET_RECOVERED, TARGET_REJECTED, TargetResolutionCoverage
 from lawvm.new_zealand.operation_surface import (
+    _finding,
     _target_resolution_evidence,
     build_operation_surface,
     classify_operation_family,
@@ -15,6 +16,19 @@ from lawvm.new_zealand.operation_surface import (
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.tools.report_query import load_report_query_records
 from lawvm.tools.cli import _build_parser
+
+
+def _assert_nz_target_resolution_stays_typed_until_nest(
+    typed: TargetResolutionCoverage,
+    *,
+    finding: dict[str, Any],
+) -> dict[str, Any]:
+    assert type(typed) is TargetResolutionCoverage
+    expected_wire = typed.to_diagnostic_detail()
+    assert finding["target_resolution"] == expected_wire
+    assert finding["target_resolution"]["family"] == "target_resolution"
+    return expected_wire
+
 
 def test_classify_operation_family_normalizes_known_and_unclassified_values() -> None:
     assert classify_operation_family(" editorial changes ") == "editorial change"
@@ -485,23 +499,106 @@ def test_target_resolution_evidence_stays_typed_until_nest() -> None:
         parse_nz_source_document(xml),
         archived_dependency_work_ids=frozenset({"act_public_2025_4"}),
     )
+    rule_id = "nz_target_address_skeleton_duplicate_resolved"
+    reason = "source path duplicate is caused by non-current end skeleton nodes; primary node target kept"
     coverage = _target_resolution_evidence(
         report.rows[0],
-        rule_id="nz_target_address_skeleton_duplicate_resolved",
+        rule_id=rule_id,
         phase="P6",
-        reason="source path duplicate is caused by non-current end skeleton nodes; primary node target kept",
+        reason=reason,
         resolution_status=TARGET_RECOVERED,
         blocking=False,
         scope_confidence="explicit_source",
         candidate_reason="primary_non_skeleton_source_node",
     )
-    assert type(coverage) is TargetResolutionCoverage
-    detail = coverage.to_diagnostic_detail()
-    assert detail["family"] == "target_resolution"
-    assert detail["target_resolution_status"] == "recovered"
-    assert detail["selected_target"] == "section:1"
-    assert detail["scope_confidence"] == "explicit_source"
-    assert report.findings[0]["target_resolution"] == detail
+    nest = _assert_nz_target_resolution_stays_typed_until_nest(
+        coverage,
+        finding=report.findings[0],
+    )
+    assert nest["target_resolution_status"] == "recovered"
+    assert nest["selected_target"] == "section:1"
+    assert nest["scope_confidence"] == "explicit_source"
+
+    production_finding = _finding(
+        rule_id=rule_id,
+        phase="P6",
+        family="target_resolution_recovery",
+        reason=reason,
+        row_id=report.rows[0].row_id,
+        source_xml_id=report.rows[0].source_xml_id,
+        blocking=False,
+        detail={
+            "target_resolution": coverage.to_diagnostic_detail(),
+        },
+    )
+    assert production_finding["target_resolution"] == nest
+
+
+def test_target_resolution_evidence_rejected_stays_typed_until_nest() -> None:
+    xml = b"""\
+<act>
+  <body>
+    <part id="P2"><label>2</label><heading>Live part</heading>
+      <prov id="S22"><label>22</label><heading>Live section</heading>
+        <notes>
+          <history-note id="HN1">
+            <amended-provision>Section 22(1) first proviso</amended-provision>
+            <amending-operation>repealed</amending-operation>
+            Section 22(1) first proviso: repealed by section 3 of the Example Amendment Act 2025 (2025 No 4).
+          </history-note>
+        </notes>
+      </prov>
+    </part>
+  </body>
+  <end>
+    <skeletons>
+      <skeleton.act>
+        <skeleton.act.body>
+          <part id="SP2"><label>2</label><heading>Historical part</heading>
+            <prov id="SS22"><label>22</label><heading>Historical section</heading></prov>
+          </part>
+        </skeleton.act.body>
+      </skeleton.act>
+    </skeletons>
+  </end>
+</act>
+"""
+    report = build_operation_surface(
+        parse_nz_source_document(xml),
+        archived_dependency_work_ids=frozenset({"act_public_2025_4"}),
+    )
+    row = report.rows[0]
+    rule_id = "nz_target_address_hint_unparsed"
+    reason = "target address candidate is blocked_target_hint_unparsed"
+    coverage = _target_resolution_evidence(
+        row,
+        rule_id=rule_id,
+        phase="P6",
+        reason=reason,
+        resolution_status=TARGET_REJECTED,
+        blocking=True,
+        scope_confidence="",
+    )
+    nest = _assert_nz_target_resolution_stays_typed_until_nest(
+        coverage,
+        finding=report.findings[0],
+    )
+    assert nest["target_resolution_status"] == "rejected"
+    assert "selected_target" not in nest
+
+    production_finding = _finding(
+        rule_id=rule_id,
+        phase="P6",
+        family="target_address_candidate",
+        reason=reason,
+        row_id=row.row_id,
+        source_xml_id=row.source_xml_id,
+        blocking=True,
+        detail={
+            "target_resolution": coverage.to_diagnostic_detail(),
+        },
+    )
+    assert production_finding["target_resolution"] == nest
 
 
 def test_build_operation_surface_resolves_end_skeleton_duplicates_with_named_observation() -> None:
