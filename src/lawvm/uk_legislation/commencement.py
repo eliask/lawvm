@@ -58,6 +58,22 @@ def _uk_commencement_diagnostic(
     )
 
 
+def _uk_commencement_undated_effects_temporal_resolution_evidence() -> TemporalResolutionEvidence:
+    """Build undated commencement-row temporal evidence as the typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return TemporalResolutionEvidence(
+        rule_id=_UK_COMMENCEMENT_UNDATED_EFFECTS_RULE_ID,
+        phase="commencement_filter",
+        reason="missing_replay_applicable_effective_date",
+        temporal_evidence_status=TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
+        family=TEMPORAL_RECOVERY_FAMILY,
+        blocking=False,
+    )
+
+
 def _uk_commencement_unnumbered_schedule_target_resolution_coverage(
     *,
     source_ref: str,
@@ -366,14 +382,7 @@ def commencement_eid_set(
                                 if (effect.effect_type or "").strip()
                             }
                         ),
-                        temporal_resolution=TemporalResolutionEvidence(
-                            rule_id=_UK_COMMENCEMENT_UNDATED_EFFECTS_RULE_ID,
-                            phase="commencement_filter",
-                            reason="missing_replay_applicable_effective_date",
-                            temporal_evidence_status=TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
-                            family=TEMPORAL_RECOVERY_FAMILY,
-                            blocking=False,
-                        ).to_diagnostic_detail(),
+                        temporal_resolution=_uk_commencement_undated_effects_temporal_resolution_evidence().to_diagnostic_detail(),
                     )
                 )
             return set()
