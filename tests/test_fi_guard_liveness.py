@@ -4168,6 +4168,83 @@ def drill_conflicting_effective_date_authority() -> None:
     )
 
 
+def drill_trigger_coverage_incomplete_process_compile_signals() -> None:
+    """TIME.TRIGGER_COVERAGE_INCOMPLETE fires from process compile-signal projection.
+
+    Production lane: ``ProcessCompileSignalsContext.project`` covers johto-grouped
+    structural ops against commence events bound to the same operation group. A
+    synthetic ResolvedOp with a Finland johto group and no matching commence event
+    must surface the blocking obligation on the process finding ledger.
+    """
+    from lawvm.core.temporal import ActivationRule
+    from lawvm.finland.ops import ResolvedOp
+    from lawvm.finland.process_compile_signals import ProcessCompileSignalsContext
+    from lawvm.finland.process_temporal_authority import AmendmentTemporalAuthority
+
+    amendment_id = "1996/1261"
+    parent_id = "1995/1"
+    source_statute = "1996/1260"
+    expected_group = f"finland-johto:{source_statute}"
+
+    op = AmendmentOp(
+        op_id="synthetic_temporal_coverage",
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+        source_statute=source_statute,
+    )
+    resolved = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1", text="synthetic"),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+    )
+    recorder = ProcessFindingRecorder(process_findings=[])
+    ProcessCompileSignalsContext(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        resolved=[resolved],
+        compile_result=PhaseResult(output=[resolved], temporal_events=()),
+        temporal_authority=AmendmentTemporalAuthority(
+            effective_date=None,
+            expiry_date=None,
+            issue_date=None,
+            effective_step="test_no_fixed_authority",
+            primary_activation_rule=ActivationRule(kind="immediate"),
+            typed_contingent=False,
+        ),
+        amendment_temporal_events=[],
+        source_effects=[],
+        effect_relations=[],
+        effect_lifecycle_events=[],
+        source_pathologies=[],
+        elaboration_observations=[],
+        sparse_slot_bindings=[],
+        sparse_leftovers=[],
+        process_findings=recorder.process_findings,
+        record_finding=recorder.record,
+    ).project()
+
+    hits = [
+        finding
+        for finding in recorder.process_findings
+        if finding.kind == "TIME.TRIGGER_COVERAGE_INCOMPLETE"
+    ]
+    assert hits, (
+        "missing johto-group commence coverage did not surface "
+        "TIME.TRIGGER_COVERAGE_INCOMPLETE on the process finding ledger"
+    )
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].source_statute == amendment_id
+    assert hits[0].detail["coverage_prefix"] == "finland-johto:"
+    assert hits[0].detail["missing_group_ids"] == (expected_group,)
+    assert hits[0].detail["structural_group_count"] == 1
+    assert hits[0].detail["temporal_group_count"] == 0
+
+
 def test_recovered_op_acceptance_is_strict_only_at_apply_lane() -> None:
     """AM-01: strict rejects a ``Recovered`` op; quirks admits it; Parsed always admitted.
 
@@ -5794,6 +5871,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "TIME.UNRESOLVED_COMMENCEMENT_TRIGGER": (
         drill_unresolved_commencement_trigger
     ),
+    "TIME.TRIGGER_COVERAGE_INCOMPLETE": (
+        drill_trigger_coverage_incomplete_process_compile_signals
+    ),
     "TIME.ENTRY_INTO_FORCE_LEGACY_COMPATIBILITY_DEFERRED": (
         drill_entry_into_force_legacy_compatibility_deferred
     ),
@@ -6811,15 +6891,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "TIME.TRIGGER_COVERAGE_INCOMPLETE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.process_compile_signals",
-        reason="timeline barrier; needs fixture",
-        deletion_condition="a production fire-drill drives TIME.TRIGGER_COVERAGE_INCOMPLETE from its live emit site "
-        "(lawvm.finland.process_compile_signals) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "uk_replay_text_patch_preimage_drift": GuardLivenessDebtEntry(
         owner="lawvm.uk_legislation.replay_text_miss",
         reason="UK replay text-patch drift; needs UK fixture",
@@ -7110,6 +7181,9 @@ def test_no_fire_drill_allowlist_within_monotone_ceiling() -> None:
 _PRODUCTION_BUILDER_CALLS = (
     "replay_xml(",
     "ProcessTemporalAuthorityContext(",
+    # Process compile-signal projection covers johto-group temporal coverage
+    # (TIME.TRIGGER_COVERAGE_INCOMPLETE) over resolved ops + commence events.
+    "ProcessCompileSignalsContext(",
     "execute_replay_plan",
     "apply_op",
     "apply_ops_executor._apply_ops_to_tree_typed",
