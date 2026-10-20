@@ -1243,11 +1243,10 @@ def test_native_three_member_accounts_through_production_path(
     assert len(rows) == 3, f"expected 3 native account rows, got {rows!r}"
     assert all(row["outcome"] is not None for row in rows), rows
     accounted = [row for row in rows if row["accounted"]]
-    if len(accounted) < 3:
-        pytest.xfail(
-            "native three-member production accounts are not yet all accounted "
-            f"(prep join or source-body conservation); rows={rows!r}"
-        )
+    assert len(accounted) == 3, (
+        "native three-member accounts must qualify on the production path; "
+        f"got {rows!r}"
+    )
 
 
 def test_missing_prefix_retention_is_evidence_unavailable() -> None:
