@@ -105,15 +105,13 @@ def _strip_wrapper_root(path: TreePath) -> TreePath:
     step used by some provisions-wrapper subtrees is preserved — only
     unlabeled body-root wrappers are stripped. Resolver-equivalent empty
     labels (``""``, ``" "``, ``"."``, … via ``normalized_label_key``) count
-    as the unlabeled body wrapper, matching ``tree_ops.resolve``. Strip at
-    most two leading empty-normalized wrappers so a duplicated body-root
-    spelling cannot evade no-touch while named wrappers stay intact.
+    as the unlabeled body wrapper, matching ``tree_ops.resolve``. Strip every
+    leading empty-normalized wrapper so duplicated body-root spellings cannot
+    evade no-touch; named wrappers stay intact.
     """
     wrapper_kind, _wrapper_label = _FI_RECEIPT_WRAPPER_ROOT_STEP[0]
     out = path
-    for _ in range(2):
-        if not out:
-            break
+    while out:
         kind, label = out[0]
         if kind != wrapper_kind or normalized_label_key(label):
             break

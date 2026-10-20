@@ -3587,6 +3587,9 @@ def test_receipt_path_norm_strips_resolver_equivalent_wrapper_labels() -> None:
     double = (("hcontainer", ""), ("hcontainer", " "),) + target
     assert _normalize_receipt_path_for_comparison(double) == target
     assert _receipt_paths_related(double, target)
+    triple = (("hcontainer", ""), ("hcontainer", " "), ("hcontainer", "."),) + target
+    assert _normalize_receipt_path_for_comparison(triple) == target
+    assert _receipt_paths_related(triple, target)
 
 
 def test_fresh_rejects_prefix_wrapped_protected_created_path() -> None:
