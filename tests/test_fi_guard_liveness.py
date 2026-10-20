@@ -9524,6 +9524,181 @@ def drill_parse_extraction_fallback_normalize_and_compile_ops() -> None:
     )
 
 
+def drill_parse_target_guessing_normalize_and_compile_ops() -> None:
+    """PARSE.TARGET_GUESSING reaches the strict verdict barrier from compile.
+
+    Production lane: ``normalize_and_compile_ops`` admits a fallback-heuristic op
+    carrying ``normalize_item_like_target`` target-guessing provenance; the
+    production ``strict_fail_reasons_from_finding_ledger`` surfaces
+    ``PARSE.TARGET_GUESSING`` in consumer-visible ``CompileVerdict.barrier_codes``.
+    Witness: ``test_fi_compile.py::test_strict_fail_reasons_accept_typed_target_guessing_provenance_tags``.
+    """
+    from unittest.mock import patch as _patch
+
+    import lawvm.finland.frontend_compile as frontend_compile_module
+    from lawvm.finland.op_provenance import serialized_provenance_from_bags
+
+    amendment_tree = etree.fromstring(
+        "<akomaNtoso><act><body><section><num>1 §</num></section>"
+        "</body></act></akomaNtoso>".encode()
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+        )
+    )
+    fallback_op = AmendmentOp(
+        op_id="target-guess-op",
+        op_type=OpType.REPLACE,
+        target_section="1",
+        target_unit_kind="section",
+        source_statute="2099/5",
+        source_issue_date=None,
+        target_guessing_provenance_tags=("normalize_item_like_target",),
+    )
+    permissive = StrictProfile(
+        name="target_guessing_fire_drill",
+        allows_target_guessing=True,
+    )
+    with (
+        _patch.object(
+            frontend_compile_module,
+            "extract_johtolause_legal_ops_from_parse_result",
+            lambda _result, diagnostics_out=None: [],
+        ),
+        _patch.object(
+            frontend_compile_module,
+            "parse_ops_fallback_heuristic_with_coverage",
+            lambda _johto, source_artifact_id="": SimpleNamespace(
+                ops=[fallback_op],
+                regex_recognition_coverage=(),
+            ),
+        ),
+    ):
+        result = normalize_and_compile_ops(
+            "Puuttuu johtolause.",
+            amendment_tree,
+            master,
+            "2099/5",
+            "Target guessing guard drill",
+            False,
+            parent_id="2000/1",
+            strict_profile=permissive,
+        )
+    ops = result.output or []
+    assert ops, "fallback compile path did not admit any ops"
+    assert "normalize_item_like_target" in ops[0].target_guessing_provenance_tags
+    reasons = strict_fail_reasons_from_finding_ledger(
+        _DRILL_STRICT_PROFILE,
+        compiled_ops=[
+            {
+                "provenance": serialized_provenance_from_bags(
+                    target_guessing_tags=tuple(ops[0].target_guessing_provenance_tags),
+                ),
+            }
+        ],
+        canonical_ops=[],
+        failures=[],
+        findings=list(result.findings()),
+    )
+    verdict = compute_verdict_from_registry(_DRILL_STRICT_PROFILE, reasons)
+    assert "PARSE.TARGET_GUESSING" in verdict.barrier_codes, (
+        "normalize_item_like_target provenance did not surface "
+        "PARSE.TARGET_GUESSING on the strict verdict barrier"
+    )
+
+
+def drill_lower_explicit_scope_rewrite_normalize_and_compile_ops() -> None:
+    """LOWER.EXPLICIT_SCOPE_REWRITE reaches the frontend compile finding ledger.
+
+    Production lane: typed johtolause extraction plus
+    ``_strip_unjustified_chapter_scope_from_unique_sections`` stamps
+    ``chapter_scope_stripped_unique_section`` on lowered ops; ``normalize_and_compile_ops``
+    then projects ``_scope_anchor_dependence_observations`` onto the PhaseResult
+    finding ledger. Witness:
+    ``test_fi_grafter_fallback.py::test_strip_unjustified_chapter_scope_from_unique_sections``.
+    """
+    johto = (
+        "muutetaan 3 §:n 3 momentti, 4, 7-9 ja 13 §, 3 luku, 23-25 §, "
+        "26 §:n 3 momentti sekä 43 §"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="3"),
+                        IRNode(kind=IRNodeKind.SECTION, label="4"),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="7"),
+                        IRNode(kind=IRNodeKind.SECTION, label="8"),
+                        IRNode(kind=IRNodeKind.SECTION, label="9"),
+                        IRNode(kind=IRNodeKind.SECTION, label="13"),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="3",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="14"),
+                        IRNode(kind=IRNodeKind.SECTION, label="15"),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="5",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="23"),
+                        IRNode(kind=IRNodeKind.SECTION, label="24"),
+                        IRNode(kind=IRNodeKind.SECTION, label="25"),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="6",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="26"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="9",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="43"),),
+                ),
+            ),
+        )
+    )
+    amendment_tree = etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>")
+    result = normalize_and_compile_ops(
+        johto,
+        amendment_tree,
+        master,
+        "2099/7",
+        "Explicit scope rewrite guard drill",
+        False,
+        parent_id="2000/1",
+        strict_profile=None,
+    )
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "LOWER.EXPLICIT_SCOPE_REWRITE"
+    ]
+    assert hits, (
+        "chapter scope stripping did not surface LOWER.EXPLICIT_SCOPE_REWRITE "
+        "on the frontend PhaseResult finding ledger"
+    )
+    assert hits[0].detail.get("tag") == "chapter_scope_stripped_unique_section"
+    assert hits[0].stage == "frontend_scope"
+
+
 def drill_preamble_body_pre_routing_fallback_acquisition() -> None:
     """FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK reaches the process finding ledger.
 
@@ -9814,6 +9989,209 @@ def drill_apply_uncovered_body_recovery_recover_uncovered_body_ops() -> None:
     )
 
 
+def drill_coverage_high_uncovered_body_degraded_recover_uncovered_body_ops() -> None:
+    """COVERAGE.HIGH_UNCOVERED_BODY_DEGRADED reaches the recovery finding ledger.
+
+    Production lane: ``recover_uncovered_body_ops`` builds a chapter-level INSERT
+    plan with a high uncovered-body ratio and records the blocking degradation
+    obligation on ``findings_out`` (witness:
+    ``test_recover_uncovered_body_ops_emits_high_uncovered_observation``).
+    """
+    from lawvm.finland.uncovered_body_recovery import (
+        UncoveredBodyRecoveryRequest,
+        UncoveredBodyRecoverySinks,
+        recover_uncovered_body_ops,
+    )
+
+    ns = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
+    n_sections = 12
+    section_elems = "".join(
+        f'<section xmlns="{ns}"><num>{i} §</num>'
+        f'<subsection><content><p>text {i}</p></content></subsection></section>'
+        for i in range(1, n_sections + 1)
+    )
+    muutos_bytes = (
+        f'<akn xmlns="{ns}">'
+        f'<preamble><formula><blockContainer><block name="insertions">'
+        f"lisätään {n_sections} uutta pykälää</block></blockContainer></formula></preamble>"
+        f'<body><chapter><num>3 luku</num>{section_elems}</chapter></body>'
+        f"</akn>"
+    ).encode()
+    muutos_tree = etree.fromstring(muutos_bytes)
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+    ctx = StatuteContext(
+        id="guard-liveness/high-uncovered-body",
+        title="High uncovered body degradation drill",
+        base_ir=state.ir,
+        base_xml_bytes=b"<body/>",
+    )
+    findings: list[Finding] = []
+    observations: list[dict[str, object]] = []
+    recover_uncovered_body_ops(
+        UncoveredBodyRecoveryRequest(
+            state=state,
+            ctx=ctx,
+            ops=[
+                AmendmentOp(
+                    op_id="",
+                    op_type=OpType.INSERT,
+                    target_kind=TargetKind.CHAPTER,
+                    target_section="3",
+                )
+            ],
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            amendment_id="2002/1244",
+        ),
+        UncoveredBodyRecoverySinks(
+            findings_out=findings,
+            observations_out=observations,
+        ),
+    )
+    assert any(
+        observation.get("kind") == "COVERAGE.HIGH_UNCOVERED_BODY_DEGRADED"
+        for observation in observations
+    )
+    hits = [
+        finding
+        for finding in findings
+        if finding.kind == "COVERAGE.HIGH_UNCOVERED_BODY_DEGRADED"
+    ]
+    assert len(hits) == 1
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].source_statute == "2002/1244"
+    assert hits[0].detail.get("total_units", 0) > 10
+    assert hits[0].detail.get("uncov_ratio", 0) > 0.5
+    assert "COVERAGE.HIGH_UNCOVERED_BODY_DEGRADED" in _verdict_barrier_codes_from_findings(
+        findings=hits
+    )
+
+
+def drill_apply_relabel_skipped_apply_lane() -> None:
+    """APPLY.RELABEL_SKIPPED reaches the process finding ledger.
+
+    Production lane: ``apply_op`` stamps a governed relabel skip on the mutation
+    event when the typed relabel source section is absent, and
+    ``ProcessResultBuilder.build`` projects the fallback tag onto the amendment
+    finding ledger (witness:
+    ``test_apply_op_typed_section_relabel_missing_source_emits_target_address``).
+    """
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        IntentKind,
+        NodeTarget,
+        OccupancyClass,
+        OccupancyPolicy,
+        Relabel,
+    )
+    from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+    from lawvm.finland.apply import apply_op
+    from lawvm.finland.apply_events import ApplyMutationEvent
+    from lawvm.finland.migration_ledger import MigrationLedger
+    from lawvm.finland.ops import ResolvedOp
+    from lawvm.finland.process_result_builder import (
+        ProcessCompatSinks,
+        ProcessResultBuilder,
+        ProcessSignalBuffers,
+    )
+
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+    ctx = StatuteContext(
+        id="guard-liveness/relabel-skipped",
+        title="Relabel skipped drill",
+        base_ir=state.ir,
+        base_xml_bytes=b"<body/>",
+    )
+    lo = LegalOperation(
+        op_id="renumber_73_to_61_missing",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=(("chapter", "7"), ("section", "73"))),
+        destination=LegalAddress(path=(("chapter", "7"), ("section", "61"))),
+        source=OperationSource(statute_id="1994/318"),
+    )
+    op = AmendmentOp(
+        op_id="renumber_73_to_61_missing",
+        op_type=OpType.RENUMBER,
+        target_section="73",
+        target_unit_kind="section",
+        target_chapter="7",
+        source_statute="1994/318",
+        lo=lo,
+    )
+    intent = Relabel(
+        kind=IntentKind.RELABEL,
+        source=NodeTarget(address=LegalAddress(path=(("chapter", "7"), ("section", "73")))),
+        destination=NodeTarget(address=LegalAddress(path=(("chapter", "7"), ("section", "61")))),
+        contract=ExecutionContract(
+            occupancy=OccupancyPolicy(
+                primary_expected_from=frozenset(
+                    {
+                        OccupancyClass.ABSENT,
+                        OccupancyClass.SUBSTANTIVE,
+                        OccupancyClass.TOMBSTONE,
+                        OccupancyClass.SCAFFOLD,
+                    }
+                ),
+                allowed_from=frozenset(OccupancyClass),
+                result=OccupancyClass.SUBSTANTIVE,
+            ),
+            coverage=CoverageMode.EXACT,
+        ),
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="73",
+        target_chapter="7",
+        target_address=LegalAddress(path=(("chapter", "7"), ("section", "73"))),
+        destination_address=LegalAddress(path=(("chapter", "7"), ("section", "61"))),
+    )
+    rop.intent = intent
+    mutation_events: list[ApplyMutationEvent] = []
+    apply_op(
+        state,
+        op,
+        ctx,
+        None,
+        replay_mode="legal_pit",
+        mutation_events_out=mutation_events,
+        rop=rop,
+    )
+    assert mutation_events
+    event = mutation_events[0]
+    assert event.used_fallback_tags == ("APPLY.RELABEL_SKIPPED", "source_section_missing")
+
+    result = ProcessResultBuilder(
+        amendment_id="1994/318",
+        buffers=ProcessSignalBuffers.empty(),
+        migration_ledger=MigrationLedger(),
+        migration_ledger_initial_len=0,
+        sinks=ProcessCompatSinks(
+            failed_ops_out=None,
+            source_pathologies_out=None,
+            elaboration_observations_out=None,
+            sparse_slot_bindings_out=None,
+            sparse_leftovers_out=None,
+            commencement_expiry_overrides_out=None,
+            mutation_events_out=mutation_events,
+            mutation_invariant_reports_out=None,
+        ),
+    ).build(output_state=state)
+
+    hits = [finding for finding in result.findings() if finding.kind == "APPLY.RELABEL_SKIPPED"]
+    assert len(hits) == 1
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].source_statute == "1994/318"
+    assert hits[0].detail.get("reason_code") == "source_section_missing"
+    assert hits[0].detail.get("op_id") == "renumber_73_to_61_missing"
+    assert "APPLY.RELABEL_SKIPPED" in _verdict_barrier_codes_from_findings(findings=hits)
+
+
 def drill_apply_strict_rejected_uncovered_body_apply_lane() -> None:
     """APPLY.STRICT_REJECTED_UNCOVERED_BODY reaches the apply finding ledger.
 
@@ -10035,6 +10413,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET": (
         drill_carry_forward_live_section_retarget_compile_group_recovery
     ),
+    "LOWER.EXPLICIT_SCOPE_REWRITE": (
+        drill_lower_explicit_scope_rewrite_normalize_and_compile_ops
+    ),
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
@@ -10128,6 +10509,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.OMISSION_EXPANSION": drill_elab_omission_expansion_uncovered_body_recovery,
     "ELAB.REBASE_REPLACED_RENUMBER_SOURCE": drill_rebase_replaced_renumber_source_inspect_bundle,
     "PARSE.EXTRACTION_FALLBACK": drill_parse_extraction_fallback_normalize_and_compile_ops,
+    "PARSE.TARGET_GUESSING": drill_parse_target_guessing_normalize_and_compile_ops,
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
     "PARSE.STRICT_REJECTED_TARGET_GUESSING": (
         drill_strict_rejected_target_guessing_frontend_compile
@@ -10148,6 +10530,10 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "COVERAGE.CLAIM_UNMATCHED": drill_coverage_claim_unmatched_totality_audit,
     "COVERAGE.UNIT_UNCLASSIFIED": drill_coverage_unit_unclassified_totality_audit,
     "COVERAGE.UNRESOLVED_BODY_GAP": drill_coverage_unresolved_body_gap_uncovered_body_recovery,
+    "COVERAGE.HIGH_UNCOVERED_BODY_DEGRADED": (
+        drill_coverage_high_uncovered_body_degraded_recover_uncovered_body_ops
+    ),
+    "APPLY.RELABEL_SKIPPED": drill_apply_relabel_skipped_apply_lane,
     "PROVENANCE.SOURCE_ANCHOR_MISSING": (
         drill_provenance_source_anchor_missing_totality_audit
     ),
@@ -10503,15 +10889,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "APPLY.RELABEL_SKIPPED": GuardLivenessDebtEntry(
-        owner="lawvm.finland.apply_typed_dispatch",
-        reason="governed relabel-skip; needs fixture",
-        deletion_condition="a production fire-drill drives APPLY.RELABEL_SKIPPED from its live emit site "
-        "(lawvm.finland.apply_typed_dispatch) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "APPLY.WORD_SUBSTITUTION": GuardLivenessDebtEntry(
         owner="lawvm.core.compile_result",
         reason="word-substitution barrier; needs fixture",
@@ -10529,15 +10906,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
         "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
         "FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "COVERAGE.HIGH_UNCOVERED_BODY_DEGRADED": GuardLivenessDebtEntry(
-        owner="lawvm.finland.body_coverage_findings",
-        reason="coverage barrier; needs fixture",
-        deletion_condition="a production fire-drill drives COVERAGE.HIGH_UNCOVERED_BODY_DEGRADED from its live emit "
-        "site (lawvm.finland.body_coverage_findings) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "ELAB.CHAPTER_SEED_REPAIR": GuardLivenessDebtEntry(
@@ -10730,15 +11098,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "LOWER.EXPLICIT_SCOPE_REWRITE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.frontend_observations",
-        reason="scope recovery; needs fixture",
-        deletion_condition="a production fire-drill drives LOWER.EXPLICIT_SCOPE_REWRITE from its live emit site "
-        "(lawvm.finland.frontend_observations) into its guarded state and asserts it reaches its "
-        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED": GuardLivenessDebtEntry(
         owner="lawvm.core.compile_result",
         reason="scope barrier; needs fixture",
@@ -10774,15 +11133,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
         "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
         "FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "PARSE.TARGET_GUESSING": GuardLivenessDebtEntry(
-        owner="lawvm.core.compile_result",
-        reason="parse barrier; needs fixture",
-        deletion_condition="a production fire-drill drives PARSE.TARGET_GUESSING from its live emit site "
-        "(lawvm.core.compile_result) into its guarded state and asserts it reaches its consumer "
-        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "RUNTIME.VIOLATION": GuardLivenessDebtEntry(
@@ -11051,6 +11401,7 @@ _PRODUCTION_BUILDER_CALLS = (
     "ProcessCompileSignalsContext(",
     "execute_replay_plan",
     "apply_op",
+    "ProcessResultBuilder(",
     "apply_ops_executor._apply_ops_to_tree_typed",
     "_apply_ops_to_tree_typed",
     "project_replay_evidence",
