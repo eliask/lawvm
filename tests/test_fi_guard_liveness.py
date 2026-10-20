@@ -2473,6 +2473,90 @@ def drill_frontend_internal_error_finland_ingress() -> None:
     assert result.has_blocking
 
 
+def drill_strict_rejected_target_guessing_frontend_compile() -> None:
+    """PARSE.STRICT_REJECTED_TARGET_GUESSING reaches the frontend ledger.
+
+    Production lane: ``normalize_and_compile_ops`` with
+    ``allows_target_guessing=False`` rejects parse_ops fallback candidates via
+    ``_strict_rejected_op_findings``. The drill forces an empty typed parse and
+    a non-empty fallback candidate so the registered PARSE barrier fires from
+    the live compile path.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import patch as _patch
+
+    from lxml import etree
+
+    import lawvm.finland.frontend_compile as frontend_compile_module
+
+    amendment_tree = etree.fromstring(
+        "<akomaNtoso><act><body><section><num>1 §</num></section>"
+        "</body></act></akomaNtoso>".encode()
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+        )
+    )
+    fallback_op = AmendmentOp(
+        op_id="fallback-op",
+        op_type=OpType.REPLACE,
+        target_section="1",
+        target_unit_kind="section",
+        source_statute="2099/2",
+        source_issue_date=None,
+    )
+    strict = StrictProfile(
+        name="strict_rejected_target_guessing_fire_drill",
+        allows_target_guessing=False,
+        allows_uncovered_body_recovery=False,
+        allows_omission_expansion=False,
+        allows_estimated_dates=False,
+        allows_context_dependent_anchor_resolution=False,
+        allows_fallback_whole_section_replace=False,
+        allows_word_substitution=False,
+    )
+    with (
+        _patch.object(
+            frontend_compile_module,
+            "extract_johtolause_legal_ops_from_parse_result",
+            lambda _result, diagnostics_out=None: [],
+        ),
+        _patch.object(
+            frontend_compile_module,
+            "parse_ops_fallback_heuristic_with_coverage",
+            lambda _johto, source_artifact_id="": SimpleNamespace(
+                ops=[fallback_op],
+                regex_recognition_coverage=(),
+            ),
+        ),
+    ):
+        result = normalize_and_compile_ops(
+            "Puuttuu johtolause.",
+            amendment_tree,
+            master,
+            "2099/2",
+            "Strict target-guessing guard drill",
+            False,
+            parent_id="2000/1",
+            strict_profile=strict,
+        )
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "PARSE.STRICT_REJECTED_TARGET_GUESSING"
+    ]
+    assert hits, (
+        "strict target-guessing refuse did not reach the frontend PhaseResult "
+        "finding ledger as PARSE.STRICT_REJECTED_TARGET_GUESSING"
+    )
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert result.has_blocking
+    assert result.output == []
+
+
 def drill_dotted_subprovision_source_proof_blocked_frontend_compile() -> None:
     """Dotted sub-provision source proof reaches the frontend ledger.
 
@@ -5630,6 +5714,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "ELAB.REBASE_REPLACED_RENUMBER_SOURCE": drill_rebase_replaced_renumber_source_inspect_bundle,
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
+    "PARSE.STRICT_REJECTED_TARGET_GUESSING": (
+        drill_strict_rejected_target_guessing_frontend_compile
+    ),
     "FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED": (
         drill_dotted_subprovision_source_proof_blocked_frontend_compile
     ),
@@ -6641,17 +6728,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "PARSE.STRICT_REJECTED_TARGET_GUESSING": GuardLivenessDebtEntry(
-        owner="lawvm.finland (PARSE strict barrier; registry-declared, no production emit site — see "
-        "_KNOWN_NO_PRODUCTION_EMIT)",
-        reason="strict-mode barrier; needs fixture",
-        deletion_condition="wire a production emit + call site for PARSE.STRICT_REJECTED_TARGET_GUESSING (owner "
-        "lawvm.finland (PARSE strict barrier; registry-declared, no production emit site — see "
-        "_KNOWN_NO_PRODUCTION_EMIT)) so it fires from the live pipeline, then a fire-drill asserts "
-        "it reaches its consumer surface and it moves from NO_FIRE_DRILL_YET to FIRE_DRILLS; until "
-        "an emit site exists it is also parked in _KNOWN_NO_PRODUCTION_EMIT",
-        last_reviewed="2026-06-20",
-    ),
     "PARSE.TARGET_GUESSING": GuardLivenessDebtEntry(
         owner="lawvm.core.compile_result",
         reason="parse barrier; needs fixture",
@@ -7190,13 +7266,6 @@ _NON_FI_CORE_EMIT_PREFIXES = ("uk_", "TIME.")
 # failing on any NEW mismatch. Each should eventually be reconciled (downgrade or
 # wire a producer) and removed from this allowlist.
 _KNOWN_NO_PRODUCTION_EMIT: Dict[str, GuardLivenessDebtEntry] = {
-    "PARSE.STRICT_REJECTED_TARGET_GUESSING": GuardLivenessDebtEntry(
-        owner="lawvm.finland (PARSE strict barrier; registry-declared, no production emit site)",
-        reason="strict barrier with no emit site; reconcile separately",
-        deletion_condition="wire a production emit site for PARSE.STRICT_REJECTED_TARGET_GUESSING "
-        "under src/lawvm/{core,finland} (or downgrade the code in the registry), then remove this "
-        "entry from _KNOWN_NO_PRODUCTION_EMIT",
-    ),
     "TIME.UNRESOLVED_COMMENCEMENT_TRIGGER": GuardLivenessDebtEntry(
         owner="lawvm.core (TIME commencement family; registry-declared, no production emit site)",
         reason="timeline barrier with no emit site; reconcile separately",

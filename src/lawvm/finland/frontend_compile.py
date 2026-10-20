@@ -11678,6 +11678,20 @@ def normalize_and_compile_ops(
                     blocking=True,
                 )
             )
+            # Registered PARSE barrier for the same strict target-guessing
+            # refuse: keeps the ELAB pair for existing consumers and makes the
+            # registry-declared PARSE.STRICT_REJECTED_TARGET_GUESSING reachable
+            # from the live frontend_compile path (guard-liveness Gate 1e).
+            findings.append(
+                Finding(
+                    kind="PARSE.STRICT_REJECTED_TARGET_GUESSING",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail=detail,
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
         return findings
 
     def _legal_operation_conversion_skip_findings(lo: LegalOperation) -> list[Finding]:
