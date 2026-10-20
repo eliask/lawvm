@@ -97,23 +97,28 @@ _FI_KIND_ALIAS_CANONICAL_IR_STR: Mapping[str, str] = {
 
 
 def _strip_wrapper_root(path: TreePath) -> TreePath:
-    """Drop a single leading unlabeled body-root ``hcontainer`` wrapper step.
+    """Drop leading unlabeled body-root ``hcontainer`` wrapper steps.
 
     Mirrors ``core.mutation_accounting._strip_wrapper_root``. The receipt-side
     host keeps its own copy so the receipt-boundary arm does not couple to the
     undeclared-touch cross-check module. A NAMED ``("hcontainer", "<label>")``
-    step used by some provisions-wrapper subtrees is preserved — only the
-    body-root wrapper is stripped. Resolver-equivalent empty labels
-    (``""``, ``" "``, ``"."``, … via ``normalized_label_key``) count as the
-    unlabeled body wrapper, matching ``tree_ops.resolve``.
+    step used by some provisions-wrapper subtrees is preserved — only
+    unlabeled body-root wrappers are stripped. Resolver-equivalent empty
+    labels (``""``, ``" "``, ``"."``, … via ``normalized_label_key``) count
+    as the unlabeled body wrapper, matching ``tree_ops.resolve``. Strip at
+    most two leading empty-normalized wrappers so a duplicated body-root
+    spelling cannot evade no-touch while named wrappers stay intact.
     """
-    if not path:
-        return path
-    kind, label = path[0]
     wrapper_kind, _wrapper_label = _FI_RECEIPT_WRAPPER_ROOT_STEP[0]
-    if kind == wrapper_kind and not normalized_label_key(label):
-        return path[1:]
-    return path
+    out = path
+    for _ in range(2):
+        if not out:
+            break
+        kind, label = out[0]
+        if kind != wrapper_kind or normalized_label_key(label):
+            break
+        out = out[1:]
+    return out
 
 
 def _reconcile_kind_alias(kind: str) -> frozenset[IRNodeKind]:

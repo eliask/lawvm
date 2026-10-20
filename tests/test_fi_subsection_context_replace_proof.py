@@ -3583,6 +3583,10 @@ def test_receipt_path_norm_strips_resolver_equivalent_wrapper_labels() -> None:
     named = (("hcontainer", "provisions"),) + target
     assert _normalize_receipt_path_for_comparison(named) == named
     assert not _receipt_paths_related(named, target)
+    # Duplicated empty body-root spelling must not evade overlap.
+    double = (("hcontainer", ""), ("hcontainer", " "),) + target
+    assert _normalize_receipt_path_for_comparison(double) == target
+    assert _receipt_paths_related(double, target)
 
 
 def test_fresh_rejects_prefix_wrapped_protected_created_path() -> None:
