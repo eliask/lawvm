@@ -4279,9 +4279,11 @@ def _cmd_recompute_completeness(args) -> None:
     """
     from lawvm.finland.corrigendum import count_corrigendum_pairs as _count_pairs
 
+    from lawvm.corpus_store import resolve_data_path
+
     official_path = (
         Path(args.db) if getattr(args, "db", None) else None
-    ) or Path("data/finland/corrigendum_official_fi.jsonl")
+    ) or resolve_data_path("finland", "corrigendum_official_fi.jsonl")
 
     dry_run = getattr(args, "dry_run", False)
 

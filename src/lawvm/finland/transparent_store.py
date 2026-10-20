@@ -224,9 +224,10 @@ def _load_known_missing_sources() -> frozenset[str]:
     Open Data API. The file is updated intentionally (never auto-rewritten at runtime)
     so new genuine 404s show up as detectable additions rather than silent farchive markers.
     """
+    from lawvm.corpus_store import resolve_data_path
+
     candidates = [
-        Path(__file__).parent.parent.parent.parent / "data" / "finland" / "known_missing_sources.txt",
-        Path("data/finland/known_missing_sources.txt"),
+        resolve_data_path("finland", "known_missing_sources.txt"),
     ]
     for p in candidates:
         if p.exists():

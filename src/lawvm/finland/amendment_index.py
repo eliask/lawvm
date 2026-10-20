@@ -29,6 +29,7 @@ from functools import lru_cache
 from lawvm.corpus_store import (
     CorpusStore,
     get_corpus_store,
+    resolve_data_path,
     resolve_farchive_path,
 )
 from lawvm.core.phase_result import Finding
@@ -973,8 +974,12 @@ def get_amendment_child_edges() -> dict[str, list[tuple[str, str]]]:
 
 def main():
     parser = argparse.ArgumentParser(description="Extract amendment-to-parent mapping from Finlex.")
-    parser.add_argument("--out", type=Path, default=Path("data/finland/amendment_parents.csv"),
-                        help="Output CSV path")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=resolve_data_path("finland", "amendment_parents.csv"),
+        help="Output CSV path",
+    )
     args = parser.parse_args()
 
     try:

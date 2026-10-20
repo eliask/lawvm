@@ -292,7 +292,11 @@ def _load_all_attestations(store: GraphStore) -> dict[str, ProvenanceAttestation
 
 def _default_policy(claim_kind: str):
     from lawvm.core.evidence_policy import registry_from_dict
-    policy_path = Path("data/fi/v1/evidence_policy/lawvm.fi.v1.evidence_policy.v0.json")
+    from lawvm.corpus_store import resolve_data_path
+
+    policy_path = resolve_data_path(
+        "fi", "v1", "evidence_policy", "lawvm.fi.v1.evidence_policy.v0.json"
+    )
     if policy_path.exists():
         reg = registry_from_dict(json.loads(policy_path.read_text(encoding="utf-8")))
         pred = reg.get_predicate_for_claim_kind(claim_kind)

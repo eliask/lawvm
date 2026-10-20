@@ -64,11 +64,13 @@ from lawvm.ingest.parallel_text_witness import (
 )
 from lawvm.core.statute_family import StatuteFamilyEdge
 
+from lawvm.corpus_store import resolve_data_path
+
 _SAFE_FILE_PART_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _DEFAULT_CENSUS = {
-    "fi": Path("data/finland/bench_corpus.csv"),
-    "fi-sv": Path("data/finland/bench_corpus_sv.csv"),
-    "uk": Path("data/uk/bench_corpus.csv"),
+    "fi": resolve_data_path("finland", "bench_corpus.csv"),
+    "fi-sv": resolve_data_path("finland", "bench_corpus_sv.csv"),
+    "uk": resolve_data_path("uk", "bench_corpus.csv"),
 }
 _MANIFEST_SCHEMA = "lawvm.viewer-manifest.v2"
 _DEFAULT_WORKERS = 2

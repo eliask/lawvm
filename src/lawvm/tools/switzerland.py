@@ -9,6 +9,7 @@ from typing import ClassVar, cast
 from lxml.etree import XMLSyntaxError
 from lawvm.substrate.canonical_json import JsonValue
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.switzerland.acquisition import resolve_ch_farchive_path
 from lawvm.switzerland.sources import (
     CH_DISPLAY_SCOPE,
@@ -31,6 +32,8 @@ def _default_ch_archive() -> Path:
 
 
 _DEFAULT_CH_ARCHIVE = _default_ch_archive()
+_DEFAULT_CH_MANIFEST_DIR = resolve_data_path("switzerland", "manifests")
+
 
 def _read_jsonl(path: Path) -> tuple[dict[str, object], ...]:
     if not path.exists():
@@ -93,7 +96,11 @@ def _artifact_from_row(row: dict[str, object]) -> CHArtifactWitness:
 
 def _manifest_dir(args: Namespace, attribute: str = "ch_manifest_dir") -> Path:
     value = getattr(args, attribute, None)
-    return Path(value) if isinstance(value, str) and value else Path("data/switzerland/manifests")
+    return (
+        Path(value)
+        if isinstance(value, str) and value
+        else _DEFAULT_CH_MANIFEST_DIR
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -495,7 +502,7 @@ class CHStatusPayload:
 
 def status_payload(
     *,
-    manifest_dir: Path = Path("data/switzerland/manifests"),
+    manifest_dir: Path = _DEFAULT_CH_MANIFEST_DIR,
     db_path: Path = _DEFAULT_CH_ARCHIVE,
 ) -> CHStatusPayload:
     """Return a truthful capability/status projection with zero replay claims."""

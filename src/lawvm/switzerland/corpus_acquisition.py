@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import ClassVar, cast
 from collections.abc import Mapping, Sequence
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.switzerland.acquisition import (
     CHAcquisitionDiagnostic,
@@ -3595,7 +3596,11 @@ def main(args: object) -> None:
     manifestation_relation_raw = getattr(args, "ch_acquisition_relation", None)
     options = CHAcquisitionOptions(
         db_path=Path(db_value) if db_value else None,
-        manifest_dir=Path(manifest_value) if manifest_value else Path("data/switzerland/manifests"),
+        manifest_dir=(
+            Path(manifest_value)
+            if manifest_value
+            else resolve_data_path("switzerland", "manifests")
+        ),
         lane=lane,
         limit=getattr(args, "ch_acquisition_limit", None),
         batch_size=getattr(args, "ch_acquisition_batch_size", 2000),
