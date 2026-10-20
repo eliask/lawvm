@@ -274,6 +274,7 @@ class SubsectionReplacePrefixMemberSlice:
     write_receipt: WriteReceipt
     write_audit: ObservedWriteAudit
     member_action: str = "replace"
+    member_source_work_id: str = ""
     migration_events: tuple[MigrationEvent, ...] = ()
     migration_evidence_status: PrefixMigrationEvidenceStatus = (
         PrefixMigrationEvidenceStatus.CHECKED_EMPTY
@@ -311,6 +312,8 @@ class SubsectionReplacePrefixMemberSlice:
             raise TypeError("prefix trees must be exact IRNode")
         if type(self.member_action) is not str or not self.member_action:
             raise ValueError("prefix member_action must be a non-empty str")
+        if type(self.member_source_work_id) is not str or not self.member_source_work_id:
+            raise ValueError("prefix member_source_work_id must be a non-empty str")
         if type(self.write_receipt) is not WriteReceipt:
             raise TypeError("prefix write_receipt must be exact WriteReceipt")
         if type(self.write_audit) is not ObservedWriteAudit:
@@ -1856,6 +1859,18 @@ def _prefix_from_member_evidence(
         )
         if isinstance(member_action, SubsectionReplaceContextResidual):
             return member_action
+        member_source = ""
+        if rop is not None:
+            member_source = str(getattr(rop, "resolved_source_statute", None) or "")
+            if not member_source:
+                member_source = str(getattr(rop, "source_statute", None) or "")
+        if not member_source:
+            return _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+                "prefix member source work unavailable on retained rop",
+                member_ref=str(op_id),
+                missing_evidence="member_source_work_id",
+            )
         try:
             slices.append(
                 SubsectionReplacePrefixMemberSlice(
@@ -1868,6 +1883,7 @@ def _prefix_from_member_evidence(
                     write_receipt=receipt,
                     write_audit=audit,
                     member_action=member_action,
+                    member_source_work_id=member_source,
                     migration_events=migrations,
                     migration_evidence_status=migration_status,
                     mutation_events=mutations,
@@ -2395,13 +2411,23 @@ def check_fresh_preparation_transport(
                         observed=event.outcome,
                     ),
                 )
-            if (event.source_statute or "") != (preparation.source_work_id or ""):
+            if step.member_source_work_id != (preparation.source_work_id or ""):
                 return (
                     _residual(
                         SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
-                        "prefix mutation event source statute does not pair with preparation source work",
+                        "prefix member source work does not pair with preparation source work",
                         member_ref=step.op_id,
                         expected=preparation.source_work_id,
+                        observed=step.member_source_work_id,
+                    ),
+                )
+            if (event.source_statute or "") != step.member_source_work_id:
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                        "prefix mutation event source statute does not pair with the retained member source",
+                        member_ref=step.op_id,
+                        expected=step.member_source_work_id,
                         observed=event.source_statute or "",
                     ),
                 )

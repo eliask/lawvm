@@ -248,6 +248,7 @@ def _prefix_slice(
         full_tree_after=after,
         write_receipt=receipt,
         write_audit=audit,
+        member_source_work_id="2013/910",
     )
 
 
@@ -1596,6 +1597,7 @@ def test_prefix_audit_violation_blocks_fresh_transport() -> None:
             full_tree_after=prefix[0].full_tree_after,
             write_receipt=bad_receipt,
             write_audit=violation_audit,
+            member_source_work_id=prefix[0].member_source_work_id,
         ),
     )
     occurrence = prep.slot_assignment_occurrence
@@ -3482,5 +3484,68 @@ def test_fresh_rejects_prefix_protected_replaced_coordinate() -> None:
             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
             SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
         }
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_prefix_foreign_member_source_with_echoed_event() -> None:
+    """Event matching preparation source cannot hide a foreign retained member source."""
+    prep, validation, step, other_path, rop = _foreign_prefix_fresh_scaffold()
+    event = _honest_foreign_applied_event(step, other_path)  # source 2013/910
+    hostile = replace(
+        step,
+        member_source_work_id="2099/999",
+        mutation_events=(event,),
+        mutation_evidence_status=PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY,
+    )
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (hostile,), source_rop=rop
+    )
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED
+        and "prefix member source work" in r.message
+        for r in residuals
+    )
+
+
+def test_prefix_builder_rejects_foreign_member_source_echoed_on_event() -> None:
+    from types import SimpleNamespace
+
+    from lawvm.finland.subsection_context_account import _prefix_from_member_evidence
+
+    prep, validation, step, other_path, rop = _foreign_prefix_fresh_scaffold()
+    foreign_rop = replace(
+        rop,
+        op_id=step.op_id,
+        _source_statute_override="2099/999",
+    )
+    event = _honest_foreign_applied_event(
+        step, other_path, source_statute="2013/910"
+    )
+    member = SimpleNamespace(
+        disposition="APPLIED",
+        write_receipt=step.write_receipt,
+        write_audit=step.write_audit,
+        process_before_revision=step.process_before_revision,
+        process_after_revision=step.process_after_revision,
+        full_tree_before=step.full_tree_before,
+        full_tree_after=step.full_tree_after,
+        migration_events=(),
+        mutation_events=(event,),
+        source_rop=foreign_rop,
+        rop=foreign_rop,
+    )
+    built = _prefix_from_member_evidence((member,))
+    # Builder succeeds with foreign member source; Fresh must reject vs prep.
+    assert isinstance(built, tuple)
+    assert built[0].member_source_work_id == "2099/999"
+    residuals = check_fresh_preparation_transport(
+        prep, validation, built, source_rop=rop
+    )
+    assert residuals
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED
+        and "prefix member source work" in r.message
         for r in residuals
     )
