@@ -1963,7 +1963,8 @@ def test_section_projection_marker_source_attrs_account_with_live_eid() -> None:
         _omission(),
         attrs={"lawvm_expression_payload_projection": "fi.expression_payload.operation_structure_projection.v1"},
     )
-    expanded = _section("6", source_sub, live_s2, attrs=attrs)
+    # Expanded payload may omit live eId; identity remains on the live section.
+    expanded = _section("6", source_sub, live_s2)
     prep = _make_preparation(
         compile_tree=_wrap_chapter_section("17", live_section),
         live_section=live_section,

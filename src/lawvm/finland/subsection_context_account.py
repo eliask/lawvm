@@ -783,7 +783,12 @@ def _account_source_input_children(
 
 
 def _subsection_body_facets_match(source_body: IRNode, live_target: IRNode) -> bool:
-    """Recursive finite-domain body comparison (INTRO/paragraph CONTENT text)."""
+    """Recursive finite-domain body roster match (kinds/labels/NUM spine).
+
+    Replacement INTRO/CONTENT text may differ from live under REPLACE; the
+    empty-remainder obligation is that every live typed facet identity is
+    supplied by the source roster, not that the new wording equals the old.
+    """
     ok_s, _ = _finite_body_domain_ok(source_body)
     ok_l, _ = _finite_body_domain_ok(live_target)
     if not ok_s or not ok_l:
@@ -796,27 +801,29 @@ def _subsection_body_facets_match(source_body: IRNode, live_target: IRNode) -> b
         if s_child.kind != l_child.kind or (s_child.label or "") != (l_child.label or ""):
             return False
         if s_child.kind is IRNodeKind.CONTENT:
-            if s_child.text != l_child.text:
-                return False
-        elif s_child.kind is IRNodeKind.INTRO:
-            if s_child.text != l_child.text:
-                return False
-        elif s_child.kind is IRNodeKind.PARAGRAPH:
+            continue
+        if s_child.kind is IRNodeKind.INTRO:
+            continue
+        if s_child.kind is IRNodeKind.PARAGRAPH:
+            s_nums = [c for c in s_child.children if c.kind is IRNodeKind.NUM]
+            l_nums = [c for c in l_child.children if c.kind is IRNodeKind.NUM]
             s_content = [c for c in s_child.children if c.kind is IRNodeKind.CONTENT]
             l_content = [c for c in l_child.children if c.kind is IRNodeKind.CONTENT]
+            if len(s_nums) != 1 or len(l_nums) != 1:
+                return False
             if len(s_content) != 1 or len(l_content) != 1:
                 return False
-            if s_content[0].text != l_content[0].text:
+            if (s_nums[0].text or "") != (l_nums[0].text or ""):
                 return False
-        else:
-            return False
+            continue
+        return False
     return True
 
 
 def _empty_inner_remainder(
     source_body: IRNode, live_target: IRNode
 ) -> SubsectionReplaceContextResidual | None:
-    """Terminal-inner omission: every live body facet must be source-supplied."""
+    """Terminal-inner omission: every live body facet identity is source-supplied."""
     ok_s, shape_s = _finite_body_domain_ok(source_body)
     ok_l, shape_l = _finite_body_domain_ok(live_target)
     if not ok_s:
@@ -872,10 +879,11 @@ def _account_section_containers(
     """Account section container text/attrs as shell evidence.
 
     Nonempty attrs are allowed. Internal ``lawvm_*`` projection markers on the
-    source body are not required on the expanded payload. Public attrs on the
-    expanded payload must equal the live section's public attrs (identity
-    conserved through expansion). Source public attrs, when present, must also
-    match that live/expanded public set. Never erase attrs.
+    source body are not required on the expanded payload. When the expanded
+    payload carries public attrs, they must equal the live section's public
+    attrs (forged identity is residual). An expanded payload with no public
+    attrs leaves live identity on the live section. Source public attrs, when
+    present, must match the expanded public set. Never erase attrs.
     """
     by_label: dict[str, IRNode] = {}
     for label, section in labeled_sections:
@@ -902,7 +910,7 @@ def _account_section_containers(
     if expanded is not None and live is not None:
         expanded_pub = _public_section_attr_items(expanded)
         live_pub = _public_section_attr_items(live)
-        if expanded_pub != live_pub:
+        if expanded_pub and expanded_pub != live_pub:
             return _residual(
                 SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
                 "expanded section public attrs diverge from live without a named normalization witness",
