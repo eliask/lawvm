@@ -33,7 +33,6 @@ from lawvm.core.ir import (
     IRNode,
     IRStatute,
     LegalOperation,
-    OperationOccurrenceDerivation,
 )
 from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
 from lawvm.core.branch_authority import BranchContext
@@ -4044,14 +4043,18 @@ def _assert_route_free_automatic_replay_repeats_checked_pits(
 
 
 def _build_parent_mixed_five_positive_witness() -> _ParentReceivingPositiveWitness:
-    """Core-reaching witness for member-emission adversarial bases.
+    """Temporary Core stub while mixed-five emission positive is BANKed.
 
-    Tip (since Outside parent-prep land) refuses mixed-five chapter-bridge
-    populations that retain sibling ``source_compilation_history_account``
-    influence beside checked waves. Keep that refuse covered by
+    Tip refuses mixed-five chapter-bridge populations that retain sibling
+    ``source_compilation_history_account`` beside checked waves; keep that
+    refuse on
     ``test_mixed_parent_sibling_source_negative_beside_checked_waves_refuses``.
-    Hostile / Core-entry tests that only need a positive parent with
-    member-emission relations use the two-wave all-checked profile instead.
+    A Core-agreeing mixed-five fixture with nonempty
+    ``member_emission_relations`` is banked (see
+    ).
+    Skipped hostile tests still call this helper; it returns the two-wave
+    all-checked witness only as a restoration stub, not as substitute
+    mixed-five member-emission pass coverage.
     """
 
     return _build_parent_positive_two_wave_witness()
@@ -5035,14 +5038,14 @@ def test_composition_output_account_profiles_enforce_distinct_wave_cardinality(
     assert "exactly one wave" in singleton_profile_refusal.detail
 
 
-def test_parent_receiving_mixed_five_source_completes_member_emission_and_output_binding(
+def test_parent_mixed_five_sibling_account_refuses_member_emission_completion_and_output_binding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Mixed-five chapter population refuses sibling compilation influence on tip.
 
-    Former Core-completion assertions are not tip-true after Outside parent-prep;
-    published refuse is pinned here. Member-emission pass coverage lives on the
-    two-wave profile (``test_parent_member_emission_relation_passes_mixed_parent_receive``).
+    Former Core-completion and output-binding assertions are banked until a
+    tip-true Core+member-emission witness exists; this pins the published
+    ``source_compilation_history_account`` refuse with zero Core calls.
     """
 
     facts, resolution, routes = _mixed_five_source_inputs()
@@ -18483,13 +18486,13 @@ def test_actual_output_binder_joins_prewrite_bytes_verified_product_and_result(
     ),
 )
 def test_parent_member_emission_relation_passes_mixed_parent_receive() -> None:
-    """Member-emission relations reach both Core entries on tip-true custody.
+    """Mixed-five member-emission pass coverage — BANKed (skipped).
 
     Mixed-five chapter-bridge populations with sibling
-    ``source_compilation_history_account`` influence beside checked waves are
-    refused on tip (see
+    ``source_compilation_history_account`` beside checked waves are refused on
+    tip (see
     ``test_mixed_parent_sibling_source_negative_beside_checked_waves_refuses``).
-    Pass coverage uses the two-wave all-checked profile instead.
+    The body retains a two-wave Core stub for hostile restoration only.
     """
 
     witness = _build_parent_positive_two_wave_witness()
@@ -19041,15 +19044,14 @@ def _parent_tree_without_test_root_wrapper(
 
 
 @pytest.mark.parametrize("profile", ("direct", "wrapped", "chapter"))
-def test_parent_member_emission_storage_direct_wrapped_chapter_positives(
+def test_parent_mixed_five_sibling_account_refuses_storage_profiles(
     profile: Literal["direct", "wrapped", "chapter"],
 ) -> None:
     """Mixed-five storage profiles refuse sibling compilation influence on tip.
 
-    Detailed storage-prefix / scope-audit positives against a Core-reaching
-    mixed-five chapter bridge are not tip-true after Outside parent-prep;
-    keep the published refuse here and member-emission pass coverage on the
-    two-wave profile.
+    Detailed storage-prefix and scope-audit hostiles against a Core-reaching
+    mixed-five bridge are banked; this parametrized test pins the published
+    refuse with zero Core calls for direct, wrapped, and chapter profiles.
     """
 
     facts, resolution, routes = _mixed_five_source_inputs()
@@ -19078,7 +19080,7 @@ def test_parent_member_emission_storage_direct_wrapped_chapter_positives(
     assert witness.core_receiver_call_count == 0
 
 
-def test_parent_member_emission_checked_empty_ordinary_intervals_are_conserved(
+def test_parent_mixed_five_sibling_account_refuses_checked_empty_ordinary_intervals(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Tip refuses mixed-five sibling compilation influence beside checked waves."""
@@ -19756,7 +19758,11 @@ def test_parent_member_emission_storage_rejects_reaudited_outside_mutations() ->
 
 
 def test_parent_member_emission_missing_full_tree_join_blocks_qualification() -> None:
-    """A source-backed wrapped route qualifies; missing full trees stay blocked."""
+    """Refused mixed-five chapter input: local occupancy check on altered full tree.
+
+    Uses ``_mixed_five_refused_member_emission_terminal`` emission evidence only;
+    does not qualify the whole receiver or claim production-path route liveness.
+    """
 
     _terminal, execution = _mixed_five_refused_member_emission_terminal()
     relation = execution.member_emission_relations[0]
@@ -19851,7 +19857,7 @@ def test_parent_member_emission_unsupported_account_blocks_both_core_entries(
         )
 
 
-def test_parent_member_emission_completeness_reference_and_transport_riders(
+def test_parent_mixed_five_sibling_account_refuses_completeness_reference_and_transport_riders(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Tip refuses mixed-five sibling compilation influence beside checked waves."""
@@ -20307,7 +20313,7 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
     assert write_attempts == []
 
 
-def test_parent_member_emission_foreign_equal_valued_binding_refuses(
+def test_parent_mixed_five_sibling_account_refuses_foreign_equal_valued_binding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Tip refuses mixed-five sibling compilation influence beside checked waves."""
@@ -20405,7 +20411,7 @@ def test_parent_member_emission_emitted_only_and_extra_emitted_refuse() -> None:
     )
 
 
-def test_parent_member_emission_reversed_binding_order_refuses_fi_copy(
+def test_parent_mixed_five_sibling_account_refuses_reversed_binding_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Tip refuses mixed-five sibling compilation influence beside checked waves."""
