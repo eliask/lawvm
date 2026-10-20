@@ -1,7 +1,7 @@
-from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.effects import (
     load_effects_for_statute_from_archive,
     parse_effects_from_bytes,
@@ -11,6 +11,9 @@ _FEED_PREFIX = (
     b'<feed xmlns="http://www.w3.org/2005/Atom" '
     b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
 )
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 
 def _effect(*, applied: str, modified: str, affected: str = "s. 1") -> bytes:
@@ -118,13 +121,13 @@ def test_parse_effects_rejects_in_force_status_regression_as_conflict() -> None:
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2022_32_feed_keeps_applied_refresh_variants() -> None:
     from farchive import Farchive
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     refresh_ids = {
         "key-b77fb0273a2b683925e4862c8fd86b88",
         "key-2adff4c89dee9fd5fec7c2abd81bea72",

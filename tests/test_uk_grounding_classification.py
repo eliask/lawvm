@@ -22,11 +22,11 @@ Property test (requires data/uk_legislation.farchive):
   - over a small real UK statute, every suppression event is classified and the
     bucket counts sum to the suppression total with zero unclassified
 """
-from pathlib import Path
 from dataclasses import replace
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.grounding_classification import (
@@ -48,12 +48,12 @@ from lawvm.uk_legislation.oracle_align import (
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 # ---------------------------------------------------------------------------
 # Unit: the four classification values
 # ---------------------------------------------------------------------------
-
 
 def test_exactly_four_classifications() -> None:
     assert GROUNDING_CLASSIFICATIONS == {
@@ -63,13 +63,11 @@ def test_exactly_four_classifications() -> None:
         "unresolved",
     }
 
-
 def test_default_classification_is_unresolved_not_source_faithful() -> None:
     # Conservative default: suppression proves we did not assign an EID, never
     # that the oracle lacks the node.
     assert GROUNDING_DEFAULT_CLASSIFICATION == GROUNDING_UNRESOLVED
     assert GROUNDING_DEFAULT_CLASSIFICATION != GROUNDING_SOURCE_FAITHFUL_ORACLE_ABSENT
-
 
 def test_oracle_alignment_change_rejects_unknown_or_matched_grounding() -> None:
     change = UKOracleAlignmentChange(
@@ -84,7 +82,6 @@ def test_oracle_alignment_change_rejects_unknown_or_matched_grounding() -> None:
         replace(change, grounding_classification="guessed")
     with pytest.raises(ValueError, match="matched.*grounding"):
         replace(change, after_eid="after")
-
 
 def test_oracle_alignment_report_rejects_list_changes_and_bad_counts() -> None:
     report = UKOracleAlignmentReport(
@@ -115,11 +112,9 @@ def test_oracle_alignment_report_rejects_list_changes_and_bad_counts() -> None:
     with pytest.raises(ValueError, match="changed_count must be non-negative"):
         replace(report, changed_count=-1)
 
-
 # ---------------------------------------------------------------------------
 # Unit: mechanism → classification totality
 # ---------------------------------------------------------------------------
-
 
 def test_every_emitted_mechanism_has_an_explicit_rule() -> None:
     # Every mechanism the grounding pass emits on a suppression event must map
@@ -129,13 +124,11 @@ def test_every_emitted_mechanism_has_an_explicit_rule() -> None:
         classification = classify_suppression_mechanism(mechanism)
         assert classification in GROUNDING_CLASSIFICATIONS
 
-
 def test_transparent_wrapper_is_non_commensurable() -> None:
     assert (
         classify_suppression_mechanism("transparent_wrapper_cleared")
         == GROUNDING_NON_COMMENSURABLE
     )
-
 
 def test_local_fallback_mechanisms_are_unresolved() -> None:
     assert (
@@ -147,7 +140,6 @@ def test_local_fallback_mechanisms_are_unresolved() -> None:
         == GROUNDING_UNRESOLVED
     )
 
-
 def test_no_mechanism_classifies_as_source_faithful() -> None:
     # The grounding pass never mints the strong source-faithful claim. That is
     # reserved for callers supplying an explicit oracle-absence proof.
@@ -157,7 +149,6 @@ def test_no_mechanism_classifies_as_source_faithful() -> None:
             != GROUNDING_SOURCE_FAITHFUL_ORACLE_ABSENT
         )
 
-
 def test_unknown_mechanism_falls_back_to_unresolved_not_source_faithful() -> None:
     assert classify_suppression_mechanism("some_new_unregistered_method") == (
         GROUNDING_UNRESOLVED
@@ -165,23 +156,19 @@ def test_unknown_mechanism_falls_back_to_unresolved_not_source_faithful() -> Non
     assert classify_suppression_mechanism(None) == GROUNDING_UNRESOLVED
     assert classify_suppression_mechanism("") == GROUNDING_UNRESOLVED
 
-
 # ---------------------------------------------------------------------------
 # Unit: event-level classification
 # ---------------------------------------------------------------------------
-
 
 def test_matched_event_carries_no_classification() -> None:
     event = {"after_eid": "section-1", "match_method": "flat"}
     assert is_suppression_event(event) is False
     assert grounding_classification_for_event(event) is None
 
-
 def test_suppression_event_is_classified() -> None:
     event = {"after_eid": None, "match_method": "local_fallback_suppressed"}
     assert is_suppression_event(event) is True
     assert grounding_classification_for_event(event) == GROUNDING_UNRESOLVED
-
 
 def test_unclassified_suppression_events_flags_missing_mechanism() -> None:
     events = [
@@ -194,18 +181,15 @@ def test_unclassified_suppression_events_flags_missing_mechanism() -> None:
     assert len(offenders) == 2
     assert all(o["after_eid"] is None for o in offenders)
 
-
 def test_unclassified_suppression_events_empty_when_all_known() -> None:
     events = [
         {"after_eid": None, "match_method": m} for m in GROUNDING_SUPPRESSION_MECHANISMS
     ]
     assert unclassified_suppression_events(events) == []
 
-
 # ---------------------------------------------------------------------------
 # Report: totality over an aligned statute (no archive required)
 # ---------------------------------------------------------------------------
-
 
 def _demo_statute() -> IRStatute:
     return IRStatute(
@@ -237,7 +221,6 @@ def _demo_statute() -> IRStatute:
         ),
     )
 
-
 def test_report_classifies_every_unmatched_change() -> None:
     result = align_uk_replay_to_oracle_with_report(
         _demo_statute(),
@@ -260,7 +243,6 @@ def test_report_classifies_every_unmatched_change() -> None:
     assert report.unclassified_count == 0
     assert set(report.grounding_classification_counts) == GROUNDING_CLASSIFICATIONS
 
-
 def test_report_transparent_wrapper_non_commensurable_subsection_unresolved() -> None:
     result = align_uk_replay_to_oracle_with_report(
         _demo_statute(),
@@ -275,11 +257,9 @@ def test_report_transparent_wrapper_non_commensurable_subsection_unresolved() ->
     assert counts["source_faithful_oracle_absent"] == 0
     assert result.report.to_jsonable_dict()["unclassified_count"] == 0
 
-
 # ---------------------------------------------------------------------------
 # Property: totality over a small real UK statute
 # ---------------------------------------------------------------------------
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
@@ -364,11 +344,9 @@ def test_grounding_totality_over_real_statute() -> None:
     # And none is left unclassified.
     assert unclassified_suppression_events(alignment_events) == []
 
-
 # ---------------------------------------------------------------------------
 # Guard-liveness: the fail-loud path actually fires on an unclassified node
 # ---------------------------------------------------------------------------
-
 
 def test_main_exits_nonzero_on_unclassified_suppression_event(monkeypatch) -> None:
     """Fire-drill: if any unmatched node escapes classification, the check must

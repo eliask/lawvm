@@ -4,13 +4,15 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline, replay_uk_ops
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 _STATUTE_ID = "ukpga/1970/9"
 _WITHDRAWAL_STATUTE_ID = "ukpga/1978/30"
 _SECTION_REPLACE_EFFECT_ID = "key-9f98dfc54dcf9409e59cf5c1fff741be"
@@ -47,10 +49,8 @@ _SECTION_93_REPEAL_IDS = frozenset(
     }
 )
 
-
 def _node_kind(node: IRNode) -> str:
     return str(node.kind.value if isinstance(node.kind, IRNodeKind) else node.kind)
-
 
 def _find_section_93_subsection_10(node: IRNode) -> IRNode | None:
     if _node_kind(node) == "section" and str(node.label or "") == "93":
@@ -62,7 +62,6 @@ def _find_section_93_subsection_10(node: IRNode) -> IRNode | None:
         if found is not None:
             return found
     return None
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_finance_2007_filing_date_replays_against_flat_definition_parent() -> None:
@@ -151,7 +150,6 @@ def test_real_finance_2007_filing_date_replays_against_flat_definition_parent() 
     )
     assert "31st January of Year 2" in paragraphs[0]
 
-
 def test_real_withdrawal_2020_before_definition_insert_replays_against_flat_entry() -> None:
     """The archived ``exit day`` insertion owns its parenthetical entry anchor."""
 
@@ -219,7 +217,6 @@ def test_real_withdrawal_2020_before_definition_insert_replays_against_flat_entr
 
     assert contains_text(materialized.supplements[0], "EU withdrawal agreement")
 
-
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_definition_substitutions_target_named_schedule_entries() -> None:
     """Source-owned complete substitutions retain their exact definition term."""
@@ -261,7 +258,6 @@ def test_real_definition_substitutions_target_named_schedule_entries() -> None:
             and row.get("blocking") is False
             for row in lowering_records
         )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_typeless_as_if_repeal_clauses_stay_non_textual() -> None:
@@ -314,7 +310,6 @@ def test_real_typeless_as_if_repeal_clauses_stay_non_textual() -> None:
             == "uk_effect_source_action_inference_unresolved_rejected"
             for row in rows
         )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_rule_application_formulas_stay_non_textual() -> None:
@@ -372,7 +367,6 @@ def test_real_rule_application_formulas_stay_non_textual() -> None:
             for row in rows
         )
 
-
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_procedural_exception_application_formula_stays_non_textual() -> None:
     """Section 122(11)'s procedure exception does not amend section 14 text."""
@@ -422,7 +416,6 @@ def test_real_procedural_exception_application_formula_stays_non_textual() -> No
         and row.get("blocking") is True
         for row in rows
     )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_interpretation_act_application_to_section_stays_non_textual() -> None:

@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRNodeKind, IRStatute, LegalAddress
 from lawvm.uk_legislation.effect_payload_normalization import (
     prepare_uk_operation_payload_node,
@@ -26,6 +27,9 @@ from lawvm.uk_legislation.effect_payload_normalization import (
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline, replay_uk_ops
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def _minimal_effect() -> UKEffectRecord:
     return UKEffectRecord(
@@ -469,7 +473,7 @@ def test_non_schedule_payload_not_normalized() -> None:
 
 def test_real_archive_schedule_a1_payload_replays_without_schedule_entry_violation() -> None:
     """The production UKPGA 2018/12 -> DUAA 2025 Schedule A1 path is covered."""
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     if not db_path.exists():
         pytest.skip("UK farchive is not available")
     from farchive import Farchive

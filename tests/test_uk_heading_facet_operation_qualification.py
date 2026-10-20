@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     IR_STATUTE_PATH_METRIC,
@@ -40,6 +41,9 @@ from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.state_head import canonical_state_head
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
 from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def _heading_operation(*, replacement: str = "Administrative reduction in rank or rate") -> LegalOperation:
     return LegalOperation(
@@ -209,7 +213,7 @@ def _uk_archive_path() -> Path | None:
     if explicit:
         candidates.append(Path(explicit))
     candidates.append(
-        Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+        _UK_ARCHIVE
     )
     return next((candidate for candidate in candidates if candidate.exists()), None)
 

@@ -7,6 +7,7 @@ from typing import Any
 from lxml import etree as ET
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
@@ -17,10 +18,10 @@ from lawvm.uk_legislation.source_context import evict_source_root_caches
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 _RULE_ID = "uk_effect_table_deictic_this_subsection_insert_lowered"
 _REAL_EFFECT_ID = "key-5b9f6dda077c7a5694238efa4d9c3930"
-
 
 def _effect(*, affecting_provisions: str = "s. 86(12)") -> UKEffectRecord:
     return UKEffectRecord(
@@ -43,7 +44,6 @@ def _effect(*, affecting_provisions: str = "s. 86(12)") -> UKEffectRecord:
         in_force_dates=[{"date": "1995-05-01", "prospective": "false"}],
     )
 
-
 def _source(*, source_id: str = "section-86-12") -> ET._Element:
     return ET.fromstring(
         f"""
@@ -60,13 +60,11 @@ def _source(*, source_id: str = "section-86-12") -> ET._Element:
         """
     )
 
-
 def _selector(op: Any) -> dict[str, Any]:
     tag = next(
         tag for tag in op.provenance_tags if tag.startswith(NOTE_TABLE_ROW_INSERT_SELECTOR)
     )
     return json.loads(tag.removeprefix(NOTE_TABLE_ROW_INSERT_SELECTOR))
-
 
 def _table_base() -> IRStatute:
     table = IRNode(
@@ -109,7 +107,6 @@ def _table_base() -> IRStatute:
         ),
     )
 
-
 def test_source_witnessed_this_subsection_lowers_to_typed_final_column_row() -> None:
     source = _source()
     extracted_el = source.find(f".//{{{_LEG_NS}}}P2")
@@ -145,7 +142,6 @@ def test_source_witnessed_this_subsection_lowers_to_typed_final_column_row() -> 
         for row in diagnostics
     )
 
-
 def test_missing_source_identity_keeps_deictic_insert_blocked() -> None:
     source = _source(source_id="section-86-13")
     extracted_el = source.find(f".//{{{_LEG_NS}}}P2")
@@ -166,7 +162,6 @@ def test_missing_source_identity_keeps_deictic_insert_blocked() -> None:
         and row.get("blocking") is True
         for row in diagnostics
     )
-
 
 def test_source_witnessed_this_subsection_replays_only_at_unique_descendant_table() -> None:
     source = _source()
@@ -202,7 +197,6 @@ def test_source_witnessed_this_subsection_replays_only_at_unique_descendant_tabl
         for row in adjudications
     )
     assert not any(row.kind == "uk_replay_target_not_found" for row in adjudications)
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_1995_4_this_subsection_insert_is_source_owned() -> None:

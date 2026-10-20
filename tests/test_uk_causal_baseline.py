@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.uk_causal_baseline import (
@@ -19,8 +20,8 @@ from lawvm.tools.uk_divergence_account import (
 )
 from lawvm.tools.uk_replay_regime import UKReplayLane, UKReplayRegime
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 def _account(statute_id: str):
     statute = IRStatute(
@@ -44,7 +45,6 @@ def _account(statute_id: str):
         commensurability=None,
     )
 
-
 def test_replay_regime_names_source_first_and_legacy_lanes() -> None:
     assert UKReplayRegime.source_first().lane is UKReplayLane.SOURCE_FIRST
     assert UKReplayRegime.source_first().assurance_eligible is True
@@ -53,7 +53,6 @@ def test_replay_regime_names_source_first_and_legacy_lanes() -> None:
         is UKReplayLane.LEGACY_DIAGNOSTIC_V1
     )
     assert UKReplayRegime.legacy_diagnostic_v1().assurance_eligible is False
-
 
 def test_causal_baseline_is_blocked_when_coordinate_or_effect_account_is_missing(
     tmp_path: Path,
@@ -77,7 +76,6 @@ def test_causal_baseline_is_blocked_when_coordinate_or_effect_account_is_missing
     assert "ukpga/test/one:coordinate_noncommensurate" in run.assurance_blockers
     assert "ukpga/test/one:effect_account_incomplete" in run.assurance_blockers
     assert run.to_dict()["run_root"] == run.run_root
-
 
 def test_causal_baseline_root_is_independent_of_statute_input_order(tmp_path: Path) -> None:
     archive = tmp_path / "uk.farchive"
@@ -106,7 +104,6 @@ def test_causal_baseline_root_is_independent_of_statute_input_order(tmp_path: Pa
 
     assert first.run_root == second.run_root
     assert first.statute_ids == ("ukpga/test/one", "ukpga/test/two")
-
 
 def test_source_first_collector_drives_v2_production_review(monkeypatch, tmp_path: Path) -> None:
     import scripts.uk_source_first_causal_baseline as baseline
@@ -148,7 +145,6 @@ def test_source_first_collector_drives_v2_production_review(monkeypatch, tmp_pat
         }
     ]
     assert run.entries[0].status is UKCausalBaselineEntryStatus.ACCOUNTED
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(), reason="uk_legislation.farchive not present"

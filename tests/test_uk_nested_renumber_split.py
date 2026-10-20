@@ -1,6 +1,5 @@
 """Typed UK nested-renumber/sentence-split regressions."""
 
-from pathlib import Path
 from typing import Any
 
 from lxml import etree as ET
@@ -8,6 +7,7 @@ import pytest
 
 from farchive import Farchive
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -20,8 +20,8 @@ from lawvm.uk_legislation.source_context import evict_source_root_caches
 from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
 from lawvm.uk_legislation.uk_grafter import _LEG_NS, parse_uk_statute_ir_bytes
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 def _effect(*, effect_id: str = "uk-test-nested-renumber") -> UKEffectRecord:
     return UKEffectRecord(
@@ -44,7 +44,6 @@ def _effect(*, effect_id: str = "uk-test-nested-renumber") -> UKEffectRecord:
         in_force_dates=[{"date": "1998-07-31", "applied": "true", "prospective": "false"}],
     )
 
-
 def _source_xml(*, anchor: str = "and", labels: str = "a after") -> ET._Element:
     del labels  # kept explicit at the callsite only to make the grammar witness readable
     return ET.fromstring(
@@ -55,7 +54,6 @@ def _source_xml(*, anchor: str = "and", labels: str = "a after") -> ET._Element:
         </P2>
         """
     )
-
 
 def _base(text: str = "Interest payable under this Part of this Act shall be paid without any deduction of income tax and shall not be allowed as a deduction in computing any income, profits or losses for any tax purposes.") -> IRStatute:
     return IRStatute(
@@ -78,7 +76,6 @@ def _base(text: str = "Interest payable under this Part of this Act shall be pai
             ),
         ),
     )
-
 
 def test_nested_renumber_lowers_one_typed_split_op_and_observation() -> None:
     lowering: list[dict[str, Any]] = []
@@ -105,7 +102,6 @@ def test_nested_renumber_lowers_one_typed_split_op_and_observation() -> None:
         for row in lowering
     )
     assert all(row.get("rule_id") != "uk_effect_instruction_text_payload_rejected" for row in lowering)
-
 
 def test_nested_renumber_split_replays_wrapper_and_lettered_paragraphs() -> None:
     ops = compile_effect_to_ir_ops(_effect(), _source_xml())
@@ -134,7 +130,6 @@ def test_nested_renumber_split_replays_wrapper_and_lettered_paragraphs() -> None
         for event in events
     )
 
-
 def test_nested_renumber_split_preimage_failure_is_blocking_and_non_mutating() -> None:
     ops = compile_effect_to_ir_ops(_effect(), _source_xml())
     adjudications: list[Any] = []
@@ -145,7 +140,6 @@ def test_nested_renumber_split_preimage_failure_is_blocking_and_non_mutating() -
         item.kind == "uk_replay_nested_renumber_split_preimage_gap" and item.blocking
         for item in adjudications
     )
-
 
 def test_nested_renumber_split_timeline_roots_destination_and_children() -> None:
     ops = compile_effect_to_ir_ops(_effect(), _source_xml())
@@ -178,7 +172,6 @@ def test_nested_renumber_split_timeline_roots_destination_and_children() -> None
     assert [child.label for child in destination_version.content.children] == ["a", "b"]
     assert LegalAddress(path=destination.path + (("paragraph", "a"),)) in timelines
     assert not any(issue.kind == "renumber_text_split_preimage_gap" for issue in issues)
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_1998_36_nested_renumber_source_is_lowered_and_replayed() -> None:

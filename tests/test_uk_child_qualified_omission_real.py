@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import FacetKind
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
@@ -12,9 +13,8 @@ from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 def _contains_ir_path(node: IRNode, path: tuple[tuple[str, str], ...]) -> bool:
     """Return whether one descendant chain has the requested kind/label path."""
@@ -25,7 +25,6 @@ def _contains_ir_path(node: IRNode, path: tuple[tuple[str, str], ...]) -> bool:
             if _contains_ir_path(child, path[1:]):
                 return True
     return False
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_103za_lettered_paragraph_omissions_refine_target_and_lower() -> None:
@@ -79,7 +78,6 @@ def test_real_103za_lettered_paragraph_omissions_refine_target_and_lower() -> No
             for selection in selections:
                 evict_source_root_caches(selection.source_context.root)
 
-
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2020_1_definition_range_to_end_child_lowers_from_parent_context() -> None:
     """The 2020/1 ``(d)(ii)`` row gets its definition term from its source parent."""
@@ -126,7 +124,6 @@ def test_real_2020_1_definition_range_to_end_child_lowers_from_parent_context() 
             )
         finally:
             evict_source_root_caches(selection.source_context.root)
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2020_1_appropriate_place_definition_entry_lowers_and_replays() -> None:
@@ -217,7 +214,6 @@ def test_real_2020_1_appropriate_place_definition_entry_lowers_and_replays() -> 
             for item in adjudications
         )
 
-
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2022_35_offence_definition_schedule_entry_insert_replays() -> None:
     """The 2022/35 entry insert resolves the enacted post-child tail anchor."""
@@ -290,7 +286,6 @@ def test_real_2022_35_offence_definition_schedule_entry_insert_replays() -> None
             and row.blocking is False
             for row in adjudications
         )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2020_17_schedule_item_alias_omissions_replay() -> None:
@@ -385,7 +380,6 @@ def test_real_2020_17_schedule_item_alias_omissions_replay() -> None:
                 by_id[node_id] = node.text or ""
             stack.extend(reversed(node.children))
         assert by_id == {node_id: text for node_id, _, text in expected.values()}
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2020_17_schedule_repeal_precedes_heading_snapshot() -> None:

@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.mutation_boundary import tree_path_to_diagnostic_string
 from lawvm.tools.uk_oracle_check import (
     _classify_divergences,
@@ -36,7 +37,8 @@ from lawvm.tools.uk_oracle_check import (
     _REPEAL_NOT_WARRANTED_RULE_ID,
 )
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 # ---------------------------------------------------------------------------
 # Unit: _is_manual_frontier_rule
@@ -46,17 +48,14 @@ def test_is_manual_frontier_rule_prefix_match() -> None:
     assert _is_manual_frontier_rule("uk_manual_frontier_commencement_effect_out_of_scope")
     assert _is_manual_frontier_rule("uk_manual_frontier_appropriate_place_candidate")
 
-
 def test_is_manual_frontier_rule_non_mf() -> None:
     assert not _is_manual_frontier_rule("uk_effect_lowering_no_supported_action_rejected")
     assert not _is_manual_frontier_rule("")
     assert not _is_manual_frontier_rule(_REPEAL_NOT_WARRANTED_RULE_ID)
 
-
 # ---------------------------------------------------------------------------
 # Unit: _classify_divergences — basic buckets
 # ---------------------------------------------------------------------------
-
 
 def test_classify_divergences_empty() -> None:
     result = _classify_divergences(
@@ -72,7 +71,6 @@ def test_classify_divergences_empty() -> None:
     for bucket in result.values():
         assert bucket == []
 
-
 def test_classify_divergences_only_oracle_goes_to_deterministic_gap() -> None:
     result = _classify_divergences(
         only_replay=set(),
@@ -87,7 +85,6 @@ def test_classify_divergences_only_oracle_goes_to_deterministic_gap() -> None:
     assert "section-5" not in result["manual_frontier"]
     assert "section-5" not in result["oracle_suspect"]
 
-
 def test_classify_divergences_only_replay_goes_to_oracle_suspect() -> None:
     result = _classify_divergences(
         only_replay={"section-99"},
@@ -101,7 +98,6 @@ def test_classify_divergences_only_replay_goes_to_oracle_suspect() -> None:
     assert "section-99" in result["oracle_suspect"]
     assert "section-99" not in result["deterministic_gap"]
 
-
 def test_classify_divergences_text_diff_bucket() -> None:
     result = _classify_divergences(
         only_replay=set(),
@@ -113,7 +109,6 @@ def test_classify_divergences_text_diff_bucket() -> None:
         authority_rejections=[],
     )
     assert "section-7" in result["text_diff"]
-
 
 def test_classify_divergences_mf_rejection_promotes_to_manual_frontier() -> None:
     """An only_oracle EID whose affected_provisions match a manual-frontier
@@ -136,7 +131,6 @@ def test_classify_divergences_mf_rejection_promotes_to_manual_frontier() -> None
     assert "section-3" in result["manual_frontier"]
     assert "section-3" not in result["deterministic_gap"]
 
-
 def test_classify_divergences_repeal_not_warranted_keeps_in_oracle_suspect() -> None:
     """An only_replay EID with a repeal-not-warranted diagnostic stays in
     oracle_suspect (the standard bucket for only_replay EIDs)."""
@@ -157,7 +151,6 @@ def test_classify_divergences_repeal_not_warranted_keeps_in_oracle_suspect() -> 
     assert "section-10" in result["oracle_suspect"]
     assert "section-10" not in result["deterministic_gap"]
 
-
 def test_tree_path_to_diagnostic_string_renders_mutation_path() -> None:
     assert (
         tree_path_to_diagnostic_string(
@@ -166,11 +159,9 @@ def test_tree_path_to_diagnostic_string_renders_mutation_path() -> None:
         == "body/section:5/subsection:1"
     )
 
-
 # ---------------------------------------------------------------------------
 # Integration: oracle_check_uk_statute with real archive
 # ---------------------------------------------------------------------------
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
@@ -183,7 +174,6 @@ def test_oracle_check_uk_statute_returns_string() -> None:
     result = oracle_check_uk_statute("ukpga/1978/30", db_path=_DB_PATH)
     assert isinstance(result, str)
     assert len(result) > 0
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
@@ -208,7 +198,6 @@ def test_oracle_check_uk_statute_has_required_headers() -> None:
     assert "Mutation boundary proof rules:" in result
     assert "Base source:" in result
 
-
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
     reason="uk_legislation.farchive not present — skipping live pipeline test",
@@ -219,7 +208,6 @@ def test_oracle_check_uk_statute_missing_archive_returns_error_string() -> None:
     result = oracle_check_uk_statute("ukpga/1978/30", db_path=Path("/nonexistent/db"))
     assert "ERROR" in result
     assert "Archive not found" in result
-
 
 # ---------------------------------------------------------------------------
 # Guard tests: FI-only commands must exit 2 for -j uk
@@ -239,7 +227,6 @@ _GUARD_COMMANDS: list[tuple[str, list[str]]] = [
     ("replay-inspect", ["ukpga/1978/30", "--section", "1"]),
 ]
 
-
 @pytest.mark.parametrize("cmd,extra_args", _GUARD_COMMANDS)
 def test_uk_guard_exits_2(cmd: str, extra_args: list[str]) -> None:
     """Each FI-only command must exit with code 2 when -j uk is given."""
@@ -257,11 +244,9 @@ def test_uk_guard_exits_2(cmd: str, extra_args: list[str]) -> None:
         f"stderr: {proc.stderr!r}"
     )
 
-
 # ---------------------------------------------------------------------------
 # Unit: _grounding_collateral_eids
 # ---------------------------------------------------------------------------
-
 
 def test_grounding_collateral_flags_minted_not_in_oracle() -> None:
     replayed = {"section-1", "annex-I-paragraph-1", "annex-I-paragraph-2"}
@@ -275,13 +260,11 @@ def test_grounding_collateral_flags_minted_not_in_oracle() -> None:
         "annex-I-paragraph-2",
     ]
 
-
 def test_grounding_collateral_excludes_minted_present_in_oracle() -> None:
     replayed = {"section-1A"}
     oracle = {"section-1a"}  # oracle has it (case-insensitive) -> not collateral
     events = [{"match_method": "local_fallback", "after_eid": "section-1A"}]
     assert _grounding_collateral_eids(replayed, oracle, events) == []
-
 
 def test_grounding_collateral_ignores_non_local_fallback_methods() -> None:
     replayed = {"section-9"}
@@ -293,10 +276,8 @@ def test_grounding_collateral_ignores_non_local_fallback_methods() -> None:
     ]
     assert _grounding_collateral_eids(replayed, oracle, events) == []
 
-
 def test_grounding_collateral_empty_when_no_events() -> None:
     assert _grounding_collateral_eids({"a", "b"}, set(), []) == []
-
 
 def test_grounding_collateral_score_excludes_minted_replay_eids() -> None:
     from lawvm.uk_legislation.grounding_collateral import (

@@ -7,12 +7,12 @@ mixed/flat payload remains a residual.
 """
 
 import json
-from pathlib import Path
 
 from farchive import Farchive
 from lxml import etree as ET
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
@@ -39,9 +39,9 @@ from lawvm.uk_legislation.table_selectors import (
 )
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 _EFFECT_ID = "key-8ee2a82b59db2938ab6938fe89db2901"
-
 
 def test_direct_p2para_table_payload_rejects_mixed_children() -> None:
     root = ET.fromstring(
@@ -65,7 +65,6 @@ def test_direct_p2para_table_payload_rejects_mixed_children() -> None:
         source_root=root,
         column_index=1,
     ) is None
-
 
 def test_real_finance_2010_inserted_2za_keeps_following_table_payload() -> None:
     """The enacted source owns the table under 2ZA even when current XML flattens it."""
@@ -109,7 +108,6 @@ def test_real_finance_2010_inserted_2za_keeps_following_table_payload() -> None:
         finally:
             for context in (*extraction_cache.values(), *enacted_extraction_cache.values()):
                 evict_source_root_caches(context.root)
-
 
 def test_non_table_provision_blocks_outer_part_table_context() -> None:
     """An unrelated Part-level table clause must not reroute a child insert."""
@@ -185,7 +183,6 @@ def test_non_table_provision_blocks_outer_part_table_context() -> None:
     assert second_detail == first_detail
     assert second_detail is not first_detail
 
-
 def test_parent_table_column_end_insert_requires_exact_table_sentence() -> None:
     root = ET.fromstring(
         f"""
@@ -213,7 +210,6 @@ def test_parent_table_column_end_insert_requires_exact_table_sentence() -> None:
     assert selector["source_payload_shape"] == "direct_p2para_list"
     assert selector["column_index"] == 2
     assert selector["source_parent_instruction"].endswith("add—")
-
 
 def test_whole_table_end_insert_requires_owned_table_payload() -> None:
     root = ET.fromstring(
@@ -259,7 +255,6 @@ def test_whole_table_end_insert_requires_owned_table_payload() -> None:
     assert resolution.table is table
     assert resolution.insert_index == 1
 
-
 def test_appropriate_place_table_insert_stays_unresolved() -> None:
     root = ET.fromstring(
         f"""
@@ -280,7 +275,6 @@ def test_appropriate_place_table_insert_stays_unresolved() -> None:
         source_root=root,
     )
     assert selector is None
-
 
 def _synthetic_table_note_effect() -> UKEffectRecord:
     return UKEffectRecord(
@@ -303,7 +297,6 @@ def _synthetic_table_note_effect() -> UKEffectRecord:
         in_force_dates=[{"date": "2007-04-06", "applied": "true", "prospective": "false"}],
     )
 
-
 def _synthetic_table_note_source(text: str) -> ET._Element:
     root = ET.fromstring(
         f"""
@@ -315,7 +308,6 @@ def _synthetic_table_note_source(text: str) -> ET._Element:
         """
     )
     return root
-
 
 def test_table_note_after_final_paragraph_is_a_typed_structural_insert() -> None:
     root = _synthetic_table_note_source(
@@ -341,7 +333,6 @@ def test_table_note_after_final_paragraph_is_a_typed_structural_insert() -> None
         for row in records
     )
 
-
 def test_table_note_appropriate_place_does_not_match_the_final_table_rule() -> None:
     root = _synthetic_table_note_source(
         "After the paragraph at the end of the Table insert at the appropriate place— "
@@ -366,7 +357,6 @@ def test_table_note_appropriate_place_does_not_match_the_final_table_rule() -> N
         for row in records
     )
 
-
 def _synthetic_following_entries_source() -> tuple[ET._Element, ET._Element]:
     root = ET.fromstring(
         f"""
@@ -390,7 +380,6 @@ def _synthetic_following_entries_source() -> tuple[ET._Element, ET._Element]:
     )
     return root, extracted
 
-
 def _synthetic_following_entries_effect() -> UKEffectRecord:
     return UKEffectRecord(
         effect_id="key-synthetic-following-entries",
@@ -411,7 +400,6 @@ def _synthetic_following_entries_effect() -> UKEffectRecord:
         affecting_title="Finance Act 1995",
         in_force_dates=[{"date": "1995-03-01"}],
     )
-
 
 def test_following_entries_direct_text_payload_lowers_as_typed_column_rows() -> None:
     root, extracted = _synthetic_following_entries_source()
@@ -448,7 +436,6 @@ def test_following_entries_direct_text_payload_lowers_as_typed_column_rows() -> 
         row.get("rule_id") == "uk_effect_source_payload_without_instruction_context_rejected"
         for row in records
     )
-
 
 def test_following_entries_column_rows_preserve_non_target_preimage_cells() -> None:
     root, extracted = _synthetic_following_entries_source()
@@ -507,7 +494,6 @@ def test_following_entries_column_rows_preserve_non_target_preimage_cells() -> N
         for row in check_mutation_accounting(mutation_events)
     )
 
-
 def test_following_entries_column_rows_block_duplicate_source_anchor() -> None:
     root, extracted = _synthetic_following_entries_source()
     op = compile_effect_to_ir_ops(
@@ -554,7 +540,6 @@ def test_following_entries_column_rows_block_duplicate_source_anchor() -> None:
         for item in adjudications
     )
 
-
 def test_following_entries_context_requires_exact_source_parent_grammar() -> None:
     root = ET.fromstring(
         f"""
@@ -588,7 +573,6 @@ def test_following_entries_context_requires_exact_source_parent_grammar() -> Non
         and row.get("blocking") is True
         for row in records
     )
-
 
 def test_table_note_replay_requires_one_final_table_and_inserts_actual_parent_sibling() -> None:
     root = _synthetic_table_note_source(
@@ -629,7 +613,6 @@ def test_table_note_replay_requires_one_final_table_and_inserts_actual_parent_si
         for item in adjudications
     )
 
-
 def test_table_note_replay_keeps_ambiguous_table_shape_blocked() -> None:
     root = _synthetic_table_note_source(
         "After the paragraph at the end of the Table insert— "
@@ -659,7 +642,6 @@ def test_table_note_replay_keeps_ambiguous_table_shape_blocked() -> None:
         item.kind == "uk_replay_table_note_table_not_unique" and item.blocking is True
         for item in adjudications
     )
-
 
 def test_parent_column_entry_following_entry_direct_text_is_typed_selector() -> None:
     root = ET.fromstring(
@@ -692,7 +674,6 @@ def test_parent_column_entry_following_entry_direct_text_is_typed_selector() -> 
     assert selector["relating_text"] == "paragraph 14(5) of Schedule 15 to the Taxes Act 1988"
     assert selector["source_payload_shape"] == "direct_text_following_entry"
 
-
 def test_parent_column_final_following_entry_direct_text_is_typed_selector() -> None:
     root = ET.fromstring(
         f"""
@@ -723,7 +704,6 @@ def test_parent_column_final_following_entry_direct_text_is_typed_selector() -> 
     assert selector["column_index"] == 2
     assert selector["source_payload_shape"] == "direct_text_following_entry"
 
-
 def _typed_target_table_carrier_selector() -> dict[str, object]:
     """Return a source-shaped selector whose table authority is the typed target."""
     return {
@@ -749,13 +729,11 @@ def _typed_target_table_carrier_selector() -> dict[str, object]:
         "source_table_alias_normalized_text": "section 228 of TIOPA 2010",
     }
 
-
 def _table_row(text: str) -> IRNode:
     return IRNode(
         kind=IRNodeKind.ROW,
         children=(IRNode(kind=IRNodeKind.CELL, text=text),),
     )
-
 
 def test_typed_target_table_carrier_replay_proves_one_descendant_table() -> None:
     selector = _typed_target_table_carrier_selector()
@@ -804,7 +782,6 @@ def test_typed_target_table_carrier_replay_proves_one_descendant_table() -> None
         for item in adjudications
     )
 
-
 def test_typed_target_table_carrier_keeps_ambiguous_descendants_blocked() -> None:
     selector = _typed_target_table_carrier_selector()
     subsection = IRNode(
@@ -848,10 +825,8 @@ def test_typed_target_table_carrier_keeps_ambiguous_descendants_blocked() -> Non
         for item in adjudications
     )
 
-
 def _tag_name(el: ET._Element) -> str:
     return el.tag.rsplit("}", 1)[-1]
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_2005_5_current_p2para_table_insert_lowers() -> None:
@@ -910,7 +885,6 @@ def test_real_ukpga_2005_5_current_p2para_table_insert_lowers() -> None:
         if callable(close):
             close()
 
-
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_source_parent_table_rows_and_grouped_omissions_lower() -> None:
     """Parent-only table instructions must lower through typed selectors."""
@@ -963,7 +937,6 @@ def test_real_source_parent_table_rows_and_grouped_omissions_lower() -> None:
         close = getattr(archive, "close", None)
         if callable(close):
             close()
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_source_parent_following_entry_direct_text_rows_lower() -> None:
@@ -1022,7 +995,6 @@ def test_real_source_parent_following_entry_direct_text_rows_lower() -> None:
         if callable(close):
             close()
 
-
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_whole_table_end_row_insert_lowers() -> None:
     """An explicit whole-table end instruction carries a typed Tabular row."""
@@ -1075,7 +1047,6 @@ def test_real_whole_table_end_row_insert_lowers() -> None:
         close = getattr(archive, "close", None)
         if callable(close):
             close()
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_structural_section_insert_does_not_inherit_enclosing_part_table_context() -> None:
@@ -1130,7 +1101,6 @@ def test_real_structural_section_insert_does_not_inherit_enclosing_part_table_co
         close = getattr(archive, "close", None)
         if callable(close):
             close()
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_finance_2008_paragraph_insert_does_not_inherit_part_table_context() -> None:
@@ -1188,7 +1158,6 @@ def test_real_finance_2008_paragraph_insert_does_not_inherit_part_table_context(
         and row.get("blocking") is False
         for row in records
     )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_finance_2014_table_entries_use_typed_target_carrier() -> None:
@@ -1309,7 +1278,6 @@ def test_real_finance_2014_table_entries_use_typed_target_carrier() -> None:
                 and item.detail.get("table_carrier") == "unique_descendant_table"
                 for item in adjudications
             )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_finance_1995_table_following_entries_use_source_parent_column_lane() -> None:

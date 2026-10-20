@@ -1,9 +1,9 @@
 from dataclasses import replace
 import json
-from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -31,6 +31,9 @@ from lawvm.uk_legislation.timeline_invariants_probe import (
     _uk_normative_table_geometry_observations,
     _uk_normative_table_geometry_target_table,
 )
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def _cell(text: str, **attrs: str) -> IRNode:
     return IRNode(kind=IRNodeKind.CELL, text=text, attrs=attrs)
@@ -485,7 +488,7 @@ def test_geometry_observer_requires_one_landed_snapshot_per_operation() -> None:
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_archive_fine_scale_column_insert_reaches_production_observer(monkeypatch) -> None:
@@ -501,7 +504,7 @@ def test_real_archive_fine_scale_column_insert_reaches_production_observer(monke
     from lawvm.uk_legislation.timeline_invariants_probe import UK_TIMELINE_NORMATIVE_TABLE_GEOMETRY_KIND
     from lawvm.uk_legislation.uk_amendment_replay import compile_effect_to_ir_ops
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     with Farchive(str(db_path), readonly=True) as archive:
         effects = load_effects_for_statute_from_archive("ukpga/2020/17", archive)
         effect = next(

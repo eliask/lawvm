@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -367,7 +368,7 @@ def test_timeline_keeps_ambiguous_anonymous_parent_child_unresolved() -> None:
     )
 
 
-_UK_FARCHIVE = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_FARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 
 @pytest.mark.skipif(not _UK_FARCHIVE.exists(), reason="UK farchive is not available")

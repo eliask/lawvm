@@ -15,8 +15,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from lawvm.corpus_store import resolve_farchive_path
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 _BUNDLE_REQUIRED_KEYS = {
     "statute_id",
@@ -59,11 +61,9 @@ def _build_real_bundle(
         db_path=_DB_PATH,
     )
 
-
 # ---------------------------------------------------------------------------
 # Unit: unsupported jurisdiction dispatch
 # ---------------------------------------------------------------------------
-
 
 def test_main_unsupported_jurisdiction_raises_systemexit() -> None:
     """invariant-bisect -j no should raise SystemExit(2) (no support yet)."""
@@ -86,11 +86,9 @@ def test_main_unsupported_jurisdiction_raises_systemexit() -> None:
         main(args)
     assert exc_info.value.code == 2
 
-
 # ---------------------------------------------------------------------------
 # Unit: missing archive raises SystemExit
 # ---------------------------------------------------------------------------
-
 
 def test_build_uk_invariant_bisect_bundle_missing_archive_raises() -> None:
     """SystemExit when uk_legislation.farchive does not exist."""
@@ -102,11 +100,9 @@ def test_build_uk_invariant_bisect_bundle_missing_archive_raises() -> None:
             db_path=Path("/nonexistent/path/uk_legislation.farchive"),
         )
 
-
 # ---------------------------------------------------------------------------
 # Integration: ukpga/1978/30, duplicate_label
 # ---------------------------------------------------------------------------
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
@@ -132,7 +128,6 @@ def test_uk_invariant_bisect_duplicate_label_no_violations_ukpga_1978_30() -> No
     # All 46 source amendments scanned
     assert bundle["total_scanned"] == bundle["scan_window"]["count"]
     assert bundle["scan_window"]["total_in_chain"] > 0
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
@@ -172,7 +167,6 @@ def test_uk_invariant_bisect_all_tree_clean_ukpga_1978_30() -> None:
         for v in step["violations"]
     )
 
-
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
     reason="uk_legislation.farchive not present — skipping live UK invariant-bisect test",
@@ -187,7 +181,6 @@ def test_uk_invariant_bisect_sort_order_still_reports_source_order_ukpga_1978_30
         for v in bundle["first_bad_violations"]
     )
     assert bundle["monotone_failure"] is True
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
@@ -214,7 +207,6 @@ def test_uk_invariant_bisect_window_bounds_respected_ukpga_1978_30() -> None:
     assert windowed["scan_window"]["count"] < total
     assert windowed["scan_window"]["count"] == len(windowed["steps"])
     assert windowed["scan_window"]["total_in_chain"] == total
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),

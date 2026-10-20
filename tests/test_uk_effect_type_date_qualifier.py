@@ -6,16 +6,17 @@ date defeats the exact-string structural classification, so the effect is droppe
 and its insert never replays. The parser splits the date off, recovering both the
 base verb and the missing effective date.
 """
-from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.effects import (
     _apply_uk_effect_type_date_qualifier,
     normalize_uk_effect_type_trailing_date,
 )
 
-_ARCHIVE = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_ARCHIVE = _UK_ARCHIVE
 
 class TestNormalizeTrailingDate:
     def test_single_date_is_split_off(self) -> None:
@@ -53,7 +54,6 @@ class TestNormalizeTrailingDate:
         assert base == "repealed by 2010 c. 15"
         assert dates == []
 
-
 class TestApplyDateQualifier:
     def test_recovered_date_appended_to_in_force_dates(self) -> None:
         in_force: list[dict[str, object]] = []
@@ -79,7 +79,6 @@ class TestApplyDateQualifier:
         base = _apply_uk_effect_type_date_qualifier("inserted", in_force)
         assert base == "inserted"
         assert in_force == []
-
 
 @pytest.mark.skipif(not _ARCHIVE.exists(), reason="UK farchive not present")
 class TestDateQualifierRecoversStructuralInsert:

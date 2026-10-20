@@ -1,6 +1,5 @@
 """Source-owned quoted structural-label payload regressions."""
 
-from pathlib import Path
 from typing import Any
 
 from lxml import etree as ET
@@ -8,6 +7,7 @@ import pytest
 
 from farchive import Farchive
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.compiled_effect_facts import uk_compiled_effect_facts
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
@@ -20,12 +20,12 @@ from lawvm.uk_legislation.source_context import evict_source_root_caches
 from lawvm.uk_legislation.uk_amendment_replay import _classify_compiled_effect_source_pathology
 from lawvm.uk_legislation.uk_grafter import _LEG_NS
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 pytestmark = pytest.mark.skipif(
     not _DB_PATH.exists(), reason="UK farchive is not available"
 )
-
 
 def _effect() -> UKEffectRecord:
     return UKEffectRecord(
@@ -48,7 +48,6 @@ def _effect() -> UKEffectRecord:
         in_force_dates=[{"date": "2009-04-01", "prospective": "false"}],
     )
 
-
 def _source_payload(label: str = "“g") -> ET._Element:
     return ET.fromstring(
         f"""
@@ -66,7 +65,6 @@ def _source_payload(label: str = "“g") -> ET._Element:
         </P3>
         """
     )
-
 
 def test_synthetic_quoted_payload_label_is_normalized_and_not_rejected() -> None:
     lowering: list[dict[str, Any]] = []
@@ -117,7 +115,6 @@ def test_synthetic_quoted_payload_label_is_normalized_and_not_rejected() -> None
     )
     assert filter_rows == []
 
-
 def test_synthetic_quoted_payload_label_negative_does_not_widen_to_target() -> None:
     lowering: list[dict[str, Any]] = []
     ops = compile_effect_to_ir_ops(
@@ -133,7 +130,6 @@ def test_synthetic_quoted_payload_label_negative_does_not_widen_to_target() -> N
     assert ops
     assert ops[0].payload is not None
     assert ops[0].payload.text != "sections 109(1), 124(2), 127(2), 178 and 268 of CTA 2009."
-
 
 def test_real_2009_4_quoted_structural_payload_label_replays_as_child_payload() -> None:
     effect_id = "key-b23096de94f6fbb7ffa1e0c1de4f1d4a"

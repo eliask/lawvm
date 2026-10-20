@@ -5,12 +5,12 @@ amendment container, the child text has no action verb.  If the parent
 container supplies a clear instruction, lowering prepends it, emits an
 observation, and parses the combined text into a typed text patch.
 """
-from pathlib import Path
 from typing import Any
 
 from lxml import etree as ET
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import LegalOperation
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
@@ -21,7 +21,8 @@ from lawvm.uk_legislation.effects import (
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 _RULE_ID = "uk_effect_source_payload_instruction_context_augmented"
 
@@ -48,7 +49,6 @@ def _effect(
         in_force_dates=[{"date": "2024-02-01", "prospective": "false"}],
     )
 
-
 def _source_root_with_extracted_item() -> tuple[ET._Element, ET._Element]:
     root = ET.fromstring(
         f"""
@@ -69,7 +69,6 @@ def _source_root_with_extracted_item() -> tuple[ET._Element, ET._Element]:
     extracted_el = root.find(".//{http://www.legislation.gov.uk/namespaces/legislation}P2")
     assert extracted_el is not None
     return root, extracted_el
-
 
 def test_bare_payload_fragment_is_augmented_with_parent_instruction() -> None:
     records: list[dict[str, Any]] = []
@@ -96,7 +95,6 @@ def test_bare_payload_fragment_is_augmented_with_parent_instruction() -> None:
     assert op.text_patch is not None
     assert op.text_patch.selector.match_text == "old words"
     assert op.text_patch.replacement == "new words"
-
 
 def test_payload_with_own_action_verb_is_not_augmented() -> None:
     """When the extracted fragment already contains an action word, no augmentation."""
@@ -133,7 +131,6 @@ def test_payload_with_own_action_verb_is_not_augmented() -> None:
     assert _RULE_ID not in {r["rule_id"] for r in records}
     assert len(ops) == 1
 
-
 def _source_root_with_omission_item(
     *,
     selected: str = "a",
@@ -152,7 +149,6 @@ def _source_root_with_omission_item(
     extracted_el = root.find(f".//{{{_LEG_NS}}}P3[@id='item-{selected}']")
     assert extracted_el is not None
     return root, extracted_el
-
 
 def test_first_omission_child_uses_scoped_parent_prefix_and_plural_reference() -> None:
     records: list[dict[str, Any]] = []
@@ -182,7 +178,6 @@ def test_first_omission_child_uses_scoped_parent_prefix_and_plural_reference() -
         for record in records
     )
 
-
 def test_later_omission_child_does_not_inherit_sibling_payload() -> None:
     records: list[dict[str, Any]] = []
     root, extracted_el = _source_root_with_omission_item(selected="b")
@@ -203,7 +198,6 @@ def test_later_omission_child_does_not_inherit_sibling_payload() -> None:
         for record in records
     )
     assert not any(record.get("rule_id") == _RULE_ID for record in records)
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2012_10_plural_section_reference_omission_lowers() -> None:

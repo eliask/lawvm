@@ -29,6 +29,7 @@ from typing import Any
 import pytest
 
 from farchive import Farchive
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.effects import (
     get_affecting_act_enacted_xml_from_archive,
     get_affecting_act_xml_from_archive,
@@ -72,7 +73,8 @@ from lawvm.uk_legislation.source_feed_reconciliation_claim import (
     validate_source_feed_reconciliation_claim,
 )
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 _APPLICABILITY_MODE = "structural_only"
 
 # claim_kind -> (validate, gate, expected emitted-finding rule_id). The validate/
@@ -131,16 +133,13 @@ def _authored_findings_rows() -> list[tuple[str, dict]]:
             rows.append((statute_id, claim))
     return rows
 
-
 _AUTHORED_ROWS = _authored_findings_rows()
-
 
 def test_batch_authored_at_least_ten_findings_claims():
     """The batch authored a meaningful number of findings-only claims (~10-20)."""
     assert len(_AUTHORED_ROWS) >= 10, (
         f"expected >=10 authored findings-only claims, found {len(_AUTHORED_ROWS)}"
     )
-
 
 def test_loader_routes_authored_claims_to_findings_buckets():
     """Every authored findings-only claim loads + routes to a findings-only bucket."""
@@ -152,7 +151,6 @@ def test_loader_routes_authored_claims_to_findings_buckets():
     # Spread: at least three distinct statutes carry findings-only claims.
     statutes_with_findings = {sid for sid, _ in _AUTHORED_ROWS}
     assert len(statutes_with_findings) >= 3, statutes_with_findings
-
 
 def _extracted_source(archive, statute_id, effect_id, effects_cache):
     if statute_id not in effects_cache:
@@ -176,7 +174,6 @@ def _extracted_source(archive, statute_id, effect_id, effects_cache):
     )
     text = extracted_tag_and_text(selection.extracted_el).text
     return effect, (text or None)
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
@@ -246,7 +243,6 @@ def test_each_authored_claim_validates_and_emits_its_finding():
         "too many authored claims drifted out of the refreshed effect feed: "
         f"{drifted}"
     )
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),

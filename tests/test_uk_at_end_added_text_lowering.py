@@ -6,20 +6,20 @@ the same typed ``TEXT_END`` path and retain a negative target-binding witness.
 """
 
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 from lxml import etree as ET
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
 from lawvm.uk_legislation.effects import UKEffectRecord, load_effects_for_statute_from_archive
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 def _effect(*, target: str, provisions: str) -> UKEffectRecord:
     return UKEffectRecord(
@@ -41,7 +41,6 @@ def _effect(*, target: str, provisions: str) -> UKEffectRecord:
         affecting_title="Test Act",
         in_force_dates=[],
     )
-
 
 def test_at_end_added_word_orders_lower_to_text_end_insert() -> None:
     cases = (
@@ -98,7 +97,6 @@ def test_at_end_added_word_orders_lower_to_text_end_insert() -> None:
             )
         assert not any(row.get("blocking") for row in observations)
 
-
 def test_at_end_added_named_unit_requires_matching_target() -> None:
     extracted = ET.fromstring(
         f'<P2 xmlns="{_LEG_NS}"><Pnumber>2</Pnumber><Text>'
@@ -120,7 +118,6 @@ def test_at_end_added_named_unit_requires_matching_target() -> None:
         for row in observations
     )
 
-
 def test_at_end_child_target_expansion_rejects_parent_mismatch() -> None:
     extracted = ET.fromstring(
         f'<P1 xmlns="{_LEG_NS}"><Pnumber>243</Pnumber><Text>'
@@ -140,7 +137,6 @@ def test_at_end_child_target_expansion_rejects_parent_mismatch() -> None:
         row.get("rule_id") == "uk_effect_source_child_at_end_insert_target_expanded"
         for row in observations
     )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_historical_section69_at_end_source_does_not_mine_sibling_instruction() -> None:
@@ -218,7 +214,6 @@ def test_real_historical_section69_at_end_source_does_not_mine_sibling_instructi
         close = getattr(archive, "close", None)
         if callable(close):
             close()
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_at_end_added_and_apostrophe_anchor_rows_lower() -> None:

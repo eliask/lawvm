@@ -15,10 +15,10 @@ notes carried inside a body-amendment instruction.
 """
 from dataclasses import replace
 from lxml import etree as ET
-from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -45,7 +45,8 @@ from lawvm.uk_legislation.effect_crossheading_prelude import (
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 def _heading_substitute_effect(
     text: str, *, provisions: str, effect_type: str = "substituted"
@@ -79,11 +80,9 @@ def _heading_substitute_effect(
     )
     return effect, extracted_el
 
-
 # --------------------------------------------------------------------------
 # Fragment-level recognizer assertions (witness + synthetic positives)
 # --------------------------------------------------------------------------
-
 
 def test_heading_to_part_substitute_fragment_recognized() -> None:
     """Witness ukpga/1968/20 (affected by ukpga/2006/52 Sch. 8)."""
@@ -108,7 +107,6 @@ def test_heading_to_part_substitute_fragment_recognized() -> None:
         assert fragment["replacement"] == expected
         assert fragment["rule_id"] == "uk_effect_heading_facet_full_replacement_text_patch"
 
-
 def test_heading_to_that_section_substitute_comma_is_recognized() -> None:
     """CLML's comma after ``that section`` is punctuation, not a new family."""
     fragment = _heading_facet_full_replacement_fragment(
@@ -118,7 +116,6 @@ def test_heading_to_that_section_substitute_comma_is_recognized() -> None:
     assert fragment is not None
     assert fragment["original"] == "TEXT_ALL"
     assert fragment["replacement"] == "Administrative reduction in rank or rate"
-
 
 def test_heading_to_chapter_and_schedule_substitute_fragment_recognized() -> None:
     """Synthetic positives: the container-scoped form generalizes past Part."""
@@ -130,7 +127,6 @@ def test_heading_to_chapter_and_schedule_substitute_fragment_recognized() -> Non
         fragment = _heading_facet_full_replacement_fragment(raw)
         assert fragment is not None, raw
         assert fragment["replacement"] == expected
-
 
 def test_existing_crossheading_inline_insert_fragment_is_bounded() -> None:
     positives = [
@@ -171,7 +167,6 @@ def test_existing_crossheading_inline_insert_fragment_is_bounded() -> None:
         'before section 221 insert the heading "Payments".'
     ) is None
 
-
 def test_structural_crossheading_insert_fragment_is_source_owned() -> None:
     fragment = _crossheading_structural_insert_fragment(
         '3 Immediately before section 59G insert— “ Managed payment plans ” .'
@@ -198,11 +193,9 @@ def test_structural_crossheading_insert_fragment_is_source_owned() -> None:
         'Before section 59G insert the heading “Managed payment plans”.'
     ) is None
 
-
 # --------------------------------------------------------------------------
 # Op-level lowering: heading-only TEXT_ALL patch, no body mutation
 # --------------------------------------------------------------------------
-
 
 def test_compile_heading_to_part_substitute_lowers_to_heading_facet_replacement() -> None:
     effect, extracted_el = _heading_substitute_effect(
@@ -229,7 +222,6 @@ def test_compile_heading_to_part_substitute_lowers_to_heading_facet_replacement(
         record["rule_id"] == "uk_effect_heading_only_ref_rejected"
         for record in lowering_rejections
     )
-
 
 def test_heading_facet_refinement_preserves_root_and_duplicate_path_ordinal() -> None:
     """Facet refinement changes only the facet, never address ownership.
@@ -271,7 +263,6 @@ def test_heading_facet_refinement_preserves_root_and_duplicate_path_ordinal() ->
     )
     assert observations[0]["target"] == legal_address_identity_token(refined)
 
-
 def test_compiled_schedule_heading_facet_keeps_supplements_root() -> None:
     effect, extracted_el = _heading_substitute_effect(
         'For the heading to Part 1 substitute " X ".',
@@ -285,7 +276,6 @@ def test_compiled_schedule_heading_facet_keeps_supplements_root() -> None:
     assert ops[0].target.root == "supplements"
     assert ops[0].target.special is FacetKind.HEADING
     assert not [row for row in lowering_rejections if row.get("blocking")]
-
 
 def _crossheading_inline_insert_effect(
     text: str,
@@ -322,7 +312,6 @@ def _crossheading_inline_insert_effect(
         in_force_dates=[{"date": "2020-12-31", "prospective": "false"}],
     )
     return effect, extracted_el
-
 
 def test_existing_crossheading_inline_insert_replays_only_heading_carrier() -> None:
     for text, expected in [
@@ -374,7 +363,6 @@ def test_existing_crossheading_inline_insert_replays_only_heading_carrier() -> N
         assert section.children[0].text == expected
         assert not [row for row in adjudications if row.blocking]
 
-
 def test_existing_crossheading_inline_insert_does_not_widen_to_body_target() -> None:
     effect, extracted_el = _crossheading_inline_insert_effect(
         'In the italic cross-heading before section 12A, at the beginning insert "UK Economic Interest Groupings and".',
@@ -390,7 +378,6 @@ def test_existing_crossheading_inline_insert_does_not_widen_to_body_target() -> 
         and row.get("blocking")
         for row in lowering_rejections
     )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_crossheading_inline_inserts_lower_and_structural_insert_stays_frontier() -> None:
@@ -447,7 +434,6 @@ def test_real_crossheading_inline_inserts_lower_and_structural_insert_stays_fron
             finally:
                 evict_source_root_caches(selection.source_context.root)
 
-
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2006_52_heading_to_that_section_comma_lowers() -> None:
     """Archive witness: Armed Forces Act 2011 s.19(2) changes s.332's heading."""
@@ -489,7 +475,6 @@ def test_real_2006_52_heading_to_that_section_comma_lowers() -> None:
             assert not [row for row in lowering_rejections if row.get("blocking")]
         finally:
             evict_source_root_caches(selection.source_context.root)
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2020_17_crossheading_insert_variants_lower_from_source() -> None:
@@ -545,7 +530,6 @@ def test_real_2020_17_crossheading_insert_variants_lower_from_source() -> None:
                     )
             finally:
                 evict_source_root_caches(selection.source_context.root)
-
 
 def test_structural_crossheading_insert_replays_before_named_target() -> None:
     effect, extracted_el = _crossheading_inline_insert_effect(
@@ -604,7 +588,6 @@ def test_structural_crossheading_insert_replays_before_named_target() -> None:
     assert resolved.detail["placement_recovery"]["rule_id"] == (
         "uk_replay_crossheading_structural_wrapper_parent_recovered"
     )
-
 
 def test_structural_crossheading_before_anchor_patch_rewrites_sibling_not_section_heading() -> None:
     structural_effect, structural_source = _crossheading_inline_insert_effect(
@@ -680,7 +663,6 @@ def test_structural_crossheading_before_anchor_patch_rewrites_sibling_not_sectio
         "immediately_preceding_structural_crossheading_sibling"
     )
 
-
 def test_structural_crossheading_sibling_recovery_does_not_cross_target_labels() -> None:
     structural_effect, structural_source = _crossheading_inline_insert_effect(
         'Immediately before section 252B insert— “Heading for 252B”.',
@@ -737,7 +719,6 @@ def test_structural_crossheading_sibling_recovery_does_not_cross_target_labels()
         "Heading for certain 252A"
     )
     assert replayed_chapter.children[1].text == "Heading for 252B"
-
 
 @pytest.mark.parametrize(
     ("provisions", "affected_uri", "target_root", "target_label"),
@@ -851,7 +832,6 @@ def test_standalone_pblock_crossheading_payload_uses_named_rooted_anchor(
     )
     assert resolved.blocking is False
 
-
 def test_standalone_pblock_crossheading_multi_target_without_matching_child_stays_residual() -> None:
     """A multi-target Pblock without an anchor witness must not guess a section."""
     extracted_el = ET.fromstring(
@@ -900,11 +880,9 @@ def test_standalone_pblock_crossheading_multi_target_without_matching_child_stay
         for record in observations
     )
 
-
 # --------------------------------------------------------------------------
 # Negative tests — must stay manual
 # --------------------------------------------------------------------------
-
 
 def test_deictic_sidenote_insert_stays_manual() -> None:
     """ukpga/1968/20: 'In the sidenote, at the end add "..."' has no quoted
@@ -926,7 +904,6 @@ def test_deictic_sidenote_insert_stays_manual() -> None:
         for record in lowering_rejections
     )
 
-
 def test_parenthetical_title_of_which_becomes_stays_manual() -> None:
     """ukpga/1990/8: '(the title of which becomes "X") is amended as follows'
     is a body-amendment instruction carrying a parenthetical title note; the
@@ -939,7 +916,6 @@ def test_parenthetical_title_of_which_becomes_stays_manual() -> None:
     assert _heading_facet_full_replacement_fragment(text) is None
     assert _is_heading_facet_word_patch_supported("substituted", text) is False
 
-
 def test_for_the_heading_without_substitute_stays_unmatched() -> None:
     """A heading reference with no 'substitute' action must not be coerced into
     a full replacement."""
@@ -950,11 +926,9 @@ def test_for_the_heading_without_substitute_stays_unmatched() -> None:
         is None
     )
 
-
 # --------------------------------------------------------------------------
 # Cross-heading inserts: heading-only target must not become a body insert
 # --------------------------------------------------------------------------
-
 
 def test_crossheading_only_insert_without_pblock_payload_stays_residue() -> None:
     """ukpga/2003/1 + Finance Act 2013 Sch. 23 para. 4(b):
@@ -1004,7 +978,6 @@ def test_crossheading_only_insert_without_pblock_payload_stays_residue() -> None
         record["rule_id"] == "uk_effect_crossheading_insert_rejected"
         for record in lowering_rejections
     )
-
 
 def test_structural_insert_with_crossheading_carrier_still_lowers() -> None:
     """A combined 'structural provision AND its cross-heading' insert

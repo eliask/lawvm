@@ -1,22 +1,22 @@
 """Real-source regressions for parent-scoped singular table-entry omissions."""
 
 import json
-from pathlib import Path
 
 import pytest
 from farchive import Farchive
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 pytestmark = pytest.mark.skipif(
     not _DB_PATH.exists(), reason="UK farchive is not available"
 )
-
 
 def test_real_uksi_2006_and_ukpga_2012_parent_table_omissions_lower() -> None:
     expected = {
@@ -96,7 +96,6 @@ def test_real_uksi_2006_and_ukpga_2012_parent_table_omissions_lower() -> None:
                 for row in lowering_records
             )
 
-
 def test_real_ukpga_2004_12_deictic_table_omission_lowers_with_nearest_act_witness() -> None:
     effect_id = "key-c3be517a991849f0b25735b67bb69987"
     expected_match = (
@@ -141,7 +140,6 @@ def test_real_ukpga_2004_12_deictic_table_omission_lowers_with_nearest_act_witne
         and row.get("match_text") == expected_match
         for row in lowering_records
     )
-
 
 def test_real_explicit_column_quoted_repeals_carry_nested_table_selectors() -> None:
     expected = {
@@ -242,7 +240,6 @@ def test_real_ukpga_2012_14_deictic_table_omission_lowers_with_nearest_schedule_
         and row.get("match_text") == expected_match
         for row in lowering_records
     )
-
 
 def test_real_ukpga_2009_10_section_98_column_omission_admits_named_table_carrier() -> None:
     """The live 2009/10 source names s. 98, whose table is nested under s. 98(3)."""

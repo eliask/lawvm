@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.uk_legislation.historical_text_effect_claim import (
     HISTORICAL_TEXT_EFFECT_CLAIM_KIND,
@@ -43,6 +44,9 @@ _SOURCE = f"""<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legis
   </Body>
 </Legislation>""".encode()
 _SOURCE_HASH = hashlib.sha256(_SOURCE).hexdigest()
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 
 def _claim(**overrides: str) -> HistoricalTextEffectClaim:
@@ -128,7 +132,7 @@ def test_valid_claim_enters_normal_compile_and_emits_text_end_patch() -> None:
 
 
 def test_real_archive_claim_row_is_source_validated() -> None:
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     if not db_path.exists():
         pytest.skip("UK farchive is not available")
     from farchive import Farchive

@@ -1,9 +1,8 @@
 """Production-path audit for UK's three second-frontend seams."""
 
-from pathlib import Path
-
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.effects import (
     UKEffectRecord,
     load_effects_for_statute_from_archive,
@@ -15,8 +14,8 @@ from lawvm.uk_legislation.second_frontend_qualification import (
     qualify_uk_second_frontend,
 )
 
-_ARCHIVE = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_ARCHIVE = _UK_ARCHIVE
 
 @pytest.mark.skipif(not _ARCHIVE.exists(), reason="UK farchive is not available")
 def test_real_uk_effect_owner_reports_exact_second_frontend_blockers() -> None:
@@ -68,7 +67,6 @@ def test_real_uk_effect_owner_reports_exact_second_frontend_blockers() -> None:
     assert canonical["replay_authorized"] is False
     assert canonical["grants_execution_permit"] is False
     assert "affected_provisions" not in repr(canonical)
-
 
 def test_empty_typed_effect_owner_does_not_satisfy_any_frontend_seam() -> None:
     report = qualify_uk_second_frontend("ukpga/1978/30", ())

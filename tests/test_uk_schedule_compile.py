@@ -16,6 +16,7 @@ import lawvm.uk_legislation.replay_target_lookup as replay_target_lookup_mod
 import lawvm.uk_legislation.source_parent_payloads as source_parent_payloads_mod
 import lawvm.uk_legislation.table_selectors as table_selectors_mod
 import lawvm.uk_legislation.uk_amendment_replay as uk_replay_mod
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -162,6 +163,9 @@ from lawvm.uk_legislation.uk_amendment_replay import (
 from lawvm.uk_legislation.uk_grafter import parse_uk_statute_ir_bytes
 
 _AVAILABLE_XML_BYTES = b"<Legislation>" + (b"x" * 128) + b"</Legislation>"
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def _xml_text(element: ET._Element) -> str:
     return "".join(str(part) for part in element.itertext())
@@ -1707,7 +1711,7 @@ def test_load_effects_from_archive_rejects_valid_feed_without_page_count() -> No
 
 
 def test_real_archive_missing_declared_page_is_withheld_before_replay() -> None:
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     if not db_path.exists():
         pytest.skip("UK farchive is not available")
     from farchive import Farchive
@@ -1808,7 +1812,7 @@ def test_parse_effects_withholds_competing_duplicate_effect_ids() -> None:
 
 
 def test_real_archive_competing_effect_ids_are_withheld_before_lowering() -> None:
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     if not db_path.exists():
         pytest.skip("UK farchive is not available")
     from farchive import Farchive
@@ -3720,7 +3724,7 @@ def test_compile_after_paragraph_single_label_normalizes_display_case_only() -> 
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_1970_9_case_only_after_paragraph_inserts_lower_to_typed_ops() -> None:
@@ -3736,7 +3740,7 @@ def test_real_1970_9_case_only_after_paragraph_inserts_lower_to_typed_ops() -> N
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     expected_paths = {
         "key-f9ed5eed1dc922ce56104adf03e7e2a6": (
             ("section", "9a"),
@@ -20966,7 +20970,7 @@ def test_compile_definition_child_repeal_with_preceding_connector_from_parent_co
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2020_17_definition_child_repeal_lowers_connector_and_child() -> None:
@@ -20976,7 +20980,7 @@ def test_real_2020_17_definition_child_repeal_lowers_connector_and_child() -> No
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-17350b48a16f66e52305088e75d8e818"
     with Farchive(str(db_path), readonly=True) as archive:
         effects = {
@@ -21066,7 +21070,7 @@ def test_real_2020_17_definition_child_repeal_lowers_connector_and_child() -> No
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2020_17_definition_child_at_end_insert_replays_named_child() -> None:
@@ -21076,7 +21080,7 @@ def test_real_2020_17_definition_child_at_end_insert_replays_named_child() -> No
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-c63f65eb68978f42ae6c5918bf07dfce"
     with Farchive(str(db_path), readonly=True) as archive:
         effects = {
@@ -21150,7 +21154,7 @@ def test_real_2020_17_definition_child_at_end_insert_replays_named_child() -> No
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 @pytest.mark.parametrize(
@@ -21176,7 +21180,7 @@ def test_real_2020_17_each_provision_after_anchor_insert_replays(
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
     with Farchive(str(db_path), readonly=True) as archive:
         effects = {
@@ -21243,7 +21247,7 @@ def test_real_2020_17_each_provision_after_anchor_insert_replays(
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2006_52_each_following_places_substitution_lowers_e73() -> None:
@@ -21252,7 +21256,7 @@ def test_real_2006_52_each_following_places_substitution_lowers_e73() -> None:
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-e73a83dad721e08915360140e89aedaa"
     with Farchive(str(db_path), readonly=True) as archive:
         effects = {
@@ -21301,7 +21305,7 @@ def test_real_2006_52_each_following_places_substitution_lowers_e73() -> None:
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2006_52_crossheading_following_places_substitutions_lower() -> None:
@@ -21310,7 +21314,7 @@ def test_real_2006_52_crossheading_following_places_substitutions_lower() -> Non
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     expected = {
         "key-388a33a445da00ef955829b960f79a56": ("340h", "Service Complaints Ombudsman", "Armed Forces Commissioner"),
         "key-8e0cf1d29e4c3f79b843941a89a03607": ("340o", "Service Complaints Ombudsman", "Armed Forces Commissioner"),
@@ -21360,7 +21364,7 @@ def test_real_2006_52_crossheading_following_places_substitutions_lower() -> Non
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2006_52_fragment_title_crossheading_insert_lowers() -> None:
@@ -21369,7 +21373,7 @@ def test_real_2006_52_fragment_title_crossheading_insert_lowers() -> None:
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-443bc119eda9ff8b2225c6abd1b92e2f"
     with Farchive(str(db_path), readonly=True) as archive:
         effects = {
@@ -21411,7 +21415,7 @@ def test_real_2006_52_fragment_title_crossheading_insert_lowers() -> None:
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2006_52_nested_schedule_paragraph_range_repeal_table_lowers() -> None:
@@ -21420,7 +21424,7 @@ def test_real_2006_52_nested_schedule_paragraph_range_repeal_table_lowers() -> N
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-cee39980f80e68902f1ccfcc483873ee"
     with Farchive(str(db_path), readonly=True) as archive:
         effect = next(
@@ -21469,7 +21473,7 @@ def test_real_2006_52_nested_schedule_paragraph_range_repeal_table_lowers() -> N
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2006_52_definition_child_omission_lowers_sentencing_act_row() -> None:
@@ -21478,7 +21482,7 @@ def test_real_2006_52_definition_child_omission_lowers_sentencing_act_row() -> N
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-9b47675258355d79ad17aff1bfa5b30c"
     with Farchive(str(db_path), readonly=True) as archive:
         effects = {
@@ -22941,7 +22945,7 @@ def test_compile_schedule_paragraph_following_tail_rejects_source_target_mismatc
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2020_17_schedule_paragraph_following_tail_replays_items() -> None:
@@ -22951,7 +22955,7 @@ def test_real_2020_17_schedule_paragraph_following_tail_replays_items() -> None:
     from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
     effect_id = "key-ed6559e7fdcb95223cbfcc45dd74e153"
     with Farchive(str(db_path), readonly=True) as archive:
@@ -50020,7 +50024,7 @@ def test_compile_direct_table_payload_preserves_explicit_table_target_carrier() 
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2020_17_body_table_entry_group_inserts_replay_after_explicit_anchors() -> None:
@@ -50030,7 +50034,7 @@ def test_real_2020_17_body_table_entry_group_inserts_replay_after_explicit_ancho
     from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
     effect_ids = (
         "key-5f45df1056e5ef3134181bdbc9184ebc",
@@ -50116,7 +50120,7 @@ def test_real_2020_17_body_table_entry_group_inserts_replay_after_explicit_ancho
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2020_17_manual_appropriate_place_table_rows_preserve_source_chain() -> None:
@@ -50142,7 +50146,7 @@ def test_real_2020_17_manual_appropriate_place_table_rows_preserve_source_chain(
     from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
     ni_effect_id = "key-ae67ba2ed853d0c8c704fc80c37a651c"
     employment_effect_id = "key-d60709a3ca507dcdc710a32348e9cf4b"
@@ -66992,7 +66996,7 @@ def test_compile_target_local_heading_anchor_insert_stays_on_subparagraph_text()
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2020_17_target_local_heading_anchor_inserts_replay_instructions() -> None:
@@ -67002,7 +67006,7 @@ def test_real_2020_17_target_local_heading_anchor_inserts_replay_instructions() 
     from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_ids = (
         "key-b62fbcff11fe55282dafd96cc5540ab8",
         "key-d014638ce1a9a9c6d33e40e8e2692c2e",
@@ -67134,7 +67138,7 @@ def test_compile_mixed_heading_and_subsection_insert_splits_heading_facet() -> N
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2020_17_mixed_heading_and_subsection_insert_replays_both_scopes() -> None:
@@ -67144,7 +67148,7 @@ def test_real_2020_17_mixed_heading_and_subsection_insert_replays_both_scopes() 
     from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-99dad46a1c9937b13640cb0b50026990"
     enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
     with Farchive(str(db_path), readonly=True) as archive:
@@ -67212,7 +67216,7 @@ def test_real_2020_17_mixed_heading_and_subsection_insert_replays_both_scopes() 
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2020_17_definition_child_tail_replays_structured_post_child_tails() -> None:
@@ -67222,7 +67226,7 @@ def test_real_2020_17_definition_child_tail_replays_structured_post_child_tails(
     from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_ids = (
         "key-9ca049e3d5a4c9ef04b5c89776a22bfa",
         "key-ad9cd8dd38c88e64bd237cb0c6ddf3f1",
@@ -70298,7 +70302,7 @@ def test_replay_schedule_entry_child_paragraph_omission_blocks_duplicate_entries
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_1978_30_entry_that_begins_replacement_replays_unique_entry() -> None:
@@ -70308,7 +70312,7 @@ def test_real_1978_30_entry_that_begins_replacement_replays_unique_entry() -> No
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-cc1865c36ce8243de301c79a33418976"
     statute_id = "ukpga/1978/30"
     enacted_url = "https://www.legislation.gov.uk/ukpga/1978/30/enacted/data.xml"
@@ -70420,7 +70424,7 @@ def test_real_1978_30_entry_that_begins_replacement_replays_unique_entry() -> No
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_1978_30_nested_schedule_entry_insert_replays_source_heading_anchor() -> None:
@@ -70430,7 +70434,7 @@ def test_real_1978_30_nested_schedule_entry_insert_replays_source_heading_anchor
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-7bb1ab797efc4c472ebf7489e0abf5d7"
     statute_id = "ukpga/1978/30"
     enacted_url = "https://www.legislation.gov.uk/ukpga/1978/30/enacted/data.xml"
@@ -70523,7 +70527,7 @@ def test_real_1978_30_nested_schedule_entry_insert_replays_source_heading_anchor
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_1978_30_named_schedule_definition_list_insert_replays_unique_boundary() -> None:
@@ -70533,7 +70537,7 @@ def test_real_1978_30_named_schedule_definition_list_insert_replays_unique_bound
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-eefc71bf3a67fb0fed23972b1fd6b1f4"
     statute_id = "ukpga/1978/30"
     enacted_url = "https://www.legislation.gov.uk/ukpga/1978/30/enacted/data.xml"
@@ -73426,7 +73430,7 @@ def test_compile_after_paragraph_insert_connector_sibling_accepts_inserted_child
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2020_17_schedule16_connector_insert_replays_sibling() -> None:
@@ -73436,7 +73440,7 @@ def test_real_2020_17_schedule16_connector_insert_replays_sibling() -> None:
     from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
     from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_id = "key-5ead9a32dee7089766be650c59edd7df"
     with Farchive(str(db_path), readonly=True) as archive:
         effects = {

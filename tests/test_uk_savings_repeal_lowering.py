@@ -1,6 +1,5 @@
 """Source-owned UK savings-qualified repeal admission regressions."""
 
-from pathlib import Path
 from typing import Any
 
 from lxml import etree as ET
@@ -8,6 +7,7 @@ import pytest
 
 from farchive import Farchive
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
@@ -19,13 +19,13 @@ from lawvm.uk_legislation.savings_repeal_lowering import (
 )
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 _SCHEDULE_REF = {
     "ref": "schedule-36",
     "uri": "https://www.legislation.gov.uk/id/ukpga/2008/9/schedule/36",
     "text": "Sch. 36",
 }
-
 
 def _effect(*, effect_id: str = "uk-savings-repeal-test") -> UKEffectRecord:
     return UKEffectRecord(
@@ -49,7 +49,6 @@ def _effect(*, effect_id: str = "uk-savings-repeal-test") -> UKEffectRecord:
         savings_references=[dict(_SCHEDULE_REF)],
     )
 
-
 def _source() -> ET._Element:
     return ET.fromstring(
         '<P1 xmlns="http://www.legislation.gov.uk/namespaces/legislation">'
@@ -57,10 +56,8 @@ def _source() -> ET._Element:
         "</P1>"
     )
 
-
 def _rule_ids(rows: list[dict[str, Any]]) -> set[str]:
     return {str(row.get("rule_id") or "") for row in rows}
-
 
 def test_source_owned_savings_omission_admits_only_typed_repeal() -> None:
     diagnostics: list[dict[str, Any]] = []
@@ -88,7 +85,6 @@ def test_source_owned_savings_omission_admits_only_typed_repeal() -> None:
         for row in diagnostics
     )
 
-
 def test_source_owned_savings_omission_remains_explicit_in_strict_profile(monkeypatch) -> None:
     monkeypatch.setenv("LAWVM_UK_STRICT_PROFILE", "uk_ingestion_v1")
     diagnostics: list[dict[str, Any]] = []
@@ -103,7 +99,6 @@ def test_source_owned_savings_omission_remains_explicit_in_strict_profile(monkey
     )
     assert admitted["strict_disposition"] == "proceed"
     assert admitted["quirks_disposition"] == "apply"
-
 
 def test_source_owned_savings_admission_rejects_widening_operation() -> None:
     source = OperationSource(
@@ -128,7 +123,6 @@ def test_source_owned_savings_admission_rejects_widening_operation() -> None:
     assert result.applicable is True
     assert result.admitted is False
     assert result.reason_code == "replacement_payload_or_widening_carrier_present"
-
 
 def test_source_owned_savings_admission_rejects_schedule_structural_repeal() -> None:
     source = OperationSource(
@@ -155,7 +149,6 @@ def test_source_owned_savings_admission_rejects_schedule_structural_repeal() -> 
     assert result.applicable is True
     assert result.admitted is False
     assert result.reason_code == "schedule_structural_repeal_requires_savings_scope"
-
 
 def test_source_owned_savings_admission_allows_named_nested_schedule_paragraph() -> None:
     """A savings-qualified repeal of one named schedule paragraph is bounded.
@@ -189,7 +182,6 @@ def test_source_owned_savings_admission_allows_named_nested_schedule_paragraph()
     assert result.admitted is True
     assert result.reason_code == "source_bound_typed_repeal_operation"
     assert result.operation_kinds == ("repeal",)
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2008_9_savings_omission_is_source_owned() -> None:
@@ -227,7 +219,6 @@ def test_real_2008_9_savings_omission_is_source_owned() -> None:
             row.get("rule_id") == "uk_effect_savings_references_qualified_repeal_blocked"
             for row in diagnostics
         )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2012_schedule_savings_repeals_remain_withheld() -> None:
@@ -274,7 +265,6 @@ def test_real_2012_schedule_savings_repeals_remain_withheld() -> None:
                 blocked[0].get("source_owned_admission_reason_code")
                 == "schedule_structural_repeal_requires_savings_scope"
             )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2020_17_savings_qualified_nested_schedule_omissions_replay() -> None:

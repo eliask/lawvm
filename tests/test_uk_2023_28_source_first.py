@@ -2,12 +2,16 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.uk_replay_regime import UKReplayRegime
 from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def _walk(node: IRNode):
     yield node
@@ -16,7 +20,7 @@ def _walk(node: IRNode):
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_2023_28_mixed_body_heading_substitution_replays_source_first() -> None:
@@ -24,7 +28,7 @@ def test_real_2023_28_mixed_body_heading_substitution_replays_source_first() -> 
 
     from farchive import Farchive
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     enacted_url = "https://www.legislation.gov.uk/ukpga/2023/28/enacted/data.xml"
     regime = UKReplayRegime.source_first()
     lowering: list[dict[str, object]] = []

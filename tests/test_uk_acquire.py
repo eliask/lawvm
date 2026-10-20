@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.uk_acquire import (
     UKAcquireReport,
     UKAcquirePlan,
@@ -21,6 +22,9 @@ from lawvm.uk_legislation.uk_acquire import (
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 
 class _FakeArchive:
@@ -824,7 +828,7 @@ def test_file_matches_uk_shard_pattern() -> None:
 
 def test_dry_run_with_real_archive_if_present(capsys) -> None:
     """If data/uk_legislation.farchive exists, build a real plan for a known statute."""
-    archive_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    archive_path = _UK_ARCHIVE
     if not archive_path.exists():
         pytest.skip("data/uk_legislation.farchive not present — skipping real-archive gate")
 

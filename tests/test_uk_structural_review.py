@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -57,7 +58,8 @@ from lawvm.uk_legislation.state_coordinate import (
     UKLegalStateCoordinate,
 )
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 def _review_coordinate() -> UKLegalStateCoordinate:
     def dimension(name: UKCoordinateDimensionName, value: str = "") -> UKCoordinateDimension:
@@ -111,16 +113,13 @@ def _review_coordinate() -> UKLegalStateCoordinate:
 # Unit: _normalize_text
 # ---------------------------------------------------------------------------
 
-
 def test_normalize_text_lowercases_and_strips_punctuation() -> None:
     assert _normalize_text("Hello, World!") == "hello world"
     assert _normalize_text("  foo   bar  ") == "foo bar"
     assert _normalize_text("section 1(2)(a)") == "section 12a"
 
-
 def test_normalize_text_empty() -> None:
     assert _normalize_text("") == ""
-
 
 def test_coordinate_guard_blocks_rows_when_keeper_coordinate_is_missing() -> None:
     statute = IRStatute(
@@ -143,7 +142,6 @@ def test_coordinate_guard_blocks_rows_when_keeper_coordinate_is_missing() -> Non
     assert result is not None
     assert result.comparable is False
     assert result.rows == ()
-
 
 def test_structural_review_production_path_blocks_wrong_enacted_manifestation(
     monkeypatch: pytest.MonkeyPatch,
@@ -194,7 +192,6 @@ def test_structural_review_production_path_blocks_wrong_enacted_manifestation(
     assert "SOURCE_BLOCKED" in output
     assert "wrong_manifestation" in output
 
-
 def test_coordinate_guard_runs_rows_only_for_matching_exact_coordinates() -> None:
     statute = IRStatute(
         statute_id="ukpga/test/review",
@@ -217,7 +214,6 @@ def test_coordinate_guard_runs_rows_only_for_matching_exact_coordinates() -> Non
     assert result is not None
     assert result.comparable is True
     assert result.rows
-
 
 def test_coordinate_guard_production_path_blocks_wrong_snapshot_subject() -> None:
     """The structural-review seam keeps an exact coordinate bound to its work."""
@@ -248,7 +244,6 @@ def test_coordinate_guard_production_path_blocks_wrong_snapshot_subject() -> Non
     assert result.commensurability.status is UKCheckpointCommensurabilityStatus.NON_COMMENSURATE
     assert "snapshot_statute_id" in result.commensurability.mismatched_dimensions
     assert result.rows == ()
-
 
 def test_causal_join_canonicalizes_body_root_and_keeps_terminal_reason() -> None:
     """The production evidence join binds rootless body ops to rooted rows."""
@@ -318,7 +313,6 @@ def test_causal_join_canonicalizes_body_root_and_keeps_terminal_reason() -> None
         "uk_apply_terminal_no_write",
     )
 
-
 def test_keeper_pit_date_uses_its_own_typed_date() -> None:
     coordinate = _review_coordinate()
     pit = replace(
@@ -333,7 +327,6 @@ def test_keeper_pit_date_uses_its_own_typed_date() -> None:
     assert _keeper_pit_date(pit) == "2026-01-01"
     assert _keeper_pit_date(coordinate) is None
 
-
 def test_keeper_pit_date_rejects_mismatch_instead_of_replaying_date() -> None:
     coordinate = _review_coordinate()
     mismatched = replace(
@@ -347,35 +340,28 @@ def test_keeper_pit_date_rejects_mismatch_instead_of_replaying_date() -> None:
 
     assert _keeper_pit_date(mismatched) is None
 
-
 # ---------------------------------------------------------------------------
 # Unit: _bucket_eid
 # ---------------------------------------------------------------------------
-
 
 def test_bucket_eid_section_family() -> None:
     assert _bucket_eid("section-1") == "section-1"
     assert _bucket_eid("section-1-2-a") == "section-1"
     assert _bucket_eid("section-23a-3") == "section-23a"
 
-
 def test_bucket_eid_schedule() -> None:
     assert _bucket_eid("schedule-1-paragraph-2") == "schedule-1"
     assert _bucket_eid("schedule-1") == "schedule-1"
 
-
 def test_bucket_eid_bare_type() -> None:
     assert _bucket_eid("section") == "section"
-
 
 def test_bucket_eid_empty() -> None:
     assert _bucket_eid("") == ""
 
-
 # ---------------------------------------------------------------------------
 # Unit: _classify_eids
 # ---------------------------------------------------------------------------
-
 
 def _make_classify(
     replay_raw_texts: dict[str, str],
@@ -396,7 +382,6 @@ def _make_classify(
         replay_leaf_eids=frozenset(replay_eids),
     )
 
-
 def test_classify_only_replay() -> None:
     classified = _make_classify(
         replay_raw_texts={"section-1": "text one"},
@@ -407,7 +392,6 @@ def test_classify_only_replay() -> None:
     assert classified["section-1"]["kind"] == _CLASS_ONLY_REPLAY
     assert classified["section-1"]["replay_text"] == "text one"
     assert classified["section-1"]["oracle_text"] == ""
-
 
 def test_classify_only_oracle() -> None:
     classified = _make_classify(
@@ -420,7 +404,6 @@ def test_classify_only_oracle() -> None:
     assert classified["section-2"]["replay_text"] == ""
     assert classified["section-2"]["oracle_text"] == "oracle text two"
 
-
 def test_classify_same() -> None:
     # replay raw text normalizes to same as oracle norm text
     classified = _make_classify(
@@ -432,7 +415,6 @@ def test_classify_same() -> None:
     )
     assert classified["section-3"]["kind"] == _CLASS_SAME
 
-
 def test_classify_text_diff() -> None:
     classified = _make_classify(
         replay_raw_texts={"section-4": "version A"},
@@ -441,7 +423,6 @@ def test_classify_text_diff() -> None:
         oracle_eids={"section-4"},
     )
     assert classified["section-4"]["kind"] == _CLASS_TEXT_DIFF
-
 
 def test_classify_text_diff_suppressed_for_container() -> None:
     # A node whose text differs but is NOT a tree leaf is a container: its
@@ -456,7 +437,6 @@ def test_classify_text_diff_suppressed_for_container() -> None:
         replay_leaf_eids=frozenset(),  # section-4 is a container here
     )
     assert classified["section-4"]["kind"] == _CLASS_SAME
-
 
 def test_classify_mixed() -> None:
     classified = _make_classify(
@@ -478,11 +458,9 @@ def test_classify_mixed() -> None:
     assert classified["section-3"]["kind"] == _CLASS_SAME
     assert classified["section-4"]["kind"] == _CLASS_TEXT_DIFF
 
-
 # ---------------------------------------------------------------------------
 # Unit: _render_diff -- compact mode
 # ---------------------------------------------------------------------------
-
 
 def test_render_diff_compact_omits_same() -> None:
     classified = {
@@ -497,7 +475,6 @@ def test_render_diff_compact_omits_same() -> None:
     assert "section-2" not in rendered
     assert "=SAME" not in rendered
 
-
 def test_render_diff_non_compact_includes_same() -> None:
     classified = {
         "section-1": {"kind": _CLASS_ONLY_REPLAY, "replay_text": "some text", "oracle_text": ""},
@@ -509,7 +486,6 @@ def test_render_diff_non_compact_includes_same() -> None:
     assert "section-2" in rendered
     assert "=SAME" in rendered
 
-
 def test_render_diff_section_filter() -> None:
     classified = {
         "section-1": {"kind": _CLASS_ONLY_REPLAY, "replay_text": "text", "oracle_text": ""},
@@ -519,7 +495,6 @@ def test_render_diff_section_filter() -> None:
     rendered = "\n".join(lines)
     assert "schedule-1" in rendered
     assert "section-1" not in rendered
-
 
 def test_render_diff_markers() -> None:
     classified = {
@@ -533,11 +508,9 @@ def test_render_diff_markers() -> None:
     assert "+ORACLE" in rendered
     assert "~DIFF" in rendered
 
-
 # ---------------------------------------------------------------------------
 # Integration: dump_uk_statute requires archive
 # ---------------------------------------------------------------------------
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
@@ -554,7 +527,6 @@ def test_dump_uk_statute_basic_ukpga_1978_30() -> None:
     assert "ukpga/1978/30" in result, "statute id must appear in header"
     assert "Source enacted: quality=" in result
     assert "Source oracle: quality=" in result
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
@@ -576,7 +548,6 @@ def test_dump_uk_statute_contains_divergence_marker_ukpga_1978_30() -> None:
         f"in compact dump for ukpga/1978/30; first 500 chars:\n{result[:500]}"
     )
 
-
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
     reason="uk_legislation.farchive not present — skipping live pipeline test",
@@ -590,7 +561,6 @@ def test_dump_uk_statute_compact_has_no_same_nodes_ukpga_1978_30() -> None:
     assert "=SAME" not in result, (
         "compact mode must omit identical/same nodes but '=SAME' appeared in output"
     )
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),

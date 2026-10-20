@@ -6,6 +6,7 @@ import time
 from lxml import etree as ET
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
@@ -29,6 +30,9 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 _RULE_ID = "uk_effect_schedule_terminology_table_word_substitution"
 _UNRESOLVED_RULE_ID = f"{_RULE_ID}_unresolved"
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 
 def _source_root(*, duplicate: bool = False, wrong_target: bool = False) -> ET._Element:
@@ -596,7 +600,7 @@ def test_source_definition_entry_text_classifier_does_not_widen_bare_word_edit()
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_ukpga_2007_28_substitution_lowers_to_named_definition_entry() -> None:
@@ -608,7 +612,7 @@ def test_real_ukpga_2007_28_substitution_lowers_to_named_definition_entry() -> N
     """
     from farchive import Farchive
 
-    archive_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    archive_path = _UK_ARCHIVE
     diagnostics: list[dict[str, object]] = []
     with Farchive(str(archive_path), readonly=True) as archive:
         operations = UKReplayPipeline(Path(".")).compile_ops_for_statute(
@@ -650,14 +654,14 @@ def test_real_ukpga_2007_28_substitution_lowers_to_named_definition_entry() -> N
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_ukpga_2018_16_direct_after_inserts_keep_payload_boundary() -> None:
     """Direct P3 rows must not inherit their sibling letter/instruction text."""
     from farchive import Farchive
 
-    archive_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    archive_path = _UK_ARCHIVE
     with Farchive(str(archive_path), readonly=True) as archive:
         operations = UKReplayPipeline(Path(".")).compile_ops_for_statute(
             "ukpga/1978/30",

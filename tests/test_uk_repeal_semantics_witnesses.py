@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction
@@ -25,8 +26,8 @@ from scripts.uk_repeal_semantics_scan import (
     _selected_source_audit_summary,
 )
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 def _effect(
     *,
@@ -54,7 +55,6 @@ def _effect(
         affecting_title="Test Act 2026",
     )
 
-
 def _repeal_op(effect_id: str, target: str) -> LegalOperation:
     kind, label = target.split(":", 1)
     return LegalOperation(
@@ -66,13 +66,11 @@ def _repeal_op(effect_id: str, target: str) -> LegalOperation:
         witness_rule_id="uk_effect_repeal_table_structural_repeal",
     )
 
-
 def test_repeal_semantics_effect_family_includes_repeals_revocations_and_omissions() -> None:
     assert is_repeal_semantics_effect(_effect(effect_id="e1", effect_type="repealed"))
     assert is_repeal_semantics_effect(_effect(effect_id="e2", effect_type="entry omitted"))
     assert is_repeal_semantics_effect(_effect(effect_id="e3", effect_type="revoked"))
     assert not is_repeal_semantics_effect(_effect(effect_id="e4", effect_type="inserted"))
-
 
 def test_source_text_repeal_semantics_family_detects_no_revive_phrases() -> None:
     assert (
@@ -88,7 +86,6 @@ def test_source_text_repeal_semantics_family_detects_no_revive_phrases() -> None
         == "repeal_of_repeal_no_revive_phrase"
     )
     assert source_text_repeal_semantics_family("Section 1 is repealed.") == ""
-
 
 def test_source_phrase_xml_scan_reports_text_level_no_revive_witness() -> None:
     witnesses = scan_repeal_semantics_source_phrase_xml(
@@ -120,7 +117,6 @@ def test_source_phrase_xml_scan_reports_text_level_no_revive_witness() -> None:
     assert row["source_locator"] == "source.xml"
     assert row["owner_phase"] == "affecting_source_extraction"
 
-
 def test_duplicate_repeal_target_witness_requires_multiple_affecting_provisions() -> None:
     witnesses = _duplicate_repeal_target_witnesses(
         "ukpga/2000/1",
@@ -138,7 +134,6 @@ def test_duplicate_repeal_target_witness_requires_multiple_affecting_provisions(
     assert row["related_effect_ids"] == ("e1", "e2")
     assert row["related_affecting_provisions"] == ("Sch. 1", "s. 2")
 
-
 def test_duplicate_repeal_target_witness_classifies_body_schedule_double_entry() -> None:
     witnesses = _duplicate_repeal_target_witnesses(
         "ukpga/2000/1",
@@ -153,7 +148,6 @@ def test_duplicate_repeal_target_witness_classifies_body_schedule_double_entry()
     assert row["family"] == "body_schedule_repeal_double_entry_candidate"
     assert row["rule_id"] == "uk_repeal_semantics_body_schedule_double_entry_candidate"
 
-
 def test_duplicate_repeal_target_witness_ignores_same_source_duplicate() -> None:
     witnesses = _duplicate_repeal_target_witnesses(
         "ukpga/2000/1",
@@ -164,7 +158,6 @@ def test_duplicate_repeal_target_witness_ignores_same_source_duplicate() -> None
     )
 
     assert witnesses == ()
-
 
 def test_affecting_act_phrase_candidate_links_phrase_act_to_repeal_effect() -> None:
     phrase = UKRepealSemanticsWitness(
@@ -204,7 +197,6 @@ def test_affecting_act_phrase_candidate_links_phrase_act_to_repeal_effect() -> N
     assert row["source_locator"] == "source.xml"
     assert row["owner_phase"] == "affecting_source_extraction"
 
-
 def test_repeal_semantics_scan_owner_phase_counts_use_witness_rows() -> None:
     rows = [
         UKRepealSemanticsWitness(
@@ -233,7 +225,6 @@ def test_repeal_semantics_scan_owner_phase_counts_use_witness_rows() -> None:
         "affecting_source_extraction": 1,
         "canonical_op_compilation": 1,
     }
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
@@ -278,7 +269,6 @@ def test_affecting_act_phrase_candidate_audits_selected_source_without_proving_p
     assert any(row["selected_source_tag"] == "Schedule" for row in no_revive_rows)
     assert diagnostics
 
-
 def test_selected_source_audit_summary_preserves_zero_match_closure() -> None:
     summary = _selected_source_audit_summary(
         [
@@ -307,7 +297,6 @@ def test_selected_source_audit_summary_preserves_zero_match_closure() -> None:
     assert summary["selected_source_statuses"] == {"current": 1, "missing_source": 1}
     assert summary["selected_source_tags"] == {"Schedule": 1, "": 1}
     assert summary["selected_source_phrase_families"] == {"": 2}
-
 
 def test_no_double_entry_filter_rejects_only_exact_duplicate_repeal_ops() -> None:
     effects = (
@@ -355,7 +344,6 @@ def test_no_double_entry_filter_rejects_only_exact_duplicate_repeal_ops() -> Non
         }
     ]
 
-
 def test_no_double_entry_filter_ignores_non_body_schedule_duplicates() -> None:
     effects = (
         _effect(effect_id="e1", effect_type="repealed", affecting_provisions="s. 2"),
@@ -371,7 +359,6 @@ def test_no_double_entry_filter_ignores_non_body_schedule_duplicates() -> None:
 
     assert [op.op_id for op in filtered] == ["e1", "e2"]
     assert diagnostics == []
-
 
 @pytest.mark.skipif(
     not _DB_PATH.exists(),

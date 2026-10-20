@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.ordering import (
     UKSameMomentConflictMode,
@@ -24,6 +25,9 @@ from lawvm.uk_legislation.ordering import (
 )
 
 _CONFLICT_RULE_ID = "uk_same_moment_cross_act_incompatible_payload_ambiguous"
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def _effect(
     *,
@@ -322,7 +326,7 @@ def test_table_entry_fragment_still_conflicts_with_whole_target_replacement() ->
 
 
 @pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    not _UK_ARCHIVE.exists(),
     reason="UK farchive is not available",
 )
 def test_real_table_entry_and_word_fragments_do_not_create_whole_target_conflict() -> None:
@@ -330,7 +334,7 @@ def test_real_table_entry_and_word_fragments_do_not_create_whole_target_conflict
     from farchive import Farchive
     from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    db_path = _UK_ARCHIVE
     effect_ids = {
         "key-66f37bfd5c6c6ad579fb13b9a91f2587",  # 2008/9 entry omitted
         "key-370caa85d2b9624c93084fda103b1011",  # 2010/8 words inserted

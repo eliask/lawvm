@@ -1,9 +1,9 @@
 from dataclasses import replace
-from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.source_state import (
     UKStatuteXmlAcquisitionStatus,
     UKStatuteXmlContentStatus,
@@ -36,6 +36,9 @@ from lawvm.uk_legislation.source_state import (
     uk_source_state_wire_tuple,
 )
 from lawvm.core.xml_parse import parse_corpus_xml
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def test_uk_source_state_classifies_absent_too_small_and_available() -> None:
     absent = classify_uk_source_blob(None)
@@ -360,7 +363,7 @@ def test_source_manifestation_accepts_matching_enacted_latest_and_pit_paths() ->
         assert assessment.replay_base_admissible is True
 
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_DB_PATH = _UK_ARCHIVE
 
 
 def test_real_archive_source_manifestation_canaries() -> None:

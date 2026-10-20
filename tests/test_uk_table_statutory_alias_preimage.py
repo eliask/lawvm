@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from lxml import etree as ET
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.replay_adjudication import CompileAdjudication
@@ -25,7 +26,8 @@ from lawvm.uk_legislation.table_selectors import (
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 _RULE_ID = "uk_replay_table_cell_statutory_alias_preimage_resolved"
 _REAL_EFFECT_ID = "key-dd8e4819474c60e480bf0717823e77e6"
 _REAL_ROW_EFFECT_ID = "key-403e5abd8f7d6a582e127fe2e4ddb5fc"
@@ -42,7 +44,6 @@ _ROW_ALIAS_RULE_ID = "uk_replay_table_entry_row_source_alias_resolved"
 _ROW_PREFIX_RULE_ID = "uk_replay_table_entry_row_anchor_prefix_exact_resolved"
 _THIS_ACT_ALIAS_RULE_ID = UK_TABLE_ENTRY_ROW_THIS_ACT_ALIAS_RULE_ID
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
-
 
 def _base(*cell_texts: str) -> IRStatute:
     table = IRNode(
@@ -61,7 +62,6 @@ def _base(*cell_texts: str) -> IRStatute:
         title="Taxes Management Act 1970",
         body=IRNode(kind=IRNodeKind.BODY, children=(section,)),
     )
-
 
 def _base_with_rows(*row_texts: str) -> IRStatute:
     table = IRNode(
@@ -82,7 +82,6 @@ def _base_with_rows(*row_texts: str) -> IRStatute:
         body=IRNode(kind=IRNodeKind.BODY, children=(section,)),
     )
 
-
 def _row_base(*row_texts: str) -> IRStatute:
     table = IRNode(
         kind=IRNodeKind.TABLE,
@@ -102,7 +101,6 @@ def _row_base(*row_texts: str) -> IRStatute:
         body=IRNode(kind=IRNodeKind.BODY, children=(section,)),
     )
 
-
 def _two_column_row_base(*row_texts: str) -> IRStatute:
     table = IRNode(
         kind=IRNodeKind.TABLE,
@@ -120,7 +118,6 @@ def _two_column_row_base(*row_texts: str) -> IRStatute:
         title="Taxes Management Act 1970",
         body=IRNode(kind=IRNodeKind.BODY, children=(section,)),
     )
-
 
 def _row_effect(*, effect_id: str, affecting_provisions: str) -> UKEffectRecord:
     return UKEffectRecord(
@@ -143,7 +140,6 @@ def _row_effect(*, effect_id: str, affecting_provisions: str) -> UKEffectRecord:
         affecting_title="Finance Act 1995",
         in_force_dates=[{"date": "1995-05-01", "prospective": "false"}],
     )
-
 
 def _op(
     match_text: str,
@@ -185,7 +181,6 @@ def _op(
         witness_rule_id="uk_effect_source_parent_table_column_entry_omission_text_patch",
     )
 
-
 def test_unique_full_title_alias_deletes_only_the_verified_table_cell() -> None:
     assert classify_uk_replay_adjudication_bucket(_RULE_ID) == "nonblocking_observation"
     adjudications: list[CompileAdjudication] = []
@@ -206,7 +201,6 @@ def test_unique_full_title_alias_deletes_only_the_verified_table_cell() -> None:
     assert rows[0].detail["preimage_alias_live_text"].endswith("the Finance Act 2000")
     assert rows[0].detail["strict_disposition"] == "record"
 
-
 def test_finance_no_two_alias_is_exactly_expanded() -> None:
     adjudications: list[CompileAdjudication] = []
     replayed = UKReplayPipeline(Path(".")).apply_ops(
@@ -217,7 +211,6 @@ def test_finance_no_two_alias_is_exactly_expanded() -> None:
     )
     assert replayed.body.children[0].children[0].children[0].children[0].children[0].text == ""
     assert any(row.kind == _RULE_ID for row in adjudications)
-
 
 def test_source_citation_prefix_alias_resolves_one_qualified_live_cell() -> None:
     adjudications: list[CompileAdjudication] = []
@@ -246,7 +239,6 @@ def test_source_citation_prefix_alias_resolves_one_qualified_live_cell() -> None
     assert alias_rows[0].detail["preimage_alias_live_text"].startswith(
         "section 234(7)"
     )
-
 
 def test_source_citation_prefix_binding_requires_a_typed_source_witness() -> None:
     selector: dict[str, object] = {
@@ -296,7 +288,6 @@ def test_source_citation_prefix_binding_requires_a_typed_source_witness() -> Non
     )
     assert "source_table_alias_match_stem" not in plural_regulations
 
-
 def test_relating_anchor_exact_patch_preimage_recovers_abbreviated_live_row() -> None:
     selector: dict[str, object] = {
         "rule_id": "uk_effect_table_entry_relating_column_text_patch",
@@ -341,7 +332,6 @@ def test_relating_anchor_exact_patch_preimage_recovers_abbreviated_live_row() ->
         row.kind == "uk_replay_table_entry_inline_text_insertion_unresolved"
         for row in adjudications
     )
-
 
 def test_relating_anchor_exact_patch_preimage_rejects_duplicate_patch_cells() -> None:
     selector: dict[str, object] = {
@@ -412,7 +402,6 @@ def test_relating_anchor_exact_patch_preimage_rejects_duplicate_patch_cells() ->
     assert len(unresolved) == 1
     assert unresolved[0].blocking is True
 
-
 def test_regulations_citation_prefix_alias_replays_one_exact_live_cell() -> None:
     selector = bind_uk_table_cell_selector_source_witness(
         {
@@ -439,7 +428,6 @@ def test_regulations_citation_prefix_alias_replays_one_exact_live_cell() -> None
     assert alias_rows[0].detail["preimage_alias_match_stem"] == (
         "regulations under section 42A"
     )
-
 
 def test_regulations_citation_prefix_alias_rejects_a_near_section_label() -> None:
     selector = bind_uk_table_cell_selector_source_witness(
@@ -468,7 +456,6 @@ def test_regulations_citation_prefix_alias_rejects_a_near_section_label() -> Non
         for row in adjudications
     )
 
-
 def test_source_citation_prefix_alias_rejects_a_different_label() -> None:
     adjudications: list[CompileAdjudication] = []
     replayed = UKReplayPipeline(Path(".")).apply_ops(
@@ -496,7 +483,6 @@ def test_source_citation_prefix_alias_rejects_a_different_label() -> None:
     assert len(unresolved) == 1
     assert unresolved[0].blocking is True
     assert not any(row.kind == _RULE_ID for row in adjudications)
-
 
 @pytest.mark.parametrize(
     ("field_name", "bad_value", "reason"),
@@ -560,7 +546,6 @@ def test_alias_replay_blocks_coercive_witness_strings(
     assert detail["selector_field"] == field_name
     assert detail["strict_disposition"] == "block"
 
-
 @pytest.mark.parametrize(
     ("field_name", "bad_value"),
     (
@@ -602,7 +587,6 @@ def test_table_source_context_blocks_coercive_marker_strings(
     assert detail["selector_field"] == field_name
     assert detail["strict_disposition"] == "block"
 
-
 def test_source_citation_prefix_alias_rejects_a_different_schedule() -> None:
     adjudications: list[CompileAdjudication] = []
     replayed = UKReplayPipeline(Path(".")).apply_ops(
@@ -624,7 +608,6 @@ def test_source_citation_prefix_alias_rejects_a_different_schedule() -> None:
     table = replayed.body.children[0].children[0].children[0]
     assert table.children[0].children[0].text.startswith("regulations under")
     assert not any(row.kind == _RULE_ID for row in adjudications)
-
 
 def test_alias_requires_typed_source_parent_and_exact_act_year() -> None:
     no_source_witness: list[CompileAdjudication] = []
@@ -654,7 +637,6 @@ def test_alias_requires_typed_source_parent_and_exact_act_year() -> None:
         and row.detail.get("blocking") is True
         for row in wrong_year
     )
-
 
 def test_duplicate_alias_live_cells_remain_unresolved() -> None:
     adjudications: list[CompileAdjudication] = []
@@ -690,7 +672,6 @@ def test_duplicate_alias_live_cells_remain_unresolved() -> None:
         for row in adjudications
     )
 
-
 def test_source_deictic_inline_alias_uses_exact_act_witness() -> None:
     adjudications: list[CompileAdjudication] = []
     replayed = UKReplayPipeline(Path(".")).apply_ops(
@@ -721,7 +702,6 @@ def test_source_deictic_inline_alias_uses_exact_act_witness() -> None:
         "the Income and Corporation Taxes Act 1988"
     )
 
-
 def test_source_deictic_inline_alias_stays_blocked_without_witness() -> None:
     adjudications: list[CompileAdjudication] = []
     replayed = UKReplayPipeline(Path(".")).apply_ops(
@@ -739,7 +719,6 @@ def test_source_deictic_inline_alias_stays_blocked_without_witness() -> None:
         if row.kind == "uk_replay_table_entry_inline_text_insertion_unresolved"
     )
     assert unresolved.detail.get("preimage_alias_status") is None
-
 
 def _principal_act_row_source(*, include_target_title: bool = True) -> tuple[ET._Element, ET._Element]:
     target_clause = (
@@ -764,7 +743,6 @@ def _principal_act_row_source(*, include_target_title: bool = True) -> tuple[ET.
     extracted = root.find(f".//{{{_LEG_NS}}}BlockAmendment")
     assert extracted is not None
     return root, extracted
-
 
 def test_row_principal_act_alias_is_source_witnessed_and_replayed() -> None:
     root, extracted = _principal_act_row_source()
@@ -805,7 +783,6 @@ def test_row_principal_act_alias_is_source_witnessed_and_replayed() -> None:
         "nonblocking_observation"
     )
 
-
 def test_row_principal_act_alias_matches_a_qualified_live_citation() -> None:
     root, extracted = _principal_act_row_source()
     ops = compile_effect_to_ir_ops(
@@ -835,7 +812,6 @@ def test_row_principal_act_alias_matches_a_qualified_live_citation() -> None:
         "section 234"
     )
 
-
 def test_row_principal_act_alias_does_not_match_a_different_section_label() -> None:
     root, extracted = _principal_act_row_source()
     ops = compile_effect_to_ir_ops(
@@ -859,7 +835,6 @@ def test_row_principal_act_alias_does_not_match_a_different_section_label() -> N
     assert len(unresolved) == 1
     assert unresolved[0].blocking is True
     assert unresolved[0].detail["reason_code"] == "entry_not_found"
-
 
 def test_row_deictic_act_alias_uses_preceding_source_sibling() -> None:
     root = ET.fromstring(
@@ -908,7 +883,6 @@ def test_row_deictic_act_alias_uses_preceding_source_sibling() -> None:
     table = executor.statute.body.children[0].children[0].children[0]
     assert len(table.children) == 2
     assert any(row.kind == _ROW_ALIAS_RULE_ID for row in adjudications)
-
 
 def test_row_regulations_citation_prefix_alias_is_source_witnessed() -> None:
     root = ET.fromstring(
@@ -961,7 +935,6 @@ def test_row_regulations_citation_prefix_alias_is_source_witnessed() -> None:
     assert alias_rows[0].detail["source_table_alias_match_stem"] == (
         "regulations under section 333"
     )
-
 
 def test_row_regulations_principal_act_alias_uses_typed_affected_title() -> None:
     root = ET.fromstring(
@@ -1020,7 +993,6 @@ def test_row_regulations_principal_act_alias_uses_typed_affected_title() -> None
         UK_TABLE_REGULATIONS_PRINCIPAL_ACT_TARGET_RULE_ID
     )
 
-
 def test_row_regulations_citation_prefix_alias_rejects_near_section() -> None:
     root = ET.fromstring(
         f"""
@@ -1065,7 +1037,6 @@ def test_row_regulations_citation_prefix_alias_rejects_near_section() -> None:
     assert unresolved[0].blocking is True
     assert unresolved[0].detail["reason_code"] == "entry_not_found"
 
-
 def test_row_principal_act_without_source_title_stays_blocked() -> None:
     root, extracted = _principal_act_row_source(include_target_title=False)
     ops = compile_effect_to_ir_ops(
@@ -1090,7 +1061,6 @@ def test_row_principal_act_without_source_title_stays_blocked() -> None:
     assert len(unresolved) == 1
     assert unresolved[0].blocking is True
     assert unresolved[0].detail["reason_code"] == "entry_not_found"
-
 
 def test_row_alias_never_hides_duplicate_live_rows() -> None:
     root, extracted = _principal_act_row_source()
@@ -1117,7 +1087,6 @@ def test_row_alias_never_hides_duplicate_live_rows() -> None:
     ]
     assert len(unresolved) == 1
     assert unresolved[0].detail["reason_code"] == "entry_not_unique"
-
 
 def test_source_owned_column_entry_prefers_bounded_prefix_over_explanatory_cell() -> None:
     selector = {
@@ -1169,7 +1138,6 @@ def test_source_owned_column_entry_prefers_bounded_prefix_over_explanatory_cell(
     assert prefix_rows[0].detail["source_anchor_match_mode"] == "source_prefix"
     assert prefix_rows[0].detail["strict_disposition"] == "record"
 
-
 def test_source_owned_column_entry_duplicate_preferred_prefixes_remain_blocked() -> None:
     selector = {
         "rule_id": "uk_effect_table_entry_row_insert",
@@ -1215,7 +1183,6 @@ def test_source_owned_column_entry_duplicate_preferred_prefixes_remain_blocked()
     assert unresolved.detail["source_anchor_match_mode"] == "source_prefix"
     assert unresolved.blocking is True
 
-
 def test_source_target_title_alias_normalizes_only_the_named_affected_act() -> None:
     bound = bind_uk_table_row_selector_source_witness(
         {
@@ -1250,7 +1217,6 @@ def test_source_target_title_alias_normalizes_only_the_named_affected_act() -> N
         effect_target_title="Income Tax Act 2007",
     )
     assert "source_table_alias_rule_id" not in not_named
-
 
 def test_source_target_title_alias_replays_one_exact_table_row() -> None:
     selector = {
@@ -1294,7 +1260,6 @@ def test_source_target_title_alias_replays_one_exact_table_row() -> None:
         "regulations under section 59E of this Act"
     )
     assert any(row.kind == _THIS_ACT_ALIAS_RULE_ID for row in adjudications)
-
 
 def test_source_schedule_citation_stem_is_delimiter_safe() -> None:
     bound = bind_uk_table_row_selector_source_witness(
@@ -1343,7 +1308,6 @@ def test_source_schedule_citation_stem_is_delimiter_safe() -> None:
     )
     assert "source_table_alias_match_stem" not in not_schedule
 
-
 def test_source_schedule_citation_stem_replays_one_exact_row() -> None:
     selector = {
         "rule_id": "uk_effect_table_entry_row_insert",
@@ -1384,7 +1348,6 @@ def test_source_schedule_citation_stem_replays_one_exact_row() -> None:
     alias_rows = [row for row in adjudications if row.kind == _ROW_ALIAS_RULE_ID]
     assert len(alias_rows) == 1
     assert alias_rows[0].detail["source_table_alias_match_stem"] == "Schedule 13"
-
 
 def test_source_schedule_context_replays_only_the_named_row() -> None:
     selector = {
@@ -1434,7 +1397,6 @@ def test_source_schedule_context_replays_only_the_named_row() -> None:
     assert len(alias_rows) == 1
     assert alias_rows[0].detail["source_table_alias_match_context"] == "Schedule 22"
 
-
 def test_source_schedule_context_mismatch_remains_blocking() -> None:
     selector = {
         "rule_id": "uk_effect_table_entry_row_insert",
@@ -1479,7 +1441,6 @@ def test_source_schedule_context_mismatch_remains_blocking() -> None:
     )
     assert unresolved.blocking is True
     assert unresolved.detail["reason_code"] == "entry_not_found"
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_2000_schedule_22_paragraph_4_alias_replays_named_row() -> None:
@@ -1539,7 +1500,6 @@ def test_real_ukpga_2000_schedule_22_paragraph_4_alias_replays_named_row() -> No
     assert len(alias_rows) == 1
     assert alias_rows[0].detail["source_table_alias_match_context"] == "Schedule 22"
 
-
 def test_source_parent_table_witness_admits_only_unique_descendant_carrier() -> None:
     selector = {
         "rule_id": "uk_effect_table_entry_row_insert",
@@ -1561,7 +1521,6 @@ def test_source_parent_table_witness_admits_only_unique_descendant_carrier() -> 
         {**selector, "source_table_context_rule_id": ""}
     )
     assert "allow_unique_descendant_table" not in without_witness
-
 
 def test_row_insert_recovers_missing_subsection_parent_only_with_unique_table() -> None:
     selector = {
@@ -1647,7 +1606,6 @@ def test_row_insert_recovers_missing_subsection_parent_only_with_unique_table() 
         for row in adjudications
     )
 
-
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_1996_schedule_row_carries_source_alias_stem() -> None:
     from farchive import Farchive
@@ -1684,7 +1642,6 @@ def test_real_ukpga_1996_schedule_row_carries_source_alias_stem() -> None:
     assert selector["relating_text"] == "Schedule 13 to the Taxes Act 1988"
     assert selector["source_table_alias_match_mode"] == "statutory_citation_prefix"
     assert selector["source_table_alias_match_stem"] == "Schedule 13"
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_2007_regulations_entry_carries_source_alias_and_replays() -> None:
@@ -1739,7 +1696,6 @@ def test_real_ukpga_2007_regulations_entry_carries_source_alias_and_replays() ->
         for row in adjudications
     )
 
-
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_2010_parent_table_witness_replays_unique_descendant() -> None:
     from farchive import Farchive
@@ -1787,7 +1743,6 @@ def test_real_ukpga_2010_parent_table_witness_replays_unique_descendant() -> Non
         row.kind == "uk_replay_table_entry_row_insert_unresolved"
         for row in adjudications
     )
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_1994_row_anchor_prefers_exact_entry_over_explanatory_cell() -> None:
@@ -1842,7 +1797,6 @@ def test_real_ukpga_1994_row_anchor_prefers_exact_entry_over_explanatory_cell() 
     assert table.children[1].children[0].text == "regulations under section 602;"
     assert any(row.kind == _ROW_PREFIX_RULE_ID for row in adjudications)
 
-
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_1994_principal_act_row_carries_qualified_stem() -> None:
     from farchive import Farchive
@@ -1878,7 +1832,6 @@ def test_real_ukpga_1994_principal_act_row_carries_qualified_stem() -> None:
     selector = json.loads(selector_tag.removeprefix(NOTE_TABLE_ROW_INSERT_SELECTOR))
     assert selector["source_table_alias_match_stem"] == "section 234"
     assert selector["source_relating_text"] == "section 234 of the principal Act"
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_1995_row_inherits_parent_table_carrier() -> None:
@@ -1935,7 +1888,6 @@ def test_real_ukpga_1995_row_inherits_parent_table_carrier() -> None:
     table = replayed.body.children[0].children[0].children[0]
     assert len(table.children) == 2
     assert table.children[1].children[0].text == "Schedule 15B, paragraph 5(2)"
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_2003_1_alias_selector_is_source_owned() -> None:
@@ -1994,7 +1946,6 @@ def test_real_ukpga_2003_1_alias_selector_is_source_owned() -> None:
     assert table.children[0].children[0].text == "keep"
     assert table.children[0].children[1].text == ""
     assert any(row.kind == _RULE_ID for row in replay_adjudications)
-
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_ukpga_1995_reference_group_replays_split_table_cells() -> None:

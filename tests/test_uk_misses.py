@@ -1,14 +1,17 @@
 """Tests for lawvm uk-misses command."""
 import json
 from argparse import Namespace
-from pathlib import Path
 from typing import cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.tools.uk_misses import _bucket_eid, _bucket_eids, _rejection_rule_histogram
 
 # ── Unit tests for _bucket_eid ───────────────────────────────────────────────
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 def test_bucket_eid_section_family() -> None:
     # section-23A family: all bucket to "section-23A"
@@ -93,7 +96,7 @@ def test_rejection_rule_histogram_empty() -> None:
 
 # ── Integration test ─────────────────────────────────────────────────────────
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_DB_PATH = _UK_ARCHIVE
 
 
 def _skip_if_effect_feed_incomplete(data: dict[str, object]) -> None:

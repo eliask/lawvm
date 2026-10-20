@@ -1,21 +1,20 @@
 """Real-source regressions for parent-scoped table-entry substitutions."""
 
-from pathlib import Path
-
 import pytest
 from farchive import Farchive
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 
-_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
+_DB_PATH = _UK_ARCHIVE
 
 pytestmark = pytest.mark.skipif(
     not _DB_PATH.exists(), reason="UK farchive is not available"
 )
-
 
 def test_real_uksi_2009_2035_parent_table_entry_substitutions_lower() -> None:
     expected = {
@@ -80,7 +79,6 @@ def test_real_uksi_2009_2035_parent_table_entry_substitutions_lower() -> None:
                 and row.get("blocking") is False
                 for row in lowering_records
             )
-
 
 def test_real_uksi_2009_2035_carried_entry_fragment_remains_blocked() -> None:
     effect_id = "key-dd8c91751964241349777b9f3bf08686"

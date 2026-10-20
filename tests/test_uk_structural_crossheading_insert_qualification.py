@@ -13,6 +13,7 @@ from pathlib import Path
 from lxml import etree as ET
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.operation_account_checker import (
@@ -35,6 +36,9 @@ _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 _CROSSHEADING_TEXT = "Sentences of detention passed during detention and training order"
 _CROSSHEADING_RULE = "uk_effect_crossheading_structural_insert_before_target"
 _CROSSHEADING_IDENTITY = "crossheading-before-section-253"
+
+
+_UK_ARCHIVE = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")[0]
 
 
 def _crossheading_effect() -> tuple[UKEffectRecord, ET._Element]:
@@ -312,7 +316,7 @@ def _uk_archive_path() -> Path | None:
     if explicit:
         candidates.append(Path(explicit))
     candidates.append(
-        Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+        _UK_ARCHIVE
     )
     return next((candidate for candidate in candidates if candidate.exists()), None)
 
