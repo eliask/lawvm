@@ -37,6 +37,7 @@ import json
 from dataclasses import dataclass, field
 from collections.abc import Callable, Sequence
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.tools.fi_amendment_ir_compare import (
     CompareResult,
     OpDivergence,
@@ -44,7 +45,7 @@ from lawvm.tools.fi_amendment_ir_compare import (
     compare_statute,
 )
 
-_FINLEX_FARCHIVE = "data/finlex.farchive"
+_FINLEX_FARCHIVE = str(resolve_farchive_path("finlex.farchive")[0])
 
 #: A PDF whose born-digital page FRACTION clears this is diffed with the FREE geom
 #: lane; below it we treat the PDF as scanned and route it to the vision lane.

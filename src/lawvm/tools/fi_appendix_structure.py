@@ -95,7 +95,9 @@ from lawvm.tools.fi_appendix_vision_screen import (
 )
 from datetime import UTC
 
-_FINLEX_DEFAULT = "data/finlex.farchive"
+from lawvm.corpus_store import resolve_farchive_path
+
+_FINLEX_DEFAULT = str(resolve_farchive_path("finlex.farchive")[0])
 
 # pypdfium2 wraps pdfium, whose C state is process-global and NOT thread-safe;
 # serialise the critical section (mirrors fi_scan_stratum).
@@ -2636,7 +2638,12 @@ def _resolve_producer_model_id(
 #     so the cache-through path is hermetically testable with a scripted reader + a tmp store.
 
 #: Default sibling derived-store path (mirrors ``FI_PARSED_STORE`` / the verdict store).
-FI_VISION_READ_STORE = "data/fi_vision_region_reads.farchive"
+FI_VISION_READ_STORE = str(
+    resolve_farchive_path(
+        "fi_vision_region_reads.farchive",
+        explicit_env="LAWVM_FI_VISION_REGION_READS_FARCHIVE_DB",
+    )[0]
+)
 
 #: Bump when the row SHAPE or the KEY construction changes (independently of the prompt fingerprint)
 #: so a superseded row layout never shadows a fresh read.
@@ -2903,7 +2910,12 @@ def make_region_crop_digester(
 # auditable derived-IR store, never a stale verified table.
 
 #: Default sibling derived-IR store path (gitignored; mirrors ``FI_VISION_READ_STORE``).
-FI_DERIVED_IR_STORE = "data/fi_appendix_structured_ir.farchive"
+FI_DERIVED_IR_STORE = str(
+    resolve_farchive_path(
+        "fi_appendix_structured_ir.farchive",
+        explicit_env="LAWVM_FI_APPENDIX_STRUCTURED_IR_FARCHIVE_DB",
+    )[0]
+)
 
 #: Bump when the row SHAPE / key construction changes (independently of the quotient fingerprint).
 _DERIVED_IR_SCHEMA = "appendix_structured_table.v1"

@@ -22,12 +22,12 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from lxml import etree as ET
 
 from lawvm.core.http_identity import LAWVM_USER_AGENT
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.source_state import (
     UKSourceStatus,
@@ -45,7 +45,10 @@ _DEFAULT_DELAY = 0.5
 _TTL_CURRENT = 300 * 86400  # ~30 days
 _TTL_EFFECTS = 300 * 86400  # ~30 days
 
-_DEFAULT_ARCHIVE_PATH = Path(__file__).resolve().parents[4] / "data" / "uk_legislation.farchive"
+_DEFAULT_ARCHIVE_PATH = resolve_farchive_path(
+    "uk_legislation.farchive",
+    explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB",
+)[0]
 
 # ---------------------------------------------------------------------------
 # Data types

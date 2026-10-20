@@ -118,13 +118,14 @@ from lawvm.core.clause_ast import (
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.finland.op_equivalence import text_equivalence
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.ingest.suspect_region import (
     garble_reason,
     is_pervasively_garbled,
     is_read_garbled,
 )
 
-_FINLEX_FARCHIVE = "data/finlex.farchive"
+_FINLEX_FARCHIVE = str(resolve_farchive_path("finlex.farchive")[0])
 
 #: Below this the main.xml body is a thin table-frame (entry-into-force only); the
 #: XML→ops path is structurally near-empty and a comparison would be meaningless.

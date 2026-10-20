@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.core.source_document.ir import SourceDocumentNode
+from lawvm.corpus_store import resolve_farchive_path
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -55,7 +56,12 @@ if TYPE_CHECKING:
 # path (FI uses ``lawvm.finland.source_document.FI_PARSED_STORE`` =
 # ``data/fi_parsed_ir.farchive``); this default is intentionally generic so the
 # store is not FI-anchored.
-PARSED_STORE_DEFAULT = "data/parsed_ir.farchive"
+PARSED_STORE_DEFAULT = str(
+    resolve_farchive_path(
+        "parsed_ir.farchive",
+        explicit_env="LAWVM_PARSED_IR_FARCHIVE_DB",
+    )[0]
+)
 
 # The one route: unified, LLM-orchestrated adjudication (the only route for PDFs).
 ADJUDICATED_PIPELINE_ID = "adjudicated_vision"

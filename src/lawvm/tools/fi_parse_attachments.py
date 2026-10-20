@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from collections.abc import Iterator
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.source_document import FI_PARSED_STORE
 from lawvm.ingest.parsed_store import (
     ParsedIrStore,
@@ -27,7 +28,7 @@ from lawvm.ingest.parsed_store import (
 # ``ParsedIrStore`` default is jurisdiction-agnostic; FI callers anchor to this.
 PARSED_STORE_DEFAULT = FI_PARSED_STORE
 
-_FINLEX_DEFAULT = "data/finlex.farchive"
+_FINLEX_DEFAULT = str(resolve_farchive_path("finlex.farchive")[0])
 
 # Default bounded in-flight window: keep a short queue of whole-PDF requests
 # saturating the single inference server without overrunning it. Concurrency is

@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING
 from collections.abc import Callable, Sequence
 
 from lawvm.core.source_document.anchors import BBox
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.ingest.defacsimile import _numeric_tokens
 from lawvm.ingest.page_elements import PageElements, PageLine, dehyphenate
 from lawvm.ingest.suspect_region import (
@@ -1440,7 +1441,7 @@ def main(args: argparse.Namespace) -> None:
     is never run in CI) — CI exercises the harness through the hermetic test's fake
     reader, not this CLI.
     """
-    finlex_path = args.finlex or "data/finlex.farchive"
+    finlex_path = args.finlex or str(resolve_farchive_path("finlex.farchive")[0])
     if not args.live:
         raise SystemExit(
             "fi-calibration: pass --live LOCATOR for the operator GPU sweep "

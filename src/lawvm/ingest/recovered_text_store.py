@@ -21,8 +21,16 @@ Two consequences make the free lane's integrity non-negotiable:
 The store is jurisdiction-neutral: it addresses a page of any PDF by its artifact digest.
 The FI HE comparison wires it (render + backend + page location) in ``fi_he_ir_compare``.
 """
+from lawvm.corpus_store import resolve_farchive_path
+
 #: callers may pass their own path; kept generic so the store is not FI-anchored.
-RECOVERED_TEXT_STORE_DEFAULT = "data/fi_recovered_text.farchive"
+RECOVERED_TEXT_STORE_DEFAULT = str(
+    resolve_farchive_path(
+        "fi_recovered_text.farchive",
+        explicit_env="LAWVM_FI_RECOVERED_TEXT_FARCHIVE_DB",
+    )[0]
+)
+
 
 def recovered_text_locator(artifact_digest: str, page_index: int, fingerprint: str) -> str:
     """Content-addressed key for one page's vision transcription.

@@ -43,9 +43,15 @@ from typing import Any
 
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.ingest.page_elements import dehyphenate
 
-_GOV_FARCHIVE = "data/fi_government_proposal.farchive"
+_GOV_FARCHIVE = str(
+    resolve_farchive_path(
+        "fi_government_proposal.farchive",
+        explicit_env="LAWVM_HE_FARCHIVE_DB",
+    )[0]
+)
 
 # --------------------------------------------------------------------------- #
 # Full-doc text extraction (both witnesses)                                    #

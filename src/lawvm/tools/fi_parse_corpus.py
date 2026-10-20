@@ -45,6 +45,7 @@ from dataclasses import asdict, dataclass, fields
 from typing import Any
 from collections.abc import Iterator
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.source_document import FI_PARSED_STORE
 from lawvm.tools.fi_parse_compare import (
     DeFacsimileABReport,
@@ -53,7 +54,7 @@ from lawvm.tools.fi_parse_compare import (
     xml_body_text,
 )
 
-_FINLEX_DEFAULT = "data/finlex.farchive"
+_FINLEX_DEFAULT = str(resolve_farchive_path("finlex.farchive")[0])
 PARSED_STORE_DEFAULT = FI_PARSED_STORE
 
 # Default bounded in-flight window (whole PDFs, per the single-inference-server

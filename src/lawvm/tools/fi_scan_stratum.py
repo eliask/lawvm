@@ -36,6 +36,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from collections.abc import Iterator, Sequence
 
+from lawvm.corpus_store import resolve_farchive_path
+
 # pypdfium2 wraps the pdfium C library, whose state is PROCESS-GLOBAL and NOT
 # thread-safe: concurrent PdfDocument use across threads segfaults. We keep the
 # ThreadPool (so farchive I/O — the SQLite read of each PDF's bytes — overlaps)
@@ -45,7 +47,7 @@ from collections.abc import Iterator, Sequence
 # which pdfium requires.)
 _PDFIUM_LOCK = threading.Lock()
 
-_FINLEX_DEFAULT = "data/finlex.farchive"
+_FINLEX_DEFAULT = str(resolve_farchive_path("finlex.farchive")[0])
 
 # Same bounded in-flight window rationale as fi_parse_attachments: keep a short
 # queue of whole-PDF text-layer reads without overrunning I/O. Distinct PDFs run
