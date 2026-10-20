@@ -10,8 +10,14 @@ from typing import ClassVar, TypeGuard
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import structural_subtree_hash
-from lawvm.core.mutation_boundary import build_mutation_boundary_report
-from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.mutation_boundary import (
+    MutationBoundaryReport,
+    build_mutation_boundary_report,
+)
+from lawvm.core.observed_write_audit import (
+    ObservedWriteAudit,
+    build_observed_write_audit,
+)
 from lawvm.core.tree_ops import resolve
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
@@ -825,17 +831,15 @@ def _native_path_from_checked_binding(
     return tuple(native)
 
 
-def _actual_write_contradictions(
+def _witnessed_write_structural_contradictions(
     computation: FinlandStructuralReplaceTransitionComputation,
+    *,
+    receipt: WriteReceipt | None,
+    audit: ObservedWriteAudit | None,
+    boundary: MutationBoundaryReport | None,
 ) -> tuple[str, ...]:
-    """Reconstruct contradictions from every retained actual-write body."""
+    """Reconstruct contradictions from retained receipt/audit/boundary bodies."""
 
-    evidence = computation.failure_evidence
-    if type(evidence) is not FinlandStructuralReplaceFailureEvidence:
-        raise ValueError("negative computation lacks failure evidence")
-    receipt = evidence.receipt
-    audit = evidence.audit
-    boundary = evidence.boundary
     if receipt is None and audit is None and boundary is None:
         return ()
     contradictions: list[str] = []
@@ -881,7 +885,7 @@ def _actual_write_contradictions(
     if any(path[: len(native_path)] != native_path for path in audit.observed_changed_paths):
         contradictions.append("audit changed path outside bound target")
     if (
-        audit.audit_status != "clean"
+        audit.audit_status not in {"clean", "qualified"}
         or audit.undeclared_paths
         or audit.unobserved_declared_paths
         or audit.matched_rule_ids
@@ -906,6 +910,91 @@ def _actual_write_contradictions(
         if boundary.unexplained_changed_paths:
             contradictions.append("boundary unexplained paths")
     return tuple(contradictions)
+
+
+def _actual_write_contradictions(
+    computation: FinlandStructuralReplaceTransitionComputation,
+) -> tuple[str, ...]:
+    """Reconstruct contradictions from negative-path failure evidence."""
+
+    evidence = computation.failure_evidence
+    if type(evidence) is not FinlandStructuralReplaceFailureEvidence:
+        raise ValueError("negative computation lacks failure evidence")
+    return _witnessed_write_structural_contradictions(
+        computation,
+        receipt=evidence.receipt,
+        audit=evidence.audit,
+        boundary=evidence.boundary,
+    )
+
+
+def _check_applied_write_evidence(
+    computation: FinlandStructuralReplaceTransitionComputation,
+) -> None:
+    """Re-derive applied write evidence from retained before/after snapshots."""
+
+    if type(computation.result) is not TransitionApplied:
+        raise ValueError("applied write evidence check requires TransitionApplied")
+    witness = computation.live_witness
+    if witness is None:
+        raise ValueError("applied computation lacks live witness")
+    if computation.before_snapshot is None or computation.returned_snapshot is None:
+        raise ValueError("applied computation lacks retained state snapshots")
+    if witness.before_snapshot.snapshot_root != computation.before_snapshot.snapshot_root:
+        raise ValueError("live witness prestate does not join computation snapshot")
+    if witness.after_snapshot.snapshot_root != computation.returned_snapshot.snapshot_root:
+        raise ValueError("live witness poststate does not join computation snapshot")
+    outcome = computation.result.outcome
+    receipt = witness.receipt
+    audit = witness.audit
+    boundary = witness.boundary
+    if structural_replace_receipt_root(receipt) != outcome.receipt_root:
+        raise ValueError("applied receipt body does not join outcome")
+    if structural_replace_audit_root(audit) != outcome.audit_root:
+        raise ValueError("applied audit body does not join outcome")
+    if structural_replace_boundary_root(boundary) != outcome.boundary_root:
+        raise ValueError("applied boundary body does not join outcome")
+    if (
+        computation.before_snapshot.snapshot_root != outcome.before_state_root
+        or computation.returned_snapshot.snapshot_root != outcome.after_state_root
+    ):
+        raise ValueError("applied snapshots do not join outcome state roots")
+    contradictions = list(
+        _witnessed_write_structural_contradictions(
+            computation,
+            receipt=receipt,
+            audit=audit,
+            boundary=boundary,
+        )
+    )
+    before = computation.before_snapshot.to_ir_node()
+    after = computation.returned_snapshot.to_ir_node()
+    expected_audit = build_observed_write_audit(before, after, receipt)
+    if expected_audit != audit:
+        contradictions.append("applied write audit")
+    native_path = receipt.bound_target_path
+    if native_path is None:
+        contradictions.append("applied write receipt bound target")
+    else:
+        expected_boundary = build_mutation_boundary_report(
+            before,
+            after,
+            (native_path,),
+        )
+        if expected_boundary != boundary:
+            contradictions.append("applied tree boundary")
+    contradictions.extend(
+        _candidate_receipt_hash_value_contradictions(
+            before=before,
+            candidate=after,
+            receipt=receipt,
+        )
+    )
+    if contradictions:
+        detail = ", ".join(dict.fromkeys(contradictions))
+        raise ValueError(
+            f"applied write evidence contradicts retained snapshots: {detail}"
+        )
 
 
 def _candidate_receipt_hash_value_contradictions(
@@ -1125,6 +1214,8 @@ def _check_computation_or_raise(
             after_tree=computation.returned_snapshot.to_ir_node(),
             live_witness=witness,
         )
+        if type(computation.result) is TransitionApplied:
+            _check_applied_write_evidence(computation)
         if type(computation.result) is TransitionBenignNoWrite:
             account = outcome.idempotence_account
             if account is None:
