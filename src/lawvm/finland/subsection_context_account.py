@@ -2680,12 +2680,21 @@ def check_fresh_preparation_transport(
                             ),
                         )
             if event.resolved_target_ordinals or event.resolved_destination_ordinals:
+                if (
+                    event.resolved_destination_ordinals
+                    and not event.resolved_target_ordinals
+                ):
+                    ordinal_missing = (
+                        "mutation_event.resolved_destination_ordinals"
+                    )
+                else:
+                    ordinal_missing = "mutation_event.resolved_target_ordinals"
                 return (
                     _residual(
                         SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
                         "prefix mutation event address ordinals are unsupported on the initial transport arm",
                         member_ref=step.op_id,
-                        missing_evidence="mutation_event.resolved_target_ordinals",
+                        missing_evidence=ordinal_missing,
                         observed=str(
                             (
                                 event.resolved_target_ordinals,

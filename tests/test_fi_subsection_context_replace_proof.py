@@ -3754,6 +3754,18 @@ def test_fresh_rejects_prefix_resolved_target_ordinals() -> None:
     )
 
 
+def test_fresh_rejects_prefix_resolved_destination_ordinals() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    event = _honest_foreign_applied_event(
+        step, other_path, resolved_destination_ordinals=((0, 999),)
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals,
+        missing_evidence="mutation_event.resolved_destination_ordinals",
+    )
+
+
 def test_fresh_rejects_prefix_foreign_member_source_with_echoed_event() -> None:
     """Event matching preparation source cannot hide a foreign retained member source."""
     prep, validation, step, other_path, rop = _foreign_prefix_fresh_scaffold()
