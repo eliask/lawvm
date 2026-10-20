@@ -2208,6 +2208,7 @@ def test_fresh_rejects_identity_lane_divergence_from_stable_binding() -> None:
         payload=source_sub,
     )
     divergent_body = _subsection("1", "identity-lane divergent body")
+    assert rop.slot_assignment is not None
     smap = rop.slot_assignment.subsec_map
     identity_key = id(rop.op)
     try:
@@ -3229,6 +3230,7 @@ def test_fresh_rejects_foreign_identity_only_assignment_entry() -> None:
         source_statute="2013/910",
     )
     foreign_body = _subsection("9", "absent from inventory")
+    assert rop.slot_assignment is not None
     smap = rop.slot_assignment.subsec_map
     identity_key = id(foreign_op)
     try:
