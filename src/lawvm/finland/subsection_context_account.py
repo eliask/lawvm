@@ -560,6 +560,27 @@ def _body_children(node: IRNode) -> tuple[IRNode, ...]:
     )
 
 
+def _subsection_shell_hidden_semantic_body(subsection: IRNode) -> str | None:
+    """Reject subsection-level NUM/HEADING shells that carry nested semantic body."""
+    if subsection.kind is not IRNodeKind.SUBSECTION:
+        return None
+    for child in subsection.children:
+        if child.kind in {IRNodeKind.NUM, IRNodeKind.HEADING} and child.children:
+            return "num_has_nested_body"
+    return None
+
+
+def _mutation_event_resolved_target_accounted(
+    event: MutationEvent,
+    *,
+    resolved_target: TreePath,
+) -> bool:
+    for footprint_path in mutation_event_touched_paths(event):
+        if paths_related(resolved_target, footprint_path):
+            return True
+    return False
+
+
 def _finite_body_domain_ok(subsection: IRNode) -> tuple[bool, str]:
     """Finite initial body: one CONTENT, or INTRO + labelled PARAGRAPHs."""
     if subsection.kind is not IRNodeKind.SUBSECTION:
@@ -845,6 +866,14 @@ def _empty_inner_remainder(
             SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
             f"live target body outside finite domain: {shape_l}",
         )
+    for label, body in (("source", source_body), ("live", live_target)):
+        shell_issue = _subsection_shell_hidden_semantic_body(body)
+        if shell_issue is not None:
+            return _residual(
+                SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+                f"{label} target body outside finite domain: {shell_issue}",
+                source_snippet=source_snippet_from_node(source_body) or "",
+            )
     if not _subsection_body_facets_match(source_body, live_target):
         return _residual(
             SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
@@ -2129,6 +2158,16 @@ def check_fresh_preparation_transport(
                         observed=event.outcome,
                     ),
                 )
+            if (event.source_statute or "") != (preparation.source_work_id or ""):
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                        "prefix mutation event source statute does not pair with preparation source work",
+                        member_ref=step.op_id,
+                        expected=preparation.source_work_id,
+                        observed=event.source_statute or "",
+                    ),
+                )
             for replaced in event.replaced_paths:
                 if tree_ops.resolve(step.full_tree_after, replaced) is None:
                     return (
@@ -2140,17 +2179,84 @@ def check_fresh_preparation_transport(
                             observed=str(replaced),
                         ),
                     )
+            for created in event.created_paths:
+                if tree_ops.resolve(step.full_tree_after, created) is None:
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event created path is unresolved in the member after tree",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.created_paths",
+                            observed=str(created),
+                        ),
+                    )
+            for removed in event.removed_paths:
+                if tree_ops.resolve(step.full_tree_before, removed) is None:
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event removed path is unresolved in the member before tree",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.removed_paths",
+                            observed=str(removed),
+                        ),
+                    )
             resolved_target = event.resolved_target_path
-            if resolved_target is not None and (
-                resolved_target == section_path
-                or resolved_target[: len(section_path)] == section_path
-            ):
+            if resolved_target is not None:
+                if tree_ops.resolve(step.full_tree_after, resolved_target) is None:
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event resolved target is unresolved in the member after tree",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.resolved_target_path",
+                            observed=str(resolved_target),
+                        ),
+                    )
+                if (
+                    resolved_target == section_path
+                    or resolved_target[: len(section_path)] == section_path
+                ):
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
+                            "prefix mutation event resolved target touches the protected section",
+                            member_ref=step.op_id,
+                            observed=str(resolved_target),
+                        ),
+                    )
+                if not _mutation_event_resolved_target_accounted(
+                    event, resolved_target=resolved_target
+                ):
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event resolved target does not join the declared member footprint",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.resolved_target_path",
+                            observed=str(resolved_target),
+                        ),
+                    )
+        for created in step.write_receipt.created_paths:
+            if tree_ops.resolve(step.full_tree_after, created) is None:
                 return (
                     _residual(
-                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
-                        "prefix mutation event resolved target touches the protected section",
+                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                        "prefix write receipt created path is unresolved in the member after tree",
                         member_ref=step.op_id,
-                        observed=str(resolved_target),
+                        missing_evidence="write_receipt.created_paths",
+                        observed=str(created),
+                    ),
+                )
+        for removed in step.write_receipt.removed_paths:
+            if tree_ops.resolve(step.full_tree_before, removed) is None:
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                        "prefix write receipt removed path is unresolved in the member before tree",
+                        member_ref=step.op_id,
+                        missing_evidence="write_receipt.removed_paths",
+                        observed=str(removed),
                     ),
                 )
         # Recompute audit independently; require equality with retained audit.
@@ -2700,9 +2806,11 @@ def _snapshot_validation_for_account(
 def _snapshot_preparation_for_account(
     preparation: SubsectionReplacePreparationFrame,
 ) -> SubsectionReplacePreparationFrame:
+    sealed_assignment = _immutable_account_slot_assignment(preparation.slot_assignment)
     return replace(
         preparation,
-        slot_assignment=_immutable_account_slot_assignment(preparation.slot_assignment),
+        slot_assignment=sealed_assignment,
+        slot_assignment_occurrence=sealed_assignment,
     )
 
 

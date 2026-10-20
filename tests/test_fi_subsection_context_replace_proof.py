@@ -33,6 +33,7 @@ from lawvm.finland.subsection_context_account import (
     SUBSECTION_REPLACE_CARRIED_CONTEXT_RULE_ID,
     PrefixMigrationEvidenceStatus,
     SubsectionReplaceCompileEvidenceBundle,
+    SubsectionReplaceContextResidual,
     SubsectionReplaceContextResidualCode,
     SubsectionReplacePreparationFrame,
     SubsectionReplacePrefixMemberSlice,
@@ -2565,3 +2566,309 @@ def test_fresh_rejects_prefix_unresolved_foreign_mutation() -> None:
         }
         for r in residuals
     )
+
+
+def _foreign_prefix_fresh_scaffold() -> tuple[
+    SubsectionReplacePreparationFrame,
+    SubsectionReplaceValidationFrame,
+    SubsectionReplacePrefixMemberSlice,
+    tuple[tuple[str, str], ...],
+    ResolvedOp,
+]:
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    unrelated = _section("38", _subsection("1", "other"))
+    compile_tree = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(
+            IRNode(kind=IRNodeKind.CHAPTER, label="5", children=(unrelated,)),
+            IRNode(kind=IRNodeKind.CHAPTER, label="17", children=(live_section,)),
+        ),
+    )
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    other_path = (("chapter", "5"), ("section", "38"), ("subsection", "1"))
+    after_first = tree_ops.replace_at(
+        compile_tree, other_path, _subsection("1", "new other")
+    )
+    step = _prefix_slice(
+        op_id="prior",
+        before=compile_tree,
+        after=after_first,
+        before_rev=0,
+        bound=other_path,
+    )
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    validation = _capture_validation(
+        before_tree=after_first,
+        validation_revision=1,
+        rop=rop,
+        process_token=token,
+    )
+    return prep, validation, step, other_path, rop
+
+
+def _honest_foreign_applied_event(
+    step: SubsectionReplacePrefixMemberSlice,
+    other_path: tuple[tuple[str, str], ...],
+    **overrides: object,
+) -> MutationEvent:
+    base = MutationEvent(
+        op_id=step.op_id,
+        source_statute="2013/910",
+        action="replace",
+        helper="review",
+        outcome="applied",
+        resolved_target_path=other_path,
+        replaced_paths=(other_path,),
+    )
+    return replace(base, **overrides)
+
+
+def _fresh_prefix_residuals_for_event(
+    event: MutationEvent,
+) -> tuple[SubsectionReplaceContextResidual, ...]:
+    prep, validation, step, _, rop = _foreign_prefix_fresh_scaffold()
+    bad_step = replace(
+        step,
+        mutation_events=(event,),
+        mutation_evidence_status=PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY,
+    )
+    return check_fresh_preparation_transport(
+        prep, validation, (bad_step,), source_rop=rop
+    )
+
+
+def _assert_preparation_dependency_unaccounted(
+    residuals: tuple[SubsectionReplaceContextResidual, ...],
+    *,
+    missing_evidence: str | None = None,
+) -> None:
+    assert residuals
+    matches = [
+        r
+        for r in residuals
+        if r.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED
+    ]
+    assert matches
+    if missing_evidence is not None:
+        assert any(r.missing_evidence == missing_evidence for r in matches)
+
+
+def test_fresh_rejects_prefix_unknown_created_path() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    unknown = (("chapter", "999"), ("section", "999"), ("subsection", "1"))
+    event = _honest_foreign_applied_event(
+        step, other_path, created_paths=(unknown,)
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.created_paths"
+    )
+
+
+def test_fresh_rejects_prefix_unknown_removed_path() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    unknown = (("chapter", "999"), ("section", "999"), ("subsection", "1"))
+    event = _honest_foreign_applied_event(
+        step, other_path, removed_paths=(unknown,)
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.removed_paths"
+    )
+
+
+def test_fresh_rejects_prefix_unknown_resolved_target() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    unknown = (("chapter", "999"), ("section", "999"), ("subsection", "1"))
+    event = _honest_foreign_applied_event(
+        step, other_path, resolved_target_path=unknown
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.resolved_target_path"
+    )
+
+
+def test_fresh_rejects_prefix_ancestor_resolved_target() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    ancestor = (("chapter", "17"),)
+    event = _honest_foreign_applied_event(
+        step, other_path, resolved_target_path=ancestor
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.resolved_target_path"
+    )
+
+
+def test_fresh_rejects_prefix_foreign_event_source() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    event = _honest_foreign_applied_event(step, other_path, source_statute="2099/999")
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(residuals)
+
+
+def test_fresh_rejects_prefix_unknown_receipt_created_path() -> None:
+    prep, validation, step, other_path, rop = _foreign_prefix_fresh_scaffold()
+    event = _honest_foreign_applied_event(step, other_path)
+    unknown = (("chapter", "999"), ("section", "999"), ("subsection", "1"))
+    hostile_receipt = replace(step.write_receipt, created_paths=(unknown,))
+    bad_step = replace(
+        step,
+        write_receipt=hostile_receipt,
+        mutation_events=(event,),
+        mutation_evidence_status=PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY,
+    )
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (bad_step,), source_rop=rop
+    )
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="write_receipt.created_paths"
+    )
+
+
+def test_preparation_rejects_terminal_inner_subsection_num_shell_descendant() -> None:
+    """Nested body under a subsection-level NUM shell is outside the domain."""
+    hidden_num = IRNode(
+        kind=IRNodeKind.NUM,
+        text="1",
+        children=(_content("LIVE FACET NOT SUPPLIED"),),
+    )
+    live_body = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(hidden_num, _content("old")),
+    )
+    source_sub = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(_content("new"), _omission()),
+    )
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", live_body, live_s2)
+    stripped = replace(source_sub, children=source_sub.children[:-1])
+    source_body = _section("6", source_sub)
+    expanded = _section("6", stripped, live_s2)
+    prep = _make_preparation(
+        compile_tree=_wrap_chapter_section("17", live_section),
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=stripped,
+        leftovers=("2:2",),
+    )
+    assert isinstance(prep, tuple)
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL
+        and "num_has_nested_body" in r.message
+        for r in prep
+    )
+
+
+def test_accounted_preparation_occurrence_sealed_on_success() -> None:
+    """Returned preparation occurrence must not alias caller workspace."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new", attrs={"eId": "replacement"})
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    assignment = _slot_assignment(op_id="op_1", assigned=source_sub, leftovers=("2:2",))
+    target = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    prep_result = check_subsection_replace_context_preparation(
+        source_body_before_expansion=source_body,
+        live_section=live_section,
+        expanded_payload=expanded,
+        slot_assignment=assignment,
+        op_id="op_1",
+        target_canonical_path=target,
+        compile_tree=compile_tree,
+        preparation_revision=0,
+        lookup_snapshot_rev=0,
+        source_work_id="2013/910",
+        target_chapter="17",
+        target_section="6",
+        target_subsection="1",
+        payload_completeness=PayloadCompletenessWitness(
+            kind="fragmentary",
+            reasons=("unassigned_sparse_payload_slots",),
+            tail_policy="preserve_unstated_tail",
+        ),
+        process_call_token=token,
+        group_op_count=1,
+        action_is_replace=True,
+    )
+    assert isinstance(prep_result, SubsectionReplacePreparationFrame)
+    prep = prep_result
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    assert occurrence is assignment
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=rop,
+        process_token=token,
+    )
+    storage = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    after = tree_ops.replace_at(compile_tree, storage, source_sub)
+    receipt, audit = _accounted_subsection_replace_evidence(
+        op_id=prep.op_id,
+        bound=storage,
+        before=compile_tree,
+        after=after,
+    )
+    account = check_subsection_replace_context_transition(
+        preparation=prep,
+        validation=validation,
+        source_rop=rop,
+        prefix_members=(),
+        after_tree=after,
+        after_revision=1,
+        write_receipt=receipt,
+        write_audit=audit,
+        boundary_clear=True,
+    )
+    assert account.accounted
+    assert account.preparation is not None
+    retained_occurrence = account.preparation.slot_assignment_occurrence
+    assert isinstance(retained_occurrence, SubsectionSlotAssignmentResult)
+    assert retained_occurrence is not assignment
+    assert retained_occurrence is account.preparation.slot_assignment
+    assignment.subsec_map.bind_stable_op_id(
+        prep.op_id, _subsection("1", "caller-mutated-after-account")
+    )
+    retained = account.preparation.slot_assignment.for_stable_op_id(prep.op_id)
+    assert retained is not None
+    assert retained.children[0].text == "new"
