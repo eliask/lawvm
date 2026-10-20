@@ -9896,7 +9896,7 @@ def drill_apply_fallback_whole_section_replace_uncovered_body_recovery() -> None
     Production lane: ``recover_uncovered_body_ops`` emits a whole-section replace
     recovery op (``uncovered_replace_*``) and records the blocking fallback
     obligation on ``findings_out`` (witness:
-    ``test_fi_grafter_fallback::test_uncovered_body_whole_section_replace_sets_payload_completeness``).
+    ``test_fi_grafter_fallback::test_uncovered_body_whole_chapter_replace_stamps_exact_tail_policy``).
     """
     from lawvm.finland.uncovered_body_recovery import (
         UncoveredBodyRecoveryRequest,
@@ -10173,6 +10173,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
     "APPLY.RECOVERED_OP_REJECTED_IN_STRICT": drill_recovered_op_rejected_in_strict_apply_lane,
     "APPLY.UNCOVERED_BODY_RECOVERY": drill_apply_uncovered_body_recovery_recover_uncovered_body_ops,
+    "APPLY.STRICT_REJECTED_UNCOVERED_BODY": (
+        drill_apply_strict_rejected_uncovered_body_apply_lane
+    ),
+    "APPLY.FALLBACK_WHOLE_SECTION_REPLACE": (
+        drill_apply_fallback_whole_section_replace_uncovered_body_recovery
+    ),
     "APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH": (
         drill_strict_rejected_corrigendum_patch_full_replay
     ),
@@ -10461,15 +10467,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "APPLY.FALLBACK_WHOLE_SECTION_REPLACE": GuardLivenessDebtEntry(
-        owner="lawvm.finland.uncovered_body_findings",
-        reason="strict barrier; needs a stable fallback fixture",
-        deletion_condition="a production fire-drill drives APPLY.FALLBACK_WHOLE_SECTION_REPLACE from its live emit "
-        "site (lawvm.finland.uncovered_body_findings) into its guarded state and asserts it "
-        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "APPLY.LEGACY_DISPATCH_FALLBACK": GuardLivenessDebtEntry(
         owner="lawvm.finland.apply_intent_facade",
         reason="fallback-tag finding; needs a legacy-dispatch fixture",
@@ -10513,15 +10510,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "(lawvm.finland.apply_typed_dispatch) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "APPLY.STRICT_REJECTED_UNCOVERED_BODY": GuardLivenessDebtEntry(
-        owner="lawvm.finland.uncovered_body_findings",
-        reason="strict-mode barrier; needs fixture",
-        deletion_condition="a production fire-drill drives APPLY.STRICT_REJECTED_UNCOVERED_BODY from its live emit "
-        "site (lawvm.finland.uncovered_body_findings) into its guarded state and asserts it "
-        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
-        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "APPLY.WORD_SUBSTITUTION": GuardLivenessDebtEntry(
