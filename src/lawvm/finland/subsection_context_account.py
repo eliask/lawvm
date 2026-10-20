@@ -197,6 +197,7 @@ class SubsectionReplacePreparationFrame:
     lookup_snapshot_rev: int
     normalization_witness_ids: tuple[str, ...] = ()
     payload_completeness: PayloadCompletenessWitness | None = None
+    captured_operation_source: OperationSource | None = None
     process_call_token: object | None = field(default=None, compare=False, repr=False)
     slot_assignment_occurrence: object | None = field(
         default=None, compare=False, repr=False
@@ -225,6 +226,10 @@ class SubsectionReplacePreparationFrame:
         )
         if type(self.assigned_replacement) is not IRNode:
             raise TypeError("assigned_replacement must be exact IRNode")
+        if self.captured_operation_source is not None and type(
+            self.captured_operation_source
+        ) is not OperationSource:
+            raise TypeError("captured_operation_source must be exact OperationSource")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1170,6 +1175,7 @@ def check_subsection_replace_context_preparation(
     payload_completeness: PayloadCompletenessWitness | None = None,
     normalization_witness_ids: tuple[str, ...] = (),
     process_call_token: object | None = None,
+    captured_operation_source: OperationSource | None = None,
     group_op_count: int = 1,
     action_is_replace: bool = True,
 ) -> SubsectionReplacePreparationFrame | tuple[SubsectionReplaceContextResidual, ...]:
@@ -1591,6 +1597,7 @@ def check_subsection_replace_context_preparation(
         lookup_snapshot_rev=lookup_snapshot_rev,
         normalization_witness_ids=normalization_witness_ids,
         payload_completeness=payload_completeness,
+        captured_operation_source=captured_operation_source,
         process_call_token=process_call_token,
     )
 
@@ -1903,6 +1910,7 @@ def _live_payload_lanes_join_assigned(
 def _validation_live_occurrence_residual(
     validation: SubsectionReplaceValidationFrame,
     source_rop: ResolvedOp,
+    preparation: SubsectionReplacePreparationFrame | None = None,
 ) -> SubsectionReplaceContextResidual | None:
     """Reject validation when the live source_rop diverged after capture."""
     if type(source_rop) is not ResolvedOp:
@@ -1923,7 +1931,27 @@ def _validation_live_occurrence_residual(
             observed=rop.resolved_source_statute or "",
         )
     live_source = rop.resolved_op_source
-    if live_source != validation.captured_operation_source:
+    retained = (
+        preparation.captured_operation_source
+        if preparation is not None
+        else None
+    )
+    if retained is not None:
+        if validation.captured_operation_source != retained:
+            return _residual(
+                SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
+                "validation capture operation source does not join preparation-retained provenance",
+                expected=str(retained),
+                observed=str(validation.captured_operation_source),
+            )
+        if live_source != retained:
+            return _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "live source_rop operation source does not join preparation-retained provenance",
+                expected=str(retained),
+                observed=str(live_source),
+            )
+    elif live_source != validation.captured_operation_source:
         return _residual(
             SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
             "live source_rop operation source diverged from the validation capture",
@@ -1968,7 +1996,9 @@ def check_fresh_preparation_transport(
     """Fresh(P, V, H): owned occurrence, complete prefix, no touch, current recheck."""
     residuals: list[SubsectionReplaceContextResidual] = []
 
-    live_validation = _validation_live_occurrence_residual(validation, source_rop)
+    live_validation = _validation_live_occurrence_residual(
+        validation, source_rop, preparation
+    )
     if live_validation is not None:
         return (live_validation,)
 
@@ -2503,7 +2533,9 @@ def check_subsection_replace_context_transition(
                 "live source_rop is required to join the validation capture",
             )
         )
-    live_validation = _validation_live_occurrence_residual(validation, source_rop)
+    live_validation = _validation_live_occurrence_residual(
+        validation, source_rop, preparation
+    )
     if live_validation is not None:
         return _unresolved(live_validation)
     if prefix_members is None:

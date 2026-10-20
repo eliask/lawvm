@@ -288,6 +288,7 @@ def _make_preparation(
     chapter: str = "17",
     section: str = "6",
     subsection: str = "1",
+    operation_source: OperationSource | None = None,
 ) -> SubsectionReplacePreparationFrame | tuple:
     target = (("chapter", chapter), ("section", section), ("subsection", subsection))
     assignment = _slot_assignment(op_id=op_id, assigned=assigned, leftovers=leftovers)
@@ -312,6 +313,7 @@ def _make_preparation(
             tail_policy="preserve_unstated_tail",
         ),
         process_call_token=token,
+        captured_operation_source=operation_source,
         group_op_count=1,
         action_is_replace=True,
     )
@@ -2372,18 +2374,6 @@ def test_fresh_rejects_foreign_operation_source_anchor() -> None:
     expanded = _section("6", source_sub, live_s2)
     compile_tree = _wrap_chapter_section("17", live_section)
     token = object()
-    prep = _make_preparation(
-        compile_tree=compile_tree,
-        live_section=live_section,
-        source_body=source_body,
-        expanded=expanded,
-        assigned=source_sub,
-        leftovers=("2:2",),
-        process_token=token,
-    )
-    assert isinstance(prep, SubsectionReplacePreparationFrame)
-    occurrence = prep.slot_assignment_occurrence
-    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
     honest_source = OperationSource(
         statute_id="2013/910",
         raw_text="honest clause",
@@ -2395,6 +2385,19 @@ def test_fresh_rejects_foreign_operation_source_anchor() -> None:
             + "0" * 64,
         ),
     )
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+        operation_source=honest_source,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
     rop = _subsection_replace_rop(
         assignment=occurrence,
         op_id=prep.op_id,
@@ -2427,8 +2430,81 @@ def test_fresh_rejects_foreign_operation_source_anchor() -> None:
     )
     assert residuals
     assert any(
+        r.code
+        in (
+            SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
+            SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+        )
+        and "operation source" in r.message
+        for r in residuals
+    )
+
+
+def test_fresh_rejects_foreign_operation_source_when_validation_echoes_hostile() -> None:
+    """Foreign OperationSource at helper entry cannot match via validation self-echo."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    honest_source = OperationSource(
+        statute_id="2013/910",
+        raw_text="honest clause",
+        source_anchor=SourceAnchor(
+            source_artifact_id="2013/910",
+            byte_offset=0,
+            byte_len=13,
+            quote_hash="sha256:" + "0" * 64,
+        ),
+    )
+    foreign_source = OperationSource(
+        statute_id="2013/910",
+        raw_text="honest clause",
+        source_anchor=SourceAnchor(
+            source_artifact_id="2013/910",
+            byte_offset=99,
+            byte_len=13,
+            quote_hash="sha256:" + "f" * 64,
+        ),
+    )
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+        operation_source=honest_source,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+        operation_source=honest_source,
+    )
+    hostile = replace(rop, _op_source_override=foreign_source)
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=hostile,
+        process_token=token,
+    )
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (), source_rop=hostile
+    )
+    assert residuals
+    assert any(
         r.code is SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH
-        and "operation source diverged" in r.message
+        and "preparation-retained provenance" in r.message
         for r in residuals
     )
 

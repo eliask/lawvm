@@ -617,6 +617,7 @@ def _capture_subsection_replace_preparation(
     if len(group_ops) != 1 or len(replace_ops) != 1:
         return None
     op = replace_ops[0]
+    compile_operation_source = op.lo.source if op.lo is not None else None
     op_id = op.op_id or ""
     if not op_id or not slot_assignment.has_stable_op_id(op_id):
         return None
@@ -654,6 +655,7 @@ def _capture_subsection_replace_preparation(
         target_subsection=target_subsection,
         payload_completeness=payload_completeness,
         process_call_token=process_token,
+        captured_operation_source=compile_operation_source,
         group_op_count=1,
         action_is_replace=True,
     )
