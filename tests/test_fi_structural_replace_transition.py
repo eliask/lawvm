@@ -398,6 +398,54 @@ def _forge_selected_binding_at_nested_scope(binding: Any) -> Any:
     return forged_binding
 
 
+def _forge_candidate_resolved_path_while_keeping_coordinate(
+    binding: Any,
+    *,
+    resolved_path: tuple[tuple[str, str], ...],
+) -> Any:
+    selected = binding.selected_candidate
+    if selected is None:
+        assert len(binding.candidate_population) == 1
+        selected = binding.candidate_population[0]
+    forged_candidate = copy.copy(selected)
+    object.__setattr__(forged_candidate, "resolved_path", resolved_path)
+    object.__setattr__(
+        forged_candidate,
+        "candidate_root",
+        plan_equivalent_candidate_root(
+            section_label=forged_candidate.section_label,
+            declared_target_path=forged_candidate.declared_target_path,
+            resolved_path=forged_candidate.resolved_path,
+            target_subtree_root=forged_candidate.target_subtree_root,
+            prestate_snapshot_root=forged_candidate.prestate_snapshot_root,
+            planning_envelope_root=forged_candidate.planning_envelope_root,
+            snapshot_local_coordinate=forged_candidate.snapshot_local_coordinate,
+            target_kind_disposition=forged_candidate.target_kind_disposition,
+            scope_disposition=forged_candidate.scope_disposition,
+            source_target_predicate_disposition=(
+                forged_candidate.source_target_predicate_disposition
+            ),
+            eligibility_terminal=forged_candidate.eligibility_terminal,
+            eligibility_reason=forged_candidate.eligibility_reason,
+        ),
+    )
+    selected_index = tuple(
+        candidate.candidate_root for candidate in binding.candidate_population
+    ).index(selected.candidate_root)
+    population = list(binding.candidate_population)
+    population[selected_index] = forged_candidate
+    forged_binding = copy.copy(binding)
+    object.__setattr__(forged_binding, "candidate_population", tuple(population))
+    if binding.selected_candidate is not None:
+        object.__setattr__(forged_binding, "selected_candidate", forged_candidate)
+    object.__setattr__(
+        forged_binding,
+        "binding_root",
+        recompute_finland_exact_prestate_binding_root(forged_binding),
+    )
+    return forged_binding
+
+
 def _reroot_positive_computation_to_nested_scope(computation: Any) -> Any:
     forged_binding = _forge_selected_binding_at_nested_scope(
         computation.attempt.binding
@@ -1971,6 +2019,56 @@ def test_binding_checker_exact_address_reconstruction_guard_is_live(
         lambda **_kwargs: True,
     )
     with pytest.raises(ValueError, match="canonical address"):
+        check_finland_exact_prestate_binding(
+            forged,
+            prestate_snapshot=snapshot,
+            planning_envelope=forged.planning_envelope,
+        )
+
+
+def test_binding_checker_coordinate_resolved_path_join_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(
+        monkeypatch,
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        request=_request_100(),
+    )
+    nested_only = _nested_only_replication_state(capture)
+    computation = capture.seal_result.population.computations[0]
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+    binding = bind_finland_exact_prestate(
+        subject=computation.subject,
+        member=member,
+        affected_work_id=computation.subject.plan_member.affected_work_id,
+        immediate_state=nested_only,
+        state_revision=0,
+        attempt_order=0,
+    )
+    forged = _forge_candidate_resolved_path_while_keeping_coordinate(
+        binding,
+        resolved_path=binding.declared_target_path,
+    )
+    snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=nested_only)
+    with pytest.raises(ValueError, match="snapshot-local coordinate"):
+        check_finland_exact_prestate_binding(
+            forged,
+            prestate_snapshot=snapshot,
+            planning_envelope=forged.planning_envelope,
+        )
+
+    import lawvm.finland.exact_prestate_binding_check as binding_checker
+
+    monkeypatch.setattr(
+        binding_checker,
+        "_candidate_address_joins_declared_target",
+        lambda **_kwargs: True,
+    )
+    with pytest.raises(ValueError, match="snapshot-local coordinate"):
+        check_finland_exact_prestate_binding(forged)
+
+    with pytest.raises(ValueError, match="snapshot-local coordinate"):
         check_finland_exact_prestate_binding(
             forged,
             prestate_snapshot=snapshot,

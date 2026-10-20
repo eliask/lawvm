@@ -489,6 +489,91 @@ def _legal_path_from_coordinate(
     return tuple(projected) if projected else None
 
 
+def _snapshot_path_from_coordinate(
+    root: IRNode,
+    coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
+) -> tuple[FinlandSnapshotLocalPathStep, ...] | None:
+    """Walk snapshot IR along a snapshot-local coordinate."""
+
+    if type(root) is not IRNode:
+        raise TypeError("checker snapshot root must be exactly IRNode")
+    if not coordinate:
+        return None
+
+    path: list[FinlandSnapshotLocalPathStep] = []
+    node = root
+    root_kind = root.kind.value if type(root.kind) is IRNodeKind else str(root.kind)
+    coord_index = 0
+    if root_kind != "body":
+        first = coordinate[0]
+        node_kind = node.kind.value if type(node.kind) is IRNodeKind else str(node.kind)
+        node_label = FinlandExactPrestateSectionLabel(node.label)
+        if (
+            first.kind != node_kind
+            or first.label != node_label
+            or first.sibling_ordinal != 1
+        ):
+            return None
+        path.append(FinlandSnapshotLocalPathStep(kind=node_kind, label=node_label))
+        coord_index = 1
+
+    for step in coordinate[coord_index:]:
+        sibling_counts: dict[FinlandSnapshotLocalPathStep, int] = {}
+        matched: IRNode | None = None
+        for child in node.children:
+            child_kind = (
+                child.kind.value if type(child.kind) is IRNodeKind else str(child.kind)
+            )
+            child_label = FinlandExactPrestateSectionLabel(child.label)
+            sibling_key = FinlandSnapshotLocalPathStep(
+                kind=child_kind,
+                label=child_label,
+            )
+            ordinal = sibling_counts.get(sibling_key, 0) + 1
+            sibling_counts[sibling_key] = ordinal
+            if (
+                step.kind == child_kind
+                and step.label == child_label
+                and step.sibling_ordinal == ordinal
+            ):
+                matched = child
+                path.append(sibling_key)
+                break
+        if matched is None:
+            return None
+        node = matched
+    return tuple(path)
+
+
+def _resolved_legal_path_from_snapshot_coordinate(
+    root: IRNode,
+    coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
+) -> tuple[tuple[str, str], ...] | None:
+    snapshot_path = _snapshot_path_from_coordinate(root, coordinate)
+    if snapshot_path is None:
+        return None
+    return _legal_path_from_snapshot(snapshot_path)
+
+
+def _require_candidate_resolved_path_joins_coordinate(
+    *,
+    resolved_path: tuple[tuple[str, str], ...] | None,
+    coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
+    snapshot_root: IRNode | None,
+) -> None:
+    if snapshot_root is not None:
+        derived = _resolved_legal_path_from_snapshot_coordinate(
+            snapshot_root,
+            coordinate,
+        )
+    else:
+        derived = _legal_path_from_coordinate(coordinate)
+    if derived != resolved_path:
+        raise ValueError(
+            "candidate resolved path does not join snapshot-local coordinate"
+        )
+
+
 def _expected_candidate(
     *,
     section_label: FinlandExactPrestateSectionLabel,
@@ -654,6 +739,11 @@ def _check_detached_rows(binding: FinlandExactPrestateBinding) -> None:
         elif candidate.section_label.has_legal_target_text:
             if _legal_path_from_coordinate(candidate.snapshot_local_coordinate) is not None:
                 raise ValueError("labeled candidate without legal path is malformed")
+        _require_candidate_resolved_path_joins_coordinate(
+            resolved_path=candidate.resolved_path,
+            coordinate=candidate.snapshot_local_coordinate,
+            snapshot_root=None,
+        )
         if not candidate.snapshot_local_coordinate:
             raise ValueError("candidate row lacks a snapshot-local coordinate")
         if candidate.snapshot_local_coordinate[-1].kind != "section":
@@ -867,7 +957,15 @@ def check_finland_exact_prestate_binding(
     if prestate_snapshot.node_count != binding.prestate_node_count:
         raise ValueError("checker prestate node count differs from binding")
 
-    enumerated = _section_occurrences(prestate_snapshot.to_ir_node())
+    snapshot_root = prestate_snapshot.to_ir_node()
+    for candidate in binding.candidate_population:
+        _require_candidate_resolved_path_joins_coordinate(
+            resolved_path=candidate.resolved_path,
+            coordinate=candidate.snapshot_local_coordinate,
+            snapshot_root=snapshot_root,
+        )
+
+    enumerated = _section_occurrences(snapshot_root)
     expected_rows: list[_ExpectedCandidateFacts] = []
     for snapshot_path, node, coordinate in enumerated:
         section_label = FinlandExactPrestateSectionLabel(node.label)
