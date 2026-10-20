@@ -10,11 +10,11 @@ release, or corpus-wide coverage.
 import ast
 import copy
 import inspect
-import os
 from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.process_pipeline import process_muutoslaki
@@ -52,10 +52,8 @@ _PRODUCTION_PATHS = (
 
 
 def _farchive_available() -> bool:
-    configured = os.environ.get("LAWVM_FARCHIVE_DB")
-    if configured:
-        return Path(configured).is_file()
-    return (_REPO / "data" / "finlex.farchive").is_file()
+    return resolve_farchive_path("finlex.farchive")[0].is_file()
+
 
 
 def test_selected_family_omit_and_reject_predecessors_absent_from_production() -> None:

@@ -24,7 +24,6 @@ import ast
 import dataclasses
 import datetime as dt
 import inspect
-import os
 import re
 import sqlite3
 from pathlib import Path
@@ -32,6 +31,7 @@ from pathlib import Path
 import lxml.etree as etree
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
 from lawvm.finland.actual_enacted_fixed_date_plan import (
     FINLAND_ACTUAL_ENACTED_FIXED_DATE_PLAN_PROFILE,
@@ -93,7 +93,6 @@ import lawvm.finland.actual_enacted_fixed_date_plan as producer_owner
 _ROOT = "sha256:" + "a" * 64
 _ROOT_B = "sha256:" + "b" * 64
 _ROOT_C = "sha256:" + "c" * 64
-
 
 class _UnhashableSpeciesMeta(type):
     """Make hashing the supplied product species fail immediately."""
@@ -329,16 +328,16 @@ def _label_postprocessor(tag: str, normalized: str) -> str:
 
 
 def _farchive_available() -> bool:
-    configured = os.environ.get("LAWVM_FARCHIVE_DB")
-    path = Path(configured) if configured else Path("data/finlex.farchive")
-    if not path.is_file() or path.stat().st_size < 128:
+    candidate = resolve_farchive_path("finlex.farchive")[0]
+    if not candidate.is_file() or candidate.stat().st_size < 128:
         return False
     try:
-        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as connection:
+        with sqlite3.connect(f"file:{candidate}?mode=ro", uri=True) as connection:
             connection.execute("select name from sqlite_master limit 1").fetchone()
     except sqlite3.Error:
         return False
     return True
+
 
 
 def _public_population(

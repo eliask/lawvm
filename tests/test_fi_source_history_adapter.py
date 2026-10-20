@@ -3,11 +3,10 @@
 import copy
 from dataclasses import replace
 import hashlib
-import os
-from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import LegalOperation
 from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.provenance import SourceAnchor
@@ -240,13 +239,8 @@ def test_fi_historical_bundle_forged_head_is_blocked() -> None:
 
 
 def _farchive_available() -> bool:
-    configured = os.environ.get("LAWVM_FARCHIVE_DB")
-    if configured:
-        return Path(configured).exists()
-    configured_root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-    if configured_root:
-        return Path(configured_root, "data/finlex.farchive").exists()
-    return Path("data/finlex.farchive").exists()
+    return resolve_farchive_path("finlex.farchive")[0].is_file()
+
 
 
 @pytest.mark.skipif(

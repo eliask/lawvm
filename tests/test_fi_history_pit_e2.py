@@ -7,13 +7,13 @@ Observation ≠ authority; B remains serving; no portable permit.
 
 import ast
 import copy
-import os
 import sqlite3
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRStatute
 from lawvm.core.timeline import compile_timelines_ex
 from lawvm.finland.corpus import get_corpus
@@ -66,16 +66,8 @@ _FORBIDDEN_IMPORT_NEEDLES = (
     "lawvm.finland.corpus",
 )
 
-
 def _farchive_available() -> bool:
-    configured = os.environ.get("LAWVM_FARCHIVE_DB")
-    candidate = (
-        Path(configured)
-        if configured
-        else Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT", ""), "data/finlex.farchive")
-        if os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-        else Path("data/finlex.farchive")
-    )
+    candidate = resolve_farchive_path("finlex.farchive")[0]
     if not candidate.is_file() or candidate.stat().st_size < 128:
         return False
     try:
@@ -84,6 +76,7 @@ def _farchive_available() -> bool:
     except sqlite3.Error:
         return False
     return True
+
 
 
 def _run_slice(

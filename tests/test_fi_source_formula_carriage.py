@@ -12,6 +12,7 @@ from typing import Any, Callable, Never, cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.corpus import get_corpus
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.ir import LegalOperation
@@ -675,13 +676,8 @@ def test_result_rejects_occurrence_source_artifact_mismatch() -> None:
 
 
 def _farchive_available() -> bool:
-    configured = os.environ.get("LAWVM_FARCHIVE_DB")
-    if configured:
-        return Path(configured).exists()
-    configured_root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-    if configured_root:
-        return Path(configured_root, "data/finlex.farchive").exists()
-    return Path("data/finlex.farchive").exists()
+    return resolve_farchive_path("finlex.farchive")[0].is_file()
+
 
 
 def test_selector_failure_withholds_one_row_without_changing_phase_result(

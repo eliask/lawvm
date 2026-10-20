@@ -9,12 +9,12 @@ routing remain family-generic. Observation ≠ authority; no history/PIT claim.
 
 import ast
 import copy
-import os
 import sqlite3
 from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffectPopulation
 from lawvm.finland.amendment_member_effect_check import (
     check_finland_amendment_member_effect_population,
@@ -52,16 +52,8 @@ _PRIMARY_AFFECTING = "2026/87"
 _PRIMARY_AFFECTED = "2023/127"
 _PRIMARY_LABELS = ("3", "4")
 
-
 def _farchive_available() -> bool:
-    configured = os.environ.get("LAWVM_FARCHIVE_DB")
-    candidate = (
-        Path(configured)
-        if configured
-        else Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT", ""), "data/finlex.farchive")
-        if os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-        else Path("data/finlex.farchive")
-    )
+    candidate = resolve_farchive_path("finlex.farchive")[0]
     if not candidate.is_file() or candidate.stat().st_size < 128:
         return False
     try:
@@ -70,6 +62,7 @@ def _farchive_available() -> bool:
     except sqlite3.Error:
         return False
     return True
+
 
 
 def _second_request() -> FinlandSourceFormulaOccurrenceRequest:

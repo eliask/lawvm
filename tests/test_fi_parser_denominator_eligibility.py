@@ -12,6 +12,7 @@ from typing import Any, Never
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.promotion_chain_carriers.types import PromotionResidual
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.timeline_results import (
@@ -138,7 +139,6 @@ _TERMINAL_TYPES = {
     ExactWholeSectionReplaceEligibilityContradicted,
     ExactWholeSectionReplaceEligibilityInvalid,
 }
-
 
 def _account(text: str) -> SourceExpressionDenominatorAccount:
     result = parse_clause(text)
@@ -978,10 +978,8 @@ print(*(terminal.terminal_root for terminal in eligibility.terminals))
 
 
 def _farchive_available() -> bool:
-    configured_root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-    if configured_root:
-        return Path(configured_root, "data/finlex.farchive").exists()
-    return Path("data/finlex.farchive").exists()
+    return resolve_farchive_path("finlex.farchive")[0].is_file()
+
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

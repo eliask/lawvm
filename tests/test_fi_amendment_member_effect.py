@@ -4,12 +4,12 @@ import ast
 import copy
 import dataclasses
 import inspect
-import os
 import sqlite3
 from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberDisposition,
     FinlandAmendmentMemberEffectPopulation,
@@ -72,14 +72,7 @@ from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.roots import leaf_hash
 
 def _farchive_available() -> bool:
-    configured = os.environ.get("LAWVM_FARCHIVE_DB")
-    candidate = (
-        Path(configured)
-        if configured
-        else Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT", ""), "data/finlex.farchive")
-        if os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-        else Path("data/finlex.farchive")
-    )
+    candidate = resolve_farchive_path("finlex.farchive")[0]
     if not candidate.is_file() or candidate.stat().st_size < 128:
         return False
     try:
@@ -88,6 +81,7 @@ def _farchive_available() -> bool:
     except sqlite3.Error:
         return False
     return True
+
 
 
 def _request() -> FinlandSourceFormulaOccurrenceRequest:

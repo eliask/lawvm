@@ -2,7 +2,6 @@
 
 import ast
 import copy
-import os
 import sqlite3
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -10,6 +9,7 @@ from typing import Any, Callable, cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode
 from lawvm.core.apply_seam import PhaseLocalAdmissionMode
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
@@ -99,19 +99,8 @@ from lawvm.finland.structural_replace_transition_consumer_check import (
     FinlandStructuralReplaceConsumerDisagreement,
 )
 
-
 def _farchive_available() -> bool:
-    configured = os.environ.get("LAWVM_FARCHIVE_DB")
-    candidate = (
-        Path(configured)
-        if configured
-        else Path(
-            os.environ.get("LAWVM_CANONICAL_DATA_ROOT", ""),
-            "data/finlex.farchive",
-        )
-        if os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-        else Path("data/finlex.farchive")
-    )
+    candidate = resolve_farchive_path("finlex.farchive")[0]
     if not candidate.is_file() or candidate.stat().st_size < 128:
         return False
     try:
@@ -120,6 +109,7 @@ def _farchive_available() -> bool:
     except sqlite3.Error:
         return False
     return True
+
 
 
 def _request_87() -> FinlandSourceFormulaOccurrenceRequest:
