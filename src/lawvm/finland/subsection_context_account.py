@@ -1873,11 +1873,34 @@ def _payload_lane_joins_assigned(
     return payload == assigned or live_stripped == assigned
 
 
+def _muutos_lane_joins_retained(
+    muutos: IRNode,
+    *,
+    assigned: IRNode,
+    expanded_payload: IRNode | None,
+) -> bool:
+    """Muutos may be the assigned subsection or the retained expanded section.
+
+    Honest FI members keep section-shaped ``muutos_ir`` equal to the preparation
+    expanded payload while ``amend_sub_ir`` carries the assigned subsection.
+    A foreign subsection-shaped ``muutos_ir`` must still fail.
+    """
+    if _payload_lane_joins_assigned(muutos, assigned):
+        return True
+    return expanded_payload is not None and muutos == expanded_payload
+
+
 def _live_payload_lanes_join_assigned(
     source_rop: ResolvedOp,
     assigned: IRNode,
+    *,
+    expanded_payload: IRNode | None = None,
 ) -> tuple[SubsectionReplaceContextResidual, ...]:
-    """Each non-None amend_sub_ir / muutos_ir lane must join assigned (not or-select)."""
+    """Join each non-None lowered lane without ``amend or muutos`` selection.
+
+    ``amend_sub_ir`` must join the assigned subsection when present. ``muutos_ir``
+    may join that subsection or the retained expanded section payload.
+    """
     residuals: list[SubsectionReplaceContextResidual] = []
     amend = source_rop.amend_sub_ir
     muutos = source_rop.muutos_ir
@@ -1890,20 +1913,30 @@ def _live_payload_lanes_join_assigned(
             )
         )
         return tuple(residuals)
-    for label, payload in (("amend_sub_ir", amend), ("muutos_ir", muutos)):
-        if payload is None:
-            continue
-        if not _payload_lane_joins_assigned(payload, assigned):
-            residuals.append(
-                _residual(
-                    SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
-                    f"live source operation {label} does not join the retained assigned replacement",
-                    member_ref=source_rop.op_id or "",
-                    expected="assigned replacement",
-                    observed="foreign or divergent payload",
-                    source_snippet=source_snippet_from_node(payload) or "",
-                )
+    if amend is not None and not _payload_lane_joins_assigned(amend, assigned):
+        residuals.append(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "live source operation amend_sub_ir does not join the retained assigned replacement",
+                member_ref=source_rop.op_id or "",
+                expected="assigned replacement",
+                observed="foreign or divergent payload",
+                source_snippet=source_snippet_from_node(amend) or "",
             )
+        )
+    if muutos is not None and not _muutos_lane_joins_retained(
+        muutos, assigned=assigned, expanded_payload=expanded_payload
+    ):
+        residuals.append(
+            _residual(
+                SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+                "live source operation muutos_ir does not join the retained assigned replacement or expanded payload",
+                member_ref=source_rop.op_id or "",
+                expected="assigned replacement or expanded payload",
+                observed="foreign or divergent payload",
+                source_snippet=source_snippet_from_node(muutos) or "",
+            )
+        )
     return tuple(residuals)
 
 
@@ -2055,10 +2088,15 @@ def check_fresh_preparation_transport(
                     "compile-time assignment workspace mutated after preparation capture",
                 )
             )
-    # Retained lowered member / payload: every non-None lane must join assigned.
+    # Retained lowered member / payload: join amend to assigned; muutos may be
+    # the assigned subsection or the retained expanded section.
     assigned = preparation.assigned_replacement
     residuals.extend(
-        _live_payload_lanes_join_assigned(source_rop, assigned)
+        _live_payload_lanes_join_assigned(
+            source_rop,
+            assigned,
+            expanded_payload=preparation.expanded_payload,
+        )
     )
     # Normalization witness IDs require a typed owner; production capture supplies none.
     if preparation.normalization_witness_ids:

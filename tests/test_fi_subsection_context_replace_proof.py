@@ -2365,6 +2365,52 @@ def test_fresh_rejects_foreign_muutos_only_lane() -> None:
     )
 
 
+def test_fresh_accepts_section_shaped_muutos_matching_expanded_payload() -> None:
+    """Honest FI shape: amend joins assigned; muutos is the expanded section."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    honest = replace(
+        rop,
+        amend_sub_ir=source_sub,
+        muutos_ir=prep.expanded_payload,
+    )
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=honest,
+        process_token=token,
+    )
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (), source_rop=honest
+    )
+    assert residuals == ()
+
+
 def test_fresh_rejects_foreign_operation_source_anchor() -> None:
     """Same statute/payload cannot substitute a foreign OperationSource anchor."""
     live_s2 = _subsection("2", "carried")
