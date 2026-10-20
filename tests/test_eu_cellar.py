@@ -4,6 +4,7 @@ from argparse import Namespace
 from typing import Any
 from urllib.error import URLError
 
+from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.eu import cellar
 
 class _FakeResponse:
@@ -238,6 +239,13 @@ def test_fetch_manifest_cli_projects_nested_failure_evidence(monkeypatch, tmp_pa
         notice_type="tree",
         decode_language="eng",
     )
+    typed_selection = cellar._manifest_request_failure_source_lane_selection(
+        notice=notice,
+        notice_url=notice.url(),
+        accept_header=notice.accept_header(),
+        request_path="data/eu/gdpr/tree.xml",
+    )
+    assert type(typed_selection) is SourceLaneSelectionEvidence
     row = cellar._manifest_request_failure_row(
         source_label="gdpr",
         celex="32016R0679",

@@ -886,6 +886,40 @@ def fetch_manifestation(args: argparse.Namespace) -> int:
     return 0
 
 
+def _manifest_request_failure_source_lane_selection(
+    *,
+    notice: NoticeRequest,
+    notice_url: str,
+    accept_header: str,
+    request_path: str,
+) -> SourceLaneSelectionEvidence:
+    """Build Cellar manifest-request failure lane evidence as the typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return SourceLaneSelectionEvidence(
+        rule_id="eu_cellar_manifest_request_failed",
+        phase="acquisition",
+        reason="EU Cellar manifest request failed",
+        selected_lane="no_source_lane_selected_request_failed",
+        attempts=(
+            SourceLaneAttempt(
+                lane=f"eu_cellar_{notice.notice_type}_{notice.notice_format}",
+                locator=notice_url,
+                lane_attempt_status="request_failed",
+                detail={
+                    "accept_header": accept_header,
+                    "request_path": request_path,
+                },
+            ),
+        ),
+        blocking=True,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+    )
+
+
 def _manifest_request_failure_row(
     *,
     source_label: str,
@@ -908,25 +942,11 @@ def _manifest_request_failure_row(
         accept_header=accept_header,
         error_type=exc.__class__.__name__,
         error=str(exc),
-        source_lane_selection=SourceLaneSelectionEvidence(
-            rule_id="eu_cellar_manifest_request_failed",
-            phase="acquisition",
-            reason="EU Cellar manifest request failed",
-            selected_lane="no_source_lane_selected_request_failed",
-            attempts=(
-                SourceLaneAttempt(
-                    lane=f"eu_cellar_{notice.notice_type}_{notice.notice_format}",
-                    locator=notice_url,
-                    lane_attempt_status="request_failed",
-                    detail={
-                        "accept_header": accept_header,
-                        "request_path": request_path,
-                    },
-                ),
-            ),
-            blocking=True,
-            strict_disposition="block",
-            quirks_disposition=QuirksDisposition.RECORD,
+        source_lane_selection=_manifest_request_failure_source_lane_selection(
+            notice=notice,
+            notice_url=notice_url,
+            accept_header=accept_header,
+            request_path=request_path,
         ).to_diagnostic_detail(),
     )
 
