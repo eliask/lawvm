@@ -9814,6 +9814,185 @@ def drill_apply_uncovered_body_recovery_recover_uncovered_body_ops() -> None:
     )
 
 
+def drill_apply_strict_rejected_uncovered_body_apply_lane() -> None:
+    """APPLY.STRICT_REJECTED_UNCOVERED_BODY reaches the apply finding ledger.
+
+    Production lane: ``_apply_ops_to_tree_typed`` runs supplemental uncovered-body
+    recovery under a strict profile with ``allows_uncovered_body_recovery=False``
+    and records the blocking rejection on ``findings_out`` (witness:
+    ``test_fi_decomposition::test_apply_ops_to_tree_emits_uncovered_body_strict_rejection_as_finding``).
+    """
+    import lawvm.finland.apply_ops_executor as apply_ops_executor
+    from lawvm.core.compile_result import StrictProfile
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY))
+    ctx = StatuteContext(
+        id="guard-liveness/strict-uncovered-body",
+        title="Strict uncovered-body rejection drill",
+        base_ir=state.ir,
+        base_xml_bytes=b"<body/>",
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <section>
+              <num>3 §</num>
+              <subsection><content><p>Uusi teksti.</p></content></subsection>
+            </section>
+          </body>
+        </akn>
+        """
+    )
+    findings: list[Finding] = []
+    apply_ops_executor._apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=state,
+            ctx=ctx,
+            resolved=[],
+            ops=[
+                AmendmentOp(
+                    op_id="replace_3",
+                    op_type=OpType.REPLACE,
+                    target_kind=TargetKind.SECTION,
+                    target_section="3",
+                )
+            ],
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            johto="muutetaan 3 § seuraavasti:",
+            amendment_id="2010/100",
+            source_title="Laki",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            amendment_expiry_date=None,
+            replay_mode="official_consolidation",
+            strict_profile=StrictProfile(
+                name="strict",
+                allows_uncovered_body_recovery=False,
+            ),
+            vts_ops_enrich_done=False,
+        ),
+        ApplyOpsSinks(findings_out=findings),
+    )
+    hits = [
+        finding for finding in findings if finding.kind == "APPLY.STRICT_REJECTED_UNCOVERED_BODY"
+    ]
+    assert hits, (
+        "strict apply lane did not surface APPLY.STRICT_REJECTED_UNCOVERED_BODY "
+        "on the finding ledger"
+    )
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].source_statute == "2010/100"
+    assert "APPLY.STRICT_REJECTED_UNCOVERED_BODY" in _verdict_barrier_codes_from_findings(
+        findings=hits
+    )
+
+
+def drill_apply_fallback_whole_section_replace_uncovered_body_recovery() -> None:
+    """APPLY.FALLBACK_WHOLE_SECTION_REPLACE reaches the recovery finding ledger.
+
+    Production lane: ``recover_uncovered_body_ops`` emits a whole-section replace
+    recovery op (``uncovered_replace_*``) and records the blocking fallback
+    obligation on ``findings_out`` (witness:
+    ``test_fi_grafter_fallback::test_uncovered_body_whole_section_replace_sets_payload_completeness``).
+    """
+    from lawvm.finland.uncovered_body_recovery import (
+        UncoveredBodyRecoveryRequest,
+        UncoveredBodyRecoverySinks,
+        recover_uncovered_body_ops,
+    )
+
+    state = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="16",
+                    children=(
+                        IRNode(kind=IRNodeKind.NUM, text="16 luku"),
+                        IRNode(
+                            kind=IRNodeKind.SECTION,
+                            label="6",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="6 §"),
+                                IRNode(
+                                    kind=IRNodeKind.SUBSECTION,
+                                    label="4",
+                                    children=(),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    ctx = StatuteContext(
+        id="guard-liveness/fallback-whole-section-replace",
+        title="Fallback whole-section replace drill",
+        base_ir=state.ir,
+        base_xml_bytes=b"<body/>",
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <preamble>
+            <formula>
+              <blockContainer>
+                <block name="modifications">
+                  muutetaan 16 luku seuraavasti:
+                </block>
+              </blockContainer>
+            </formula>
+          </preamble>
+          <body>
+            <chapter>
+              <num>16 luku</num>
+              <section>
+                <num>6 §</num>
+                <subsection>
+                  <content><p>new first moment</p></content>
+                </subsection>
+              </section>
+            </chapter>
+          </body>
+        </akn>
+        """
+    )
+    findings: list[Finding] = []
+    result = recover_uncovered_body_ops(
+        UncoveredBodyRecoveryRequest(
+            state=state,
+            ctx=ctx,
+            ops=[],
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            amendment_id="2006/1363",
+        ),
+        UncoveredBodyRecoverySinks(findings_out=findings),
+    )
+    assert [rop.op_id for rop in result.recovered_ops] == ["uncovered_replace_6"]
+    hits = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.FALLBACK_WHOLE_SECTION_REPLACE"
+    ]
+    assert hits, (
+        "uncovered-body replace recovery did not surface "
+        "APPLY.FALLBACK_WHOLE_SECTION_REPLACE on the recovery finding ledger"
+    )
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].source_statute == "2006/1363"
+    assert hits[0].detail.get("op_id") == "uncovered_replace_6"
+    assert hits[0].detail.get("target_norm") == "6"
+    assert "APPLY.FALLBACK_WHOLE_SECTION_REPLACE" in _verdict_barrier_codes_from_findings(
+        findings=hits
+    )
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
