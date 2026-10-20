@@ -4047,14 +4047,15 @@ def _drive_temporal_authority_guard(
     operative_formula: str,
     expected_code: str,
     expected_exception: type[Exception] | None,
+    amendment_id: str = "2000/1021",
 ) -> None:
     recorder = ProcessFindingRecorder(process_findings=[])
     context = ProcessTemporalAuthorityContext(
-        amendment_id="2000/1021",
+        amendment_id=amendment_id,
         parse_result=parse_clause(operative_formula),
         source_model=AmendmentSourceModel.from_tree(
             etree.fromstring(source_bytes),
-            source_ref="2000/1021",
+            source_ref=amendment_id,
             source_bytes=source_bytes,
         ),
         record_finding=recorder.record,
@@ -4062,15 +4063,21 @@ def _drive_temporal_authority_guard(
     if expected_exception is None:
         context.derive()
     else:
-        with pytest.raises(expected_exception):
+        with pytest.raises(expected_exception) as raised:
             context.derive()
+        if isinstance(raised.value, UnresolvedAmendmentCommencementAuthority):
+            assert raised.value.code == expected_code
     hits = [
         finding
         for finding in recorder.process_findings
         if finding.kind == expected_code
+        or (
+            finding.kind == "RUNTIME.VIOLATION"
+            and finding.detail.get("barrier_code") == expected_code
+        )
     ]
     assert len(hits) == 1
-    assert hits[0].source_statute == "2000/1021"
+    assert hits[0].source_statute == amendment_id
 
 
 def drill_entry_into_force_authority_unresolved() -> None:
@@ -4079,6 +4086,25 @@ def drill_entry_into_force_authority_unresolved() -> None:
         operative_formula="",
         expected_code="TIME.ENTRY_INTO_FORCE_AUTHORITY_UNRESOLVED",
         expected_exception=UnresolvedAmendmentCommencementAuthority,
+    )
+
+
+def drill_unresolved_commencement_trigger() -> None:
+    # Corpus 2000/1184 is the typed pending-decree witness
+    # (``fi_cross_act_commencement_pending_decree_unresolved``). Under its
+    # real statute id a later separate-commencement instrument admits a
+    # cross-source trigger and upgrades the qualification; drive the same
+    # source bytes under an unmatched ref so the live process path still
+    # sees the unresolved pending-decree reason. Barrier role remaps the
+    # ledger kind to RUNTIME.VIOLATION + barrier_code (handled by helper).
+    source_bytes = get_corpus_store().read_source("2000/1184")
+    assert source_bytes is not None
+    _drive_temporal_authority_guard(
+        source_bytes=source_bytes,
+        operative_formula="",
+        expected_code="TIME.UNRESOLVED_COMMENCEMENT_TRIGGER",
+        expected_exception=UnresolvedAmendmentCommencementAuthority,
+        amendment_id="2099/pending-decree-drill",
     )
 
 
@@ -5765,6 +5791,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "TIME.ENTRY_INTO_FORCE_AUTHORITY_UNRESOLVED": (
         drill_entry_into_force_authority_unresolved
     ),
+    "TIME.UNRESOLVED_COMMENCEMENT_TRIGGER": (
+        drill_unresolved_commencement_trigger
+    ),
     "TIME.ENTRY_INTO_FORCE_LEGACY_COMPATIBILITY_DEFERRED": (
         drill_entry_into_force_legacy_compatibility_deferred
     ),
@@ -6791,17 +6820,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "TIME.UNRESOLVED_COMMENCEMENT_TRIGGER": GuardLivenessDebtEntry(
-        owner="lawvm.core (TIME commencement family; registry-declared, no production emit site — see "
-        "_KNOWN_NO_PRODUCTION_EMIT)",
-        reason="timeline barrier; needs fixture",
-        deletion_condition="wire a production emit + call site for TIME.UNRESOLVED_COMMENCEMENT_TRIGGER (owner "
-        "lawvm.core (TIME commencement family; registry-declared, no production emit site — see "
-        "_KNOWN_NO_PRODUCTION_EMIT)) so it fires from the live pipeline, then a fire-drill asserts "
-        "it reaches its consumer surface and it moves from NO_FIRE_DRILL_YET to FIRE_DRILLS; until "
-        "an emit site exists it is also parked in _KNOWN_NO_PRODUCTION_EMIT",
-        last_reviewed="2026-06-20",
-    ),
     "uk_replay_text_patch_preimage_drift": GuardLivenessDebtEntry(
         owner="lawvm.uk_legislation.replay_text_miss",
         reason="UK replay text-patch drift; needs UK fixture",
@@ -7266,18 +7284,15 @@ _NON_FI_CORE_EMIT_PREFIXES = ("uk_", "TIME.")
 # failing on any NEW mismatch. Each should eventually be reconciled (downgrade or
 # wire a producer) and removed from this allowlist.
 _KNOWN_NO_PRODUCTION_EMIT: Dict[str, GuardLivenessDebtEntry] = {
-    "TIME.UNRESOLVED_COMMENCEMENT_TRIGGER": GuardLivenessDebtEntry(
-        owner="lawvm.core (TIME commencement family; registry-declared, no production emit site)",
-        reason="timeline barrier with no emit site; reconcile separately",
-        deletion_condition="wire a production emit site for TIME.UNRESOLVED_COMMENCEMENT_TRIGGER "
-        "under src/lawvm (or downgrade the code in the registry), then remove this entry from "
-        "_KNOWN_NO_PRODUCTION_EMIT",
-    ),
     # COMPARE.EID_DOUBLE_CLASSIFIED removed: the audit now has an in-tree
     # production emit site at ``src/lawvm/core/compare_eid_parity_audit.py``
     # (plus ``core/oracle_divergence.py``), so it is no longer emit-less under
     # the ``src/lawvm/{core,finland}`` scan roots. It stays accounted via its
     # FIRE_DRILLS entry (``drill_compare_eid_double_classified_apply_lane``).
+    # TIME.UNRESOLVED_COMMENCEMENT_TRIGGER removed: live emit from
+    # ``ProcessTemporalAuthorityContext.derive`` for pending-decree
+    # ``fi_cross_act_commencement_pending_decree_unresolved`` qualifications;
+    # covered by ``drill_unresolved_commencement_trigger``.
     # APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION: the per-op US char-span
     # mutation-boundary REJECT (US §3.4) is emitted only from
     # ``src/lawvm/us_federal/apply_profile.py`` — outside the

@@ -136,12 +136,24 @@ class ProcessTemporalAuthorityContext:
                 if qualification.clause_snippet
                 else ()
             )
-            self.record_finding(
-                kind="TIME.ENTRY_INTO_FORCE_AUTHORITY_UNRESOLVED",
-                message=(
+            if (
+                qualification.reason_code
+                == "fi_cross_act_commencement_pending_decree_unresolved"
+            ):
+                finding_code = "TIME.UNRESOLVED_COMMENCEMENT_TRIGGER"
+                finding_message = (
+                    "Commencement depends on an external trigger (decree/condition) "
+                    "not yet resolved."
+                )
+            else:
+                finding_code = "TIME.ENTRY_INTO_FORCE_AUTHORITY_UNRESOLVED"
+                finding_message = (
                     "A source-present entry-into-force construction failed typed "
                     "qualification and cannot fall back to legacy text scanning."
-                ),
+                )
+            self.record_finding(
+                kind=finding_code,
+                message=finding_message,
                 source_statute=self.amendment_id,
                 detail={
                     "reason_code": qualification.reason_code,
@@ -150,7 +162,7 @@ class ProcessTemporalAuthorityContext:
                 blocking=True,
             )
             raise UnresolvedAmendmentCommencementAuthority(
-                code="TIME.ENTRY_INTO_FORCE_AUTHORITY_UNRESOLVED",
+                code=finding_code,
                 clause_texts=clause_texts,
             )
         if (
