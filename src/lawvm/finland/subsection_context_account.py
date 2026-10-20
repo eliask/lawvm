@@ -1057,6 +1057,28 @@ def _verify_member_slot_resolution_lanes_agree(
                 expected="matching identity and stable bindings",
                 observed="divergent IRNode values",
             )
+    # Complete population: every identity-keyed entry must be owned by this
+    # member. Stable-only map equality cannot hide foreign identity-only
+    # bindings (``__eq__`` ignores ``_by_op_id`` when stable bindings exist).
+    member_identity_key = id(op) if op is not None else None
+    for identity_key, identity_node in by_op.items():
+        bound_stable_id = stable_keys.get(identity_key)
+        if bound_stable_id == op_id:
+            continue
+        if member_identity_key is not None and identity_key == member_identity_key:
+            continue
+        observed = (
+            bound_stable_id
+            if bound_stable_id is not None
+            else _slot_token(-1, identity_node.label or "")
+        )
+        return _residual(
+            SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+            "assignment identity map binds a body outside the one-op inventory",
+            member_ref=op_id,
+            expected="member-owned identity bindings only",
+            observed=observed,
+        )
     return None
 
 
@@ -1984,11 +2006,13 @@ def _validation_live_occurrence_residual(
                 expected=str(retained),
                 observed=str(live_source),
             )
-    elif live_source != validation.captured_operation_source:
+    elif live_source is not None or validation.captured_operation_source is not None:
+        # Do not ground custody on validation's helper-entry self-echo when
+        # preparation retained no compile/lowered OperationSource.
         return _residual(
-            SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
-            "live source_rop operation source diverged from the validation capture",
-            expected=str(validation.captured_operation_source),
+            SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+            "live source_rop operation source has no preparation-retained provenance",
+            expected="preparation-retained OperationSource",
             observed=str(live_source),
         )
     if rop.slot_assignment is None:
@@ -2334,6 +2358,49 @@ def check_fresh_preparation_transport(
                             observed=str(removed),
                         ),
                     )
+            for consumed in event.consumed_paths:
+                if tree_ops.resolve(step.full_tree_before, consumed) is None:
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event consumed path is unresolved in the member before tree",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.consumed_paths",
+                            observed=str(consumed),
+                        ),
+                    )
+            for placeholder_created in event.placeholder_created_paths:
+                if tree_ops.resolve(step.full_tree_after, placeholder_created) is None:
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event placeholder-created path is unresolved in the member after tree",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.placeholder_created_paths",
+                            observed=str(placeholder_created),
+                        ),
+                    )
+            for placeholder_consumed in event.placeholder_consumed_paths:
+                if tree_ops.resolve(step.full_tree_before, placeholder_consumed) is None:
+                    return (
+                        _residual(
+                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                            "prefix mutation event placeholder-consumed path is unresolved in the member before tree",
+                            member_ref=step.op_id,
+                            missing_evidence="mutation_event.placeholder_consumed_paths",
+                            observed=str(placeholder_consumed),
+                        ),
+                    )
+            if (event.action or "") != "replace":
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                        "prefix mutation event action does not pair with the replace member subject",
+                        member_ref=step.op_id,
+                        expected="replace",
+                        observed=event.action or "",
+                    ),
+                )
             resolved_target = event.resolved_target_path
             if resolved_target is not None:
                 if tree_ops.resolve(step.full_tree_after, resolved_target) is None:

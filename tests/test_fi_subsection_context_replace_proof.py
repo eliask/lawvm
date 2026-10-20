@@ -2,7 +2,7 @@
 
 Pins preparation conservation, Fresh transport hostiles, transition pairing,
 compile-bundle sealing, and executor guard liveness. Native three-member
-qualification is archive-backed and may xfail until production accounts all
+qualification is archive-backed and hard-fails until production accounts all
 targets. Does not reopen emission BANK or move refusal pins.
 """
 
@@ -3170,3 +3170,223 @@ def test_accounted_preparation_occurrence_sealed_on_success() -> None:
     retained = account.preparation.slot_assignment.for_stable_op_id(prep.op_id)
     assert retained is not None
     assert retained.children[0].text == "new"
+
+
+def test_fresh_rejects_foreign_identity_only_assignment_entry() -> None:
+    """Identity-only foreign bindings must not hide behind stable-map equality."""
+    from types import SimpleNamespace
+    from typing import cast
+
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest
+    from lawvm.finland.apply_ops_executor import (
+        _maybe_check_subsection_replace_context_account,
+    )
+    from lawvm.finland.ops import AmendmentOp, OpType, TargetKind
+
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    foreign_op = AmendmentOp(
+        op_id="foreign",
+        op_type=OpType.REPLACE,
+        target_section="6",
+        target_kind=TargetKind.SECTION,
+        target_paragraph=9,
+        target_chapter="17",
+        source_statute="2013/910",
+    )
+    foreign_body = _subsection("9", "absent from inventory")
+    smap = rop.slot_assignment.subsec_map
+    identity_key = id(foreign_op)
+    try:
+        # Identity-only bind: public __setitem__ without stable-id crosswalk.
+        smap[foreign_op] = foreign_body
+        assert identity_key in smap._by_op_id
+        assert "foreign" not in smap._by_stable_op_id
+        bundle = SubsectionReplaceCompileEvidenceBundle(
+            compile_tree=prep.compile_tree,
+            compile_revision=prep.preparation_revision,
+            process_call_token=token,
+            preparations=(prep,),
+            is_main_compile=True,
+        )
+        account = _maybe_check_subsection_replace_context_account(
+            request=cast(
+                ApplyOpsRequest,
+                SimpleNamespace(
+                    subsection_replace_compile_evidence=bundle,
+                    subsection_replace_sealed_process_call_token=token,
+                    subsection_replace_sealed_compile_tree=prep.compile_tree,
+                    subsection_replace_sealed_compile_revision=prep.preparation_revision,
+                ),
+            ),
+            source_rop=rop,
+            state_before_ir=prep.compile_tree,
+            process_before_revision=0,
+            process_after_revision=1,
+            landed_evidence=None,
+            bound_migration_events=(),
+            group_member_evidence_out=[],
+            findings_out=[],
+        )
+        assert account is not None
+        assert account.outcome == "unresolved"
+        assert any(
+            r.code is SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH
+            and "identity map binds a body outside the one-op inventory" in r.message
+            for r in account.residuals
+        )
+    finally:
+        smap._by_op_id.pop(identity_key, None)
+
+
+def test_fresh_rejects_prefix_unknown_consumed_path() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    unknown = (("chapter", "999"), ("section", "999"), ("subsection", "1"))
+    event = _honest_foreign_applied_event(
+        step, other_path, consumed_paths=(unknown,)
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.consumed_paths"
+    )
+
+
+def test_fresh_rejects_prefix_unknown_placeholder_created_path() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    unknown = (("chapter", "999"), ("section", "999"), ("subsection", "1"))
+    event = _honest_foreign_applied_event(
+        step, other_path, placeholder_created_paths=(unknown,)
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.placeholder_created_paths"
+    )
+
+
+def test_fresh_rejects_prefix_unknown_placeholder_consumed_path() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    unknown = (("chapter", "999"), ("section", "999"), ("subsection", "1"))
+    event = _honest_foreign_applied_event(
+        step, other_path, placeholder_consumed_paths=(unknown,)
+    )
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(
+        residuals, missing_evidence="mutation_event.placeholder_consumed_paths"
+    )
+
+
+def test_fresh_rejects_prefix_non_replace_action() -> None:
+    _, _, step, other_path, _ = _foreign_prefix_fresh_scaffold()
+    event = _honest_foreign_applied_event(step, other_path, action="repeal")
+    residuals = _fresh_prefix_residuals_for_event(event)
+    _assert_preparation_dependency_unaccounted(residuals)
+
+
+def test_executor_rejects_foreign_source_when_preparation_omits_provenance() -> None:
+    """Helper-entry foreign OperationSource cannot self-echo when P has no source."""
+    from types import SimpleNamespace
+    from typing import cast
+
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest
+    from lawvm.finland.apply_ops_executor import (
+        _maybe_check_subsection_replace_context_account,
+    )
+
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new", attrs={"eId": "replacement"})
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+        # Intentionally omit preparation-retained OperationSource.
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    assert prep.captured_operation_source is None
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    foreign_source = OperationSource(
+        statute_id="2013/910",
+        raw_text="foreign clause",
+        source_anchor=SourceAnchor(
+            source_artifact_id="2013/910",
+            byte_offset=99,
+            byte_len=14,
+            quote_hash="sha256:" + "f" * 64,
+        ),
+    )
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+        operation_source=foreign_source,
+    )
+    bundle = SubsectionReplaceCompileEvidenceBundle(
+        compile_tree=prep.compile_tree,
+        compile_revision=prep.preparation_revision,
+        process_call_token=token,
+        preparations=(prep,),
+        is_main_compile=True,
+    )
+    account = _maybe_check_subsection_replace_context_account(
+        request=cast(
+            ApplyOpsRequest,
+            SimpleNamespace(
+                subsection_replace_compile_evidence=bundle,
+                subsection_replace_sealed_process_call_token=token,
+                subsection_replace_sealed_compile_tree=prep.compile_tree,
+                subsection_replace_sealed_compile_revision=prep.preparation_revision,
+            ),
+        ),
+        source_rop=rop,
+        state_before_ir=prep.compile_tree,
+        process_before_revision=0,
+        process_after_revision=1,
+        landed_evidence=None,
+        bound_migration_events=(),
+        group_member_evidence_out=[],
+        findings_out=[],
+    )
+    assert account is not None
+    assert account.outcome == "unresolved"
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH
+        and "no preparation-retained provenance" in r.message
+        for r in account.residuals
+    )
