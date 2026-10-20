@@ -70,3 +70,4 @@ class CompileGroupSinks:
     # Optional process-local preparation frames for the sparse REPLACE
     # carried-context account. Observation-only; never authorizes replay.
     subsection_replace_preparations_out: list[object] | None = None
+    subsection_replace_preparation_failures_out: list[object] | None = None

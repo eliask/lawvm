@@ -439,6 +439,7 @@ def compile_amendment_ops(
     amendment_group_ops = tuple(op for ops in section_groups.values() for op in ops)
     subsection_context_process_call_token: object | None = None
     subsection_replace_preparations: list[object] = []
+    subsection_replace_preparation_failures: list[object] = []
     if subsection_context_compile_evidence_out is not None:
         # One opaque process-call token per main compile invocation. Equal
         # trees/bytes from another call cannot forge this join.
@@ -580,6 +581,11 @@ def compile_amendment_ops(
                         if subsection_context_process_call_token is not None
                         else None
                     ),
+                    subsection_replace_preparation_failures_out=(
+                        subsection_replace_preparation_failures
+                        if subsection_context_process_call_token is not None
+                        else None
+                    ),
                 ),
             )
             resolved.extend(group_result.output)
@@ -591,6 +597,7 @@ def compile_amendment_ops(
     ):
         from lawvm.finland.subsection_context_account import (
             SubsectionReplaceCompileEvidenceBundle,
+            SubsectionReplacePreparationFailure,
             SubsectionReplacePreparationFrame,
         )
 
@@ -599,12 +606,18 @@ def compile_amendment_ops(
             for prep in subsection_replace_preparations
             if type(prep) is SubsectionReplacePreparationFrame
         )
+        failures = tuple(
+            failure
+            for failure in subsection_replace_preparation_failures
+            if type(failure) is SubsectionReplacePreparationFailure
+        )
         subsection_context_compile_evidence_out.append(
             SubsectionReplaceCompileEvidenceBundle(
                 compile_tree=master.ir,
                 compile_revision=precomputed_lookups.snapshot_rev,
                 process_call_token=subsection_context_process_call_token,
                 preparations=preparations,
+                failures=failures,
                 is_main_compile=True,
             )
         )

@@ -450,6 +450,20 @@ def _maybe_check_subsection_replace_context_account(
         if bundle is not None
         else None
     )
+    preparation_failure = (
+        bundle.failure_for_resolved_op(source_rop)
+        if bundle is not None and preparation is None
+        else None
+    )
+    if preparation_failure is not None:
+        from lawvm.finland.subsection_context_account import (
+            account_from_preparation_failure,
+        )
+
+        account = account_from_preparation_failure(preparation_failure)
+        if findings_out is not None:
+            findings_out.append(account_finding(account))
+        return account
     # Quiet on ordinary replays that neither retained a preparation frame nor
     # requested complete member-evidence accumulation. Assessed runs (member
     # evidence out) and captured preparations always produce an account.

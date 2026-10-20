@@ -207,6 +207,13 @@ def compile_group_typed(
         sinks.subsection_replace_preparations_out.append(
             elaborated.subsection_replace_preparation
         )
+    if (
+        elaborated.subsection_replace_preparation_failure is not None
+        and sinks.subsection_replace_preparation_failures_out is not None
+    ):
+        sinks.subsection_replace_preparation_failures_out.append(
+            elaborated.subsection_replace_preparation_failure
+        )
     if elaborated.was_filtered or not elaborated.group_ops:
         if observation_supported:
             _emit_observation_terminal(

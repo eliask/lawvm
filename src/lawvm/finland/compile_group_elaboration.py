@@ -46,6 +46,7 @@ from lawvm.finland.subsection_context_account import (
 
 if TYPE_CHECKING:
     from lawvm.finland.subsection_context_account import (
+        SubsectionReplacePreparationFailure,
         SubsectionReplacePreparationFrame,
     )
 
@@ -567,13 +568,18 @@ def _capture_subsection_replace_preparation(
     group_ops: list[AmendmentOp],
     target_norm: str,
     target_chapter: str,
-) -> "SubsectionReplacePreparationFrame | None":
+) -> "SubsectionReplacePreparationFrame | SubsectionReplacePreparationFailure | None":
     """Retain a process-local preparation frame when the bounded domain matches.
 
     Returns None outside the domain or when the compile anchor was not
-    supplied (observer compiles). Never authorizes replay.
+    supplied (observer compiles). Returns a typed Failure when the domain
+    was attempted and the preparation checker emitted residuals. Never
+    authorizes replay.
     """
     from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult
+    from lawvm.finland.subsection_context_account import (
+        SubsectionReplacePreparationFailure,
+    )
 
     compile_tree = request.subsection_context_compile_tree
     compile_rev = request.subsection_context_compile_revision
@@ -652,11 +658,36 @@ def _capture_subsection_replace_preparation(
         action_is_replace=True,
     )
     if isinstance(result, tuple):
-        # Domain/proof residual at preparation: retain nothing rather than a
-        # forged success; transition checker will report evidence_unavailable
-        # or a later recheck residual. Preparation residuals stay visible via
-        # existing ELAB leftovers / completeness findings.
-        return None
+        # Retain typed residuals for member-account transport. Do not forge a
+        # successful frame; do not collapse to silent None.
+        from lawvm.finland.subsection_context_account import (
+            source_snippet_from_node,
+        )
+
+        enriched: list = []
+        for residual in result:
+            snippet = residual.source_snippet
+            if not snippet:
+                snippet = source_snippet_from_node(raw_muutos_ir) or source_snippet_from_node(
+                    expanded_muutos_ir
+                )
+            if snippet and snippet != residual.source_snippet:
+                from dataclasses import replace as dc_replace
+
+                enriched.append(dc_replace(residual, source_snippet=snippet[:360]))
+            else:
+                enriched.append(residual)
+        return SubsectionReplacePreparationFailure(
+            op_id=op_id,
+            source_work_id=request.subsection_context_source_work_id
+            or request.source_model.source_ref,
+            target_canonical_path=target_path,
+            residuals=tuple(enriched),
+            preparation_revision=compile_rev,
+            compile_tree=compile_tree,
+            process_call_token=process_token,
+            slot_assignment_occurrence=slot_assignment,
+        )
     return result
 
 
@@ -1074,7 +1105,7 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
         remapped_target_norm = remapped.target_norm
         muutos_ir = remapped.muutos_ir
         group_ops = remapped.group_ops
-        subsection_replace_preparation = _capture_subsection_replace_preparation(
+        captured = _capture_subsection_replace_preparation(
             request=request,
             raw_muutos_ir=source_body_before_expansion,
             expanded_muutos_ir=muutos_ir,
@@ -1083,6 +1114,17 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
             group_ops=group_ops,
             target_norm=remapped_target_norm,
             target_chapter=target_chapter or "",
+        )
+        from lawvm.finland.subsection_context_account import (
+            SubsectionReplacePreparationFailure,
+            SubsectionReplacePreparationFrame,
+        )
+
+        subsection_replace_preparation = (
+            captured if isinstance(captured, SubsectionReplacePreparationFrame) else None
+        )
+        subsection_replace_preparation_failure = (
+            captured if isinstance(captured, SubsectionReplacePreparationFailure) else None
         )
         elaborated = build_elaborated_group(
             muutos_ir=muutos_ir,
@@ -1095,6 +1137,7 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
             payload_surface=surface,
             payload_completeness=payload_completeness,
             subsection_replace_preparation=subsection_replace_preparation,
+            subsection_replace_preparation_failure=subsection_replace_preparation_failure,
         )
 
     b = PhaseBuilder()

@@ -1,6 +1,6 @@
-"""Approach A: carried subsection-context account for sparse REPLACE.
+"""Carried subsection-context account for sparse whole-subsection REPLACE.
 
-Covers the accepted hostile matrix, three native positives, and production-path
+Pins preparation/transition hostiles, three native positives, and production-path
 guard liveness. Does not reopen emission BANK or move refusal pins.
 """
 
@@ -83,11 +83,12 @@ def _slot_assignment(
     op_id: str,
     assigned: IRNode,
     leftovers: tuple[str, ...],
+    used_subs: tuple[int, ...] = (0,),
 ) -> SubsectionSlotAssignmentResult:
     return SubsectionSlotAssignmentResult(
         subsec_map=SubsectionSlotMap(by_stable_op_id={op_id: assigned}),
         sparse_slot_bindings=(),
-        used_subs=(0,),
+        used_subs=used_subs,
         unassigned_payload_slots=leftovers,
     )
 
@@ -745,6 +746,104 @@ def test_preparation_join_requires_slot_assignment_identity() -> None:
     ), residuals
 
 
+
+
+
+
+def test_preparation_failure_residuals_reach_member_account() -> None:
+    """Typed preparation residuals are not collapsed to evidence_unavailable."""
+    from types import SimpleNamespace
+    from typing import cast
+
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest
+    from lawvm.finland.apply_ops_executor import (
+        _maybe_check_subsection_replace_context_account,
+    )
+    from lawvm.finland.subsection_context_account import (
+        SubsectionReplaceCompileEvidenceBundle,
+        SubsectionReplacePreparationFailure,
+    )
+
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    # Hostile: duplicated leftover tokens → preparation residuals
+    source_sub = _subsection("1", "new")
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2", "2:2"),
+        process_token=token,
+    )
+    assert isinstance(prep, tuple)
+    failure = SubsectionReplacePreparationFailure(
+        op_id="op_1",
+        source_work_id="2013/910",
+        target_canonical_path=(
+            ("chapter", "17"),
+            ("section", "6"),
+            ("subsection", "1"),
+        ),
+        residuals=prep,
+        preparation_revision=0,
+        compile_tree=compile_tree,
+        process_call_token=token,
+        slot_assignment_occurrence=_slot_assignment(
+            op_id="op_1", assigned=source_sub, leftovers=("2:2", "2:2")
+        ),
+    )
+    bundle = SubsectionReplaceCompileEvidenceBundle(
+        compile_tree=compile_tree,
+        compile_revision=0,
+        process_call_token=token,
+        preparations=(),
+        failures=(failure,),
+        is_main_compile=True,
+    )
+    occurrence = failure.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id="op_1",
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    account = _maybe_check_subsection_replace_context_account(
+        request=cast(
+            ApplyOpsRequest,
+            SimpleNamespace(
+                subsection_replace_compile_evidence=bundle,
+                subsection_replace_sealed_process_call_token=token,
+                subsection_replace_sealed_compile_tree=compile_tree,
+                subsection_replace_sealed_compile_revision=0,
+            ),
+        ),
+        source_rop=rop,
+        state_before_ir=compile_tree,
+        process_before_revision=0,
+        process_after_revision=1,
+        landed_evidence=None,
+        bound_migration_events=(),
+        group_member_evidence_out=[],
+        findings_out=[],
+    )
+    assert account is not None
+    assert account.outcome == "unresolved"
+    codes = {r.code for r in account.residuals}
+    assert SubsectionReplaceContextResidualCode.EVIDENCE_UNAVAILABLE not in codes
+    assert codes & {
+        SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+        SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
+        SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+    }
 
 
 def test_native_three_member_accounts_through_production_path(

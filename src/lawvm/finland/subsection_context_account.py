@@ -13,7 +13,7 @@ immutable values — not a durable schema, codec, or portable permit.
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import ClassVar, Final
+from typing import ClassVar, Final, Iterable, cast
 
 from lawvm.core.ir import IRNode
 from lawvm.core.observed_write_audit import (
@@ -66,6 +66,14 @@ class SubsectionReplaceContextResidualCode(StrEnum):
     DOMAIN_OUTSIDE_INITIAL = "domain_outside_initial"
     EVIDENCE_UNAVAILABLE = "evidence_unavailable"
     PREFIX_RETENTION_UNAVAILABLE = "prefix_retention_unavailable"
+
+
+class PrefixMigrationEvidenceStatus(StrEnum):
+    """Whether prefix migration_events were owner-retained vs silently defaulted."""
+
+    CHECKED_EMPTY = "checked_empty"
+    RETAINED_NONEMPTY = "retained_nonempty"
+    UNAVAILABLE = "unavailable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +224,35 @@ class SubsectionReplacePreparationFrame:
 
 
 @dataclass(frozen=True, slots=True)
+class SubsectionReplacePreparationFailure:
+    """Typed preparation rejection retained for member-account residual transport.
+
+    Distinct from outside-domain absence: the domain was attempted and the
+    checker emitted residuals. Non-granting; never authorizes replay.
+    """
+
+    op_id: str
+    source_work_id: str
+    target_canonical_path: TreePath
+    residuals: tuple[SubsectionReplaceContextResidual, ...]
+    preparation_revision: int
+    compile_tree: IRNode
+    process_call_token: object | None = field(default=None, compare=False, repr=False)
+    slot_assignment_occurrence: object | None = field(
+        default=None, compare=False, repr=False
+    )
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if not self.residuals:
+            raise ValueError("preparation failure requires at least one residual")
+        if type(self.compile_tree) is not IRNode:
+            raise TypeError("compile_tree must be exact IRNode")
+
+
+@dataclass(frozen=True, slots=True)
 class SubsectionReplacePrefixMemberSlice:
     """One ordinary APPLIED prefix member with paired effect evidence."""
 
@@ -228,8 +265,19 @@ class SubsectionReplacePrefixMemberSlice:
     write_receipt: WriteReceipt
     write_audit: ObservedWriteAudit
     migration_events: tuple[MigrationEvent, ...] = ()
+    migration_evidence_status: PrefixMigrationEvidenceStatus = (
+        PrefixMigrationEvidenceStatus.CHECKED_EMPTY
+    )
 
     def __post_init__(self) -> None:
+        if type(self.migration_evidence_status) is not PrefixMigrationEvidenceStatus:
+            raise TypeError("migration_evidence_status must use the exact enum")
+        if self.migration_evidence_status is PrefixMigrationEvidenceStatus.CHECKED_EMPTY:
+            if self.migration_events:
+                raise ValueError("checked-empty migration status requires empty events")
+        if self.migration_evidence_status is PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY:
+            if not self.migration_events:
+                raise ValueError("retained-nonempty migration status requires events")
         if self.disposition != "APPLIED":
             raise ValueError("prefix member must be ordinary APPLIED")
         if self.process_after_revision != self.process_before_revision + 1:
@@ -287,6 +335,7 @@ class SubsectionReplaceCompileEvidenceBundle:
     compile_revision: int
     process_call_token: object
     preparations: tuple[SubsectionReplacePreparationFrame, ...] = ()
+    failures: tuple[SubsectionReplacePreparationFailure, ...] = ()
     is_main_compile: bool = True
 
     authorizes_mutation: ClassVar[bool] = False
@@ -330,6 +379,29 @@ class SubsectionReplaceCompileEvidenceBundle:
             if prep.op_id == (rop.op_id or "")
             and prep.target_canonical_path == path
             and prep.slot_assignment_occurrence is rop.slot_assignment
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        return None
+
+    def failure_for_resolved_op(
+        self, rop: ResolvedOp
+    ) -> SubsectionReplacePreparationFailure | None:
+        """Join a retained preparation failure to an incoming source_rop."""
+        if type(rop) is not ResolvedOp:
+            raise TypeError("rop must be exact ResolvedOp")
+        path = _canonical_target_path(rop)
+        if path is None:
+            return None
+        matches = [
+            failure
+            for failure in self.failures
+            if failure.op_id == (rop.op_id or "")
+            and failure.target_canonical_path == path
+            and (
+                failure.slot_assignment_occurrence is None
+                or failure.slot_assignment_occurrence is rop.slot_assignment
+            )
         ]
         if len(matches) == 1:
             return matches[0]
@@ -397,6 +469,22 @@ def _detached_ir(node: IRNode) -> IRNode:
     if type(copy) is not IRNode:
         raise TypeError("detached_ir deepcopy must yield IRNode")
     return copy
+
+
+def source_snippet_from_node(node: IRNode | None, *, limit: int = 360) -> str | None:
+    """Prefer CONTENT/INTRO text over empty section-container .text."""
+    if node is None:
+        return None
+    if node.text:
+        return node.text[:limit]
+    for child in node.children:
+        if child.kind in {IRNodeKind.CONTENT, IRNodeKind.INTRO} and child.text:
+            return child.text[:limit]
+        nested = source_snippet_from_node(child, limit=limit)
+        if nested:
+            return nested
+    return None
+
 
 
 def _residual(
@@ -468,6 +556,9 @@ def _finite_body_domain_ok(subsection: IRNode) -> tuple[bool, str]:
         return True, "single_content"
     if body[0].kind is not IRNodeKind.INTRO:
         return False, "expected_intro_or_content"
+    # Finite domain: INTRO owns its text leaf; nested INTRO children are outside.
+    if body[0].children:
+        return False, "intro_has_children"
     paragraphs = body[1:]
     if not paragraphs:
         return False, "intro_without_paragraphs"
@@ -665,6 +756,37 @@ def _account_source_input_children(
     return tuple(dispositions), replacement, omission_shape, None
 
 
+def _subsection_body_facets_match(source_body: IRNode, live_target: IRNode) -> bool:
+    """Recursive finite-domain body comparison (INTRO/paragraph CONTENT text)."""
+    ok_s, _ = _finite_body_domain_ok(source_body)
+    ok_l, _ = _finite_body_domain_ok(live_target)
+    if not ok_s or not ok_l:
+        return False
+    src_body = _body_children(source_body)
+    live_body = _body_children(live_target)
+    if len(src_body) != len(live_body):
+        return False
+    for s_child, l_child in zip(src_body, live_body, strict=True):
+        if s_child.kind != l_child.kind or (s_child.label or "") != (l_child.label or ""):
+            return False
+        if s_child.kind is IRNodeKind.CONTENT:
+            if s_child.text != l_child.text:
+                return False
+        elif s_child.kind is IRNodeKind.INTRO:
+            if s_child.text != l_child.text:
+                return False
+        elif s_child.kind is IRNodeKind.PARAGRAPH:
+            s_content = [c for c in s_child.children if c.kind is IRNodeKind.CONTENT]
+            l_content = [c for c in l_child.children if c.kind is IRNodeKind.CONTENT]
+            if len(s_content) != 1 or len(l_content) != 1:
+                return False
+            if s_content[0].text != l_content[0].text:
+                return False
+        else:
+            return False
+    return True
+
+
 def _empty_inner_remainder(
     source_body: IRNode, live_target: IRNode
 ) -> SubsectionReplaceContextResidual | None:
@@ -675,30 +797,62 @@ def _empty_inner_remainder(
         return _residual(
             SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
             f"source body outside finite domain: {shape_s}",
-            source_snippet=source_body.text,
+            source_snippet=source_snippet_from_node(source_body) or "",
         )
     if not ok_l:
         return _residual(
             SubsectionReplaceContextResidualCode.DOMAIN_OUTSIDE_INITIAL,
             f"live target body outside finite domain: {shape_l}",
         )
-    src_body = _body_children(source_body)
-    live_body = _body_children(live_target)
-    if len(src_body) != len(live_body):
+    if not _subsection_body_facets_match(source_body, live_target):
         return _residual(
             SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
-            "terminal-inner omission requires identical body-facet roster",
-            expected=str(len(src_body)),
-            observed=str(len(live_body)),
+            "terminal-inner omission requires identical typed body facets including content",
             missing_evidence="empty target remainder",
+            source_snippet=source_snippet_from_node(source_body) or "",
         )
-    for s_child, l_child in zip(src_body, live_body, strict=True):
-        if s_child.kind != l_child.kind or (s_child.label or "") != (l_child.label or ""):
+    return None
+
+
+def _account_section_containers(
+    *labeled_sections: tuple[str, IRNode],
+) -> SubsectionReplaceContextResidual | None:
+    """Section container text/attrs must be empty in the finite initial domain."""
+    for label, section in labeled_sections:
+        if section.text:
             return _residual(
                 SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
-                "body-facet typed identity mismatch under terminal-inner omission",
-                expected=f"{s_child.kind.value}:{s_child.label or ''}",
-                observed=f"{l_child.kind.value}:{l_child.label or ''}",
+                f"{label} section container text must be empty in the finite domain",
+                offending_unit=label,
+                source_snippet=section.text[:_SNIPPET_BOUND],
+            )
+        if section.attrs:
+            return _residual(
+                SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+                f"{label} section container attrs are not accounted",
+                offending_unit=label,
+                observed=str(section.attrs),
+            )
+    return None
+
+
+def _verify_sparse_bindings_for_replacement_slot(
+    slot_assignment: SubsectionSlotAssignmentResult,
+    *,
+    op_id: str,
+    replacement_slot_index: int,
+) -> SubsectionReplaceContextResidual | None:
+    """Sparse bindings for this op must select only the replacement payload slot."""
+    for binding in slot_assignment.sparse_slot_bindings:
+        if binding.op_id and binding.op_id != op_id:
+            continue
+        if binding.payload_slot_index != replacement_slot_index:
+            return _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "sparse slot binding does not select the replacement payload index",
+                member_ref=op_id,
+                expected=str(replacement_slot_index),
+                observed=str(binding.payload_slot_index),
             )
     return None
 
@@ -797,6 +951,13 @@ def check_subsection_replace_context_preparation(
                 "live preparation section is missing",
             ),
         )
+    container_err = _account_section_containers(
+        ("source", source_body_before_expansion),
+        ("expanded", expanded_payload),
+        ("live", live_section),
+    )
+    if container_err is not None:
+        return (container_err,)
     # Independently resolve L in compile tree scope.
     section_path = _section_path_from_target(target_canonical_path)
     storage_section = _qualify_canonical_receipt_storage_path(compile_tree, section_path)
@@ -926,6 +1087,13 @@ def check_subsection_replace_context_preparation(
             ),
         )
     rep_i = replacement_indices[0]
+    binding_err = _verify_sparse_bindings_for_replacement_slot(
+        slot_assignment,
+        op_id=op_id,
+        replacement_slot_index=rep_i,
+    )
+    if binding_err is not None:
+        return (binding_err,)
     replacement_origin = SubsectionReplaceSlotOrigin(
         slot_token=_slot_token(rep_i, expanded_subs[rep_i].label),
         slot_index=rep_i,
@@ -996,6 +1164,28 @@ def check_subsection_replace_context_preparation(
                 observed=str(leftover_tokens),
             ),
         )
+    used_subs = tuple(slot_assignment.used_subs)
+    if used_subs != (rep_i,):
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "used_subs must select exactly the replacement slot index",
+                expected=str((rep_i,)),
+                observed=str(used_subs),
+            ),
+        )
+    used_node = expanded_subs[used_subs[0]]
+    used_stripped, _ = _strip_terminal_omission(used_node)
+    if used_node != assigned and used_stripped != assigned:
+        return (
+            _residual(
+                SubsectionReplaceContextResidualCode.SLOT_POPULATION_MISMATCH,
+                "used_subs slot is not the assigned replacement body",
+                member_ref=op_id,
+                expected="assigned replacement",
+                observed=_slot_token(used_subs[0], used_node.label),
+            ),
+        )
     if not leftover_tokens:
         return (
             _residual(
@@ -1005,14 +1195,43 @@ def check_subsection_replace_context_preparation(
         )
 
     # Output shell dispositions: every expanded child accounted.
+    source_shell_nodes = tuple(
+        c
+        for c in source_body_before_expansion.children
+        if c.kind in {IRNodeKind.NUM, IRNodeKind.HEADING}
+    )
+    live_shell_nodes = tuple(
+        c
+        for c in live_section.children
+        if c.kind in {IRNodeKind.NUM, IRNodeKind.HEADING}
+    )
     output_disps: list[SubsectionReplaceShellDisposition] = []
     for child in expanded_payload.children:
         if child.kind in {IRNodeKind.NUM, IRNodeKind.HEADING}:
+            if child in source_shell_nodes:
+                shell_disp = "replacement_shell"
+            elif child in live_shell_nodes:
+                shell_disp = "carried_shell"
+            elif any(child == node for node in (*source_shell_nodes, *live_shell_nodes)):
+                shell_disp = (
+                    "replacement_shell"
+                    if any(child == node for node in source_shell_nodes)
+                    else "carried_shell"
+                )
+            else:
+                return (
+                    _residual(
+                        SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
+                        "output NUM/HEADING shell has no source or live shell origin",
+                        offending_unit=f"{child.kind.value}:{child.label or ''}",
+                        source_snippet=source_snippet_from_node(child) or "",
+                    ),
+                )
             output_disps.append(
                 SubsectionReplaceShellDisposition(
                     kind=child.kind.value,
                     label=child.label or "",
-                    disposition="carried_shell",
+                    disposition=shell_disp,
                     node=child,
                 )
             )
@@ -1130,6 +1349,8 @@ def _prefix_from_member_evidence(
     members: tuple[object, ...],
 ) -> tuple[SubsectionReplacePrefixMemberSlice, ...] | SubsectionReplaceContextResidual:
     """Build immutable prefix slices from owner-retained AppliedGroupMemberEvidence."""
+    from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
+
     slices: list[SubsectionReplacePrefixMemberSlice] = []
     for member in members:
         disposition = getattr(member, "disposition", None)
@@ -1139,7 +1360,41 @@ def _prefix_from_member_evidence(
         after_rev = getattr(member, "process_after_revision", None)
         before_tree = getattr(member, "full_tree_before", None)
         after_tree = getattr(member, "full_tree_after", None)
-        migrations = tuple(getattr(member, "migration_events", ()) or ())
+        if type(member) is AppliedGroupMemberEvidence:
+            migrations = tuple(member.migration_events)
+            migration_status = (
+                PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY
+                if migrations
+                else PrefixMigrationEvidenceStatus.CHECKED_EMPTY
+            )
+        elif not hasattr(member, "migration_events"):
+            rop = getattr(member, "source_rop", None) or getattr(member, "rop", None)
+            op_id = getattr(rop, "op_id", "") if rop is not None else ""
+            return _residual(
+                SubsectionReplaceContextResidualCode.PREFIX_RETENTION_UNAVAILABLE,
+                "prefix member did not retain migration_events; empty tuple is not checked absence",
+                member_ref=str(op_id),
+                missing_evidence="migration_events",
+            )
+        else:
+            raw_migrations = member.migration_events
+            if raw_migrations is None:
+                rop = getattr(member, "source_rop", None) or getattr(member, "rop", None)
+                op_id = getattr(rop, "op_id", "") if rop is not None else ""
+                return _residual(
+                    SubsectionReplaceContextResidualCode.PREFIX_RETENTION_UNAVAILABLE,
+                    "prefix member migration_events is unavailable",
+                    member_ref=str(op_id),
+                    missing_evidence="migration_events",
+                )
+            migrations = tuple(
+                cast(Iterable[MigrationEvent], raw_migrations)
+            )
+            migration_status = (
+                PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY
+                if migrations
+                else PrefixMigrationEvidenceStatus.CHECKED_EMPTY
+            )
         rop = getattr(member, "source_rop", None) or getattr(member, "rop", None)
         op_id = getattr(rop, "op_id", "") if rop is not None else ""
         if disposition != "APPLIED":
@@ -1163,7 +1418,7 @@ def _prefix_from_member_evidence(
                 member_ref=str(op_id),
                 missing_evidence="complete APPLIED unit evidence",
             )
-        if migrations:
+        if migration_status is PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY:
             return _residual(
                 SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED,
                 "initial transport arm rejects prefix migration events",
@@ -1181,6 +1436,7 @@ def _prefix_from_member_evidence(
                     write_receipt=receipt,
                     write_audit=audit,
                     migration_events=migrations,
+                    migration_evidence_status=migration_status,
                 )
             )
         except (TypeError, ValueError) as exc:
@@ -1370,6 +1626,15 @@ def check_fresh_preparation_transport(
             )
 
     for step in prefix:
+        if step.migration_evidence_status is PrefixMigrationEvidenceStatus.UNAVAILABLE:
+            return (
+                _residual(
+                    SubsectionReplaceContextResidualCode.PREFIX_RETENTION_UNAVAILABLE,
+                    "prefix migration evidence was not owner-retained",
+                    member_ref=step.op_id,
+                    missing_evidence="migration_evidence_status",
+                ),
+            )
         # Recompute audit independently; require equality with retained audit.
         wrapper = anchor_storage[: max(0, len(anchor_storage) - len(section_path))]
         rebuilt = build_observed_write_audit(
@@ -1851,6 +2116,24 @@ def _detach_slot_assignment(
         binding_observations=tuple(assignment.binding_observations),
         binding_admissibility_by_op_id=tuple(assignment.binding_admissibility_by_op_id),
         fallback_order_mismatches=tuple(assignment.fallback_order_mismatches),
+    )
+
+
+def account_from_preparation_failure(
+    failure: SubsectionReplacePreparationFailure,
+) -> SubsectionReplaceContextAccount:
+    """Surface retained preparation residuals on the member account."""
+    return SubsectionReplaceContextAccount(
+        rule_id=SUBSECTION_REPLACE_CARRIED_CONTEXT_RULE_ID,
+        outcome="unresolved",
+        preparation=None,
+        validation=None,
+        prefix=(),
+        after_tree=None,
+        after_revision=None,
+        storage_path=None,
+        residuals=failure.residuals,
+        finding_kind=FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED,
     )
 
 
