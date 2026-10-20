@@ -8,8 +8,11 @@ producer binder, admission evaluator, transition builder, or executor.
 from dataclasses import dataclass, field
 from typing import ClassVar, TypeGuard
 
+from lawvm.core.ir import IRNode
+from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import build_mutation_boundary_report
 from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.tree_ops import resolve
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
@@ -82,7 +85,7 @@ from lawvm.finland.structural_replace_transition import (
     structural_replace_boundary_root,
     structural_replace_receipt_root,
 )
-from lawvm.core.write_receipt import receipt_address_string
+from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
@@ -905,6 +908,36 @@ def _actual_write_contradictions(
     return tuple(contradictions)
 
 
+def _candidate_receipt_hash_value_contradictions(
+    *,
+    before: IRNode,
+    candidate: IRNode,
+    receipt: WriteReceipt,
+) -> tuple[str, ...]:
+    """Re-derive retained receipt hash values from the candidate write trees."""
+
+    if type(receipt) is not WriteReceipt:
+        raise TypeError("receipt must be exactly WriteReceipt")
+    contradictions: list[str] = []
+    for path in receipt.declared_footprint:
+        address = receipt_address_string(path)
+        before_node = resolve(before, path)
+        after_node = resolve(candidate, path)
+        if before_node is None or after_node is None:
+            continue
+        if (
+            address in receipt.pre_hashes
+            and receipt.pre_hashes[address] != structural_subtree_hash(before_node)
+        ):
+            contradictions.append("candidate receipt pre-hash")
+        if (
+            address in receipt.post_hashes
+            and receipt.post_hashes[address] != structural_subtree_hash(after_node)
+        ):
+            contradictions.append("candidate receipt post-hash")
+    return tuple(dict.fromkeys(contradictions))
+
+
 def _check_failure_evidence(
     computation: FinlandStructuralReplaceTransitionComputation,
 ) -> bool:
@@ -985,6 +1018,13 @@ def _check_failure_evidence(
                 )
                 if expected_boundary != evidence.boundary:
                     contradictions.append("candidate tree boundary")
+        contradictions.extend(
+            _candidate_receipt_hash_value_contradictions(
+                before=before,
+                candidate=candidate,
+                receipt=evidence.receipt,
+            )
+        )
     return bool(contradictions)
 
 

@@ -12,6 +12,7 @@ import pytest
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode
 from lawvm.core.apply_seam import PhaseLocalAdmissionMode
+from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
@@ -1295,6 +1296,125 @@ def test_no_candidate_write_evidence_checker_guard_is_live(
         checker,
         "_actual_write_contradictions",
         lambda _computation: (),
+    )
+    unchecked = check_finland_structural_replace_transition_computation(
+        computation=forged_computation,
+        member=member,
+        checked_plan=capture.seal_kwargs["transition_context"].checked_plan,
+        checked_handoff=capture.seal_kwargs["checked_handoff"],
+    )
+    assert type(unchecked) is FinlandStructuralReplaceTransitionAgreement
+
+
+def _forge_coherent_receipt_hash_values(receipt: WriteReceipt) -> WriteReceipt:
+    if type(receipt) is not WriteReceipt:
+        raise TypeError("receipt must be exactly WriteReceipt")
+    pre_hashes = dict(receipt.pre_hashes)
+    post_hashes = dict(receipt.post_hashes)
+    key = next(iter(pre_hashes))
+    pre_hashes[key] = "sha256:" + ("ab" * 32)
+    post_hashes[key] = "sha256:" + ("cd" * 32)
+    return replace(receipt, pre_hashes=pre_hashes, post_hashes=post_hashes)
+
+
+def test_candidate_receipt_forged_hash_values_contradict_write_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    import lawvm.finland.structural_replace_transition as transition
+    import lawvm.finland.structural_replace_transition_check as checker
+
+    original_write = cast(Callable[..., Any], transition.replace_at_witnessed)
+
+    def poisoned_write(*args: object, **kwargs: object) -> object:
+        write = original_write(*args, **kwargs)
+        receipt = _forge_coherent_receipt_hash_values(write.receipt)
+        receipt = replace(receipt, helper="foreign.replace_helper")
+        return replace(write, receipt=receipt)
+
+    monkeypatch.setattr(transition, "replace_at_witnessed", poisoned_write)
+    sealed = _reseal(capture, state=capture.seal_kwargs["immediate_state"])
+    first = sealed.population.computations[0]
+    assert type(first.result) is TransitionContradicted
+    assert first.result.reason_codes == ("write_evidence_contradicted",)
+    evidence = first.failure_evidence
+    assert evidence is not None
+    assert evidence.failure_stage == "write_evidence_contradicted"
+    assert evidence.candidate_snapshot is not None
+    assert evidence.before_snapshot is not None
+    assert evidence.receipt is not None
+    before = evidence.before_snapshot.to_ir_node()
+    candidate = evidence.candidate_snapshot.to_ir_node()
+    tags = checker._candidate_receipt_hash_value_contradictions(
+        before=before,
+        candidate=candidate,
+        receipt=evidence.receipt,
+    )
+    assert "candidate receipt pre-hash" in tags
+    assert "candidate receipt post-hash" in tags
+    assert checker._check_failure_evidence(first)
+
+
+def test_candidate_receipt_hash_recompute_checker_guard_is_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture = _capture_route(monkeypatch)
+    import lawvm.finland.structural_replace_transition as transition
+    import lawvm.finland.structural_replace_transition_check as checker
+
+    monkeypatch.setattr(
+        checker,
+        "_actual_write_contradictions",
+        lambda _computation: (),
+    )
+    original_write = cast(Callable[..., Any], transition.replace_at_witnessed)
+
+    def poisoned_write(*args: object, **kwargs: object) -> object:
+        write = original_write(*args, **kwargs)
+        receipt = _forge_coherent_receipt_hash_values(write.receipt)
+        receipt = replace(receipt, helper="foreign.replace_helper")
+        return replace(write, receipt=receipt)
+
+    monkeypatch.setattr(transition, "replace_at_witnessed", poisoned_write)
+    sealed = _reseal(capture, state=capture.seal_kwargs["immediate_state"])
+    contradicted = sealed.population.computations[0]
+    unresolved = contradicted.result.unresolved
+    evidence = contradicted.failure_evidence
+    assert unresolved is not None
+    assert evidence is not None
+    forged_unresolved = replace(
+        unresolved,
+        reason_codes=("after_state_snapshot_unavailable",),
+    )
+    forged_evidence = replace(
+        evidence,
+        failure_stage="after_state_snapshot_unavailable",
+    )
+    forged_result = TransitionUnavailable(
+        outcome=contradicted.result.outcome,
+        unresolved=forged_unresolved,
+        reason_codes=("after_state_snapshot_unavailable",),
+    )
+    forged_computation = replace(
+        contradicted,
+        result=forged_result,
+        failure_evidence=forged_evidence,
+    )
+    member = capture.seal_kwargs["member_effect_population"].members[0]
+    checked = check_finland_structural_replace_transition_computation(
+        computation=forged_computation,
+        member=member,
+        checked_plan=capture.seal_kwargs["transition_context"].checked_plan,
+        checked_handoff=capture.seal_kwargs["checked_handoff"],
+    )
+    assert type(checked) is FinlandStructuralReplaceTransitionDisagreement
+    assert checked.code == "transition_relation_disagreement"
+    assert checked.path == "computation"
+
+    monkeypatch.setattr(
+        checker,
+        "_candidate_receipt_hash_value_contradictions",
+        lambda **_kwargs: (),
     )
     unchecked = check_finland_structural_replace_transition_computation(
         computation=forged_computation,
