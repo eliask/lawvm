@@ -7,11 +7,11 @@ SEMANTICS are gated by LAWVM_ENABLE_FIXED_TERM_STATUTE_BOUNDS, set via monkeypat
 in the tests that assert the expired/blocked behaviour.
 """
 from dataclasses import replace
-from pathlib import Path
 from typing import Any, Literal
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
@@ -51,7 +51,7 @@ from lawvm.tools.provision_state import (
 from lawvm.substrate.transition_graph_replay import compute_change_dates
 from lawvm.finland.transition_graph_profile import finland_transition_graph_export_profile
 
-_CORPUS = Path("data/finlex.farchive")
+_CORPUS = resolve_farchive_path("finlex.farchive")[0]
 _VOIMAANTULO = LegalAddress(path=(("section", "7"),))
 
 def _enable_flag(monkeypatch: pytest.MonkeyPatch) -> None:

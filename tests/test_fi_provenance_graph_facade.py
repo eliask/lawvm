@@ -8,6 +8,7 @@ Tests cover:
 """
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.provenance_graph import (
@@ -302,9 +303,8 @@ def test_real_phase_result_converts_to_graph() -> None:
     Requires corpus farchive data under data/finlex.farchive.
     Marked @pytest.mark.slow — run with --run-slow or -m slow.
     """
-    from pathlib import Path
 
-    farchive_path = Path("data/finlex.farchive")
+    farchive_path = resolve_farchive_path("finlex.farchive")[0]
     if not farchive_path.exists():
         pytest.skip("data/finlex.farchive not available; skipping real corpus test")
 

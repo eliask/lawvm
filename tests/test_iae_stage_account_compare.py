@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 from lawvm.tools.certificate_bundle import (
@@ -20,7 +21,7 @@ from lawvm.tools.stage_account_compare import (
     compare_stage_account_rows,
 )
 
-_CORPUS = Path("data/finlex.farchive")
+_CORPUS = resolve_farchive_path("finlex.farchive")[0]
 _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(), reason="data/finlex.farchive not present"
 )

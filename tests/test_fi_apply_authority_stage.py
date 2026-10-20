@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import StageResult
 from lawvm.core.write_receipt import WriteReceipt
@@ -51,7 +52,7 @@ from lawvm.tools.certificate_bundle import (
     verify_bundle,
 )
 
-_CORPUS = Path("data/finlex.farchive")
+_CORPUS = resolve_farchive_path("finlex.farchive")[0]
 _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus bundle tests",

@@ -1,11 +1,11 @@
 """Regression coverage for the shared Finlex enacting-formula seam."""
 
-from pathlib import Path
 
 from farchive import Farchive
 from lxml import etree
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.expression_lane import (
     ExpressionLaneSourceMissing,
     FinlandExpressionLane,
@@ -17,7 +17,7 @@ from lawvm.finland.transparent_store import TransparentCorpusStore
 def test_real_1995_1171_swedish_formula_keeps_all_operative_clauses() -> None:
     """The Swedish expression is not truncated to its final block tail."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = resolve_farchive_path("finlex.farchive")[0]
     if not archive_path.exists():
         pytest.skip("real Finlex archive is not present")
 

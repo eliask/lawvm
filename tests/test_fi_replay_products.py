@@ -12,6 +12,7 @@ from typing import Any, cast
 import lxml.etree as etree
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 import lawvm.core.timeline as timeline_module
 from lawvm.core.invariant_profiles import structural_product_hierarchical_profile
 from lawvm.core.ir import IRNode
@@ -9859,7 +9860,6 @@ def test_2004_1287_legal_pit_receives_outside_continuation_consumed_population(
     synthetically elsewhere.
     """
 
-    from pathlib import Path
 
     from farchive import Farchive
 
@@ -9873,7 +9873,7 @@ def test_2004_1287_legal_pit_receives_outside_continuation_consumed_population(
     from lawvm.finland.replay_request import ReplayXmlRequest
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = resolve_farchive_path("finlex.farchive")[0]
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 

@@ -1,9 +1,9 @@
 """Owner-frontier qualification for FI and UK replay products."""
 
-from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.cnf_owner_frontier import (
     CNFOwnerBindingStatus,
     CNFReplayOwnerFrontierError,
@@ -232,7 +232,7 @@ def test_uk_replay_owner_frontier_rejects_unhashed_state_root() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="data/finlex.farchive not present; skipping FI production owner-frontier audit",
 )
 def test_real_fi_replay_result_owner_frontier_preserves_lineage_and_timeline_evidence() -> None:

@@ -1,12 +1,12 @@
 """Production-dossier qualification tests for the CNF selected-state seam."""
 
 import os
-from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.claim_surface_manifest import ClaimSpec, ClaimSurfaceManifest
 from lawvm.core.cnf_foundation import CNFIntrinsicIdentity, CNFStatus
 from lawvm.core.cnf_replay_dossier import (
@@ -240,7 +240,7 @@ def test_public_dossier_adapter_enforces_exact_context_and_evaluator_waists() ->
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="data/finlex.farchive not present; skipping FI replay-dossier qualification",
 )
 def test_real_fi_replay_product_reports_exact_cnf_prerequisites() -> None:

@@ -1,9 +1,9 @@
 """Regression witnesses for FI lettered momentti target preservation."""
 
-from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.clause_ast import LabelAmend, RefAmend, TextAmend
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -221,7 +221,7 @@ def test_failed_operation_coordinate_uses_typed_lettered_target() -> None:
 def test_real_1996_965_replace_targets_preserve_lettered_momentti() -> None:
     """Pin the source clause that previously lowered ``99/101 1a`` as ``1``."""
 
-    archive_path = Path("data/finlex.farchive")
+    archive_path = resolve_farchive_path("finlex.farchive")[0]
     if not archive_path.exists():
         pytest.skip("canonical Finland farchive is not present")
 

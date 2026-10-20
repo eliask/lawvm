@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.diagnostic_self_evidencing import (
     DIAGNOSTIC_NOT_SELF_EVIDENCING,
     SOURCE_TEXT_FAILURE_KINDS,
@@ -32,7 +33,7 @@ from lawvm.core.stage_residual_monotonicity import (
 )
 from lawvm.core.stage_result import Residual
 
-_CORPUS = Path("data/finlex.farchive")
+_CORPUS = resolve_farchive_path("finlex.farchive")[0]
 _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus bundle sweep",

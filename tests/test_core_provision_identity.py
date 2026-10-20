@@ -1,11 +1,11 @@
 """Witnesses for the observation-only intrinsic identity waist."""
 
 import hashlib
-from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.identity_ledger import IdentityLedger, IdentityNotComputedReport
 from lawvm.core.ir import LegalAddress
 from lawvm.core.occupancy import OccupancyClass
@@ -245,7 +245,7 @@ def test_identity_not_computed_keeps_occupancy_separate_from_selection() -> None
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="data/finlex.farchive not present; skipping FI production-path witness",
 )
 def test_real_fi_2021_978_to_2022_526_has_no_provision_identity_owner() -> None:

@@ -1,10 +1,10 @@
 """Qualification tests for the read-only materialized-state CNF adapter."""
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.cnf_foundation import (
     CNFIntrinsicIdentity,
     CNFSelectedStateContext,
@@ -203,7 +203,7 @@ def test_explicit_owner_bindings_qualify_the_read_only_vertical() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="data/finlex.farchive not present; skipping FI production-path qualification",
 )
 def test_real_fi_materialized_product_reports_missing_identity_owner() -> None:

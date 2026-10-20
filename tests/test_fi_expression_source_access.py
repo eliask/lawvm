@@ -31,6 +31,7 @@ from pathlib import Path
 import pytest
 from farchive import Farchive
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.finland.language import (
     FinlandExpressionLanguage,
@@ -283,7 +284,7 @@ def test_same_work_and_version_in_both_languages(store: TransparentCorpusStore) 
 # Corpus drill: expression-aware reads against the real archive (offline)
 # ---------------------------------------------------------------------------
 
-_REAL_ARCHIVE = Path("data/finlex.farchive")
+_REAL_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 
 
 def test_real_archive_expression_reads_offline() -> None:

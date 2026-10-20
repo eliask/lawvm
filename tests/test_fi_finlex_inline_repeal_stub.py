@@ -245,7 +245,7 @@ class TestProjectionStripping:
 # ---------------------------------------------------------------------------
 
 @pytest.mark.skipif(
-    not __import__("pathlib").Path("data/finlex.farchive").exists(),
+    not __import__("pathlib").resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="Requires data/finlex.farchive",
 )
 class TestIntegration2013331:

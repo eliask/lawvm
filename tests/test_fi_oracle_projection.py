@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.corrigendum_records import (
     load_oracle_override_records,
     load_oracle_override_report,
@@ -241,7 +242,7 @@ def test_finlex_transport_projection_folds_detached_lettered_subsection_run() ->
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="Finlex corpus is not available",
 )
 def test_real_sv_1992_1256_section_63_projects_lettered_run_under_subsection_3() -> None:

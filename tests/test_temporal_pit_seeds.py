@@ -43,12 +43,12 @@ CASE 3 — subsection-scoped deferred commencement (vanhuspalvelulaki
   2028-01-01, while nearby sibling provisions start earlier. The public seam
   must not expose the 2022/876 subsection text before that boundary.
 """
-from pathlib import Path
 from typing import Any
 
 import pytest
+from lawvm.corpus_store import resolve_farchive_path
 
-_CORPUS = Path("data/finlex.farchive")
+_CORPUS = resolve_farchive_path("finlex.farchive")[0]
 
 pytestmark = [
     pytest.mark.slow,

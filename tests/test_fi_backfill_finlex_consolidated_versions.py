@@ -1,5 +1,6 @@
 import importlib
-from pathlib import Path
+
+from lawvm.corpus_store import resolve_farchive_path
 
 backfill = importlib.import_module("scripts.backfill_finlex_consolidated_versions")
 
@@ -65,7 +66,11 @@ def test_backfill_migrates_sd_cons_old_to_canonical_versioned_sd_cons(monkeypatc
     archive = _FakeArchive()
     monkeypatch.setattr(backfill, "Farchive", lambda db, *, readonly=False: archive)
 
-    stats = backfill.run(db=Path("data/finlex.farchive"), dry_run=False, verbose=False)
+    stats = backfill.run(
+        db=resolve_farchive_path("finlex.farchive")[0],
+        dry_run=False,
+        verbose=False,
+    )
 
     assert stats.errors == 0
     assert stats.locators_backfilled == 4

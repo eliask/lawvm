@@ -20,11 +20,11 @@ the writer-logic level here; a real-corpus end-to-end build is in
 
 import copy
 import hashlib
-from pathlib import Path
 from typing import Any, List, cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.provenance import (
     OperationSource,
     SourceAnchor,
@@ -64,6 +64,9 @@ from lawvm.finland.target_selector_facades import fi_section_target
 # ---------------------------------------------------------------------------
 # 1. primitive: capture + fail-loud
 # ---------------------------------------------------------------------------
+
+
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 
 
 def test_compute_source_anchor_captures_verbatim_span() -> None:
@@ -498,7 +501,7 @@ def test_landed_receipt_without_anchor_stays_none() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not _FINLEX_ARCHIVE.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus test",
 )
 def test_real_fi_process_binds_source_anchor_and_operation_identity() -> None:
@@ -553,7 +556,7 @@ def test_real_fi_process_binds_source_anchor_and_operation_identity() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not _FINLEX_ARCHIVE.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus test",
 )
 def test_real_fi_2026_process_binds_two_contextual_anchors_and_receipts() -> None:
@@ -617,7 +620,7 @@ def test_real_fi_2026_process_binds_two_contextual_anchors_and_receipts() -> Non
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not _FINLEX_ARCHIVE.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus test",
 )
 def test_real_fi_process_binds_member_slot_apply_occurrences() -> None:
@@ -883,7 +886,7 @@ def test_certificate_keeps_fail_loud_when_anchor_does_not_verify(
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not _FINLEX_ARCHIVE.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus test",
 )
 def test_typed_producer_emits_canonical_transitions_when_granularity_matches(
@@ -955,7 +958,7 @@ def test_typed_producer_emits_canonical_transitions_when_granularity_matches(
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not _FINLEX_ARCHIVE.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus test",
 )
 def test_typed_producer_skipped_for_receipts_without_source_anchor(tmp_path: Any) -> None:

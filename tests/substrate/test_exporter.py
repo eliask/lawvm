@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
@@ -422,7 +423,7 @@ def test_universe_keystone_present(synthetic_pack: Path) -> None:
 @pytest.mark.slow
 def test_e2e_real_statute(tmp_path: Path) -> None:
     """End-to-end replay of a real FI statute → pack → VALID (slow; needs farchive)."""
-    farchive = Path("data/finlex.farchive")
+    farchive = resolve_farchive_path("finlex.farchive")[0]
     if not farchive.exists():
         pytest.skip("finlex farchive not reachable")
     out = tmp_path / "pack_real"

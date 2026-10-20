@@ -1,10 +1,10 @@
 """Production-path qualification for FI source-history/currentness ownership."""
 
-from pathlib import Path
 from typing import cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.source_history_qualification import (
     FI_REPLAY_SOURCE_HISTORY_RULE_ID,
     FiReplaySourceHistoryCommitment,
@@ -22,7 +22,7 @@ def test_source_history_adapter_rejects_lookalike_without_deriving_authority() -
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="data/finlex.farchive not present; skipping FI source-history qualification",
 )
 def test_real_fi_replay_path_reports_missing_source_history_owner() -> None:

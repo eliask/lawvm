@@ -10,6 +10,7 @@ from pathlib import Path
 import lxml.etree as etree
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.editorial_num_label import (
     EDITORIAL_NUM_LABEL_CODE,
     editorial_num_label_findings,
@@ -74,7 +75,7 @@ def test_note_in_paragraph_does_not_contaminate_the_section_label() -> None:
 
 
 def _finlex_archive() -> Path:
-    return Path("data/finlex.farchive")
+    return resolve_farchive_path("finlex.farchive")[0]
 
 
 @pytest.mark.skipif(

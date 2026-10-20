@@ -12,6 +12,7 @@ import Levenshtein
 from lxml import etree
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourceProvisionRef
@@ -3066,7 +3067,7 @@ def test_sv_base_oracle_duplicate_candidate_matches_composite_subtree_only_once(
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="Finlex corpus is not available",
 )
 def test_real_sv_base_source_wording_with_keeper_skew_is_not_replay_authority() -> None:

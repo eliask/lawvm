@@ -20,6 +20,7 @@ import pytest
 
 importlib.import_module("lawvm.finland.claim_kinds")
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.manual_claims.primitive import ClaimScope, SourceLocator
 from lawvm.core.manual_claims.source_provider import (
     MockSourceProvider,
@@ -399,7 +400,7 @@ def test_propose_claims_with_real_finlex_provider():
 
     Marked @pytest.mark.slow — requires data/finlex.farchive to be present.
     """
-    farchive_path = Path("data/finlex.farchive")
+    farchive_path = resolve_farchive_path("finlex.farchive")[0]
     if not farchive_path.exists():
         pytest.skip("data/finlex.farchive not present — real-corpus test skipped")
 

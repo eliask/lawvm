@@ -2,12 +2,12 @@ import hashlib
 import json
 import re
 from argparse import Namespace
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, ProvisionTimeline
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -16,7 +16,7 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools import cli, ee_replay, no_replay, uk_replay
 from lawvm.tools.replay_payloads import build_uk_replay_payload
 
-_FINLEX_ARCHIVE = Path("data/finlex.farchive")
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 _SOURCE_BACKED_REPLAY_STATUTE = "2009/953"
 _SOURCE_BACKED_REPLAY_AS_OF = "2024-01-01"
 

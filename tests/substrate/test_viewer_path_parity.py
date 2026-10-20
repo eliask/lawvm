@@ -59,12 +59,16 @@ viewer paints that substrate with every former affordance.
 from pathlib import Path
 
 import pytest
+from lawvm.corpus_store import resolve_farchive_path
 
 from tests.substrate.viewer_path_reconstruct import (
     old_change_dates,
     reconstruct_new,
     reconstruct_old,
 )
+
+
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 
 def _export_both(statute_id: str, tmp_path: Path) -> tuple[Path, Path]:
     """Export the dense db (OLD) and the sparse pack (NEW) from one engine replay each."""
@@ -137,7 +141,7 @@ def test_viewer_path_parity_ulkomaalaislaki(tmp_path: Path) -> None:
     amendment change-dates. Asserts identical live-address set AND identical
     rendered text per address — the byte-match proof.
     """
-    if not Path("data/finlex.farchive").exists():
+    if not _FINLEX_ARCHIVE.exists():
         pytest.skip("finlex farchive not reachable")
     db_path, pack_dir = _export_both("301/2004", tmp_path)
     change_dates = old_change_dates(db_path)
@@ -158,7 +162,7 @@ def test_viewer_path_parity_ulkomaalaislaki(tmp_path: Path) -> None:
 @pytest.mark.slow
 def test_viewer_path_parity_tuloverolaki(tmp_path: Path) -> None:
     """1535/1992 (Tuloverolaki, a heavier act): NEW pack == OLD db at sampled dates."""
-    if not Path("data/finlex.farchive").exists():
+    if not _FINLEX_ARCHIVE.exists():
         pytest.skip("finlex farchive not reachable")
     db_path, pack_dir = _export_both("1535/1992", tmp_path)
     change_dates = old_change_dates(db_path)

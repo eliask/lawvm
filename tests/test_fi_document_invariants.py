@@ -1,10 +1,10 @@
 """Synthetic and opt-in corpus tests for multilingual document invariants."""
 
 import os
-from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.api.document_invariants import audit_document_trees
 from lawvm.api.domain import FlatDocumentRow
 from lawvm.api.service import _flat_rows
@@ -170,7 +170,7 @@ def test_duplicate_source_labels_get_explicit_document_ordinals() -> None:
 
 @pytest.mark.slow
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="data/finlex.farchive not present; skipping Finlex document corpus audit",
 )
 def test_finlex_document_invariants_stream_over_real_corpus() -> None:

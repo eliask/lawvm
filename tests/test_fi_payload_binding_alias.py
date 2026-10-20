@@ -1,11 +1,11 @@
 """Regression witnesses for FI target/SV payload-coordinate aliases."""
 
-from pathlib import Path
 
 from farchive import Farchive
 from lxml import etree
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.expression_account import LanguageTag
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.finland.expression_lane import FinlandExpressionLane
@@ -136,7 +136,7 @@ def test_operation_section_lookup_reuses_one_structural_index(
 
 
 def test_real_1995_1171_uses_sv_chapter_four_for_fi_chapter_three_section() -> None:
-    archive_path = Path("data/finlex.farchive")
+    archive_path = resolve_farchive_path("finlex.farchive")[0]
     if not archive_path.exists():
         pytest.skip("the local Finlex archive is not present")
 

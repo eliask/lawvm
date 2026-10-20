@@ -1,10 +1,10 @@
 """Synthetic and corpus witnesses for Swedish Finlex editorial projection."""
 
-from pathlib import Path
 
 import pytest
 from lxml import etree
 
+from lawvm.corpus_store import resolve_farchive_path
 import lawvm.sweden.inline_repeal_stub as sv_stubs
 from lawvm.semantic.projection import semantic_structure_from_oracle
 
@@ -105,7 +105,7 @@ def test_numbered_paragraph_is_not_silently_removed() -> None:
 
 
 @pytest.mark.skipif(
-    not Path("data/finlex.farchive").exists(),
+    not resolve_farchive_path("finlex.farchive")[0].exists(),
     reason="canonical finlex.farchive not present",
 )
 def test_real_2002_1126_swedish_inline_repeal_witness() -> None:

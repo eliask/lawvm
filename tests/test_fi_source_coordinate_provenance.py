@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -571,7 +572,7 @@ def _archive_available() -> bool:
     configured_root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
     if configured_root:
         return Path(configured_root, "data/finlex.farchive").exists()
-    return Path("data/finlex.farchive").exists()
+    return resolve_farchive_path("finlex.farchive")[0].exists()
 
 
 @pytest.mark.skipif(not _archive_available(), reason="canonical finlex.farchive is not available")

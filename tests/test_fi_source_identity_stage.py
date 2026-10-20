@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.source_read_result import (
     SourceReadDisposition,
@@ -29,7 +30,7 @@ from lawvm.core.source_read_result import (
 )
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 
-_CORPUS = Path("data/finlex.farchive")
+_CORPUS = resolve_farchive_path("finlex.farchive")[0]
 _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus source-identity tests",

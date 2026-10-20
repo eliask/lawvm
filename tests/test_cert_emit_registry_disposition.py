@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
 import lawvm.tools.certificate_bundle as cb
 from lawvm.tools.certificate_bundle import (
     EMIT_REGISTRY_DISPOSITION_GATE,
@@ -128,7 +129,7 @@ def test_empty_code_refused() -> None:
 # above call the helper directly; these prove the wired call site fires.
 # ---------------------------------------------------------------------------
 
-_CORPUS = Path("data/finlex.farchive")
+_CORPUS = resolve_farchive_path("finlex.farchive")[0]
 _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus CERT-13 liveness tests",
