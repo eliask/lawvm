@@ -88,6 +88,7 @@ from lawvm.finland._receipt_path_norm import (
     _qualify_canonical_receipt_storage_path,
     _normalize_receipt_path_for_comparison,
     _resolve_canonical_receipt_path,
+    fi_mutation_boundary_strip_prefix_for_ir_diff,
 )
 from lawvm.finland.apply_op_closure_sweeps import (
     gate_unknown_attestation_policy,
@@ -3029,7 +3030,11 @@ def _gate_mutation_boundary_at_op(
         # that tree-diff paths carry but op LegalAddress targets do not; strip it
         # so observed and declared surfaces align (same normalization as
         # mutation_accounting). Without it every wrapped diff path is a false escape.
-        strip_root_prefix=FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+        strip_root_prefix=fi_mutation_boundary_strip_prefix_for_ir_diff(
+            prev_state.ir,
+            new_state.ir,
+            observed_paths=observed_paths,
+        ),
         observed_paths=observed_paths,
         declared_recovery_prefixes=(
             (part_rebind_prefix,) if part_rebind_prefix is not None else ()

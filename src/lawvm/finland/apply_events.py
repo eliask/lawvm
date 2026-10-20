@@ -28,8 +28,9 @@ from lawvm.core.tree_ops import Path
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.fallback_op_ids import intrinsic_operation_id_v1
-from lawvm.finland.execution_subject_adapter import (
-    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+from lawvm.core.mutation_events import mutation_event_touched_paths
+from lawvm.finland._receipt_path_norm import (
+    fi_mutation_boundary_strip_prefix_for_event_paths,
 )
 
 # Exact source-owned heading payload carried through a subsection dispatch.  The
@@ -57,11 +58,19 @@ def build_apply_mutation_invariant_reports(
     wrapper-shaped addresses.
     """
 
+    materialized = tuple(events)
+    touched_paths = tuple(
+        path
+        for event in materialized
+        for path in mutation_event_touched_paths(event)
+    )
     return _build_mutation_invariant_reports(
-        events,
+        materialized,
         parent_boundary_helpers=parent_boundary_helpers,
         parent_boundary_actions=parent_boundary_actions,
-        strip_root_prefix=FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+        strip_root_prefix=fi_mutation_boundary_strip_prefix_for_event_paths(
+            touched_paths
+        ),
     )
 
 

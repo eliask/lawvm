@@ -11,6 +11,9 @@ from lawvm.core.observed_write_audit import (
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland._receipt_path_norm import (
+    fi_mutation_boundary_strip_prefix_for_ir_diff,
+)
 
 def _section(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
@@ -26,6 +29,22 @@ def _wrapped(*children: IRNode, attrs: dict[str, str] | None = None) -> IRNode:
             kind=IRNodeKind.HCONTAINER,
             attrs=attrs or {},
             children=children,
+        )
+    )
+
+
+def _double_empty_wrapped(*children: IRNode) -> IRNode:
+    return _body(
+        IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            label="",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.HCONTAINER,
+                    label="",
+                    children=children,
+                ),
+            ),
         )
     )
 
@@ -221,6 +240,33 @@ def test_observed_write_audit_projects_one_exact_leading_prefix() -> None:
     )
     assert projected.audit_status == "clean"
     assert projected.observed_changed_paths == ((("section", "1"),),)
+
+
+def test_observed_write_audit_expanded_fi_strip_aligns_duplicate_body_wrappers() -> None:
+    """Duplicate leading empty body wrappers must project like receipt norm."""
+    before = _double_empty_wrapped(_section("1", "old"))
+    after = _double_empty_wrapped(_section("1", "new"))
+    path = (("section", "1"),)
+    receipt = WriteReceipt(
+        op_id="double_wrap",
+        helper="test",
+        action="replace",
+        bound_target_path=path,
+        landed_primary_path=path,
+        replaced_paths=(path,),
+    )
+    strip_root_prefix = fi_mutation_boundary_strip_prefix_for_ir_diff(before, after)
+    assert len(strip_root_prefix) == 2
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        receipt,
+        strip_root_prefix=strip_root_prefix,
+    )
+
+    assert audit.audit_status == "clean"
+    assert audit.observed_changed_paths == (path,)
 
 
 def test_observed_write_audit_preserves_unmatched_or_named_prefix() -> None:

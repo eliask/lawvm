@@ -88,6 +88,7 @@ from lawvm.core.write_receipt import (
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
     _resolve_canonical_receipt_path,
+    fi_mutation_boundary_strip_prefix_for_ir_diff,
 )
 from lawvm.finland.apply_policy import (
     FiOccupancyPolicyEvaluationDisposition,
@@ -1752,8 +1753,9 @@ def finalize_fi_promotion_apply_batch(
                     ),
                     before_state=occurrence.before_state,
                     after_state=after,
-                    strip_root_prefix=(
-                        FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX
+                    strip_root_prefix=fi_mutation_boundary_strip_prefix_for_ir_diff(
+                        occurrence.before_state.to_ir_node(),
+                        after.to_ir_node(),
                     ),
                 )
             )
@@ -2435,12 +2437,14 @@ def finalize_fi_promotion_apply_batch(
                 ),
             )
         try:
+            before_ir = occurrence.before_state.to_ir_node()
+            after_ir = cast(
+                ImmutableIRStateSnapshot,
+                occurrence.after_state,
+            ).to_ir_node()
             rebuilt_proof = build_per_op_transition_boundary_proof(
-                before=occurrence.before_state.to_ir_node(),
-                after=cast(
-                    ImmutableIRStateSnapshot,
-                    occurrence.after_state,
-                ).to_ir_node(),
+                before=before_ir,
+                after=after_ir,
                 before_state_root=observation.before_state_root,
                 after_state_root=observation.after_state_root,
                 operation=occurrence.operation_frame.legal_operation,
@@ -2451,8 +2455,9 @@ def finalize_fi_promotion_apply_batch(
                 jurisdiction=member_by_ordinal[
                     observation.member_ordinal
                 ].candidate_claim.jurisdiction,
-                strip_root_prefix=(
-                    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX
+                strip_root_prefix=fi_mutation_boundary_strip_prefix_for_ir_diff(
+                    before_ir,
+                    after_ir,
                 ),
             )
         except (

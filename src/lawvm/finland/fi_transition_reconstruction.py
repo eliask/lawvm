@@ -115,8 +115,10 @@ from lawvm.finland.apply_op_closure_sweeps import (
     scope_confidence_totality_finding_from_facts,
 )
 from lawvm.finland.apply_policy import observe_fi_section_occupancy
+from lawvm.finland._receipt_path_norm import (
+    fi_mutation_boundary_strip_prefix_for_ir_diff,
+)
 from lawvm.finland.execution_subject_adapter import (
-    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
     fi_composite_operation_projection,
 )
 from lawvm.finland.fi_section_apply_capture import FiSectionApplyExecutionInput
@@ -1683,11 +1685,15 @@ def _reconstruct_account(primitives: _DecodedPrimitives) -> _TransitionAccountRC
         subject_leaf_hash=subject.member_leaf_hash,
         receipt=receipt,
     )
+    strip_root_prefix = fi_mutation_boundary_strip_prefix_for_ir_diff(
+        before_tree,
+        after_tree,
+    )
     audit = build_observed_write_audit(
         before_tree,
         after_tree,
         receipt,
-        strip_root_prefix=FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+        strip_root_prefix=strip_root_prefix,
     )
     if audit.audit_status != "clean":
         raise ValueError("fresh observed-write audit is not clean")
@@ -1709,7 +1715,7 @@ def _reconstruct_account(primitives: _DecodedPrimitives) -> _TransitionAccountRC
         operation_id=primitives.legal_operation.op_id,
         operation_projection_hash=operation_projection_hash,
         jurisdiction=subject.jurisdiction,
-        strip_root_prefix=FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+        strip_root_prefix=strip_root_prefix,
     )
     if boundary_proof.boundary_proof_status != "proved":
         raise ValueError("fresh mutation-boundary proof is not proved")

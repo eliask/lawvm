@@ -40,10 +40,10 @@ prefix-equivalence consumers reuse the same canonical direction (rule-of-three
 per §2.6: the representation map must not be copied at each seam).
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.ir import IRNode, LegalAddress
-from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.mutation_boundary import TreePath, TreePaths
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import normalized_label_key, resolve
 
@@ -117,6 +117,65 @@ def _strip_wrapper_root(path: TreePath) -> TreePath:
             break
         out = out[1:]
     return out
+
+
+def fi_leading_body_wrapper_prefix(path: TreePath) -> TreePath:
+    """Exact leading prefix of consecutive empty-normalized body ``hcontainer`` steps."""
+
+    wrapper_kind, _ = _FI_RECEIPT_WRAPPER_ROOT_STEP[0]
+    prefix: list[tuple[str, str]] = []
+    for kind, label in path:
+        if kind != wrapper_kind or normalized_label_key(label):
+            break
+        prefix.append((kind, label))
+    return tuple(prefix)
+
+
+def fi_longest_leading_body_wrapper_prefix(paths: TreePaths) -> TreePath:
+    """Longest :func:`fi_leading_body_wrapper_prefix` among ``paths``."""
+
+    longest: TreePath = ()
+    for path in paths:
+        candidate = fi_leading_body_wrapper_prefix(path)
+        if len(candidate) > len(longest):
+            longest = candidate
+    return longest
+
+
+def fi_resolve_mutation_boundary_strip_prefix(paths: TreePaths) -> TreePath:
+    """Expand FI ``strip_root_prefix`` to match receipt-side wrapper stripping.
+
+    Serialized promotion subjects still bind one logical body wrapper step.
+    Tree-diff and event paths may carry duplicate empty-normalized leading
+    ``hcontainer`` spellings; project through every such step so observed
+    paths align with :func:`_normalize_receipt_path_for_comparison`.
+    """
+
+    longest = fi_longest_leading_body_wrapper_prefix(paths)
+    return longest if longest else _FI_RECEIPT_WRAPPER_ROOT_STEP
+
+
+def fi_mutation_boundary_strip_prefix_for_ir_diff(
+    before: IRNode,
+    after: IRNode,
+    *,
+    observed_paths: TreePaths | None = None,
+) -> TreePath:
+    """Resolve ``strip_root_prefix`` for one before/after IR diff."""
+
+    if observed_paths is None:
+        from lawvm.core.tree_ops import diff_ir_paths_identity_pruned
+
+        observed_paths = diff_ir_paths_identity_pruned(before, after)
+    return fi_resolve_mutation_boundary_strip_prefix(observed_paths)
+
+
+def fi_mutation_boundary_strip_prefix_for_event_paths(
+    paths: Iterable[TreePath],
+) -> TreePath:
+    """Resolve ``strip_root_prefix`` from mutation-event touched paths."""
+
+    return fi_resolve_mutation_boundary_strip_prefix(tuple(paths))
 
 
 def _reconcile_kind_alias(kind: str) -> frozenset[IRNodeKind]:
