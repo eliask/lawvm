@@ -456,6 +456,7 @@ def test_change_then_restore_blocks_preparation_transport() -> None:
         source_rop=rop,
         slot_assignment=prep.slot_assignment,
         target_canonical_path=prep.target_canonical_path,
+        captured_source_work_id=prep.source_work_id,
         process_call_token=token,
     )
     residuals = check_fresh_preparation_transport(prep, validation, prefix)
@@ -650,8 +651,8 @@ def _finlex_available() -> bool:
 @pytest.mark.skipif(not _finlex_available(), reason="finlex archive missing")
 
 
-def test_preparation_join_matches_detached_assignment_content() -> None:
-    """Detached preparation joins by assignment content; foreign source work is a Fresh residual."""
+def test_preparation_join_requires_slot_assignment_identity() -> None:
+    """Only the exact compile-time assignment object joins; foreign source work fails Fresh."""
     live_s2 = _subsection("2", "carried")
     live_section = _section("6", _subsection("1", "old"), live_s2)
     source_sub = _subsection("1", "new")
@@ -688,8 +689,20 @@ def test_preparation_join_matches_detached_assignment_content() -> None:
         assigned=source_sub,
         leftovers=("2:2",),
     )
-    owned_rop = _subsection_replace_rop(
+    assert twin_assignment == prep.slot_assignment
+    twin_rop = _subsection_replace_rop(
         assignment=twin_assignment,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    assert bundle.preparation_for_resolved_op(twin_rop) is None
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    owned_rop = _subsection_replace_rop(
+        assignment=occurrence,
         op_id=prep.op_id,
         chapter="17",
         section="6",
@@ -698,7 +711,7 @@ def test_preparation_join_matches_detached_assignment_content() -> None:
     )
     assert bundle.preparation_for_resolved_op(owned_rop) is prep
     # Alias mutation on a distinct workspace map must not alter retained P.
-    twin_assignment.subsec_map.bind_stable_op_id(
+    workspace.subsec_map.bind_stable_op_id(
         prep.op_id, _subsection("1", "mutated-after-capture")
     )
     retained = prep.slot_assignment.for_stable_op_id(prep.op_id)
@@ -888,8 +901,10 @@ def test_guard_liveness_missing_prefix_reaches_member_account() -> None:
         preparations=(prep,),
         is_main_compile=True,
     )
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
     rop = _subsection_replace_rop(
-        assignment=prep.slot_assignment,
+        assignment=occurrence,
         op_id=prep.op_id,
         chapter="17",
         section="6",
@@ -900,7 +915,12 @@ def test_guard_liveness_missing_prefix_reaches_member_account() -> None:
     account = _maybe_check_subsection_replace_context_account(
         request=cast(
             ApplyOpsRequest,
-            SimpleNamespace(subsection_replace_compile_evidence=bundle),
+            SimpleNamespace(
+                subsection_replace_compile_evidence=bundle,
+                subsection_replace_sealed_process_call_token=token,
+                subsection_replace_sealed_compile_tree=prep.compile_tree,
+                subsection_replace_sealed_compile_revision=prep.preparation_revision,
+            ),
         ),
         source_rop=rop,
         state_before_ir=prep.compile_tree,

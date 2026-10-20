@@ -186,6 +186,9 @@ class SubsectionReplacePreparationFrame:
     normalization_witness_ids: tuple[str, ...] = ()
     payload_completeness: PayloadCompletenessWitness | None = None
     process_call_token: object | None = field(default=None, compare=False, repr=False)
+    slot_assignment_occurrence: object | None = field(
+        default=None, compare=False, repr=False
+    )
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -202,8 +205,12 @@ class SubsectionReplacePreparationFrame:
             )
         if type(self.slot_assignment) is not SubsectionSlotAssignmentResult:
             raise TypeError("slot_assignment must be exact SubsectionSlotAssignmentResult")
+        if self.slot_assignment_occurrence is None:
+            object.__setattr__(self, "slot_assignment_occurrence", self.slot_assignment)
         # Retain a detached assignment copy so caller alias mutation cannot rewrite P.
-        object.__setattr__(self, "slot_assignment", _detach_slot_assignment(self.slot_assignment))
+        object.__setattr__(
+            self, "slot_assignment", _detach_slot_assignment(self.slot_assignment)
+        )
         if type(self.assigned_replacement) is not IRNode:
             raise TypeError("assigned_replacement must be exact IRNode")
 
@@ -317,13 +324,12 @@ class SubsectionReplaceCompileEvidenceBundle:
         path = _canonical_target_path(rop)
         if path is None or rop.slot_assignment is None:
             return None
-        live_snapshot = _detach_slot_assignment(rop.slot_assignment)
         matches = [
             prep
             for prep in self.preparations
             if prep.op_id == (rop.op_id or "")
             and prep.target_canonical_path == path
-            and prep.slot_assignment == live_snapshot
+            and prep.slot_assignment_occurrence is rop.slot_assignment
         ]
         if len(matches) == 1:
             return matches[0]
