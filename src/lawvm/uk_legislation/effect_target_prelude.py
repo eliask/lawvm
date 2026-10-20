@@ -1079,6 +1079,120 @@ def resolve_effect_target_context(
     )
 
 
+def _uk_effect_enacted_schedule_table_row_part_target_resolution_coverage(
+    *,
+    t_str: str,
+    target: LegalAddress,
+    refined_target: LegalAddress,
+    source_part_label: str,
+    extracted_el: ET._Element | None,
+) -> TargetResolutionCoverage:
+    """Build enacted schedule table-row Part recovery coverage as typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return TargetResolutionCoverage(
+        rule_id=_UK_ENACTED_SCHEDULE_TABLE_ROW_PART_TARGET_RULE_ID,
+        phase="lowering",
+        reason=(
+            "UK enacted affecting source exposes the added schedule "
+            "paragraph under a unique schedule Part."
+        ),
+        resolution_status=TARGET_RECOVERED,
+        source_target=legal_address_identity_token(target),
+        selected_target=legal_address_identity_token(refined_target),
+        candidate_count=1,
+        candidates=(
+            TargetResolutionCandidate(
+                target=legal_address_identity_token(refined_target),
+                reason="enacted_schedule_table_row_part_context",
+                detail={
+                    "target_ref": t_str,
+                    "source_part_label": source_part_label,
+                },
+            ),
+        ),
+        scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
+        detail={
+            "source_rule_id": (
+                str(extracted_el.get("source_rule_id") or "")
+                if extracted_el is not None
+                else ""
+            ),
+            "source_row_text": (
+                str(extracted_el.get("source_row_text") or "")
+                if extracted_el is not None
+                else ""
+            ),
+        },
+    )
+
+
+def _uk_effect_source_text_schedule_paragraph_target_resolution_coverage(
+    *,
+    t_str: str,
+    target: LegalAddress,
+    refined_target: LegalAddress,
+) -> TargetResolutionCoverage:
+    """Build source-text schedule paragraph override coverage as typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return TargetResolutionCoverage(
+        rule_id=_UK_SOURCE_TEXT_SCHEDULE_PARAGRAPH_TARGET_OVERRIDE_RULE_ID,
+        phase="lowering",
+        reason=(
+            "UK source text explicitly names the affected schedule "
+            "paragraph and overrides the effect metadata target."
+        ),
+        resolution_status=TARGET_RECOVERED,
+        source_target=t_str,
+        selected_target=legal_address_identity_token(refined_target),
+        candidate_count=1,
+        scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
+        detail={
+            "metadata_target": legal_address_identity_token(target),
+            "jurisdiction_status": "explicit_source_schedule_paragraph_overrides_metadata",
+        },
+    )
+
+
+def _uk_effect_nonaddressable_schedule_part_insert_target_resolution_coverage(
+    *,
+    t_str: str,
+    target: LegalAddress,
+    refined_target: LegalAddress,
+    removed_part_label: str,
+) -> TargetResolutionCoverage:
+    """Build flat P1 schedule insert Part-context recovery coverage as typed carrier.
+
+    Projection to diagnostic detail is the caller's job at the nest.
+    """
+
+    return TargetResolutionCoverage(
+        rule_id=_UK_NONADDRESSABLE_SCHEDULE_PART_INSERT_TARGET_RULE_ID,
+        phase="lowering",
+        reason=(
+            "UK source names a schedule Part as insertion context while "
+            "the source-owned payload is a direct labelled schedule paragraph."
+        ),
+        resolution_status=TARGET_RECOVERED,
+        source_target=legal_address_identity_token(target),
+        selected_target=legal_address_identity_token(refined_target),
+        candidate_count=1,
+        scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
+        detail={
+            "target_ref": t_str,
+            "removed_part_label": removed_part_label,
+            "jurisdiction_status": (
+                "flat_insert_payload_uses_nonaddressable_schedule_part_context"
+            ),
+        },
+    )
+
+
 def refine_enacted_schedule_table_row_part_target(
     *,
     effect: UKEffectRecord,
@@ -1143,40 +1257,12 @@ def refine_enacted_schedule_table_row_part_target(
             "source_part_label": source_schedule_table_row_part_label,
             "source_rule_id": str(extracted_el.get("source_rule_id") or "") if extracted_el is not None else "",
             "source_row_text": str(extracted_el.get("source_row_text") or "") if extracted_el is not None else "",
-            "target_resolution": TargetResolutionCoverage(
-                rule_id=_UK_ENACTED_SCHEDULE_TABLE_ROW_PART_TARGET_RULE_ID,
-                phase="lowering",
-                reason=(
-                    "UK enacted affecting source exposes the added schedule "
-                    "paragraph under a unique schedule Part."
-                ),
-                resolution_status=TARGET_RECOVERED,
-                source_target=legal_address_identity_token(target),
-                selected_target=legal_address_identity_token(refined_target),
-                candidate_count=1,
-                candidates=(
-                    TargetResolutionCandidate(
-                        target=legal_address_identity_token(refined_target),
-                        reason="enacted_schedule_table_row_part_context",
-                        detail={
-                            "target_ref": t_str,
-                            "source_part_label": source_schedule_table_row_part_label,
-                        },
-                    ),
-                ),
-                scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
-                detail={
-                    "source_rule_id": (
-                        str(extracted_el.get("source_rule_id") or "")
-                        if extracted_el is not None
-                        else ""
-                    ),
-                    "source_row_text": (
-                        str(extracted_el.get("source_row_text") or "")
-                        if extracted_el is not None
-                        else ""
-                    ),
-                },
+            "target_resolution": _uk_effect_enacted_schedule_table_row_part_target_resolution_coverage(
+                t_str=t_str,
+                target=target,
+                refined_target=refined_target,
+                source_part_label=source_schedule_table_row_part_label,
+                extracted_el=extracted_el,
             ).to_diagnostic_detail(),
         },
     )
@@ -1224,22 +1310,10 @@ def refine_source_text_schedule_paragraph_target(
             "target_ref": t_str,
             "metadata_target": legal_address_identity_token(target),
             "source_target": legal_address_identity_token(refined_target),
-            "target_resolution": TargetResolutionCoverage(
-                rule_id=_UK_SOURCE_TEXT_SCHEDULE_PARAGRAPH_TARGET_OVERRIDE_RULE_ID,
-                phase="lowering",
-                reason=(
-                    "UK source text explicitly names the affected schedule "
-                    "paragraph and overrides the effect metadata target."
-                ),
-                resolution_status=TARGET_RECOVERED,
-                source_target=t_str,
-                selected_target=legal_address_identity_token(refined_target),
-                candidate_count=1,
-                scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
-                detail={
-                    "metadata_target": legal_address_identity_token(target),
-                    "jurisdiction_status": "explicit_source_schedule_paragraph_overrides_metadata",
-                },
+            "target_resolution": _uk_effect_source_text_schedule_paragraph_target_resolution_coverage(
+                t_str=t_str,
+                target=target,
+                refined_target=refined_target,
             ).to_diagnostic_detail(),
         },
     )
@@ -1290,25 +1364,11 @@ def refine_flat_p1para_schedule_insert_target(
             "metadata_target": legal_address_identity_token(target),
             "normalized_target": legal_address_identity_token(refined_target),
             "removed_part_label": _addr_field(target, "part") or "",
-            "target_resolution": TargetResolutionCoverage(
-                rule_id=_UK_NONADDRESSABLE_SCHEDULE_PART_INSERT_TARGET_RULE_ID,
-                phase="lowering",
-                reason=(
-                    "UK source names a schedule Part as insertion context while "
-                    "the source-owned payload is a direct labelled schedule paragraph."
-                ),
-                resolution_status=TARGET_RECOVERED,
-                source_target=legal_address_identity_token(target),
-                selected_target=legal_address_identity_token(refined_target),
-                candidate_count=1,
-                scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
-                detail={
-                    "target_ref": t_str,
-                    "removed_part_label": _addr_field(target, "part") or "",
-                    "jurisdiction_status": (
-                        "flat_insert_payload_uses_nonaddressable_schedule_part_context"
-                    ),
-                },
+            "target_resolution": _uk_effect_nonaddressable_schedule_part_insert_target_resolution_coverage(
+                t_str=t_str,
+                target=target,
+                refined_target=refined_target,
+                removed_part_label=_addr_field(target, "part") or "",
             ).to_diagnostic_detail(),
         },
     )
