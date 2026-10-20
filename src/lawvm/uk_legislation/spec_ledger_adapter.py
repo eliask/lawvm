@@ -252,9 +252,9 @@ def uk_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput
 def _load_uk_bench_ids() -> list[str]:
     """UK statute ids from data/uk/bench_corpus_smoke.csv (header + CSV rows;
     first column ``statute_id`` like ``asc/2020/1``)."""
-    from pathlib import Path
+    from lawvm.corpus_store import resolve_data_path
 
-    base = Path(__file__).resolve().parents[3] / "data" / "uk"
+    base = resolve_data_path("uk")
     path = base / "bench_corpus_smoke.csv"
     if not path.exists():
         path = base / "bench_corpus.csv"

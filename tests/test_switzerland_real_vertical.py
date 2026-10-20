@@ -6,6 +6,7 @@ from typing import cast
 
 import pytest
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.switzerland.acquisition import resolve_ch_farchive_path
 from lawvm.switzerland.alignment import build_alignment
 from lawvm.switzerland.amendment_surface import CHCandidateDisposition
@@ -49,9 +50,27 @@ pytestmark = pytest.mark.skipif(
         archive_has_manifest_artifacts(
             _CH_ARCHIVE,
             (
-                Path("data/switzerland/epochs/20260812-oc-2025-178-html/manifests/artifact_manifest.jsonl"),
-                Path("data/switzerland/epochs/20260812-cc-1984-1122-20250101-current/manifests/artifact_manifest.jsonl"),
-                Path("data/switzerland/epochs/20260812-cc-1984-1122-20250401-current/manifests/artifact_manifest.jsonl"),
+                resolve_data_path(
+                    "switzerland",
+                    "epochs",
+                    "20260812-oc-2025-178-html",
+                    "manifests",
+                    "artifact_manifest.jsonl",
+                ),
+                resolve_data_path(
+                    "switzerland",
+                    "epochs",
+                    "20260812-cc-1984-1122-20250101-current",
+                    "manifests",
+                    "artifact_manifest.jsonl",
+                ),
+                resolve_data_path(
+                    "switzerland",
+                    "epochs",
+                    "20260812-cc-1984-1122-20250401-current",
+                    "manifests",
+                    "artifact_manifest.jsonl",
+                ),
             ),
             artifact_roles=frozenset({"official_xml", "official_rendered", "classified_xml"}),
         )
@@ -61,12 +80,26 @@ pytestmark = pytest.mark.skipif(
 
 farchive = pytest.importorskip("farchive")
 
-_OC_MANIFEST = Path("data/switzerland/epochs/20260812-oc-2025-178-html/manifests/artifact_manifest.jsonl")
-_CC_MANIFEST = Path(
-    "data/switzerland/epochs/20260812-cc-1984-1122-20250101-current/manifests/artifact_manifest.jsonl"
+_OC_MANIFEST = resolve_data_path(
+    "switzerland",
+    "epochs",
+    "20260812-oc-2025-178-html",
+    "manifests",
+    "artifact_manifest.jsonl",
 )
-_CC_AFTER_MANIFEST = Path(
-    "data/switzerland/epochs/20260812-cc-1984-1122-20250401-current/manifests/artifact_manifest.jsonl"
+_CC_MANIFEST = resolve_data_path(
+    "switzerland",
+    "epochs",
+    "20260812-cc-1984-1122-20250101-current",
+    "manifests",
+    "artifact_manifest.jsonl",
+)
+_CC_AFTER_MANIFEST = resolve_data_path(
+    "switzerland",
+    "epochs",
+    "20260812-cc-1984-1122-20250401-current",
+    "manifests",
+    "artifact_manifest.jsonl",
 )
 _TARGET_WORK_URI = "https://fedlex.data.admin.ch/eli/cc/1984/1122_1122_1122"
 

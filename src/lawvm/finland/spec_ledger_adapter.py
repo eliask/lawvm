@@ -169,9 +169,9 @@ def fi_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput
 
 def _load_bench_core_ids() -> list[str]:
     """Finland statute ids from data/finland/bench_core.csv (``count,sid`` rows)."""
-    from pathlib import Path
+    from lawvm.corpus_store import resolve_data_path
 
-    base = Path(__file__).resolve().parents[3] / "data" / "finland"
+    base = resolve_data_path("finland")
     path = base / "bench_core.csv"
     if not path.exists():
         path = base / "bench_corpus.csv"

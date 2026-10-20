@@ -242,9 +242,10 @@ def _load_ee_corpus_pairs(fuller: bool = False) -> list[str]:
     ``base_id`` and ``oracle_id`` columns.
     """
     import csv
-    from pathlib import Path
 
-    base = Path(__file__).resolve().parents[3] / "data" / "estonia"
+    from lawvm.corpus_store import resolve_data_path
+
+    base = resolve_data_path("estonia")
     path = base / ("current_replayable_corpus.csv" if fuller else "bench_corpus.csv")
     pairs: list[str] = []
     with path.open(encoding="utf-8", newline="") as fh:
