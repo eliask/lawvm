@@ -500,6 +500,7 @@ def _maybe_check_subsection_replace_context_account(
     account = check_subsection_replace_context_transition(
         preparation=preparation,
         validation=validation,
+        source_rop=source_rop,
         prefix_members=prefix_members,
         after_tree=after_tree if type(after_tree) is IRNode else None,
         after_revision=process_after_revision,

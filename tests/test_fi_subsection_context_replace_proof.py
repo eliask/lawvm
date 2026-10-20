@@ -17,8 +17,12 @@ from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_write_audit
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.write_receipt import WriteReceipt
-from lawvm.finland._receipt_path_norm import _qualify_canonical_receipt_storage_path
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.write_receipt import DivergenceKind, WriteReceipt, receipt_address_string
+from lawvm.finland._receipt_path_norm import (
+    _qualify_canonical_receipt_storage_path,
+    _resolve_canonical_receipt_path,
+)
 from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult, SubsectionSlotMap
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp, TargetKind
 from lawvm.finland.subsection_context_account import (
@@ -30,6 +34,7 @@ from lawvm.finland.subsection_context_account import (
     SubsectionReplacePreparationFrame,
     SubsectionReplacePrefixMemberSlice,
     SubsectionReplaceValidationFrame,
+    build_validation_frame,
     check_fresh_preparation_transport,
     check_subsection_replace_context_preparation,
     check_subsection_replace_context_transition,
@@ -102,6 +107,13 @@ def _slot_assignment(
     )
 
 
+def _receipt_subtree_hash(root: IRNode, storage: tuple[tuple[str, str], ...]) -> str:
+    node = _resolve_canonical_receipt_path(root, storage)
+    if node is None:
+        raise ValueError("storage path does not resolve in the supplied tree")
+    return structural_subtree_hash(node)
+
+
 def _receipt(
     *,
     op_id: str,
@@ -114,6 +126,7 @@ def _receipt(
     storage_after = _qualify_canonical_receipt_storage_path(after, bound)
     if storage_before is None or storage_after is None:
         raise ValueError("bound path is not qualified for the supplied trees")
+    hash_key = receipt_address_string(storage_before)
     return WriteReceipt(
         op_id=op_id,
         helper="test_fi_subsection_context_replace_proof",
@@ -123,8 +136,46 @@ def _receipt(
         created_paths=(),
         replaced_paths=(storage_before,),
         removed_paths=(),
-        divergence_kind=None,
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+        pre_hashes={hash_key: _receipt_subtree_hash(before, storage_before)},
+        post_hashes={hash_key: _receipt_subtree_hash(after, storage_after)},
     )
+
+
+def _accounted_subsection_replace_evidence(
+    *,
+    op_id: str,
+    bound: tuple[tuple[str, str], ...],
+    before: IRNode,
+    after: IRNode,
+) -> tuple[WriteReceipt, ObservedWriteAudit]:
+    """Receipt/audit pair that satisfies the transition hash and path pairing."""
+    receipt = _receipt(op_id=op_id, bound=bound, before=before, after=after)
+    section_path = _section_path_for_bound(bound)
+    wrapper = _audit_wrapper(before, section_path)
+    audit = build_observed_write_audit(
+        before, after, receipt, strip_root_prefix=wrapper
+    )
+    if audit.audit_status != "clean":
+        raise AssertionError(f"expected clean subsection-level audit, got {audit!r}")
+    return receipt, audit
+
+
+def _capture_validation(
+    *,
+    before_tree: IRNode,
+    validation_revision: int,
+    rop: ResolvedOp,
+    process_token: object | None = None,
+) -> SubsectionReplaceValidationFrame:
+    frame = build_validation_frame(
+        before_tree=before_tree,
+        validation_revision=validation_revision,
+        source_rop=rop,
+        process_call_token=process_token,
+    )
+    assert frame is not None
+    return frame
 
 
 def _section_path_for_bound(
@@ -465,15 +516,15 @@ def test_independent_prior_apply_transports_preparation_frame() -> None:
         subsection="1",
         payload=source_sub,
     )
-    validation = SubsectionReplaceValidationFrame(
+    validation = _capture_validation(
         before_tree=after_first,
         validation_revision=1,
-        source_rop=rop,
-        slot_assignment=occurrence,
-        target_canonical_path=prep.target_canonical_path,
-        process_call_token=token,
+        rop=rop,
+        process_token=token,
     )
-    assert not check_fresh_preparation_transport(prep, validation, prefix)
+    assert not check_fresh_preparation_transport(
+        prep, validation, prefix, source_rop=rop
+    )
 
 
 def test_revision_restamping_does_not_transport_preparation_frame() -> None:
@@ -553,16 +604,15 @@ def test_change_then_restore_blocks_preparation_transport() -> None:
         subsection="1",
         payload=source_sub,
     )
-    validation = SubsectionReplaceValidationFrame(
+    validation = _capture_validation(
         before_tree=restored,
         validation_revision=2,
-        source_rop=rop,
-        slot_assignment=prep.slot_assignment,
-        target_canonical_path=prep.target_canonical_path,
-        captured_source_work_id=prep.source_work_id,
-        process_call_token=token,
+        rop=rop,
+        process_token=token,
     )
-    residuals = check_fresh_preparation_transport(prep, validation, prefix)
+    residuals = check_fresh_preparation_transport(
+        prep, validation, prefix, source_rop=rop
+    )
     codes = {residual.code for residual in residuals}
     assert (
         SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED in codes
@@ -833,15 +883,15 @@ def test_preparation_join_requires_slot_assignment_identity() -> None:
         payload=source_sub,
         source_statute="2099/999",
     )
-    validation = SubsectionReplaceValidationFrame(
+    validation = _capture_validation(
         before_tree=compile_tree,
         validation_revision=0,
-        source_rop=foreign_rop,
-        slot_assignment=foreign_assignment,
-        target_canonical_path=prep.target_canonical_path,
-        process_call_token=token,
+        rop=foreign_rop,
+        process_token=token,
     )
-    residuals = check_fresh_preparation_transport(prep, validation, ())
+    residuals = check_fresh_preparation_transport(
+        prep, validation, (), source_rop=foreign_rop
+    )
     codes = {r.code for r in residuals}
     assert (
         SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH in codes
@@ -1068,13 +1118,11 @@ def test_missing_mutation_slice_is_not_checked_empty_prefix() -> None:
         foreign_path,
         _subsection("1", "updated other"),
     )
-    validation = SubsectionReplaceValidationFrame(
+    validation = _capture_validation(
         before_tree=after,
         validation_revision=1,
-        source_rop=rop,
-        slot_assignment=occurrence,
-        target_canonical_path=prep.target_canonical_path,
-        process_call_token=prep.process_call_token,
+        rop=rop,
+        process_token=prep.process_call_token,
     )
     prefix = (
         _prefix_slice(
@@ -1375,13 +1423,11 @@ def test_validation_live_rop_op_id_mutation_rejects_account() -> None:
         subsection="1",
         payload=source_sub,
     )
-    validation = SubsectionReplaceValidationFrame(
+    validation = _capture_validation(
         before_tree=compile_tree,
         validation_revision=0,
-        source_rop=rop,
-        slot_assignment=occurrence,
-        target_canonical_path=prep.target_canonical_path,
-        process_call_token=token,
+        rop=rop,
+        process_token=token,
     )
     storage = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
     after = tree_ops.replace_at(compile_tree, storage, source_sub)
@@ -1396,6 +1442,7 @@ def test_validation_live_rop_op_id_mutation_rejects_account() -> None:
     account = check_subsection_replace_context_transition(
         preparation=prep,
         validation=validation,
+        source_rop=rop,
         prefix_members=(),
         after_tree=after,
         after_revision=1,
@@ -1553,15 +1600,15 @@ def test_prefix_audit_violation_blocks_fresh_transport() -> None:
         subsection="1",
         payload=source_sub,
     )
-    validation = SubsectionReplaceValidationFrame(
+    validation = _capture_validation(
         before_tree=after,
         validation_revision=1,
-        source_rop=rop,
-        slot_assignment=occurrence,
-        target_canonical_path=prep.target_canonical_path,
-        process_call_token=token,
+        rop=rop,
+        process_token=token,
     )
-    residuals = check_fresh_preparation_transport(prep, validation, prefix)
+    residuals = check_fresh_preparation_transport(
+        prep, validation, prefix, source_rop=rop
+    )
     assert any(
         r.code is SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE
         for r in residuals
@@ -1598,13 +1645,11 @@ def test_transition_rejects_forged_receipt_action_and_after_revision() -> None:
         subsection="1",
         payload=source_sub,
     )
-    validation = SubsectionReplaceValidationFrame(
+    validation = _capture_validation(
         before_tree=compile_tree,
         validation_revision=0,
-        source_rop=rop,
-        slot_assignment=occurrence,
-        target_canonical_path=prep.target_canonical_path,
-        process_call_token=token,
+        rop=rop,
+        process_token=token,
     )
     receipt = _receipt(
         op_id=prep.op_id,
@@ -1617,6 +1662,7 @@ def test_transition_rejects_forged_receipt_action_and_after_revision() -> None:
     account = check_subsection_replace_context_transition(
         preparation=prep,
         validation=validation,
+        source_rop=rop,
         prefix_members=(),
         after_tree=after,
         after_revision=1,
@@ -1632,6 +1678,7 @@ def test_transition_rejects_forged_receipt_action_and_after_revision() -> None:
     account_rev = check_subsection_replace_context_transition(
         preparation=prep,
         validation=validation,
+        source_rop=rop,
         prefix_members=(),
         after_tree=after,
         after_revision=99,
@@ -1642,6 +1689,207 @@ def test_transition_rejects_forged_receipt_action_and_after_revision() -> None:
     assert account_rev.outcome == "unresolved"
     assert any(
         "after_revision" in r.message for r in account_rev.residuals
+    )
+
+
+def test_validation_frame_retains_immutable_snapshots_without_source_rop() -> None:
+    """Returned validation must not alias the caller's mutable ResolvedOp."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new", attrs={"eId": "replacement"})
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=rop,
+        process_token=token,
+    )
+    assert not hasattr(validation, "source_rop")
+    captured_op_id = validation.captured_op_id
+    storage = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    after = tree_ops.replace_at(compile_tree, storage, source_sub)
+    receipt, audit = _accounted_subsection_replace_evidence(
+        op_id=prep.op_id,
+        bound=storage,
+        before=compile_tree,
+        after=after,
+    )
+    account = check_subsection_replace_context_transition(
+        preparation=prep,
+        validation=validation,
+        source_rop=rop,
+        prefix_members=(),
+        after_tree=after,
+        after_revision=1,
+        write_receipt=receipt,
+        write_audit=audit,
+        boundary_clear=True,
+    )
+    assert account.accounted
+    rop.op_id = "mutated_after_account"
+    assert validation.captured_op_id == captured_op_id
+    assert account.accounted
+
+
+def test_validation_live_target_mutation_rejects_transition() -> None:
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new", attrs={"eId": "replacement"})
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=rop,
+        process_token=token,
+    )
+    storage = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    after = tree_ops.replace_at(compile_tree, storage, source_sub)
+    receipt, audit = _accounted_subsection_replace_evidence(
+        op_id=prep.op_id,
+        bound=storage,
+        before=compile_tree,
+        after=after,
+    )
+    saved_target = rop._target_address_override
+    try:
+        rop._target_address_override = LegalAddress(
+            path=(
+                ("chapter", "99"),
+                ("section", "99"),
+                ("subsection", "1"),
+            )
+        )
+        account = check_subsection_replace_context_transition(
+            preparation=prep,
+            validation=validation,
+            source_rop=rop,
+            prefix_members=(),
+            after_tree=after,
+            after_revision=1,
+            write_receipt=receipt,
+            write_audit=audit,
+            boundary_clear=True,
+        )
+    finally:
+        rop._target_address_override = saved_target
+    assert account.outcome == "unresolved"
+    assert any(
+        r.code is SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH
+        for r in account.residuals
+    )
+
+
+def test_transition_rejects_forged_receipt_hashes_at_target() -> None:
+    live_s2 = _subsection("2", "carried")
+    live_section = _section("6", _subsection("1", "old"), live_s2)
+    source_sub = _subsection("1", "new", attrs={"eId": "replacement"})
+    source_body = _section("6", source_sub, _omission())
+    expanded = _section("6", source_sub, live_s2)
+    compile_tree = _wrap_chapter_section("17", live_section)
+    token = object()
+    prep = _make_preparation(
+        compile_tree=compile_tree,
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+        process_token=token,
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+    occurrence = prep.slot_assignment_occurrence
+    assert isinstance(occurrence, SubsectionSlotAssignmentResult)
+    rop = _subsection_replace_rop(
+        assignment=occurrence,
+        op_id=prep.op_id,
+        chapter="17",
+        section="6",
+        subsection="1",
+        payload=source_sub,
+    )
+    validation = _capture_validation(
+        before_tree=compile_tree,
+        validation_revision=0,
+        rop=rop,
+        process_token=token,
+    )
+    storage = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
+    after = tree_ops.replace_at(compile_tree, storage, source_sub)
+    receipt, audit = _accounted_subsection_replace_evidence(
+        op_id=prep.op_id,
+        bound=storage,
+        before=compile_tree,
+        after=after,
+    )
+    storage_before = receipt.bound_target_path
+    assert storage_before is not None
+    hash_key = receipt_address_string(storage_before)
+    forged = replace(
+        receipt,
+        pre_hashes={hash_key: "0" * 64},
+        post_hashes={hash_key: "f" * 64},
+    )
+    account = check_subsection_replace_context_transition(
+        preparation=prep,
+        validation=validation,
+        source_rop=rop,
+        prefix_members=(),
+        after_tree=after,
+        after_revision=1,
+        write_receipt=forged,
+        write_audit=audit,
+        boundary_clear=True,
+    )
+    assert account.outcome == "unresolved"
+    assert any(
+        "pre_hash" in r.message or "post_hash" in r.message
+        for r in account.residuals
     )
 
 

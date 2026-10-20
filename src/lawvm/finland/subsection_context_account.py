@@ -27,9 +27,11 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops
-from lawvm.core.write_receipt import WriteReceipt
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.finland._receipt_path_norm import (
     _qualify_canonical_receipt_storage_path,
+    _resolve_canonical_receipt_path,
 )
 from lawvm.finland.ops import OpType, ResolvedOp
 from lawvm.finland.payload_normalize import (
@@ -312,11 +314,10 @@ class SubsectionReplaceValidationFrame:
 
     before_tree: IRNode
     validation_revision: int
-    source_rop: ResolvedOp
     slot_assignment: SubsectionSlotAssignmentResult
     target_canonical_path: TreePath
-    captured_op_id: str = ""
-    captured_source_work_id: str = ""
+    captured_op_id: str
+    captured_source_work_id: str
     process_call_token: object | None = field(default=None, compare=False, repr=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -327,20 +328,14 @@ class SubsectionReplaceValidationFrame:
             raise TypeError("before_tree must be exact IRNode")
         if type(self.validation_revision) is not int or self.validation_revision < 0:
             raise TypeError("validation_revision must be a non-negative int")
-        if type(self.source_rop) is not ResolvedOp:
-            raise TypeError("source_rop must be exact ResolvedOp")
         if type(self.slot_assignment) is not SubsectionSlotAssignmentResult:
             raise TypeError("slot_assignment must be exact")
+        if type(self.captured_op_id) is not str:
+            raise TypeError("captured_op_id must be str")
+        if type(self.captured_source_work_id) is not str:
+            raise TypeError("captured_source_work_id must be str")
         # Detach assignment and freeze occurrence coordinates at capture time.
         object.__setattr__(self, "slot_assignment", _detach_slot_assignment(self.slot_assignment))
-        if not self.captured_op_id:
-            object.__setattr__(self, "captured_op_id", self.source_rop.op_id or "")
-        if not self.captured_source_work_id:
-            object.__setattr__(
-                self,
-                "captured_source_work_id",
-                self.source_rop.resolved_source_statute or "",
-            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1556,11 +1551,66 @@ def _prefix_from_member_evidence(
     return tuple(slices)
 
 
+def _receipt_subtree_hash_at_path(
+    root: IRNode,
+    storage_path: TreePath,
+) -> str | None:
+    node = _resolve_canonical_receipt_path(root, storage_path)
+    if node is None:
+        return None
+    return structural_subtree_hash(node)
+
+
+def _transition_receipt_hashes_residual(
+    *,
+    before: IRNode,
+    after: IRNode,
+    storage_before: TreePath,
+    storage_after: TreePath,
+    receipt: WriteReceipt,
+) -> SubsectionReplaceContextResidual | None:
+    """Pair receipt pre/post hashes with structural hashes at the target path."""
+    key = receipt_address_string(storage_before)
+    expected_pre = _receipt_subtree_hash_at_path(before, storage_before)
+    expected_post = _receipt_subtree_hash_at_path(after, storage_after)
+    if expected_pre is None or expected_post is None:
+        return _residual(
+            SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+            "cannot recompute structural subtree hash at target storage path",
+        )
+    pre_hashes = receipt.pre_hashes
+    post_hashes = receipt.post_hashes
+    if key not in pre_hashes or key not in post_hashes:
+        return _residual(
+            SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+            "receipt is missing pre/post hash entry for the target storage path",
+            missing_evidence=f"pre_hashes/post_hashes[{key}]",
+        )
+    if pre_hashes[key] != expected_pre:
+        return _residual(
+            SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+            "receipt pre_hash does not match the before tree at the target path",
+            expected=expected_pre,
+            observed=pre_hashes[key],
+        )
+    if post_hashes[key] != expected_post:
+        return _residual(
+            SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+            "receipt post_hash does not match the after tree at the target path",
+            expected=expected_post,
+            observed=post_hashes[key],
+        )
+    return None
+
+
 def _validation_live_occurrence_residual(
     validation: SubsectionReplaceValidationFrame,
+    source_rop: ResolvedOp,
 ) -> SubsectionReplaceContextResidual | None:
     """Reject validation when the live source_rop diverged after capture."""
-    rop = validation.source_rop
+    if type(source_rop) is not ResolvedOp:
+        raise TypeError("source_rop must be exact ResolvedOp")
+    rop = source_rop
     if (rop.op_id or "") != validation.captured_op_id:
         return _residual(
             SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
@@ -1585,6 +1635,14 @@ def _validation_live_occurrence_residual(
             SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
             "live slot_assignment mutated after validation capture",
         )
+    live_target = _canonical_target_path(rop)
+    if live_target != validation.target_canonical_path:
+        return _residual(
+            SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
+            "live source_rop target path diverged from the validation capture",
+            expected=str(validation.target_canonical_path),
+            observed=str(live_target),
+        )
     return None
 
 
@@ -1592,11 +1650,13 @@ def check_fresh_preparation_transport(
     preparation: SubsectionReplacePreparationFrame,
     validation: SubsectionReplaceValidationFrame,
     prefix: tuple[SubsectionReplacePrefixMemberSlice, ...],
+    *,
+    source_rop: ResolvedOp,
 ) -> tuple[SubsectionReplaceContextResidual, ...]:
     """Fresh(P, V, H): owned occurrence, complete prefix, no touch, current recheck."""
     residuals: list[SubsectionReplaceContextResidual] = []
 
-    live_validation = _validation_live_occurrence_residual(validation)
+    live_validation = _validation_live_occurrence_residual(validation, source_rop)
     if live_validation is not None:
         return (live_validation,)
 
@@ -1920,6 +1980,7 @@ def check_subsection_replace_context_transition(
     *,
     preparation: SubsectionReplacePreparationFrame | None,
     validation: SubsectionReplaceValidationFrame | None,
+    source_rop: ResolvedOp | None = None,
     prefix_members: tuple[object, ...] | None,
     after_tree: IRNode | None,
     after_revision: int | None,
@@ -1968,7 +2029,14 @@ def check_subsection_replace_context_transition(
                 "validation frame was not captured at the member boundary",
             )
         )
-    live_validation = _validation_live_occurrence_residual(validation)
+    if source_rop is None:
+        return _unresolved(
+            _residual(
+                SubsectionReplaceContextResidualCode.VALIDATION_FRAME_MISMATCH,
+                "live source_rop is required to join the validation capture",
+            )
+        )
+    live_validation = _validation_live_occurrence_residual(validation, source_rop)
     if live_validation is not None:
         return _unresolved(live_validation)
     if prefix_members is None:
@@ -1986,12 +2054,12 @@ def check_subsection_replace_context_transition(
     prefix = prefix_result
 
     fresh_residuals = check_fresh_preparation_transport(
-        preparation, validation, prefix
+        preparation, validation, prefix, source_rop=source_rop
     )
     if fresh_residuals:
         return _unresolved(*fresh_residuals, prefix=prefix)
 
-    rop = validation.source_rop
+    rop = source_rop
     if rop.op.op_type is not OpType.REPLACE and getattr(rop, "_op_type_seed", None) is not OpType.REPLACE:
         # Prefer typed intent / op_type when available.
         op_type = getattr(rop.op, "op_type", None)
@@ -2170,6 +2238,15 @@ def check_subsection_replace_context_transition(
             ),
             prefix=prefix,
         )
+    hash_residual = _transition_receipt_hashes_residual(
+        before=before,
+        after=after_tree,
+        storage_before=storage_before,
+        storage_after=storage_after,
+        receipt=write_receipt,
+    )
+    if hash_residual is not None:
+        return _unresolved(hash_residual, prefix=prefix)
     section_path = _section_path_from_target(target_path)
     section_storage = _qualify_canonical_receipt_storage_path(before, section_path)
     if section_storage is None:
@@ -2421,7 +2498,6 @@ def build_validation_frame(
     return SubsectionReplaceValidationFrame(
         before_tree=before_tree,
         validation_revision=validation_revision,
-        source_rop=source_rop,
         slot_assignment=source_rop.slot_assignment,
         target_canonical_path=path,
         captured_op_id=source_rop.op_id or "",
