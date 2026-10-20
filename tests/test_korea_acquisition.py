@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from lawvm.corpus_store import resolve_farchive_path
-from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
+from lawvm.core.source_lane import SourceLaneSelectionEvidence, nest_source_lane_selection_detail
 from lawvm.korea.acquisition import (
     ALL_KOREAN_LANES,
     KOREAN_LANE_SPECS,
@@ -16,7 +16,6 @@ from lawvm.korea.acquisition import (
     KoreanSyncOptions,
     _extract_references,
     _locator,
-    _source_lane_evidence,
     sync_korea_corpus,
 )
 
@@ -1139,31 +1138,6 @@ def test_reference_extraction_preserves_provider_identity_and_html_detail_links(
     assert gazette_refs[0].detail_url.endswith("/gazette/19480001.pdf")
 
 
-def test_source_lane_evidence_stays_typed_until_json_projection() -> None:
-    spec = KOREAN_LANE_SPECS[KoreanSourceLane.GAZETTE]
-    attempts = (
-        SourceLaneAttempt(
-            lane=spec.lane.value,
-            locator="kr://gazette/list",
-            lane_attempt_status="http_error",
-            detail={"url": "https://gwanbo.go.kr/example"},
-        ),
-    )
-    evidence = _source_lane_evidence(
-        spec=spec,
-        locator="kr://gazette/list",
-        reason="HTTP status 403",
-        attempts=attempts,
-        blocking=True,
-    )
-    assert type(evidence) is SourceLaneSelectionEvidence
-    detail = evidence.to_diagnostic_detail()
-    assert detail["family"] == "source_lane_selection"
-    assert detail["selected_source_lane"] == f"no_source_lane_selected_{spec.lane.value}"
-    assert detail["selected_source_locator"] == ""
-    assert detail["source_lane_attempts"][0]["lane"] == spec.lane.value
-
-
 def test_http_failure_is_retained_as_receipt_and_diagnostic() -> None:
     archive = _MemoryArchive()
 
@@ -1191,7 +1165,7 @@ def test_http_failure_is_retained_as_receipt_and_diagnostic() -> None:
     assert stats.diagnostics[0].rule_id == "kr_acquisition_http_error"
     typed_selection = stats.diagnostics[0].source_lane_selection
     assert type(typed_selection) is SourceLaneSelectionEvidence
-    projected = typed_selection.to_diagnostic_detail()
+    projected = nest_source_lane_selection_detail(typed_selection)
     assert projected["family"] == "source_lane_selection"
     assert projected["selected_source_lane"] == (
         f"no_source_lane_selected_{KoreanSourceLane.GAZETTE.value}"

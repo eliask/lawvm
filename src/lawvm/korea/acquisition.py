@@ -38,9 +38,13 @@ from collections.abc import Callable
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
 from lawvm.contracts import to_wire_jsonable
-from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
+from lawvm.core.source_lane import (
+    SourceLaneAttempt,
+    SourceLaneSelectionEvidence,
+    nest_source_lane_selection_detail,
+)
 from lawvm.korea.archive_protocol import (
     KoreanArchive,
     KoreanFormTransport,
@@ -197,7 +201,9 @@ class KoreanAcquisitionDiagnostic:
             "metadata": dict(self.metadata),
         }
         if self.source_lane_selection is not None:
-            result["source_lane_selection"] = dict(self.source_lane_selection.to_diagnostic_detail())
+            result["source_lane_selection"] = dict(
+                _nest_kr_acquisition_source_lane_selection(self.source_lane_selection)
+            )
         return result
 
 
@@ -1708,6 +1714,14 @@ def _source_lane_evidence(
         blocking=blocking,
         strict_disposition="block" if blocking else "record",
     )
+
+
+def _nest_kr_acquisition_source_lane_selection(
+    evidence: SourceLaneSelectionEvidence,
+) -> dict[str, FrozenDiagnosticValue]:
+    """Flatten Korea acquisition source-lane evidence only at diagnostic nest."""
+
+    return nest_source_lane_selection_detail(evidence)
 
 
 def _append_diagnostic(stats: KoreanAcquisitionStats, diagnostic: KoreanAcquisitionDiagnostic, options: KoreanSyncOptions) -> None:
