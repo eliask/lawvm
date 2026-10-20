@@ -4783,7 +4783,13 @@ def drill_timeline_execution_issue_replay_products_stage() -> None:
     plan = ReplayPlan(
         parent_id=ctx.id,
         replay_mode="legal_pit",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=ReplayProfile(
+            mode="legal_pit",
+            synthesize_repeal_placeholders=False,
+            replace_same_numbered_section_insert=False,
+            replace_same_numbered_container_insert=False,
+            normalize_replay_text=False,
+        ),
         ctx=ctx,
         initial_state=ReplayState(ir=body),
         amendment_records=[],

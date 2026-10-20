@@ -160,6 +160,7 @@ def test_reduced_assembly_is_neutral_to_compiled_output_sink_presence(
     from types import SimpleNamespace
     from lawvm.core import timeline as _timeline
     from lawvm.finland import replay_product_assembly as _assembly
+    from lawvm.finland.ops import ReplayProfile
     from lawvm.finland.replay_capture import (
         ReplayCaptureRequest,
         resolve_replay_capture_sinks,
@@ -191,7 +192,13 @@ def test_reduced_assembly_is_neutral_to_compiled_output_sink_presence(
     plan = ReplayPlan(
         parent_id=parent_id,
         replay_mode="official_consolidation",
-        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        replay_profile=ReplayProfile(
+            mode="official_consolidation",
+            synthesize_repeal_placeholders=True,
+            replace_same_numbered_section_insert=True,
+            replace_same_numbered_container_insert=True,
+            normalize_replay_text=False,
+        ),
         ctx=ctx,
         initial_state=ReplayState(ir=body),
         amendment_records=[{

@@ -24,6 +24,7 @@ from typing import cast
 import pytest
 
 from lawvm.corpus_store import CorpusStore
+from lawvm.finland.ops import get_replay_profile
 from lawvm.finland.replay_pipeline import prepare_replay_plan
 from lawvm.finland.statute_id import (
     FiBaseWorkIdentityBindingKind,
@@ -143,7 +144,7 @@ def _build_plan(parent_id: str, *, resolver):
         corpus=_dual_ordering_corpus(),
         stop_before="",
         label_postprocessor=lambda _sid, label: label,
-        get_replay_profile=lambda _mode: SimpleNamespace(normalize_replay_text=False),
+        get_replay_profile=get_replay_profile,
         resolve_applicable_amendment_records=resolver,
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
         extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),

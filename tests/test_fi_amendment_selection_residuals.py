@@ -222,6 +222,7 @@ def test_replay_plan_cutoff_uses_corrected_date_and_conserves_strict_rejection(
     """The real plan seam orders the selected source lane, not raw metadata."""
     from types import SimpleNamespace
 
+    from lawvm.finland.ops import get_replay_profile
     from lawvm.finland.replay_pipeline import prepare_replay_plan
 
     corrected_id = "2021/1331"
@@ -280,9 +281,7 @@ def test_replay_plan_cutoff_uses_corrected_date_and_conserves_strict_rejection(
             corpus=cast(CorpusStore, _PlanCorpus()),
             stop_before="",
             label_postprocessor=lambda _sid, label: label,
-            get_replay_profile=lambda _mode: SimpleNamespace(
-                normalize_replay_text=False
-            ),
+            get_replay_profile=get_replay_profile,
             resolve_applicable_amendment_records=(
                 sel.resolve_applicable_amendment_records
             ),
@@ -631,8 +630,7 @@ def test_prepare_replay_plan_carries_amendment_selection_residuals() -> None:
     missing-source residual via ``residuals_out`` lands it on the ReplayPlan, so
     the entrypoint can project it onto the production source-pathology ledger.
     The selected amendment records are unchanged."""
-    from types import SimpleNamespace
-
+    from lawvm.finland.ops import get_replay_profile
     from lawvm.finland.replay_pipeline import prepare_replay_plan
 
     base_xml = _BASE_2000_3_XML
@@ -670,7 +668,7 @@ def test_prepare_replay_plan_carries_amendment_selection_residuals() -> None:
         corpus=cast(CorpusStore, _BaseCorpus()),
         stop_before="",
         label_postprocessor=lambda _sid, label: label,
-        get_replay_profile=lambda _mode: SimpleNamespace(normalize_replay_text=False),
+        get_replay_profile=get_replay_profile,
         resolve_applicable_amendment_records=resolver,
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
         extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
@@ -685,8 +683,7 @@ def test_prepare_replay_plan_carries_amendment_selection_residuals() -> None:
 
 def test_prepare_replay_plan_blocks_unresolved_ordering_authority() -> None:
     """A blocking selection residual stops before any partial replay plan exists."""
-    from types import SimpleNamespace
-
+    from lawvm.finland.ops import get_replay_profile
     from lawvm.finland.replay_pipeline import (
         BlockingAmendmentSelectionResiduals,
         prepare_replay_plan,
@@ -734,9 +731,7 @@ def test_prepare_replay_plan_blocks_unresolved_ordering_authority() -> None:
             corpus=cast(CorpusStore, _BaseCorpus()),
             stop_before="",
             label_postprocessor=lambda _sid, label: label,
-            get_replay_profile=lambda _mode: SimpleNamespace(
-                normalize_replay_text=False
-            ),
+            get_replay_profile=get_replay_profile,
             resolve_applicable_amendment_records=resolver,
             get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
             extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),

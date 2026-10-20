@@ -1130,7 +1130,11 @@ def prepare_replay_plan(
                     ctx, attachment_supplements=tuple(att_supplements)
                 )
     initial_state = ReplayState(ir=ctx.base_ir)
+    from lawvm.finland.ops import ReplayProfile
+
     replay_profile = get_replay_profile(mode)
+    if type(replay_profile) is not ReplayProfile:
+        raise TypeError("parent population requires the exact maintained ReplayProfile")
     amendment_selection_residuals: list[AmendmentSourcePathology] = []
     selection_resolution = _coerce_amendment_selection_resolution(
         resolve_applicable_amendment_records(
