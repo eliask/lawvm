@@ -968,6 +968,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ee_cross_act_same_moment_parity.py",
         # D7 deepcopy migration tests for estonia/target_resolution.py.
         "test_ee_target_resolution_deepcopy.py",
+        # Typed-until-nest pins for estonia/target_resolution parse-rejection
+        # coverage (TargetResolutionCoverage stays typed through nest).
+        "test_ee_target_resolution_typed.py",
         "test_ee_blame_provision_walk.py",
         "test_ee_instruction_waist.py",
         "test_ee_parser_normalization.py",
@@ -1031,6 +1034,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "estonia_replay_logic": (
         "test_ee_exact_section_replace.py",
         "test_ee_replay_logic.py",
+        # Typed-until-nest pins for estonia/replay RT-XML source-lane evidence.
+        "test_ee_replay_source_lane_typed.py",
         "test_ee_structural_op_witness_tagging.py",
         "test_ee_witness_attribution.py",
     ),
@@ -1073,6 +1078,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_korea_replay.py",
         "test_korea_replay_benchmark.py",
         "test_korea_history_witness.py",
+        # Typed-until-nest pins for korea/acquisition source-lane evidence.
+        "test_korea_source_lane_typed.py",
     ),
     "new_zealand_effects": (
         "test_new_zealand_actual_replay.py",
@@ -1729,6 +1736,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_cmd_claim_v3.py",
         # proof surfaces + section resolver
         "test_fi_proof_surfaces.py",
+        # Typed-until-nest pins for recovery_temporal_proof_projector evidence.
+        "test_fi_recovery_temporal_proof_projector_typed.py",
         "test_fi_section_resolver.py",
         # frontier claims + claim kinds
         "test_fi_inline_statute_resolution_canonicalization.py",
@@ -2416,6 +2425,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # bound, and emits typed INVARIANT_COVERAGE_DIVERGENCE rows (e.g. EE's
         # LS-03 occupancy=block vs the other tree frontends' no-op default).
         "test_cross_jurisdiction_parity.py",
+        # Ledger #29 cross-frontend RENUMBER WriteReceipt certificate census:
+        # each production emitter lane (EE/EU/NO/SE/UK/US) must satisfy the same
+        # dossier predicates (migration_rule_ids, boundary authorization,
+        # apply-outcome consistency, structural-stage cleanliness) plus a static
+        # guard over every ``renumber_migration_rule_ids=`` ApplyProfile site.
+        "test_renumber_write_receipt_certificate_census.py",
         # #186 θ (theta) TotalizationTable: the DECLARED, conformance-tested spec
         # of the grafters' off-domain (precondition-failure) behaviour. The core
         # neutral θ type (Reject/NoopIdempotent/Recover) + SE (strict default) &
