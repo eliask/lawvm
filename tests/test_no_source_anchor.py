@@ -23,7 +23,6 @@ What is asserted (the three EE shapes):
 """
 import hashlib
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -31,31 +30,28 @@ import pytest
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.provenance import SourceAnchor
 from lawvm.norway.grafter import parse_no_amendment_ops
-from lawvm.norway.sources import load_no_amendment_bytes, resolve_no_source_path
+from lawvm.norway.sources import (
+    is_no_farchive_path,
+    load_no_amendment_bytes,
+    resolve_no_source_path,
+)
 
 # The same pinned amendment ids the provenance-totality NO sampler measures, so
 # the delta these tests guard is exactly the one the audit reports.
 _SAMPLE_IDS = ["no/lovtid/2001-01-19-6", "no/lovtid/2001-03-02-7", "no/lovtid/2001-04-06-12"]
 
 def _no_source_path() -> Path | None:
-    """Resolve the Norway amendment archive, preferring the canonical data root.
-
-    Returns ``None`` (so the suite skips, like the other NO archive tests) when
-    the archive is not present in this environment.
-    """
-    root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-    if root:
-        candidate = Path(root) / "data" / "norway.farchive"
-        if candidate.exists():
-            return resolve_no_source_path(candidate)
-    fallback = Path(__file__).resolve().parent.parent / "data" / "norway.farchive"
-    return resolve_no_source_path(fallback) if fallback.exists() else None
+    """Resolve the Norway amendment archive through the Norway source owner."""
+    candidate = resolve_no_source_path()
+    if candidate.exists() and is_no_farchive_path(candidate):
+        return candidate
+    return None
 
 
 _SOURCE_PATH = _no_source_path()
 pytestmark = pytest.mark.skipif(
     _SOURCE_PATH is None,
-    reason="norway.farchive not available (set LAWVM_CANONICAL_DATA_ROOT)",
+    reason="norway.farchive not available (set LAWVM_NORWAY_DB or LAWVM_CANONICAL_DATA_ROOT)",
 )
 
 

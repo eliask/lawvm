@@ -166,11 +166,15 @@ def _se_adjudication_kind(adjudication: Any) -> str:
 
 
 def _se_archive_path():
-    """Resolve the populated SE farchive (honors ``LAWVM_CANONICAL_DATA_ROOT``)."""
-    from lawvm.corpus_store import resolve_farchive_path
+    """Resolve the populated SE farchive through the corpus chokepoint.
 
-    path, _rule = resolve_farchive_path("sweden.farchive", explicit_env="LAWVM_SWEDEN_DB")
-    return path
+    Prefer ``LAWVM_SE_FARCHIVE_DB``; keep ``LAWVM_SWEDEN_DB`` as a compatibility
+    alias. Repo-root / ``LAWVM_CANONICAL_DATA_ROOT`` fall through
+    :func:`lawvm.corpus_store.resolve_farchive_path`.
+    """
+    from lawvm.sweden.fetch import _default_sweden_archive
+
+    return _default_sweden_archive()
 
 
 def _load_se_bench_ids() -> list[str]:

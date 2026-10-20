@@ -125,9 +125,13 @@ from lawvm.tools.fi_anchor_manifest import (
     attribute_divergences,
 )
 
+from lawvm.corpus_store import resolve_farchive_path
+
 MANIFEST_SCHEMA = "lawvm.nz_anchor_manifest.v1"
 
-_DEFAULT_DB = Path("data/nz_legislation.farchive")
+_DEFAULT_DB = resolve_farchive_path(
+    "nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB"
+)[0]
 
 # A unit's replayed text must reproduce the oracle unit's text to at least this
 # cleaned-similarity ratio to count as MATCHED at that anchor. Below it (or an

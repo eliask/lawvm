@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from enum import StrEnum
 import html as _html
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -78,7 +79,26 @@ from lawvm.sweden.grafter import (
     se_compile_adjudication_to_dict,
 )
 
-_DEFAULT_CACHE = Path(__file__).parent.parent.parent.parent / "data" / "sweden.farchive"
+def _default_sweden_archive() -> Path:
+    """Resolve sweden.farchive through the corpus chokepoint.
+
+    Prefer ``LAWVM_SE_FARCHIVE_DB`` (corpus-sweep owner). Keep
+    ``LAWVM_SWEDEN_DB`` as a compatibility alias when only that override is set.
+    """
+    from lawvm.corpus_store import resolve_farchive_path
+
+    if os.environ.get("LAWVM_SE_FARCHIVE_DB"):
+        return resolve_farchive_path(
+            "sweden.farchive", explicit_env="LAWVM_SE_FARCHIVE_DB"
+        )[0]
+    if os.environ.get("LAWVM_SWEDEN_DB"):
+        return resolve_farchive_path("sweden.farchive", explicit_env="LAWVM_SWEDEN_DB")[0]
+    return resolve_farchive_path(
+        "sweden.farchive", explicit_env="LAWVM_SE_FARCHIVE_DB"
+    )[0]
+
+
+_DEFAULT_CACHE = _default_sweden_archive()
 _IMMUTABLE_CACHE_HOURS = float("inf")
 _CURRENT_SURFACE_CACHE_HOURS = 24.0
 
@@ -608,7 +628,7 @@ def open_se_archive(db_path: Path | None = None, *, readonly: bool = True):  # r
     from farchive import Farchive
     from lawvm.corpus_store import validate_farchive_create_path
 
-    path = db_path or _DEFAULT_CACHE
+    path = db_path or _default_sweden_archive()
     if not readonly and not path.exists() and not path.suffix:
         validate_farchive_create_path(path)
     return Farchive(path, readonly=readonly)

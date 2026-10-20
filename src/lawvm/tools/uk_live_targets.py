@@ -9,13 +9,16 @@ from collections.abc import Iterable
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.ir import IRNode, IRStatute
+from lawvm.corpus_store import resolve_farchive_path
 
 if TYPE_CHECKING:
     import argparse
 
 _LIVE_TARGET_INDEX_SCHEMA = "lawvm.uk_live_target_index.v1"
 _LEG_BASE = "https://www.legislation.gov.uk"
-_DEFAULT_DB_PATH = Path("data/uk_legislation.farchive")
+_DEFAULT_DB_PATH = resolve_farchive_path(
+    "uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB"
+)[0]
 _SOURCE_LOCATORS = {
     "current": "{base}/{statute_id}/data.xml",
     "enacted": "{base}/{statute_id}/enacted/data.xml",

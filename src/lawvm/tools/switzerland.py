@@ -9,6 +9,7 @@ from typing import ClassVar, cast
 from lxml.etree import XMLSyntaxError
 from lawvm.substrate.canonical_json import JsonValue
 
+from lawvm.switzerland.acquisition import resolve_ch_farchive_path
 from lawvm.switzerland.sources import (
     CH_DISPLAY_SCOPE,
     CHArtifactRole,
@@ -23,6 +24,13 @@ from lawvm.switzerland.sources import (
 )
 from lawvm.switzerland.source_tree import parse_source_document
 from lawvm.switzerland.source_units import CHSourceUnitIndex
+
+
+def _default_ch_archive() -> Path:
+    return resolve_ch_farchive_path()[0]
+
+
+_DEFAULT_CH_ARCHIVE = _default_ch_archive()
 
 def _read_jsonl(path: Path) -> tuple[dict[str, object], ...]:
     if not path.exists():
@@ -304,7 +312,7 @@ def _source_tree_show(args: Namespace) -> None:
         import farchive
 
         db_value = getattr(args, "ch_source_db", None)
-        db_path = Path(db_value) if isinstance(db_value, str) and db_value else Path("data/switzerland.farchive")
+        db_path = Path(db_value) if isinstance(db_value, str) and db_value else _default_ch_archive()
         archive = farchive.Farchive(str(db_path), readonly=True)
         try:
             raw = archive.get(artifact.archive_locator)
@@ -422,7 +430,7 @@ def _replay_audit(args: Namespace) -> None:
         "jurisdictions/switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json"
     )
     db_value = getattr(args, "ch_replay_audit_db", None)
-    db_path = Path(db_value) if isinstance(db_value, str) and db_value else Path("data/switzerland.farchive")
+    db_path = Path(db_value) if isinstance(db_value, str) and db_value else _default_ch_archive()
     try:
         import farchive
     except ModuleNotFoundError as exc:
@@ -488,7 +496,7 @@ class CHStatusPayload:
 def status_payload(
     *,
     manifest_dir: Path = Path("data/switzerland/manifests"),
-    db_path: Path = Path("data/switzerland.farchive"),
+    db_path: Path = _DEFAULT_CH_ARCHIVE,
 ) -> CHStatusPayload:
     """Return a truthful capability/status projection with zero replay claims."""
 
@@ -560,7 +568,7 @@ def main(args: Namespace) -> None:
     if command != "status":
         raise SystemExit("ERROR: missing or unsupported Switzerland corpus subcommand")
     db_value = getattr(args, "ch_status_db", None)
-    db_path = Path(db_value) if isinstance(db_value, str) and db_value else Path("data/switzerland.farchive")
+    db_path = Path(db_value) if isinstance(db_value, str) and db_value else _default_ch_archive()
     payload = status_payload(
         manifest_dir=_manifest_dir(args, "ch_status_manifest_dir"),
         db_path=db_path,

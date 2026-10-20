@@ -55,6 +55,7 @@ from lawvm.new_zealand.dry_run import (
     NZDryRunReport,
 )
 from lawvm.new_zealand.dry_run_corpus import build_nz_dry_run_repeal_corpus_report
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.spec_ledger import (
     DivergenceRow,
     LedgerAdapter,
@@ -67,8 +68,10 @@ from lawvm.spec_ledger import (
     register_ledger_adapter,
 )
 
-DEFAULT_DB_PATH = Path("data/nz_legislation.farchive")
-DEFAULT_SMOKE_CORPUS_PATH = Path("data/nz/bench_corpus_smoke.csv")
+DEFAULT_DB_PATH = resolve_farchive_path(
+    "nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB"
+)[0]
+DEFAULT_SMOKE_CORPUS_PATH = DEFAULT_DB_PATH.parent / "nz" / "bench_corpus_smoke.csv"
 
 # ---------------------------------------------------------------------------
 # The NZ dry-run rule catalog: each oracle-semantic rule as a named hypothesis.

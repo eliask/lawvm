@@ -23,17 +23,19 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 from hashlib import sha256
-from pathlib import Path
 from typing import NoReturn, cast
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_witness import DigestWitness, SourceWitness
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.poland.identifiers import PLPublicationRef, PLSourceManifestationKind
 from lawvm.substrate.canonical_json import JsonValue
 
 POLAND_SOURCE_SCHEMA = "lawvm.poland.source_metadata.v1"
 POLAND_SOURCE_PARSER_SCHEMA = "lawvm.poland.sources.v1"
-POLAND_DEFAULT_ARCHIVE = Path(__file__).resolve().parents[3] / "data" / "poland.farchive"
+POLAND_DEFAULT_ARCHIVE = resolve_farchive_path(
+    "poland.farchive", explicit_env="LAWVM_POLAND_FARCHIVE_DB"
+)[0]
 SEJM_ELI_API_BASE = "https://api.sejm.gov.pl/eli/acts"
 ELI_WEB_BASE = "https://eli.gov.pl/eli"
 

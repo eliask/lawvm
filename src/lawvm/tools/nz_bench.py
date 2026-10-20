@@ -72,9 +72,13 @@ from lawvm.new_zealand.effect_candidates import (
 from lawvm.new_zealand.operation_surface import build_archived_work_operation_surface
 from lawvm.new_zealand.version_diff import archived_xml_version_change_window
 
-_DEFAULT_DB = Path("data/nz_legislation.farchive")
-_DEFAULT_CORPUS = Path("data/nz/bench_corpus.csv")
-_SMOKE_CORPUS = Path("data/nz/bench_corpus_smoke.csv")
+from lawvm.corpus_store import resolve_farchive_path
+
+_DEFAULT_DB = resolve_farchive_path(
+    "nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB"
+)[0]
+_DEFAULT_CORPUS = _DEFAULT_DB.parent / "nz" / "bench_corpus.csv"
+_SMOKE_CORPUS = _DEFAULT_DB.parent / "nz" / "bench_corpus_smoke.csv"
 
 # Refusal rule ids whose presence in a window means a proof WAS formed but failed
 # verification (oracle disagreed or a neighbour was perturbed). These keep

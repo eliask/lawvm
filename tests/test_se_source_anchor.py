@@ -32,13 +32,13 @@ byte-identical. Every absence is justified (fail-loud, never a fabricated offset
 """
 import hashlib
 import json
-import os
 from pathlib import Path
 
 import pytest
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.provenance import SourceAnchor, compute_source_anchor
+from lawvm.sweden.fetch import _default_sweden_archive
 from lawvm.sweden.grafter import (
     mint_se_source_anchors,
     parse_se_amendment_ops,
@@ -51,20 +51,15 @@ from lawvm.sweden.grafter import (
 _SAMPLE_IDS = ["1999:1001", "1999:1003", "1999:1004"]
 
 def _se_archive_path() -> Path | None:
-    """Resolve the Sweden act archive, preferring the canonical data root."""
-    root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-    if root:
-        candidate = Path(root) / "data" / "sweden.farchive"
-        if candidate.exists():
-            return candidate
-    fallback = Path(__file__).resolve().parent.parent / "data" / "sweden.farchive"
-    return fallback if fallback.exists() else None
+    """Resolve the Sweden act archive through the corpus chokepoint."""
+    candidate = _default_sweden_archive()
+    return candidate if candidate.exists() else None
 
 
 _ARCHIVE_PATH = _se_archive_path()
 pytestmark = pytest.mark.skipif(
     _ARCHIVE_PATH is None,
-    reason="sweden.farchive not available (set LAWVM_CANONICAL_DATA_ROOT)",
+    reason="sweden.farchive not available (set LAWVM_SE_FARCHIVE_DB or LAWVM_CANONICAL_DATA_ROOT)",
 )
 
 

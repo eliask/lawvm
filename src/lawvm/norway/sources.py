@@ -30,12 +30,15 @@ from lawvm.core.filter_result import RejectedItem
 from lawvm.core.ir_helpers import kind_str
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.xml_parse import parse_recovering_lovdata_markup
+from lawvm.corpus_store import resolve_farchive_path
 from lawvm.norway.grafter import lovdata_amendment_filename_to_id, lovdata_filename_to_id
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_NORWAY_DIR = _REPO_ROOT / "data" / "norway"
-DEFAULT_NORWAY_DB = _REPO_ROOT / "data" / "norway.farchive"
+DEFAULT_NORWAY_DB = resolve_farchive_path(
+    "norway.farchive", explicit_env="LAWVM_NORWAY_DB"
+)[0]
 ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 ARCHIVE_SPAN_RE = re.compile(r"^lovtidend-avd1-(\d{4})(?:-(\d{4}))?\.tar\.bz2$")
 _NO_CURRENT_LOCATOR_RE = re.compile(r"^no://lov/(?P<date>\d{4}-\d{2}-\d{2}-\d+)/current\.xml$")
@@ -301,21 +304,25 @@ def resolve_no_source_path(path: Path | None = None) -> Path:
 
     Priority:
     1. explicit path argument
-    2. ``LAWVM_NORWAY_DB``
-    3. ``LAWVM_NORWAY_DATA_DIR``
-    4. ``data/norway.farchive`` if present
-    5. legacy ``data/norway`` directory
+    2. ``LAWVM_NORWAY_DB`` (production owner)
+    3. ``LAWVM_NO_FARCHIVE_DB`` (corpus-sweep alias)
+    4. ``LAWVM_NORWAY_DATA_DIR``
+    5. resolved ``norway.farchive`` if present (repo-root / canonical data root)
+    6. legacy ``data/norway`` directory
     """
     if path is not None:
         return path
-    env_db = os.environ.get("LAWVM_NORWAY_DB")
+    env_db = os.environ.get("LAWVM_NORWAY_DB") or os.environ.get("LAWVM_NO_FARCHIVE_DB")
     if env_db:
         return Path(env_db)
     env_dir = os.environ.get("LAWVM_NORWAY_DATA_DIR")
     if env_dir:
         return Path(env_dir)
-    if DEFAULT_NORWAY_DB.exists():
-        return DEFAULT_NORWAY_DB
+    resolved_db = resolve_farchive_path(
+        "norway.farchive", explicit_env="LAWVM_NORWAY_DB"
+    )[0]
+    if resolved_db.exists():
+        return resolved_db
     return DEFAULT_NORWAY_DIR
 
 
