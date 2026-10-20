@@ -81,6 +81,7 @@ from lawvm.core.timeline_results import (
     TimelineParentAppliedMemberEvidence,
     TimelineParentAppliedPathState,
     ExactSectionPayloadCorrespondence,
+    ExactSubsectionPayloadCorrespondence,
     CarriedSectionHeadingCorrespondence,
     TimelineParentUnresolvedMemberEmissionPopulation,
     TimelineParentUnresolvedMemberEmissionReason,
@@ -943,6 +944,231 @@ def _fi_parent_original_profile_guard_inputs(
         ),
     ]
     return tuple(profile_rows)
+
+
+def _build_synthetic_member_emission_profile_rop(
+    *,
+    unit: Literal["section", "subsection"],
+    explicit_chapter_scope: bool = False,
+) -> ResolvedOp:
+    """Build one typed REPLACE original for the FI member-emission profile predicates."""
+
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        IntentKind,
+        NodeTarget,
+        OccupancyPolicy,
+        Replace,
+    )
+    from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.finland.ops import (
+        AmendmentOp,
+        OpType,
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+
+    if unit == "section":
+        if explicit_chapter_scope:
+            target_path = (("chapter", "1"), ("section", "1"))
+            raw_text = "korvataan 1 luvun 1 § seuraavasti"
+        else:
+            target_path = (("section", "1"),)
+            raw_text = "korvataan 1 § seuraavasti"
+    else:
+        if explicit_chapter_scope:
+            target_path = (("chapter", "1"), ("section", "1"), ("subsection", "1"))
+            raw_text = "korvataan 1 luvun 1 § seuraavasti"
+        else:
+            target_path = (("section", "1"), ("subsection", "1"))
+            raw_text = "korvataan 1 § seuraavasti"
+    target_address = LegalAddress(path=target_path)
+    section_label = next(
+        label for kind, label in target_path if kind == "section"
+    )
+    chapter_label = next(
+        (label for kind, label in target_path if kind == "chapter"),
+        None,
+    )
+    payload = IRNode(kind=IRNodeKind.SECTION, label=section_label, text="synthetic")
+    source = OperationSource(
+        statute_id="2099/1",
+        effective="2099-01-01",
+        raw_text=raw_text,
+    )
+    scope: ScopeConfidence | None = None
+    if explicit_chapter_scope:
+        assert chapter_label is not None
+        scope = ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter=chapter_label,
+        )
+    amendment = AmendmentOp(
+        op_id="synthetic-member-emission-profile",
+        op_type=OpType.REPLACE,
+        target_section=section_label,
+        target_chapter=chapter_label,
+        target_unit_kind="section",
+        source_statute=source.statute_id,
+    )
+    if scope is not None:
+        amendment.scope_confidence = scope
+        amendment.scope_provenance_tags = ("chapter_scope_from_explicit_chunk",)
+    amendment.lo = LegalOperation(
+        op_id=amendment.op_id,
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target_address,
+        payload=payload,
+        source=source,
+        snapshot_ownership="complete_subtree",
+        scope_confidence=scope,
+    )
+    resolved_op = ResolvedOp.from_amendment_op(
+        amendment,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm=section_label,
+        target_chapter=chapter_label,
+        target_address=target_address,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_member_emission_profile",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        op_source=source,
+    )
+    if scope is not None:
+        resolved_op = dataclasses.replace(
+            resolved_op,
+            scope_confidence=scope,
+            scope_provenance_tags=("chapter_scope_from_explicit_chunk",),
+        )
+        resolved_op._provenance = None
+    occupancy = OccupancyPolicy(
+        primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),
+        allowed_from=frozenset(
+            {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+        ),
+        result=OccupancyClass.SUBSTANTIVE,
+    )
+    resolved_op.intent = Replace(
+        kind=IntentKind.REPLACE,
+        target=NodeTarget(target_address),
+        payload=payload,
+        contract=ExecutionContract(
+            coverage=CoverageMode.EXACT,
+            occupancy=occupancy,
+        ),
+    )
+    descendant_scope = resolved_op._source_descendant_scope_result
+    assert descendant_scope is not None
+    object.__setattr__(descendant_scope, "_target_address", target_address)
+    return resolved_op
+
+
+def _retarget_member_emission_rop_to_subsection(
+    rop: ResolvedOp,
+    *,
+    subsection_label: str = "1",
+) -> ResolvedOp:
+    """Retarget one profile-shaped section REPLACE to a whole-subsection path."""
+
+    from lawvm.core.canonical_intent import NodeTarget, Replace
+    from lawvm.core.ir import LegalAddress
+
+    resolved_target = rop.resolved_target_address
+    assert resolved_target is not None and resolved_target.path
+    assert resolved_target.path[-1][0] == "section"
+    subsection_address = LegalAddress(
+        path=(*resolved_target.path, ("subsection", subsection_label))
+    )
+    legal_operation = rop.op.lo
+    assert legal_operation is not None
+    retargeted_lo = dataclasses.replace(legal_operation, target=subsection_address)
+    retargeted_amendment = dataclasses.replace(rop.op, lo=retargeted_lo)
+    intent = rop.intent
+    assert type(intent) is Replace and type(intent.target) is NodeTarget
+    retargeted_intent = dataclasses.replace(
+        intent,
+        target=dataclasses.replace(intent.target, address=subsection_address),
+    )
+    retargeted = dataclasses.replace(
+        rop,
+        op=retargeted_amendment,
+        intent=retargeted_intent,
+        _target_address_override=subsection_address,
+    )
+    if retargeted.scope_confidence is not None:
+        retargeted = dataclasses.replace(retargeted, _provenance=None)
+    descendant_scope = retargeted._source_descendant_scope_result
+    assert descendant_scope is not None
+    object.__setattr__(descendant_scope, "_target_address", subsection_address)
+    if retargeted.scope_confidence is not None:
+        retargeted._provenance = None
+    assert retargeted.targets_whole_unit("subsection") is True
+    assert retargeted.targets_whole_unit("section") is False
+    return retargeted
+
+
+def _synthetic_subsection_member_emission_capture() -> FiAppliedMemberEmissionCapture:
+    """Minimal landed-subsection capture for correspondence projection tests."""
+
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
+    from lawvm.finland.promotion_apply_occurrence import (
+        FiMutationBoundaryAccount,
+        FiMutationBoundaryDisposition,
+    )
+    from lawvm.finland.replay_history_emission import (
+        FiAppliedMemberEmissionCapture,
+        FiLandedMemberPayloadProjection,
+    )
+
+    resolved_op = _build_synthetic_member_emission_profile_rop(
+        unit="subsection",
+        explicit_chapter_scope=False,
+    )
+    legal_operation = resolved_op.op.lo
+    assert legal_operation is not None
+    target_path = legal_operation.target.path
+    assert target_path[-1][0] == "subsection"
+    payload = legal_operation.payload
+    assert payload is not None
+    completeness = resolved_op.payload_completeness
+    assert type(completeness) is PayloadCompletenessWitness
+    projection = FiLandedMemberPayloadProjection(
+        payload_completeness=completeness,
+        canonical_payload=payload,
+        target_path=target_path,
+        before_target=None,
+        after_target=payload,
+    )
+    applied_member = AppliedGroupMemberEvidence(
+        rop=resolved_op,
+        source_rop=resolved_op,
+        disposition="APPLIED",
+        boundary_account=FiMutationBoundaryAccount(
+            disposition=FiMutationBoundaryDisposition.CLEAR,
+        ),
+        exact_target_state=None,
+        write_receipt=None,
+        write_audit=None,
+    )
+    return FiAppliedMemberEmissionCapture(
+        applied_member=applied_member,
+        source_operation=legal_operation,
+        normalized_operation=legal_operation,
+        emitted_operation=legal_operation,
+        projection=projection,
+    )
 
 
 @overload
@@ -18616,6 +18842,63 @@ def test_live_fi_original_member_emission_profile_on_synthetic_ordinary_members(
         )
     ) is False
     assert predicate(None) is False
+
+
+def test_section_member_emission_profile_rejects_subsection_leaf_rop() -> None:
+    """The section profile predicate refuses a whole-subsection REPLACE original."""
+
+    section_predicate = (
+        ingress_check.finland_parent_original_member_emission_profile_supported
+    )
+    subsection_predicate = (
+        ingress_check.finland_parent_original_subsection_member_emission_profile_supported
+    )
+    section_rop = _build_synthetic_member_emission_profile_rop(
+        unit="section",
+        explicit_chapter_scope=True,
+    )
+    assert section_predicate(section_rop) is True
+    subsection_leaf = _retarget_member_emission_rop_to_subsection(section_rop)
+    assert subsection_leaf.scope_confidence is not None
+    assert section_predicate(subsection_leaf) is False
+    assert subsection_predicate(subsection_leaf) is True
+
+
+def test_subsection_whole_unit_replace_profile_supported_with_section_witnesses() -> None:
+    """Whole-subsection REPLACE uses the sibling subsection profile closure."""
+
+    section_predicate = (
+        ingress_check.finland_parent_original_member_emission_profile_supported
+    )
+    subsection_predicate = (
+        ingress_check.finland_parent_original_subsection_member_emission_profile_supported
+    )
+    subsection_rop = _build_synthetic_member_emission_profile_rop(
+        unit="subsection",
+        explicit_chapter_scope=False,
+    )
+    assert subsection_rop.scope_confidence is None
+    assert subsection_predicate(subsection_rop) is True
+    assert section_predicate(subsection_rop) is False
+    scoped_subsection = _build_synthetic_member_emission_profile_rop(
+        unit="subsection",
+        explicit_chapter_scope=True,
+    )
+    assert subsection_predicate(scoped_subsection) is True
+    assert section_predicate(scoped_subsection) is False
+
+
+def test_subsection_payload_correspondence_from_member_emission_capture() -> None:
+    """Subsection landed payload projections map to ExactSubsectionPayloadCorrespondence."""
+
+    capture = _synthetic_subsection_member_emission_capture()
+    correspondence = (
+        ingress_check._finland_parent_member_emission_correspondence_from_capture(
+            capture
+        )
+    )
+    assert type(correspondence) is ExactSubsectionPayloadCorrespondence
+    assert correspondence.payload_completeness is capture.projection.payload_completeness
 
 
 def _member_emission_relation_findings(
