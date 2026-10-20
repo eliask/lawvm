@@ -83,6 +83,155 @@ UK_REPLAY_MALFORMED_TARGET_ADDRESS_RULE_ID = (
 _UK_REPLAY_ALLOWED_ROOTS = frozenset({"body", "supplements"})
 
 
+def _uk_replay_target_resolution_recovery_action_detail(
+    op: LegalOperation,
+) -> dict[str, str]:
+    return {
+        "action": legacy_text_action_value(op),
+        "op_id": op.op_id,
+        "recovery_family": "target_resolution_recovery",
+    }
+
+
+def _uk_replay_schedule_partition_transparent_target_resolution_coverage(
+    *,
+    partition_rule_id: str,
+    target: LegalAddress,
+    op: LegalOperation,
+    is_schedule_entry: bool,
+    paragraph_label: str,
+    wrapper_kind: str,
+) -> TargetResolutionCoverage:
+    """Build schedule partition-transparent recovery coverage as typed carrier."""
+
+    source_target = legal_address_identity_token(target)
+    candidate_reason = (
+        "schedule_partition_transparent_single_definition_entry"
+        if is_schedule_entry
+        else "schedule_partition_transparent_single_paragraph"
+    )
+    return TargetResolutionCoverage(
+        rule_id=partition_rule_id,
+        phase="replay",
+        reason="explicit_schedule_target_resolved_through_partition_wrappers",
+        resolution_status=TARGET_RECOVERED,
+        source_target=source_target,
+        candidate_count=1,
+        candidates=(
+            TargetResolutionCandidate(
+                target=source_target,
+                reason=candidate_reason,
+                detail={
+                    "paragraph_label": paragraph_label,
+                    "wrapper_kind": wrapper_kind,
+                },
+            ),
+        ),
+        selected_target=source_target,
+        scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
+        blocking=False,
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.APPLY,
+        detail=_uk_replay_target_resolution_recovery_action_detail(op),
+    )
+
+
+def _uk_replay_schedule_p1group_paragraph_wrapper_target_resolution_coverage(
+    *,
+    target: LegalAddress,
+    op: LegalOperation,
+    paragraph_label: str,
+) -> TargetResolutionCoverage:
+    """Build p1group paragraph-wrapper recovery coverage as typed carrier."""
+
+    source_target = legal_address_identity_token(target)
+    return TargetResolutionCoverage(
+        rule_id=_UK_REPLAY_SCHEDULE_P1GROUP_PARAGRAPH_WRAPPER_RESOLVED_RULE_ID,
+        phase="replay",
+        reason="explicit_schedule_paragraph_resolved_through_unlabeled_wrapper",
+        resolution_status=TARGET_RECOVERED,
+        source_target=source_target,
+        candidate_count=1,
+        candidates=(
+            TargetResolutionCandidate(
+                target=source_target,
+                reason="unlabeled_p1group_single_paragraph_child",
+                detail={
+                    "paragraph_label": paragraph_label,
+                    "wrapper_kind": "p1group",
+                },
+            ),
+        ),
+        selected_target=source_target,
+        scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
+        blocking=False,
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.APPLY,
+        detail=_uk_replay_target_resolution_recovery_action_detail(op),
+    )
+
+
+def _uk_replay_recursive_descent_resolved_target_resolution_coverage(
+    *,
+    target: LegalAddress,
+    op: LegalOperation,
+    recovered_target: str,
+    recovered_kind: str,
+    recovered_label: str,
+) -> TargetResolutionCoverage:
+    """Build unique recursive-descent recovery coverage as typed carrier."""
+
+    return TargetResolutionCoverage(
+        rule_id=UK_REPLAY_TARGET_RESOLVED_BY_RECURSIVE_DESCENT_RULE_ID,
+        phase="replay",
+        reason="unique_recursive_descendant_matched_failed_target_step",
+        resolution_status=TARGET_RECOVERED,
+        source_target=legal_address_identity_token(target),
+        candidate_count=1,
+        candidates=(
+            TargetResolutionCandidate(
+                target=recovered_target,
+                reason="recursive_descendant_kind_label_match",
+                detail={
+                    "recovered_kind": recovered_kind,
+                    "recovered_label": recovered_label,
+                },
+            ),
+        ),
+        selected_target=recovered_target,
+        scope_confidence=SCOPE_CONFIDENCE_FALLBACK,
+        blocking=False,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.APPLY,
+        detail=_uk_replay_target_resolution_recovery_action_detail(op),
+    )
+
+
+def _uk_replay_ambiguous_recursive_descent_target_resolution_coverage(
+    *,
+    target: LegalAddress,
+    op: LegalOperation,
+    candidate_count: int,
+    candidates: tuple[TargetResolutionCandidate, ...],
+) -> TargetResolutionCoverage:
+    """Build ambiguous recursive-descent coverage as typed carrier."""
+
+    return TargetResolutionCoverage(
+        rule_id=UK_REPLAY_TARGET_AMBIGUOUS_RECURSIVE_DESCENT_RULE_ID,
+        phase="replay",
+        reason="multiple_recursive_descendants_matched_failed_target_step",
+        resolution_status=TARGET_AMBIGUOUS,
+        source_target=legal_address_identity_token(target),
+        candidate_count=candidate_count,
+        candidates=candidates,
+        scope_confidence=SCOPE_CONFIDENCE_FALLBACK,
+        blocking=True,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+        detail=_uk_replay_target_resolution_recovery_action_detail(op),
+    )
+
+
 def uk_target_lookup_root(target: LegalAddress) -> str:
     """Return the explicit UK forest compartment used for EID lookup.
 
@@ -1309,47 +1458,17 @@ class UKReplayTargetLookupMixin:
                                         else "",
                                         family="target_resolution_recovery",
                                         quirks_disposition=QuirksDisposition.APPLY,
-                                        target_resolution=TargetResolutionCoverage(
-                                            rule_id=(
-                                                partition_rule_id
+                                        target_resolution=_uk_replay_schedule_partition_transparent_target_resolution_coverage(
+                                            partition_rule_id=partition_rule_id,
+                                            target=target,
+                                            op=target_resolution_op,
+                                            is_schedule_entry=is_schedule_entry,
+                                            paragraph_label=str(p_label),
+                                            wrapper_kind=(
+                                                _uk_kind_value(resolved_parent.kind)
+                                                if resolved_parent is not None
+                                                else ""
                                             ),
-                                            phase="replay",
-                                            reason=(
-                                                "explicit_schedule_target_resolved_through_partition_wrappers"
-                                            ),
-                                            resolution_status=TARGET_RECOVERED,
-                                            source_target=legal_address_identity_token(target),
-                                            candidate_count=1,
-                                            candidates=(
-                                                TargetResolutionCandidate(
-                                                    target=legal_address_identity_token(target),
-                                                    reason=(
-                                                        "schedule_partition_transparent_single_definition_entry"
-                                                        if is_schedule_entry
-                                                        else "schedule_partition_transparent_single_paragraph"
-                                                    ),
-                                                    detail={
-                                                        "paragraph_label": str(p_label),
-                                                        "wrapper_kind": (
-                                                            _uk_kind_value(resolved_parent.kind)
-                                                            if resolved_parent is not None
-                                                            else ""
-                                                        ),
-                                                    },
-                                                ),
-                                            ),
-                                            selected_target=legal_address_identity_token(target),
-                                            scope_confidence=(
-                                                SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT
-                                            ),
-                                            blocking=False,
-                                            strict_disposition="record",
-                                            quirks_disposition=QuirksDisposition.APPLY,
-                                            detail={
-                                                "action": legacy_text_action_value(target_resolution_op),
-                                                "op_id": target_resolution_op.op_id,
-                                                "recovery_family": "target_resolution_recovery",
-                                            },
                                         ).to_diagnostic_detail(),
                                     ),
                                 )
@@ -1394,39 +1513,10 @@ class UKReplayTargetLookupMixin:
                                                 wrapper_kind="p1group",
                                                 family="target_resolution_recovery",
                                                 quirks_disposition=QuirksDisposition.APPLY,
-                                                target_resolution=TargetResolutionCoverage(
-                                                    rule_id=(
-                                                        _UK_REPLAY_SCHEDULE_P1GROUP_PARAGRAPH_WRAPPER_RESOLVED_RULE_ID
-                                                    ),
-                                                    phase="replay",
-                                                    reason=(
-                                                        "explicit_schedule_paragraph_resolved_through_unlabeled_wrapper"
-                                                    ),
-                                                    resolution_status=TARGET_RECOVERED,
-                                                    source_target=legal_address_identity_token(target),
-                                                    candidate_count=1,
-                                                    candidates=(
-                                                        TargetResolutionCandidate(
-                                                            target=legal_address_identity_token(target),
-                                                            reason="unlabeled_p1group_single_paragraph_child",
-                                                            detail={
-                                                                "paragraph_label": str(p_label),
-                                                                "wrapper_kind": "p1group",
-                                                            },
-                                                        ),
-                                                    ),
-                                                    selected_target=legal_address_identity_token(target),
-                                                    scope_confidence=(
-                                                        SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT
-                                                    ),
-                                                    blocking=False,
-                                                    strict_disposition="record",
-                                                    quirks_disposition=QuirksDisposition.APPLY,
-                                                    detail={
-                                                        "action": legacy_text_action_value(target_resolution_op),
-                                                        "op_id": target_resolution_op.op_id,
-                                                        "recovery_family": "target_resolution_recovery",
-                                                    },
+                                                target_resolution=_uk_replay_schedule_p1group_paragraph_wrapper_target_resolution_coverage(
+                                                    target=target,
+                                                    op=target_resolution_op,
+                                                    paragraph_label=str(p_label),
                                                 ).to_diagnostic_detail(),
                                             ),
                                         )
@@ -1501,39 +1591,18 @@ class UKReplayTargetLookupMixin:
                                             recovered_path_step_kind=str(p_kind),
                                             recovered_path_step_label=str(p_label),
                                             recovered_target=recovered_target,
-                                            target_resolution=TargetResolutionCoverage(
-                                                rule_id=UK_REPLAY_TARGET_RESOLVED_BY_RECURSIVE_DESCENT_RULE_ID,
-                                                phase="replay",
-                                                reason="unique_recursive_descendant_matched_failed_target_step",
-                                                resolution_status=TARGET_RECOVERED,
-                                                source_target=legal_address_identity_token(target),
-                                                candidate_count=1,
-                                                candidates=(
-                                                    TargetResolutionCandidate(
-                                                        target=recovered_target,
-                                                        reason="recursive_descendant_kind_label_match",
-                                                        detail={
-                                                            "recovered_kind": (
-                                                                str(res_node.kind) if res_node is not None else ""
-                                                            ),
-                                                            "recovered_label": (
-                                                                str(res_node.label or "")
-                                                                if res_node is not None
-                                                                else ""
-                                                            ),
-                                                        },
-                                                    ),
+                                            target_resolution=_uk_replay_recursive_descent_resolved_target_resolution_coverage(
+                                                target=target,
+                                                op=target_resolution_op,
+                                                recovered_target=recovered_target,
+                                                recovered_kind=(
+                                                    str(res_node.kind) if res_node is not None else ""
                                                 ),
-                                                selected_target=recovered_target,
-                                                scope_confidence=SCOPE_CONFIDENCE_FALLBACK,
-                                                blocking=False,
-                                                strict_disposition="block",
-                                                quirks_disposition=QuirksDisposition.APPLY,
-                                                detail={
-                                                    "action": legacy_text_action_value(target_resolution_op),
-                                                    "op_id": target_resolution_op.op_id,
-                                                    "recovery_family": "target_resolution_recovery",
-                                                },
+                                                recovered_label=(
+                                                    str(res_node.label or "")
+                                                    if res_node is not None
+                                                    else ""
+                                                ),
                                             ).to_diagnostic_detail(),
                                         ),
                                     )
@@ -1603,23 +1672,11 @@ class UKReplayTargetLookupMixin:
                                             recovered_path_step_label=str(p_label),
                                             candidate_count=len(all_recursive),
                                             candidate_paths=candidate_paths,
-                                            target_resolution=TargetResolutionCoverage(
-                                                rule_id=UK_REPLAY_TARGET_AMBIGUOUS_RECURSIVE_DESCENT_RULE_ID,
-                                                phase="replay",
-                                                reason="multiple_recursive_descendants_matched_failed_target_step",
-                                                resolution_status=TARGET_AMBIGUOUS,
-                                                source_target=legal_address_identity_token(target),
+                                            target_resolution=_uk_replay_ambiguous_recursive_descent_target_resolution_coverage(
+                                                target=target,
+                                                op=target_resolution_op,
                                                 candidate_count=len(all_recursive),
                                                 candidates=target_resolution_candidates,
-                                                scope_confidence=SCOPE_CONFIDENCE_FALLBACK,
-                                                blocking=True,
-                                                strict_disposition="block",
-                                                quirks_disposition=QuirksDisposition.RECORD,
-                                                detail={
-                                                    "action": legacy_text_action_value(target_resolution_op),
-                                                    "op_id": target_resolution_op.op_id,
-                                                    "recovery_family": "target_resolution_recovery",
-                                                },
                                             ).to_diagnostic_detail(),
                                         ),
                                     )
