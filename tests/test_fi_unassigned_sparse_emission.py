@@ -25,6 +25,7 @@ from lawvm.finland.promotion_apply_occurrence import (
 from lawvm.finland.subsection_context_account import (
     SubsectionReplaceContextResidualCode,
     SubsectionReplacePreparationFrame,
+    check_subsection_replace_member_occurrence,
     check_subsection_replace_context_transition,
 )
 from tests.test_fi_subsection_context_replace_proof import (
@@ -965,3 +966,131 @@ def test_sparse_original_rows_faithfully_copied_are_independently_checked(sparse
     if attack == "exchanged":
         assert _findings(execution) == []  # Core cannot infer FI token ownership.
         assert any("carried canonical path" in finding.detail for finding in findings), findings
+
+
+@pytest.mark.parametrize("slot_kind", ["replacement", "carried"])
+@pytest.mark.parametrize("field", ["node", "path", "index", "label", "role", "revision", "token"])
+def test_sparse_retained_origin_fields_join_canonical_reconstruction(slot_kind, field):
+    member = _witness().capture.applied_member
+    account = member.subsection_replace_context_account
+    assert account is not None and account.preparation is not None
+    prep = account.preparation
+    partition = prep.partition
+    slot = partition.replacement_slot if slot_kind == "replacement" else partition.carried_slots[0]
+    if field == "node":
+        changed = replace(slot, node=replace(slot.node, text="foreign origin"))
+    elif field == "path":
+        changed = replace(slot, live_canonical_path=(("section", "99"), ("subsection", "2")))
+    elif field == "index":
+        changed = replace(slot, slot_index=99)
+    elif field == "label":
+        changed = replace(slot, slot_label="99")
+    elif field == "role":
+        changed = replace(
+            slot,
+            role="replacement" if slot_kind == "carried" else "carried_live_context",
+            live_canonical_path=prep.target_canonical_path,
+            preparation_revision=prep.preparation_revision,
+        )
+    elif field == "revision":
+        changed = replace(slot, preparation_revision=99)
+    else:
+        changed = replace(slot, slot_token="foreign token")
+    if slot_kind == "replacement":
+        partition = replace(partition, replacement_slot=changed)
+    else:
+        partition = replace(partition, carried_slots=(changed, *partition.carried_slots[1:]))
+    member = replace(member, subsection_replace_context_account=replace(
+        account, preparation=replace(prep, partition=partition),
+    ))
+    residuals = check_subsection_replace_member_occurrence(member)
+    assert len(residuals) == 1
+    assert residuals[0].code is SubsectionReplaceContextResidualCode.PREPARATION_FRAME_STALE
+    assert "origin bindings" in residuals[0].message
+    assert member.exact_target_state is not None
+    assert emission._unassigned_sparse_preserve_projection_is_proved(
+        member.rop, member, target_path=member.exact_target_state.path, path_state=member.exact_target_state,
+    ) is None
+
+
+def test_sparse_coherent_origin_and_row_exchange_is_independently_refused(sparse_compiler_host):
+    capture = _witness().capture
+    assert isinstance(capture.projection, emission.FiUnassignedSparsePreserveProjection)
+    honest_receiver = _sparse_receiving_result(sparse_compiler_host, capture)
+    honest_neutral = ingress.adapt_finland_parent_receiving_to_core_input(honest_receiver)
+    assert _original_copy_findings(honest_receiver, honest_neutral) == ()
+    member = capture.applied_member
+    account = member.subsection_replace_context_account
+    assert account is not None and account.preparation is not None
+    prep = account.preparation
+    first, second = prep.partition.carried_slots
+    # Keep tokens and occurrence metadata, but exchange both origin endpoints.
+    # Matching rows defeat a check against only the attached partition.
+    partition = replace(prep.partition, carried_slots=(
+        replace(first, node=second.node, live_canonical_path=second.live_canonical_path),
+        replace(second, node=first.node, live_canonical_path=first.live_canonical_path),
+    ))
+    member = replace(member, subsection_replace_context_account=replace(
+        account, preparation=replace(prep, partition=partition),
+    ))
+    first_row, second_row = capture.projection.rows
+    rows = (replace(second_row, slot_token=first_row.slot_token), replace(first_row, slot_token=second_row.slot_token))
+    capture = replace(capture, applied_member=member, projection=replace(capture.projection, rows=rows))
+    residuals = check_subsection_replace_member_occurrence(member)
+    assert len(residuals) == 1
+    assert residuals[0].code is SubsectionReplaceContextResidualCode.PREPARATION_FRAME_STALE
+    assert member.exact_target_state is not None
+    assert emission._unassigned_sparse_preserve_projection_is_proved(
+        member.rop, member, target_path=member.exact_target_state.path, path_state=member.exact_target_state,
+    ) is None
+    receiver = _sparse_receiving_result(sparse_compiler_host, capture)
+    neutral = ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    execution = neutral.receiving_input.source_terminals[0].execution_evidence
+    assert execution is not None
+    assert execution.member_emission_relations == ()
+    unresolved = execution.unresolved_member_emission_population
+    assert unresolved is not None
+    assert unresolved.applied_members == execution.applied_members
+    assert len(unresolved.applied_members) == 1
+    assert unresolved.coalescence_input_operations == (capture.emitted_operation,)
+    assert unresolved.emitted_operations == (capture.emitted_operation,)
+    findings = _original_copy_findings(receiver, neutral)
+    assert any(
+        finding.code is ingress.FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN
+        and finding.path.endswith("unassigned_sparse_partition")
+        and "preparation_frame_stale" in finding.detail
+        and "origin bindings" in finding.detail
+        for finding in findings
+    ), findings
+
+    # Independently attack ingress with a faithfully copied neutral relation,
+    # bypassing the adapter's refusal. Core cannot infer FI source ownership.
+    honest_execution = honest_neutral.receiving_input.source_terminals[0].execution_evidence
+    assert honest_execution is not None
+    neutral_input = neutral.receiving_input
+    terminal = neutral_input.source_terminals[0]
+    execution = terminal.execution_evidence
+    assert execution is not None
+    relation = honest_execution.member_emission_relations[0]
+    assert isinstance(relation.payload_correspondence, core.UnassignedSparseSiblingPreserveCorrespondence)
+    proof = replace(relation.payload_correspondence, rows=rows)
+    relation = replace(relation, member=execution.applied_members[0], payload_correspondence=proof)
+    execution = replace(execution, member_emission_relations=(relation,), unresolved_member_emission_population=None)
+    forged_terminal = replace(terminal, execution_evidence=execution)
+    forged_neutral = replace(
+        neutral,
+        receiving_input=replace(neutral_input, source_terminals=(
+            forged_terminal, *neutral_input.source_terminals[1:]
+        )),
+        emission_bindings=(ingress.FiNeutralMemberEmissionBinding(original_capture=capture, neutral_emission=relation),),
+        source_bindings=(
+            replace(neutral.source_bindings[0], neutral_terminal=forged_terminal), *neutral.source_bindings[1:]
+        ),
+    )
+    assert _findings(execution) == []
+    findings = _original_copy_findings(receiver, forged_neutral)
+    assert len(findings) == 1, [(finding.path, finding.detail) for finding in findings]
+    assert findings[0].code is ingress.FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN
+    assert findings[0].path.endswith("unassigned_sparse_partition")
+    assert "preparation_frame_stale" in findings[0].detail
+    assert "origin bindings" in findings[0].detail

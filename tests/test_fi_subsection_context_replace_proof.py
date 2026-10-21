@@ -456,7 +456,8 @@ def test_truthful_receipt_cannot_hide_missing_source_paragraph() -> None:
     )
 
 
-def test_independent_prior_apply_transports_preparation_frame() -> None:
+@pytest.mark.parametrize("origin_revision", [None, 1, 99])
+def test_independent_prior_apply_transports_preparation_frame(origin_revision: int | None) -> None:
     """Two independent section replacements: second validates at r+1 using P at r."""
     # Section 6 target + unrelated section 38 sibling under chapter 5/17 trees.
     live_s2 = _subsection("2", "carried sibling")
@@ -532,9 +533,20 @@ def test_independent_prior_apply_transports_preparation_frame() -> None:
         rop=rop,
         process_token=token,
     )
-    assert not check_fresh_preparation_transport(
-        prep, validation, prefix, source_rop=rop
-    )
+    retained_origin = prep.partition.carried_slots[0]
+    assert retained_origin.preparation_revision == 0
+    if origin_revision is not None:
+        prep = replace(prep, partition=replace(prep.partition, carried_slots=(
+            replace(retained_origin, preparation_revision=origin_revision),
+        )))
+    residuals = check_fresh_preparation_transport(prep, validation, prefix, source_rop=rop)
+    if origin_revision is None:
+        assert not residuals
+        assert prep.partition.carried_slots[0].preparation_revision == 0
+    else:
+        assert len(residuals) == 1
+        assert residuals[0].code is SubsectionReplaceContextResidualCode.PREPARATION_FRAME_STALE
+        assert "origin bindings" in residuals[0].message
 
 
 def test_revision_restamping_does_not_transport_preparation_frame() -> None:

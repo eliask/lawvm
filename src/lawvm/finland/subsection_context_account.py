@@ -2946,18 +2946,24 @@ def check_fresh_preparation_transport(
             )
             for residual in current
         )
-    # Current recheck must reproduce the same partition roles/tokens.
+    # Fresh reconstructed carried origins name V's revision. The complete
+    # no-touch prefix above proves their transport from P; compare them in P's
+    # revision frame without restamping the retained preparation. Dataclass
+    # equality joins every token's node, path, index, label, role and revision.
+    reconstructed_carried = tuple(
+        replace(slot, preparation_revision=preparation.preparation_revision)
+        for slot in current.partition.carried_slots
+    )
     if (
-        current.partition.replacement_slot.slot_token
-        != preparation.partition.replacement_slot.slot_token
-        or tuple(s.slot_token for s in current.partition.carried_slots)
-        != tuple(s.slot_token for s in preparation.partition.carried_slots)
+        current.partition.replacement_slot
+        != preparation.partition.replacement_slot
+        or reconstructed_carried != preparation.partition.carried_slots
         or current.assigned_replacement != preparation.assigned_replacement
     ):
         return (
             _residual(
                 SubsectionReplaceContextResidualCode.PREPARATION_FRAME_STALE,
-                "current-state recheck changed the source/live partition",
+                "current-state recheck changed the source/live partition origin bindings",
             ),
         )
     return ()
