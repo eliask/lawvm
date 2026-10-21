@@ -10079,6 +10079,7 @@ def _parent_member_emission_unassigned_sparse_sibling_preserve_holds(
     emitted: LegalOperation,
     member: TimelineParentAppliedMemberEvidence,
     correspondence: UnassignedSparseSiblingPreserveCorrespondence,
+    storage_root_prefix: TreePath | None,
 ) -> tuple[bool, str]:
     if not _parent_member_emission_unassigned_sparse_completeness_supported(
         correspondence.payload_completeness
@@ -10117,10 +10118,55 @@ def _parent_member_emission_unassigned_sparse_sibling_preserve_holds(
         return False, "unassigned sparse preserve requires complete before/after trees"
     before_tree = member.full_tree_before.to_ir_node()
     after_tree = member.full_tree_after.to_ir_node()
+    storage_ok, storage_detail = _parent_member_emission_storage_prefix_proves_subsection(
+        normalized=normalized,
+        member=member,
+        storage_root_prefix=storage_root_prefix,
+    )
+    if not storage_ok:
+        return False, storage_detail
+    if storage_root_prefix is None:
+        return False, "unassigned sparse preserve requires a proved storage root prefix"
+    section_path = target.path[:-1]
+    if not section_path or section_path[-1][0] != "section":
+        return False, "unassigned sparse preserve requires a direct section child target"
+    before_section = _parent_member_emission_storage_path_node(
+        before_tree, storage_root_prefix=storage_root_prefix, canonical_path=section_path
+    )
+    after_section = _parent_member_emission_storage_path_node(
+        after_tree, storage_root_prefix=storage_root_prefix, canonical_path=section_path
+    )
+    if before_section is None or after_section is None:
+        return False, "unassigned sparse preserve section route is missing or ambiguous"
+    # Derive the denominator from both snapshots, independently of proposed rows.
+    # Compare positions as well as values: path-based diffs can erase reordering.
+    if len(before_section.children) != len(after_section.children):
+        return False, "unassigned sparse preserve section child population changed"
+    sibling_paths: set[TreePath] = set()
+    for before_child, after_child in zip(
+        before_section.children, after_section.children, strict=True
+    ):
+        child_path = section_path + ((before_child.kind.value, before_child.label or ""),)
+        if child_path == target.path:
+            if before_child != target.before_node or after_child != target.after_node:
+                return False, "unassigned sparse preserve target occurrence changed position"
+            continue
+        if before_child != after_child:
+            return False, "unassigned sparse preserve non-target child changed value or order"
+        if before_child.kind is IRNodeKind.SUBSECTION:
+            if child_path in sibling_paths:
+                return False, "unassigned sparse preserve sibling occurrence is ambiguous"
+            sibling_paths.add(child_path)
     seen_tokens: set[str] = set()
     seen_paths: set[TreePath] = set()
     replaced_label = target.path[-1][1] if target.path else ""
     for row in correspondence.rows:
+        if (
+            row.enclosing_section_path != section_path
+            or row.carried_canonical_path not in sibling_paths
+            or row.carried_storage_path != storage_root_prefix + row.carried_canonical_path
+        ):
+            return False, "unassigned sparse preserve row is not an exact sibling storage binding"
         if row.slot_token in seen_tokens:
             return False, "unassigned sparse preserve row slot token repeats"
         seen_tokens.add(row.slot_token)
@@ -10133,7 +10179,11 @@ def _parent_member_emission_unassigned_sparse_sibling_preserve_holds(
             (before_tree, row.before_node_hash, "before"),
             (after_tree, row.after_node_hash, "after"),
         ):
-            node = _parent_normalized_route_node(tree, row.carried_storage_path)
+            node = _parent_member_emission_storage_path_node(
+                tree,
+                storage_root_prefix=storage_root_prefix,
+                canonical_path=row.carried_canonical_path,
+            )
             if node is None:
                 return (
                     False,
@@ -10146,6 +10196,8 @@ def _parent_member_emission_unassigned_sparse_sibling_preserve_holds(
                 )
     if seen_tokens != set(correspondence.leftover_tokens):
         return False, "unassigned sparse leftover token population does not match rows"
+    if seen_paths != sibling_paths:
+        return False, "unassigned sparse preserve rows do not close the tree sibling population"
     return True, ""
 
 
@@ -11300,6 +11352,7 @@ def check_timeline_parent_member_emission_relations(
                 emitted=emitted,
                 member=member,
                 correspondence=correspondence,
+                storage_root_prefix=relation.storage_root_prefix,
             )
         else:
             ok, detail = False, "payload correspondence variant is unsupported"

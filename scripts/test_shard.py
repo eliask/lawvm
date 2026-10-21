@@ -1300,6 +1300,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # receiving checker reseal the same real fixtures as the 2C tests.
         "test_fi_checked_transition_history_ingress.py",
         "test_fi_checked_transition_history_ingress_check.py",
+        "test_fi_unassigned_sparse_emission.py",
         "test_fi_maintained_checked_history.py",
         "test_fi_parent_compiler_preparation.py",
         "test_fi_parent_outside_dispatch.py",
