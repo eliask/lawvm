@@ -1,12 +1,12 @@
 """Stage 3 lowering for Finland compile groups."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Any, cast
 
 from lawvm.core.elaboration_context import ReplayLookups, TargetContext, snapshot_target_context
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
-from lawvm.core.phase_result import PhaseBuilder, PhaseResult
+from lawvm.core.phase_result import Finding, PhaseBuilder, PhaseResult
 from lawvm.finland.constraints import DEBUG
 from lawvm.finland.elaborated_group import ElaboratedGroup
 from lawvm.finland.group_ops import (
@@ -24,6 +24,11 @@ from lawvm.finland.replace_closure import (
     project_pre_lower_replace_closure,
 )
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.sparse_source_lo_transport import (
+    SparseSourceLOTransportResult,
+    SparseSourceLOTransportStatus,
+    transport_sparse_source_lo,
+)
 
 if TYPE_CHECKING:
     from lawvm.finland.scope import SourceDescendantScopeParse
@@ -209,6 +214,95 @@ def _resolved_payload_for_op(
     return group_payload
 
 
+def _source_lo_transport_finding(
+    result: SparseSourceLOTransportResult,
+) -> "Finding | None":
+    """Project the checked transport account without granting replay authority."""
+
+    if result.transport_status is SparseSourceLOTransportStatus.OUT_OF_DOMAIN:
+        return None
+    operation = result.operation
+    source = operation.lo.source if operation.lo is not None else None
+    residual_codes = tuple(residual.code.value for residual in result.canonical_residuals)
+    residual_messages = tuple(
+        residual.message for residual in result.canonical_residuals
+    )
+    residual_snippets = tuple(
+        residual.source_snippet for residual in result.canonical_residuals
+    )
+    section = next(
+        (label for kind, label in result.target_path if kind == "section"),
+        "",
+    )
+    source_statute = operation.source_statute
+    if not source_statute and source is not None:
+        source_statute = source.statute_id
+    accounted = result.transport_status is SparseSourceLOTransportStatus.ACCOUNTED
+    detail = {
+        "rule_id": (
+            "fi.payload.sparse_source_lo_transport.v1"
+            if accounted
+            else "fi.emission.sparse_custody_account.v1"
+        ),
+        # The registry taxonomy is ``audit``; this is the semantic rule-family
+        # detail accepted for the bounded FI normalization lane.
+        "family": "ontology_normalization",
+        "op_id": operation.op_id,
+        "target_path": result.target_path,
+        "target_section": section,
+        "outcome": result.outcome,
+        "reason": (
+            result.reason.value
+            if result.reason is not None
+            else residual_codes[0]
+            if residual_codes
+            else result.outcome
+        ),
+        "canonical_residual_codes": residual_codes,
+        "canonical_residual_messages": residual_messages,
+        "canonical_residual_snippets": residual_snippets,
+        "source_snippet": result.source_snippet,
+        "source_evidence_absent": source is None,
+        "source_work_id": source.statute_id if source is not None else "",
+        "original_lo_payload_present": (
+            operation.lo is not None and operation.lo.payload is not None
+        ),
+        "transported_lo_payload_present": (
+            result.transported_operation is not None
+            and result.transported_operation.payload is not None
+        ),
+        "before": (
+            "absent"
+            if operation.lo is not None and operation.lo.payload is None
+            else "present"
+        ),
+        "after": result.outcome if accounted else "original_source_lo_retained",
+        "strict_disposition": "accounted" if accounted else "strict_unresolved",
+        "retained_original_source_operation": result.original_source_operation is not None,
+        "retained_preparation_frame": result.preparation is not None,
+        "retained_binding_view": result.binding is not None,
+        "authorizes_mutation": False,
+        "replay_authorized": False,
+    }
+    if accounted:
+        return Finding(
+            kind="FI_SPARSE_SOURCE_LO_TRANSPORT_ACCOUNTED",
+            role="observation",
+            stage="compile_group_lowering",
+            detail=detail,
+            source_statute=source_statute,
+            blocking=False,
+        )
+    return Finding(
+        kind="FI_SPARSE_EMISSION_CUSTODY_UNRESOLVED",
+        role="obligation",
+        stage="compile_group_lowering",
+        detail=detail,
+        source_statute=source_statute,
+        blocking=True,
+    )
+
+
 def lower_group(
     request: LowerGroupRequest,
     sinks: LowerGroupSinks | None = None,
@@ -246,8 +340,28 @@ def lower_group(
     # This lowerer mints ResolvedOp for every AmendmentOp it receives; equal
     # labels alone never omit a unit.
     resolved: list[ResolvedOp] = []
+    builder: PhaseBuilder[list[ResolvedOp]] = PhaseBuilder()
     for op in sorted_ops:
         target_view = _GroupTargetView.from_amendment_op(op)
+        transport = transport_sparse_source_lo(
+            op,
+            elaborated,
+            target_ctx=target_ctx,
+            master=master,
+            lookups=lookups,
+        )
+        finding = _source_lo_transport_finding(transport)
+        if finding is not None:
+            builder.add_findings((finding,))
+        if (
+            transport.accounted
+            and transport.transported_operation is not None
+            and transport.transported_operation is not op.lo
+        ):
+            # Keep the original AmendmentOp occurrence in the preparation and
+            # transport result.  Only the lowerer's successor shell enters the
+            # ROP waist; no detached/private assignment map is consulted.
+            op = dc_replace(op, lo=transport.transported_operation)
         op = _bind_complete_whole_unit_payload(
             op,
             group_ops=tuple(sorted_ops),
@@ -295,6 +409,11 @@ def lower_group(
             target_chapter=resolved_target_chapter,
             slot_assignment=slot_assignment,
             payload_completeness=elaborated.payload_completeness,
+            source_lo_transport=(
+                transport
+                if transport.transport_status is not SparseSourceLOTransportStatus.OUT_OF_DOMAIN
+                else None
+            ),
             target_address=target_address,
             destination_address=destination_address,
             source_descendant_scope_parse=request.source_descendant_scope_parse,
@@ -303,7 +422,7 @@ def lower_group(
             assert_intent_agrees_with_legacy(rop)
         resolved.append(rop)
     append_compiled_group_ops(compiled_ops_out, resolved)
-    return PhaseBuilder().finish(resolved)
+    return builder.finish(resolved)
 
 
 _assert_intent_agrees_with_legacy = assert_intent_agrees_with_legacy

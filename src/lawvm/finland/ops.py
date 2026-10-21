@@ -78,6 +78,7 @@ if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
     from lawvm.core.temporal import ActivationRule
     from lawvm.finland.payload_normalize import PayloadCompletenessWitness, SubsectionSlotAssignmentResult
+    from lawvm.finland.sparse_source_lo_transport import SparseSourceLOTransportResult
     from lawvm.finland.scope import (
         SourceDescendantScopeParse,
         SourceDescendantScopeResult,
@@ -2488,6 +2489,11 @@ class ResolvedOp:
     target_version_statute_id: str | None = None
     slot_assignment: "SubsectionSlotAssignmentResult | None" = None
     payload_completeness: "PayloadCompletenessWitness | None" = None
+    # Evidence-only source-LO transport account.  The original AmendmentOp,
+    # checked preparation frame, and exact binding view remain owned by their
+    # existing source/preparation stages; this field is a retained reference,
+    # never a replay permit or alternate payload authority.
+    source_lo_transport: "SparseSourceLOTransportResult | None" = None
     # Grammar-owned source-scope fact bound during FI lowering. Apply and later
     # projections consume this carrier; they never re-scan OperationSource.raw_text.
     _source_descendant_scope_result: "SourceDescendantScopeResult | None" = None
@@ -2640,6 +2646,7 @@ class ResolvedOp:
         target_chapter: str | None,
         slot_assignment: "SubsectionSlotAssignmentResult | None" = None,
         payload_completeness: "PayloadCompletenessWitness | None" = None,
+        source_lo_transport: "SparseSourceLOTransportResult | None" = None,
         op_source: OperationSource | None = None,
         target_address: LegalAddress | None = None,
         destination_address: LegalAddress | None = None,
@@ -2832,6 +2839,7 @@ class ResolvedOp:
             target_version_statute_id=op.target_version_statute_id,
             slot_assignment=slot_assignment,
             payload_completeness=payload_completeness,
+            source_lo_transport=source_lo_transport,
             _source_descendant_scope_result=source_descendant_scope_result,
             _stamped_recognizers=op._stamped_recognizers,
         )

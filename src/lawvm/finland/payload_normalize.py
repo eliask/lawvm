@@ -281,6 +281,19 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
             return self._by_stable_op_id.get(op.op_id)
         return None
 
+    def for_original_op(self, op: AmendmentOp) -> IRNode | None:
+        """Read only the original object-occurrence lane for ``op``.
+
+        ``for_op`` intentionally retains its historical stable-id fallback for
+        late compatibility consumers.  Source-LO transport needs a stricter
+        view: a stable id alone must never substitute for the original
+        assignment occurrence.
+        """
+
+        if type(op) is not AmendmentOp:
+            return None
+        return self._by_op_id.get(id(op))
+
     def for_stable_op_id(self, op_id: str | None) -> IRNode | None:
         if not op_id:
             return None
@@ -673,6 +686,23 @@ class SparsePayloadSlotBinding:
     target_subsection_label: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class SparseSourceLOBindingView:
+    """Checked original-assignment view used by the source-LO transport seam.
+
+    The view is deliberately read-only and non-authorizing.  It is produced
+    only when the stable operation id, the original operation occurrence and
+    the unique sparse slot binding all point at the same payload object.  A
+    later stage must not reconstruct this relation from a copied/sealed map or
+    from a label.
+    """
+
+    assignment: "SubsectionSlotAssignmentResult"
+    operation: AmendmentOp
+    payload: IRNode
+    slot_binding: SparsePayloadSlotBinding
+
+
 @dataclass(frozen=True)
 class SubsectionSlotAssignmentResult:
     """Sparse subsection-slot assignment output before replay apply."""
@@ -697,6 +727,46 @@ class SubsectionSlotAssignmentResult:
 
     def has_stable_op_id(self, op_id: str | None) -> bool:
         return self.for_stable_op_id(op_id) is not None
+
+    def checked_source_lo_binding(
+        self,
+        op: AmendmentOp,
+    ) -> SparseSourceLOBindingView | None:
+        """Return the exact original-assignment binding, when unique.
+
+        This is the only read view intended for source-LO transport.  It joins
+        both public assignment lanes: the stable operation id and the original
+        operation occurrence.  The identity lane is intentionally not exposed
+        as a fallback lookup; if it is absent, a copied/sealed map cannot
+        impersonate the source assignment.
+        """
+
+        if type(op) is not AmendmentOp or not op.op_id:
+            return None
+        bindings = tuple(
+            binding
+            for binding in self.sparse_slot_bindings
+            if binding.op_id == op.op_id
+        )
+        if len(bindings) != 1:
+            return None
+        if self.binding_admissibility_for_stable_op_id(op.op_id) != "single":
+            return None
+        identity_payload = self.subsec_map.for_original_op(op)
+        stable_payload = self.subsec_map.for_stable_op_id(op.op_id)
+        if (
+            identity_payload is None
+            or stable_payload is None
+            or identity_payload is not stable_payload
+            or type(identity_payload) is not IRNode
+        ):
+            return None
+        return SparseSourceLOBindingView(
+            assignment=self,
+            operation=op,
+            payload=identity_payload,
+            slot_binding=bindings[0],
+        )
 
     def has_binding(self, op_id: str | None, op: AmendmentOp | None = None) -> bool:
         if self.has_stable_op_id(op_id):

@@ -87,6 +87,7 @@ from lawvm.core.timeline_results import (
     TimelineParentUnresolvedMemberEmissionReason,
     check_timeline_parent_member_emission_relations,
     TimelineParentProcessExecutionEvidence,
+    TimelineParentProjectedSparseMemberEmissionRelation,
     TimelineRequiredEffectInfluenceAccount,
     TimelineRequiredEffectUnresolvedInput,
     UnknownEffectiveInstant,
@@ -200,6 +201,9 @@ from lawvm.finland.process_result_builder import (
 )
 from lawvm.finland.replay_history_emission import (
     FiAppliedMemberEmissionCapture,
+)
+from lawvm.finland.sparse_emission_projection import (
+    FiProjectedSparseMemberEmissionCapture,
 )
 from lawvm.finland.replay_history_emission import FiUnjoinedEmissionPopulationResidual
 from lawvm.finland.source_formula_carriage import (
@@ -485,6 +489,42 @@ class _ParentReceivingPositiveWitness:
 class _AutomaticReplayCompilationCapture:
     result: ReplayResult
     compilation_result: TimelineCompilationResult
+
+
+def _require_direct_member_emission_relation(
+    relation: TimelineParentMemberEmissionRelation
+    | TimelineParentProjectedSparseMemberEmissionRelation,
+) -> TimelineParentMemberEmissionRelation:
+    """Narrow a fixture row before exercising a direct-only test helper."""
+
+    if type(relation) is not TimelineParentMemberEmissionRelation:
+        raise AssertionError("this synthetic test requires a direct member relation")
+    return relation
+
+
+def _require_original_member_emission_capture(
+    capture: FiAppliedMemberEmissionCapture | FiProjectedSparseMemberEmissionCapture,
+) -> FiAppliedMemberEmissionCapture:
+    """Expose the retained original ``g`` proof for capture-only assertions."""
+
+    if type(capture) is FiAppliedMemberEmissionCapture:
+        return capture
+    if type(capture) is FiProjectedSparseMemberEmissionCapture:
+        return capture.original_capture
+    raise AssertionError("capture population contains an unsupported exact variant")
+
+
+def _replace_original_member_emission_capture(
+    capture: FiAppliedMemberEmissionCapture | FiProjectedSparseMemberEmissionCapture,
+    replacement: FiAppliedMemberEmissionCapture,
+) -> FiAppliedMemberEmissionCapture | FiProjectedSparseMemberEmissionCapture:
+    """Replace only the original capture while retaining a projected wrapper."""
+
+    if type(capture) is FiAppliedMemberEmissionCapture:
+        return replacement
+    if type(capture) is FiProjectedSparseMemberEmissionCapture:
+        return dataclasses.replace(capture, original_capture=replacement)
+    raise AssertionError("capture population contains an unsupported exact variant")
 
 
 def _require_finland_parent_disagreement(
@@ -1833,7 +1873,8 @@ def _run_parent_receiving_replay(
                     raise AssertionError("foreign emission lacks its original member relation")
                 foreign_operation = donor_execution.emitted_operations[0]
                 if not any(
-                    relation.emitted_operation is foreign_operation
+                    type(relation) is TimelineParentMemberEmissionRelation
+                    and relation.emitted_operation is foreign_operation
                     for relation in donor_execution.member_emission_relations
                 ):
                     raise AssertionError("foreign emission lost its actual member binding")
@@ -3483,7 +3524,10 @@ def _run_parent_receiving_replay(
                                         capture
                                     ),
                                 )
-                                for capture in terminal.process_evidence.member_emission_captures
+                                for capture in (
+                                    _require_original_member_emission_capture(row)
+                                    for row in terminal.process_evidence.member_emission_captures
+                                )
                             ),
                         ),
                     )
@@ -3536,7 +3580,10 @@ def _run_parent_receiving_replay(
                                     relation.member.full_tree_after is not None,
                                     relation.emitted_operation.target.path,
                                 )
-                                for relation in terminal.execution_evidence.member_emission_relations
+                                for relation in (
+                                    _require_direct_member_emission_relation(row)
+                                    for row in terminal.execution_evidence.member_emission_relations
+                                )
                             ),
                         ),
                     )
@@ -5360,7 +5407,9 @@ def test_parent_actual_mixed_five_duplicate_prefix_hostiles_refuse_named_occupan
     )
     execution = ordinary.execution_evidence
     assert execution is not None and execution.member_emission_relations
-    relation = execution.member_emission_relations[0]
+    relation = _require_direct_member_emission_relation(
+        execution.member_emission_relations[0]
+    )
     prefix = relation.storage_root_prefix
     member = relation.member
     assert prefix == (("hcontainer", ""),)
@@ -5643,7 +5692,9 @@ def test_parent_actual_mixed_five_duplicate_prefix_hostiles_refuse_named_occupan
     )
     chapter_execution = chapter_terminal.execution_evidence
     assert chapter_execution is not None
-    chapter_relation = chapter_execution.member_emission_relations[0]
+    chapter_relation = _require_direct_member_emission_relation(
+        chapter_execution.member_emission_relations[0]
+    )
     assert chapter_relation.storage_root_prefix == ()
     chapter_member = chapter_relation.member
     assert (
@@ -10512,7 +10563,9 @@ def test_complete_section_replace_audit_refinement_hostiles_both_compile_entries
     terminal = original.source_terminals[0]
     execution = terminal.execution_evidence
     assert execution is not None and execution.member_emission_relations
-    relation = execution.member_emission_relations[0]
+    relation = _require_direct_member_emission_relation(
+        execution.member_emission_relations[0]
+    )
     member = relation.member
     refinement = member.complete_section_replace_audit_refinement
     assert type(refinement) is ObservedCompleteSectionReplaceAuditRefinement
@@ -18625,7 +18678,9 @@ def test_parent_member_emission_heading_position_fault_refuses_at_both_core_entr
             ExactSectionPayloadCorrespondence,
         }
     )
-    relation = execution.member_emission_relations[relation_index]
+    relation = _require_direct_member_emission_relation(
+        execution.member_emission_relations[relation_index]
+    )
     wrong_relation = _relation_with_invalid_carried_heading_claim(relation)
     relations = list(execution.member_emission_relations)
     relations[relation_index] = wrong_relation
@@ -18679,7 +18734,9 @@ def test_parent_member_emission_equal_valued_distinct_emission_refuses_at_both_c
         execution = terminal.execution_evidence
         if execution is None or not execution.member_emission_relations:
             continue
-        relation = execution.member_emission_relations[0]
+        relation = _require_direct_member_emission_relation(
+            execution.member_emission_relations[0]
+        )
         equal_distinct = dataclasses.replace(relation.emitted_operation)
         if equal_distinct is relation.emitted_operation or equal_distinct != relation.emitted_operation:
             raise AssertionError("equal-distinct emission probe failed to build a distinct equal operation")
@@ -18728,7 +18785,9 @@ def test_live_fi_original_member_emission_profile_on_synthetic_ordinary_members(
         process = terminal.process_evidence
         assert process is not None
         assert len(process.member_emission_captures) == 1
-        capture = process.member_emission_captures[0]
+        capture = _require_original_member_emission_capture(
+            process.member_emission_captures[0]
+        )
         assert predicate(capture.applied_member.source_rop) is True
         assert predicate(capture.applied_member.rop) is True
         stamped = capture.applied_member.rop
@@ -19400,7 +19459,10 @@ def test_parent_checked_process_checkpoint_faults_refuse_both_compile_entries(
     ordinary_execution = original.source_terminals[0].execution_evidence
     assert ordinary_execution is not None
     assert ordinary_execution.member_emission_relations
-    unmatched_emission = ordinary_execution.member_emission_relations[0].emitted_operation
+    unmatched_relation = _require_direct_member_emission_relation(
+        ordinary_execution.member_emission_relations[0]
+    )
+    unmatched_emission = unmatched_relation.emitted_operation
     emitted_without_member = replace_terminal(
         checked_index,
         dataclasses.replace(
@@ -19518,7 +19580,9 @@ def test_parent_member_emission_storage_prefix_aliases_and_changed_frames_refuse
     witness = _build_parent_positive_two_wave_witness()
     execution = witness.proposed_neutral_input.source_terminals[0].execution_evidence
     assert execution is not None and execution.member_emission_relations
-    relation = execution.member_emission_relations[0]
+    relation = _require_direct_member_emission_relation(
+        execution.member_emission_relations[0]
+    )
     prefix = relation.storage_root_prefix
     assert prefix
     member = relation.member
@@ -19706,7 +19770,9 @@ def test_parent_member_emission_storage_rejects_reaudited_outside_mutations() ->
     witness = _build_parent_positive_two_wave_witness()
     execution = witness.proposed_neutral_input.source_terminals[0].execution_evidence
     assert execution is not None and execution.member_emission_relations
-    relation = execution.member_emission_relations[0]
+    relation = _require_direct_member_emission_relation(
+        execution.member_emission_relations[0]
+    )
     prefix = relation.storage_root_prefix
     assert prefix
     member = relation.member
@@ -19830,7 +19896,9 @@ def test_parent_member_emission_missing_full_tree_join_blocks_qualification() ->
     """
 
     _terminal, execution = _mixed_five_refused_member_emission_terminal()
-    relation = execution.member_emission_relations[0]
+    relation = _require_direct_member_emission_relation(
+        execution.member_emission_relations[0]
+    )
     member = relation.member
     assert member.full_tree_before is not None and member.full_tree_after is not None
     assert member.write_receipt is not None
@@ -19987,7 +20055,9 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
             ExactSectionPayloadCorrespondence,
         }
     )
-    relation = execution.member_emission_relations[relation_index]
+    relation = _require_direct_member_emission_relation(
+        execution.member_emission_relations[relation_index]
+    )
     wrong_relation = _relation_with_invalid_carried_heading_claim(relation)
     changed_relations = list(execution.member_emission_relations)
     changed_relations[relation_index] = wrong_relation
@@ -20167,7 +20237,7 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
     )
     if natural_unrefined is not None:
         unrefined_base_input = original
-        unrefined_relation = natural_unrefined
+        unrefined_relation = _require_direct_member_emission_relation(natural_unrefined)
         unrefined_member = natural_unrefined.member
     else:
         refined_candidate = next(
@@ -20188,6 +20258,7 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
         assert refined_candidate is not None, (
             "actual mixed parent witness omitted a member usable for the raw-audit guard"
         )
+        refined_candidate = _require_direct_member_emission_relation(refined_candidate)
         from lawvm.core.observed_write_audit import build_observed_write_audit as _build_audit
 
         assert refined_candidate.member.write_receipt is not None
@@ -20221,6 +20292,7 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
                 and candidate.member.write_receipt is stripped_member.write_receipt
             )
         )
+        unrefined_relation = _require_direct_member_emission_relation(unrefined_relation)
         unrefined_member = unrefined_relation.member
     assert unrefined_member.write_receipt is not None
     assert unrefined_member.write_audit is not None
@@ -20410,7 +20482,9 @@ def test_parent_member_emission_equal_valued_relation_order_refuses() -> None:
     """
 
     _terminal, execution = _mixed_five_refused_member_emission_terminal()
-    relation = execution.member_emission_relations[0]
+    relation = _require_direct_member_emission_relation(
+        execution.member_emission_relations[0]
+    )
     member = relation.member
     member2 = dataclasses.replace(member)
     emitted2 = dataclasses.replace(relation.emitted_operation)
@@ -20446,7 +20520,9 @@ def test_parent_member_emission_emitted_only_and_extra_emitted_refuse() -> None:
 
     _terminal, execution = _mixed_five_refused_member_emission_terminal()
     assert execution.emitted_operations
-    relation = execution.member_emission_relations[0]
+    relation = _require_direct_member_emission_relation(
+        execution.member_emission_relations[0]
+    )
     emitted_only = dataclasses.replace(
         execution,
         applied_members=(),
@@ -20521,7 +20597,9 @@ def test_parent_member_emission_population_hostiles_both_compile_entries(
     assert terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
     execution = terminal.execution_evidence
     assert execution is not None and execution.member_emission_relations
-    relation = execution.member_emission_relations[0]
+    relation = _require_direct_member_emission_relation(
+        execution.member_emission_relations[0]
+    )
     member = relation.member
     member2 = dataclasses.replace(member)
     emitted2 = dataclasses.replace(relation.emitted_operation)
@@ -20782,22 +20860,30 @@ def _run_chapter_original_copy_with_capture_mutation(
         emission_bindings: tuple[FiNeutralMemberEmissionBinding, ...] = (),
     ) -> tuple[FinlandParentReceivingFinding, ...]:
         assert type(receiver_result) is FinlandParentCompositionReceivingAgreement
+
+        def is_chapter_binding(binding: FiNeutralMemberEmissionBinding) -> bool:
+            original_capture = _require_original_member_emission_capture(
+                binding.original_capture
+            )
+            target_address = original_capture.applied_member.rop.resolved_target_address
+            return target_address is not None and any(
+                kind == "chapter" for kind, _label in target_address.path
+            )
+
         chapter_binding = next(
             binding
             for binding in emission_bindings
-            if binding.original_capture.applied_member.rop.resolved_target_address
-            is not None
-            and any(
-                kind == "chapter"
-                for kind, _label in (
-                    binding.original_capture.applied_member.rop.resolved_target_address.path
-                )
-            )
+            if is_chapter_binding(binding)
         )
-        capture = chapter_binding.original_capture
+        original_capture_variant = chapter_binding.original_capture
+        capture = _require_original_member_emission_capture(original_capture_variant)
         hostile_capture = build_hostile_capture(capture)
+        hostile_capture_variant = _replace_original_member_emission_capture(
+            original_capture_variant,
+            hostile_capture,
+        )
         hostile_binding = dataclasses.replace(
-            chapter_binding, original_capture=hostile_capture
+            chapter_binding, original_capture=hostile_capture_variant
         )
         new_bindings = tuple(
             hostile_binding if binding is chapter_binding else binding
@@ -20813,7 +20899,7 @@ def _run_chapter_original_copy_with_capture_mutation(
                 if process is None:
                     continue
                 for c_i, row in enumerate(process.member_emission_captures):
-                    if row is capture:
+                    if row is original_capture_variant:
                         terminal_index = t_i
                         capture_index = c_i
                         break
@@ -20825,9 +20911,9 @@ def _run_chapter_original_copy_with_capture_mutation(
             assert process is not None
             hostile_member = hostile_capture.applied_member
             new_captures = tuple(
-                hostile_capture if index == capture_index else row
-                for index, row in enumerate(process.member_emission_captures)
-            )
+            hostile_capture_variant if index == capture_index else row
+            for index, row in enumerate(process.member_emission_captures)
+        )
             new_applied = tuple(
                 hostile_member if member is capture.applied_member else member
                 for member in process.applied_members

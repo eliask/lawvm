@@ -1301,6 +1301,97 @@ def drill_strict_rejected_operation_group_elaboration() -> None:
     assert failures[0].detail.get("reason_code") == "ELAB.REJECTED_LANGUAGE_VARIANT_ONLY"
 
 
+def drill_fi_sparse_emission_custody_unresolved_process_finish() -> None:
+    """FI_SPARSE_EMISSION_CUSTODY_UNRESOLVED reaches process findings + verdict.
+
+    Production lane: a real projected sparse process account fails late state
+    custody when its before-apply snapshot reference is replaced with an
+    equal-valued fresh snapshot. ``emission_projection_findings`` emits the
+    obligation; ``_finish_process_amendment`` / ``ProcessResultBuilder`` carry
+    it onto the process ``PhaseResult`` ledger; registry-backed strict
+    reporting and section verdicts retain the barrier. Witness:
+    ``tests/test_fi_sparse_emission_projection.py::test_late_state_failure_survives_process_section_and_stored_verdict``.
+    """
+    from dataclasses import replace
+
+    from lawvm.core.compile_result import (
+        StrictProfile,
+        compute_section_strict_verdicts,
+        strict_fail_reasons_from_finding_ledger,
+    )
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+    from lawvm.finland import sparse_emission_projection as projection
+    from lawvm.finland.migration_ledger import MigrationLedger
+    from lawvm.finland.process_pipeline import _finish_process_amendment
+    from lawvm.finland.process_result_builder import (
+        ProcessCompatSinks,
+        ProcessResultBuilder,
+        ProcessSignalBuffers,
+    )
+    from tests.test_fi_checked_transition_history_ingress_check import (
+        _build_parent_positive_two_wave_witness,
+    )
+    from tests.test_fi_sparse_emission_projection import projected_receiver
+
+    code = "FI_SPARSE_EMISSION_CUSTODY_UNRESOLVED"
+    host = _build_parent_positive_two_wave_witness()
+    process = projected_receiver(host).candidate.source_terminals[0].process_evidence
+    assert process is not None
+    assert projection.emission_projection_findings(process, "2013/910") == ()
+    account = process.emission_projection_account
+    fresh = ImmutableIRStateSnapshot(
+        exclusively_owned_root=process.before_apply_state.to_ir_node()
+    )
+    bad = replace(
+        process,
+        emission_projection_account=replace(account, before_apply_state=fresh),
+    )
+    findings = projection.emission_projection_findings(bad, "2013/910")
+    assert findings, "late sparse emission custody failure produced no findings"
+    assert all(finding.kind == code for finding in findings), findings
+    buffers = ProcessSignalBuffers.empty()
+    buffers.process_findings.extend(findings)
+    builder = ProcessResultBuilder(
+        amendment_id="2013/910",
+        buffers=buffers,
+        migration_ledger=MigrationLedger(),
+        migration_ledger_initial_len=0,
+        composition_process_evidence=bad,
+        sinks=ProcessCompatSinks(None, None, None, None, None, None, None, None),
+    )
+    result = _finish_process_amendment(
+        ReplayState(ir=bad.returned_state.to_ir_node()),
+        result_builder=builder,
+        process_findings=buffers.process_findings,
+        parent_id="1998/1",
+        amendment_id="2013/910",
+    )
+    ledger = list(result.findings())
+    assert any(finding.kind == code for finding in ledger), (
+        "FI_SPARSE_EMISSION_CUSTODY_UNRESOLVED did not reach the process "
+        "PhaseResult finding ledger"
+    )
+    profile = StrictProfile(name="guard_liveness_sparse_emission_custody")
+    reasons = strict_fail_reasons_from_finding_ledger(
+        profile,
+        compiled_ops=(),
+        canonical_ops=(),
+        failures=(),
+        findings=ledger,
+    )
+    assert code in reasons, reasons
+    section_verdicts = compute_section_strict_verdicts(
+        profile,
+        compiled_ops=[],
+        canonical_ops=[],
+        failed_ops=[],
+        findings=ledger,
+        section_blame={"6": "2013/910", "7": "2013/910"},
+    )
+    assert code in section_verdicts["6"].barrier_codes
+    assert section_verdicts["7"].is_strict_clean
+
+
 def drill_sparse_payload_leftover_group_elaboration() -> None:
     """ELAB.SPARSE_PAYLOAD_LEFTOVER reaches the group elaboration finding ledger.
 
@@ -11352,6 +11443,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
     "ELAB.STRICT_REJECTED_OPERATION": drill_strict_rejected_operation_group_elaboration,
     "ELAB.SPARSE_PAYLOAD_LEFTOVER": drill_sparse_payload_leftover_group_elaboration,
+    "FI_SPARSE_EMISSION_CUSTODY_UNRESOLVED": (
+        drill_fi_sparse_emission_custody_unresolved_process_finish
+    ),
     "ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE": (
         drill_named_row_expression_pair_bridge_group_elaboration
     ),
@@ -12235,6 +12329,9 @@ _PRODUCTION_BUILDER_CALLS = (
     "execute_replay_plan",
     "apply_op",
     "ProcessResultBuilder(",
+    # Sparse emission custody obligations finish through the process amendment
+    # builder onto the PhaseResult ledger (FI_SPARSE_EMISSION_CUSTODY_UNRESOLVED).
+    "_finish_process_amendment(",
     "apply_ops_executor._apply_ops_to_tree_typed",
     "_apply_ops_to_tree_typed",
     "project_replay_evidence",

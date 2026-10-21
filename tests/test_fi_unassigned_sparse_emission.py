@@ -26,7 +26,12 @@ from lawvm.finland.subsection_context_account import (
     SubsectionReplaceContextResidualCode,
     SubsectionReplacePreparationFrame,
     check_subsection_replace_member_occurrence,
+    check_subsection_replace_context_preparation,
     check_subsection_replace_context_transition,
+)
+from lawvm.finland.source_model import (
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
 )
 from tests.test_fi_subsection_context_replace_proof import (
     _receipt,
@@ -47,12 +52,42 @@ class SparseWitness:
     execution: core.TimelineParentProcessExecutionEvidence
 
 
-def _witness(*, structured: bool = False, sibling_stop: int | None = None) -> SparseWitness:
+def _mark_expression_projection(node: IRNode) -> IRNode:
+    """Attach the registered source marker before preparation owns the IR."""
+
+    children = tuple(_mark_expression_projection(child) for child in node.children)
+    attrs = dict(node.attrs)
+    attrs[EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR] = (
+        EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID
+    )
+    return replace(node, attrs=attrs, children=children)
+
+
+def _witness(
+    *,
+    structured: bool = False,
+    sibling_stop: int | None = None,
+    expression_markers: bool = False,
+) -> SparseWitness:
     # Different source topology: nested numbered paragraphs versus plain text;
     # different carried population and storage frame as well.
     assigned = (
         _intro_paragraphs("new intro", [("1", "first"), ("2", "second")]) if structured else _subsection("1", "new")
     )
+    if expression_markers:
+        # Mark the source-owned payload before preparation, assignment, and
+        # authority capture.  The fixture must not retrofit markers onto a
+        # prepared frame or landed state.
+        assigned = _mark_expression_projection(assigned)
+        assigned = replace(
+            assigned,
+            attrs={
+                **dict(assigned.attrs),
+                "lawvm_source_positional_label": "1",
+                "lawvm_expression_payload_source_positional_witness": True,
+                "source_note": "retain",
+            },
+        )
     siblings = tuple(_subsection(str(n), "equal-looking carried text") for n in range(2, sibling_stop or (5 if structured else 4)))
     live = _section("6", replace(_subsection("1", "old"), text="old target"), *siblings, heading="Heading")
     before = _wrap_chapter_section("17", live)
@@ -72,7 +107,11 @@ def _witness(*, structured: bool = False, sibling_stop: int | None = None) -> Sp
     target = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
     tokens = tuple(f"{n}:{n}" for n in range(2, len(siblings) + 2))
     token = object()
-    source = OperationSource(statute_id="2013/910", effective="2014-01-01", raw_text="korvataan 17 luvun 6 § seuraavasti")
+    source = OperationSource(
+        statute_id="2013/910",
+        effective="2014-01-01",
+        raw_text="korvataan 17 luvun 6 §:n 1 momentti seuraavasti",
+    )
     prep = _make_preparation(
         compile_tree=before,
         live_section=live,
@@ -123,9 +162,85 @@ def _witness(*, structured: bool = False, sibling_stop: int | None = None) -> Sp
     assert isinstance(profile.intent, Replace)
     rop.intent = replace(profile.intent, target=NodeTarget(operation.target), payload=assigned)
     descendant = source_names_descendant_scope_below_section(source, operation.target)
-    # Same bounded subsection-profile fixture binding as the owning ingress tests.
-    object.__setattr__(descendant, "_target_address", operation.target)
+    # Keep the parser-owned MATCHED host scope untouched; a subsection claim
+    # joins this section-host witness to its exact target independently.
     rop._source_descendant_scope_result = descendant
+    if expression_markers:
+        # The projected lane must retain the real source-owned assignment
+        # occurrence, not the helper's stable-id-only fixture map.  Rebuild
+        # the canonical preparation around that map, then run the same
+        # source-LO transport owner that lowering uses before capture.
+        from lawvm.finland.elaborated_group import ElaboratedGroup
+        from lawvm.finland.payload_normalize import (
+            SparsePayloadSlotBinding,
+            SubsectionSlotAssignmentResult,
+            SubsectionSlotMap,
+        )
+        from lawvm.finland.sparse_source_lo_transport import (
+            SparseSourceLOTransportStatus,
+            transport_sparse_source_lo,
+        )
+
+        original_map = SubsectionSlotMap()
+        original_map.assign(rop.op, assigned)
+        original_assignment = SubsectionSlotAssignmentResult(
+            subsec_map=original_map,
+            sparse_slot_bindings=(
+                SparsePayloadSlotBinding(
+                    op_description=rop.op.description(),
+                    op_type=str(rop.op.op_type),
+                    target_paragraph=1,
+                    target_item=None,
+                    target_special=None,
+                    payload_slot_index=1,
+                    payload_slot_label="1",
+                    binding_rule_id="fixture_exact_original_assignment",
+                    op_id=rop.op.op_id,
+                    target_subsection_label="1",
+                ),
+            ),
+            used_subs=prep.slot_assignment.used_subs,
+            unassigned_payload_slots=prep.slot_assignment.unassigned_payload_slots,
+            binding_admissibility_by_op_id=((rop.op.op_id, "single"),),
+        )
+        checked_prep = check_subsection_replace_context_preparation(
+            source_body_before_expansion=prep.source_body_before_expansion,
+            live_section=prep.live_section,
+            expanded_payload=prep.expanded_payload,
+            slot_assignment=original_assignment,
+            op_id=prep.op_id,
+            target_canonical_path=prep.target_canonical_path,
+            compile_tree=prep.compile_tree,
+            preparation_revision=prep.preparation_revision,
+            lookup_snapshot_rev=prep.lookup_snapshot_rev,
+            source_work_id=prep.source_work_id,
+            target_chapter=prep.target_chapter,
+            target_section=prep.target_section,
+            target_subsection=prep.target_subsection,
+            payload_completeness=rop.payload_completeness,
+            process_call_token=prep.process_call_token,
+            captured_operation_source=source,
+            group_op_count=1,
+            action_is_replace=True,
+        )
+        assert isinstance(checked_prep, SubsectionReplacePreparationFrame), checked_prep
+        prep = checked_prep
+        rop.slot_assignment = original_assignment
+        elaborated = ElaboratedGroup(
+            muutos_ir=None,
+            cross_ir=None,
+            group_ops=(rop.op,),
+            remapped_target_norm="6",
+            slot_assignment=original_assignment,
+            source_pathologies=(),
+            payload_completeness=rop.payload_completeness,
+            subsection_replace_preparation=prep,
+        )
+        transport = transport_sparse_source_lo(rop.op, elaborated)
+        assert transport.transport_status is SparseSourceLOTransportStatus.ACCOUNTED
+        assert transport.original_source_operation is rop.op.lo
+        assert transport.assigned_payload is assigned
+        rop.source_lo_transport = transport
     assert ingress.finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(rop)
     validation = _capture_validation(
         before_tree=before,
@@ -496,23 +611,15 @@ def test_sparse_incomplete_source_ownership_remains_unresolved():
 
 
 def test_sparse_unsupported_rider_has_no_complete_profile_fallback():
-    from tests.test_fi_checked_transition_history_ingress_check import (
-        _build_synthetic_member_emission_profile_rop,
-    )
-
     capture = _witness().capture
     assert isinstance(capture.projection, emission.FiUnassignedSparsePreserveProjection)
-    rop = _build_synthetic_member_emission_profile_rop(unit="subsection")
-    rop = replace(
-        rop,
-        payload_completeness=capture.projection.payload_completeness,
-        slot_assignment=capture.applied_member.rop.slot_assignment,
-    )
+    rop = capture.applied_member.rop
     assert ingress.finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(rop)
     bad = replace(rop, move_clause_target_chapter="99")
     assert not ingress._finland_parent_original_member_emission_profile_supported_either(bad)
     execution = _witness().execution
     relation = execution.member_emission_relations[0]
+    assert type(relation) is core.TimelineParentMemberEmissionRelation
     operation = replace(relation.emitted_operation, move_destination=LegalAddress(path=(("section", "99"),)))
     relation = replace(
         relation,

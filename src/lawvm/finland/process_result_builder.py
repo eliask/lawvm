@@ -14,6 +14,10 @@ from typing import TYPE_CHECKING, Any, ClassVar, final
 from lawvm.finland.compiled_exact_section_replace import (
     FinlandCompiledExactSectionReplaceAccount,
 )
+from lawvm.finland.sparse_emission_projection import (
+    FiProcessEmissionProjectionAccount,
+    FiProjectedSparseMemberEmissionCapture,
+)
 from lawvm.finland.compiled_exact_section_replace_verification import (
     FinlandCompiledExactSectionReplaceVerificationAgreement,
     FinlandCompiledExactSectionReplaceVerificationDisagreement,
@@ -377,7 +381,7 @@ class FinlandCompositionProcessEvidence:
     coalescence: "FinlandTimelineHistoryCoalescenceResult"
     candidate_admission: "TimelineCandidateIdentityAdmission"
     emitted_operations: tuple[LegalOperation, ...]
-    member_emission_captures: tuple[FiAppliedMemberEmissionCapture, ...]
+    member_emission_captures: tuple[FiAppliedMemberEmissionCapture | FiProjectedSparseMemberEmissionCapture, ...]
     unjoined_emission_population: FiUnjoinedEmissionPopulationResidual
     attempted_mutation_events: tuple[ApplyMutationEvent, ...]
     attempted_write_audits: tuple[ObservedWriteAudit, ...]
@@ -385,6 +389,7 @@ class FinlandCompositionProcessEvidence:
     attempted_temporal_events: tuple[TemporalEvent, ...]
     attempted_migration_events: tuple[MigrationEvent, ...]
     rollback: "AmendmentTransactionRollback | None"
+    emission_projection_account: FiProcessEmissionProjectionAccount | None = None
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -441,7 +446,7 @@ class FinlandCompositionProcessEvidence:
         ):
             raise TypeError("process composition emitted operations must be exact LegalOperation rows")
         if type(self.member_emission_captures) is not tuple or not all(
-            type(capture) is FiAppliedMemberEmissionCapture
+            type(capture) in (FiAppliedMemberEmissionCapture, FiProjectedSparseMemberEmissionCapture)
             for capture in self.member_emission_captures
         ):
             raise TypeError("process composition captures must be exact member emissions")

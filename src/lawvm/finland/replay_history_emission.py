@@ -2653,6 +2653,7 @@ def emit_granular_subsection_timeline_ops(
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...] = (),
     path_hint: tuple[tuple[str, str], ...] | None = None,
     source_pathologies_out: list["SourcePathology"] | None = None,
+    member_emission_captures_out: list[FiAppliedMemberEmissionCapture] | None = None,
 ) -> bool:
     """Own pure descendant groups with exact rows or a typed non-emission.
 
@@ -3226,6 +3227,61 @@ def emit_granular_subsection_timeline_ops(
                     )
                 )
         rows.append(exact_row)
+        if member_emission_captures_out is not None:
+            from lawvm.finland.checked_transition_history_ingress_check import (
+                finland_parent_unassigned_sparse_subsection_member_emission_profile_supported,
+            )
+            from lawvm.finland.subsection_context_account import (
+                domain_candidate_for_resolved_op,
+            )
+
+            if domain_candidate_for_resolved_op(evidence.rop):
+                sparse_profile = (
+                    finland_parent_unassigned_sparse_subsection_member_emission_profile_supported
+                )
+                capture_reason = "sparse_member_emission_profile_unsupported"
+                capture = None
+                if sparse_profile(evidence.source_rop) and sparse_profile(evidence.rop):
+                    capture_reason = "sparse_member_emission_projection_unproved"
+                    exact_state = evidence.exact_target_state
+                    projection = (
+                        _unassigned_sparse_preserve_projection_is_proved(
+                            evidence.rop,
+                            evidence,
+                            target_path=target_path,
+                            path_state=exact_state,
+                        )
+                        if exact_state is not None
+                        else None
+                    )
+                    operation = evidence.rop.op.lo
+                    if (
+                        projection is not None
+                        and exact_state is not None
+                        and operation is not None
+                    ):
+                        capture_reason = "sparse_member_emission_occurrence_unavailable"
+                        capture = _member_emission_capture(
+                            evidence,
+                            exact_row,
+                            target_path=target_path,
+                            canonical_payload=operation.payload,
+                            path_state=exact_state,
+                            carried_heading_projection=None,
+                            unassigned_sparse_projection=projection,
+                        )
+                if capture is not None:
+                    member_emission_captures_out.append(capture)
+                elif source_pathologies_out is not None:
+                    source_pathologies_out.append(
+                        build_timeline_export_authority_unresolved_pathology(
+                            source_statute=source.statute_id,
+                            target_path=target_path,
+                            op_id=rop.op_id,
+                            reason_code=capture_reason,
+                            source_clause=source.raw_text,
+                        )
+                    )
         if is_post_repeal_item_shift:
             effect = rop.resolved_post_repeal_item_shift_effect
             if effect is None:

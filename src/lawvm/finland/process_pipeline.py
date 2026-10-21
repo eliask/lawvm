@@ -257,12 +257,19 @@ from lawvm.finland.replay_cache_scope import fi_amendment_cache_scope
 from lawvm.finland.replay_history_emission import (
     FiAppliedMemberEmissionCapture,
     FiUnjoinedEmissionPopulationResidual,
-    sanitize_timeline_projection_operation,
 )
 from lawvm.finland.source_model import (
     AmendmentSourceModel,
 )
 from lawvm.finland.source_normalize import strip_fi_projection_markers
+from lawvm.finland.sparse_emission_projection import (
+    FiEmissionSanitizerPair,
+    FiProcessEmissionProjectionAccount,
+    projected_captures,
+    projection_regions,
+    sanitize_with_custody,
+    emission_projection_findings,
+)
 from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
@@ -5959,6 +5966,7 @@ def process_muutoslaki_resolved(
         amendment_id=amendment_id,
     )
     composition_attempted_state = final_state
+    emission_sanitizer_pairs: list[FiEmissionSanitizerPair] = []
     rollback_account = None
     if (
         final_candidate_admission.rejected_items
@@ -6068,13 +6076,13 @@ def process_muutoslaki_resolved(
             amendment_timeline_candidates.clear()
         else:
             amendment_timeline_candidates[:] = tuple(
-                sanitize_timeline_projection_operation(operation)
+                sanitize_with_custody(operation, emission_sanitizer_pairs)
                 for operation in final_candidate_admission.accepted_items
             )
     else:
         process_findings.extend(final_candidate_admission.findings)
         amendment_timeline_candidates[:] = tuple(
-            sanitize_timeline_projection_operation(operation)
+            sanitize_with_custody(operation, emission_sanitizer_pairs)
             for operation in final_candidate_admission.accepted_items
         )
     if fi_creation_canonical_members_out is not None:
@@ -6299,11 +6307,26 @@ def process_muutoslaki_resolved(
         returned_snapshot = ImmutableIRStateSnapshot(
             exclusively_owned_root=final_state.ir
         )
+        before_apply_snapshot = ImmutableIRStateSnapshot(
+            exclusively_owned_root=before_apply_ir
+        )
+        final_emission_captures = projected_captures(
+            tuple(composition_member_emission_captures),
+            tuple(emission_sanitizer_pairs),
+        )
+        emission_projection_account = FiProcessEmissionProjectionAccount(
+            pairs=tuple(emission_sanitizer_pairs),
+            regions=projection_regions(final_emission_captures),
+            before_apply_state=before_apply_snapshot,
+            before_apply_revision=before_apply_revision,
+            attempted_state=attempted_snapshot,
+            attempted_revision=composition_attempted_state.revision,
+            returned_state=returned_snapshot,
+            returned_revision=final_state.revision,
+        ) if emission_sanitizer_pairs else None
         result_builder.composition_process_evidence = FinlandCompositionProcessEvidence(
             initial_state=composition_initial_snapshot,
-            before_apply_state=ImmutableIRStateSnapshot(
-                exclusively_owned_root=before_apply_ir
-            ),
+            before_apply_state=before_apply_snapshot,
             before_apply_revision=before_apply_revision,
             attempted_state=attempted_snapshot,
             attempted_revision=composition_attempted_state.revision,
@@ -6314,9 +6337,8 @@ def process_muutoslaki_resolved(
             coalescence=timeline_history_coalescence,
             candidate_admission=final_candidate_admission,
             emitted_operations=tuple(amendment_timeline_candidates),
-            member_emission_captures=tuple(
-                composition_member_emission_captures
-            ),
+            member_emission_captures=final_emission_captures,
+            emission_projection_account=emission_projection_account,
             unjoined_emission_population=FiUnjoinedEmissionPopulationResidual(
                 applied_members=tuple(composition_member_evidence),
                 emitted_operations=tuple(amendment_timeline_candidates),
@@ -6348,6 +6370,17 @@ def process_muutoslaki_resolved(
             ),
             rollback=rollback_account,
         )
+        if any(
+            member.rop.payload_completeness is not None
+            and "unassigned_sparse_payload_slots"
+            in member.rop.payload_completeness.reasons
+            for member in composition_member_evidence
+        ):
+            process_findings.extend(
+                emission_projection_findings(
+                    result_builder.composition_process_evidence, amendment_id
+                )
+            )
     return _finish_process_amendment(
         final_state,
         result_builder=result_builder,

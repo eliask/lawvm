@@ -43,6 +43,18 @@ from lawvm.finland.parser_operation_partition_check import (
 )
 
 from lawvm.core.ir import IRNode
+from lawvm.core.timeline_results import (
+    TimelineParentProjectedSparseMemberEmissionRelation,
+    TimelineParentMemberEmissionRelationVariant,
+)
+from lawvm.finland.sparse_emission_projection import (
+    FiProjectedSparseMemberEmissionCapture,
+    check_finland_emission_projection,
+    neutral_projection_pair,
+    neutral_projection_account,
+    check_projection_account_copy as _check_projection_account_copy,
+    original_member_capture,
+)
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
@@ -3467,16 +3479,20 @@ if TYPE_CHECKING:
 class FiNeutralMemberEmissionBinding:
     """FI-local candidate copy binding from one original capture to a neutral relation."""
 
-    original_capture: "FiAppliedMemberEmissionCapture"
-    neutral_emission: TimelineParentMemberEmissionRelation
+    original_capture: "FiAppliedMemberEmissionCapture | FiProjectedSparseMemberEmissionCapture"
+    neutral_emission: TimelineParentMemberEmissionRelationVariant
 
     def __post_init__(self) -> None:
         from lawvm.finland.replay_history_emission import FiAppliedMemberEmissionCapture
 
-        if type(self.original_capture) is not FiAppliedMemberEmissionCapture:
-            raise TypeError("emission binding requires the exact original capture")
-        if type(self.neutral_emission) is not TimelineParentMemberEmissionRelation:
-            raise TypeError("emission binding requires the exact neutral member-emission relation")
+        if type(self.original_capture) is FiAppliedMemberEmissionCapture:
+            if type(self.neutral_emission) is not TimelineParentMemberEmissionRelation:
+                raise TypeError("direct emission binding requires a direct neutral relation")
+        elif type(self.original_capture) is FiProjectedSparseMemberEmissionCapture:
+            if type(self.neutral_emission) is not TimelineParentProjectedSparseMemberEmissionRelation:
+                raise TypeError("projected emission binding requires a projected neutral relation")
+        else:
+            raise TypeError("emission binding requires an exact original capture variant")
 
 
 @final
@@ -3946,35 +3962,225 @@ def finland_parent_original_subsection_member_emission_profile_supported(
 def finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
     resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
 ) -> bool:
-    """Fragmentary whole-subsection REPLACE with unassigned sparse leftovers."""
+    """Exact sparse subsection claim under an authenticated MATCHED host.
 
-    import dataclasses
+    The host scope alone does not select a subsection. Exact assignment and
+    member occurrence remain obligations of the sparse projection and ingress.
+    Complete-profile semantics are deliberately independent of this predicate;
+    this check never restamps a fragmentary witness as complete.
+    """
 
+    from lawvm.core.canonical_intent import CoverageMode, ExecutionContract, NodeTarget, Replace
+    from lawvm.core.occupancy import OccupancyClass
+    from lawvm.core.semantic_types import StructuralAction
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
-    from lawvm.finland.ops import ResolvedOp
+    from lawvm.finland.ops import (
+        ResolvedOp,
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+        normalize_scope_confidence,
+    )
+    from lawvm.finland.scope import (
+        SourceDescendantScopeDisposition,
+        _source_descendant_scope_text_hash,
+        normalize_section_host_address,
+        source_descendant_scope_result_is_well_formed,
+    )
     from lawvm.finland.subsection_context_account import domain_candidate_for_resolved_op
 
-    if resolved_op is None or type(resolved_op) is not ResolvedOp:
+    if resolved_op is None:
+        return False
+    if type(resolved_op) is not ResolvedOp:
         return False
     if not domain_candidate_for_resolved_op(resolved_op):
         return False
+    source_lo_transport = resolved_op.source_lo_transport
+    if source_lo_transport is not None:
+        from lawvm.finland.sparse_source_lo_transport import (
+            SparseSourceLOTransportStatus,
+            recheck_sparse_source_lo_transport,
+        )
+
+        checked_transport = recheck_sparse_source_lo_transport(source_lo_transport)
+        if checked_transport.transport_status is not SparseSourceLOTransportStatus.ACCOUNTED:
+            return False
+        # The retained result must join both sides of lowering: its original
+        # operation remains the source occurrence, while its checked successor
+        # is exactly the LO carried by this ResolvedOp.  Equality or a copied
+        # operation is not sufficient for this occurrence proof.
+        if (
+            checked_transport.original_source_operation
+            is not source_lo_transport.operation.lo
+            or checked_transport.transported_operation is not resolved_op.op.lo
+        ):
+            return False
+    if resolved_op.extraction_provenance_tags or resolved_op.target_guessing_provenance_tags:
+        return False
+    if resolved_op._stamped_recognizers or resolved_op._from_fallback:
+        return False
+    if resolved_op.provenance is not None:
+        return False
+    stored_scope = resolved_op.scope_confidence
+    if stored_scope is None:
+        if resolved_op.scope_provenance_tags:
+            return False
+    elif (
+        type(stored_scope) is not ScopeConfidence
+        or stored_scope.tag != "chapter_scope_from_explicit_chunk"
+        or stored_scope.source is not ScopeResolutionSource.EXPLICIT_CHUNK
+        or stored_scope.confidence is not ScopeResolutionConfidence.EXPLICIT
+        or stored_scope.fallback_reason is not None
+        or resolved_op.scope_provenance_tags
+        not in ((), ("chapter_scope_from_explicit_chunk",))
+    ):
+        return False
+
+    legal_operation = resolved_op.op.lo
+    if legal_operation is None:
+        return False
+    resolved_target = resolved_op.resolved_target_address
+    original_scope = legal_operation.scope_confidence
+    if stored_scope is None:
+        if original_scope is not None:
+            return False
+    elif type(original_scope) is not ScopeConfidence or original_scope != stored_scope:
+        return False
+    if (
+        resolved_target is not None
+        and any(kind == "chapter" for kind, _label in resolved_target.path)
+        and stored_scope is None
+    ):
+        return False
+    if stored_scope is not None:
+        intent = resolved_op.intent
+        if type(intent) is not Replace or type(intent.target) is not NodeTarget:
+            return False
+        if resolved_target is None:
+            return False
+        stored_target_path = tuple(resolved_target.path)
+        if (
+            len(stored_target_path) != 3
+            or stored_target_path[0][0] != "chapter"
+            or stored_target_path[1][0] != "section"
+            or stored_target_path[2][0] != "subsection"
+        ):
+            return False
+        chapter_label = stored_target_path[0][1]
+        if (
+            stored_scope.resolved_chapter != chapter_label
+            or tuple(intent.target.address.path) != stored_target_path
+            or tuple(legal_operation.target.path) != stored_target_path
+        ):
+            return False
+
+    parity = resolved_op.scope_authority_parity
+    if stored_scope is None:
+        if not (
+            parity.matches is True
+            and parity.runtime is None
+            and parity.projection is None
+            and parity.mismatch_kind is None
+            and resolved_op.resolved_scope_confidence is None
+        ):
+            return False
+    elif (
+        resolved_op.resolved_scope_confidence
+        != normalize_scope_confidence(
+            stored_scope,
+            resolved_chapter=resolved_op.resolved_target_scope_chapter_label,
+        )
+        or parity.matches is not True
+        or parity.runtime != resolved_op.resolved_scope_confidence
+        or parity.projection != resolved_op.resolved_scope_confidence
+        or parity.mismatch_kind is not None
+    ):
+        return False
+    if type(resolved_op.intent) is not Replace:
+        return False
+    descendant_scope = resolved_op._source_descendant_scope_result
+    if (
+        descendant_scope is None
+        or not source_descendant_scope_result_is_well_formed(descendant_scope)
+        or descendant_scope.disposition
+        is not SourceDescendantScopeDisposition.MATCHED
+    ):
+        return False
+    if resolved_op.is_temporary or resolved_op.temporal_activation is not None:
+        return False
     witness = resolved_op.payload_completeness
-    if type(witness) is not PayloadCompletenessWitness:
+    if (
+        type(witness) is not PayloadCompletenessWitness
+        or witness.kind != "fragmentary"
+        or witness.tail_policy != "preserve_unstated_tail"
+    ):
         return False
-    if witness.kind != "fragmentary" or witness.tail_policy != "preserve_unstated_tail":
+    if resolved_op.resolved_action_type != "REPLACE":
         return False
-    complete_like = dataclasses.replace(
-        resolved_op,
-        payload_completeness=PayloadCompletenessWitness(
-            kind="complete",
-            tail_policy="replace_if_target_scope_requires",
-            reasons=witness.reasons,
-            detail=witness.detail,
-        ),
-    )
-    return finland_parent_original_subsection_member_emission_profile_supported(
-        complete_like
-    )
+    if legal_operation.action is not StructuralAction.REPLACE:
+        return False
+    if not resolved_op.targets_whole_unit("subsection"):
+        return False
+    intent = resolved_op.intent
+    if type(intent.target) is not NodeTarget:
+        return False
+    if resolved_target is None or intent.target.address != resolved_target:
+        return False
+    if intent.target.address != legal_operation.target:
+        return False
+    if legal_operation.payload is None or intent.payload != legal_operation.payload:
+        return False
+    if type(intent.contract) is not ExecutionContract:
+        return False
+    if intent.contract.placeholder is not None:
+        return False
+    if intent.contract.insert_order is not None:
+        return False
+    if intent.contract.coverage is not CoverageMode.EXACT:
+        return False
+    occupancy = intent.contract.occupancy
+    if occupancy.primary_expected_from != frozenset({OccupancyClass.SUBSTANTIVE}):
+        return False
+    if occupancy.allowed_from != frozenset(
+        {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+    ):
+        return False
+    if occupancy.result is not OccupancyClass.SUBSTANTIVE:
+        return False
+    operation_source = legal_operation.source
+    if operation_source is None or resolved_op.resolved_op_source != operation_source:
+        return False
+    if descendant_scope.source_statute != operation_source.statute_id:
+        return False
+    if (
+        resolved_op.resolved_source_statute
+        and resolved_op.resolved_source_statute != operation_source.statute_id
+    ):
+        return False
+    if descendant_scope.target_address != normalize_section_host_address(resolved_target):
+        return False
+    if descendant_scope.source_text_hash != _source_descendant_scope_text_hash(
+        operation_source.raw_text
+    ):
+        return False
+    if (
+        resolved_op.move_clause_target_unit_kind is not None
+        or resolved_op.move_clause_target_chapter is not None
+        or resolved_op.move_clause_target_part is not None
+        or resolved_op.body_chapter_move_from is not None
+        or resolved_op.post_repeal_item_shift_label is not None
+        or resolved_op.post_repeal_item_shift_effect is not None
+    ):
+        return False
+    if (
+        legal_operation.text_patch is not None
+        or legal_operation.move_destination is not None
+        or legal_operation.text_split is not None
+        or legal_operation.range_migration is not None
+        or legal_operation.parameter_update is not None
+    ):
+        return False
+    return True
 
 
 def _finland_parent_original_member_emission_profile_supported_either(
@@ -4490,9 +4696,13 @@ def adapt_finland_parent_receiving_to_core_input(
             admission = process_evidence.candidate_admission
             from lawvm.finland.replay_history_emission import FiAppliedMemberEmissionCapture
 
-            member_emission_relations: list[TimelineParentMemberEmissionRelation] = []
+            member_emission_relations: list[TimelineParentMemberEmissionRelationVariant] = []
+            projection_account = process_evidence.emission_projection_account
+            neutral_pairs = tuple(neutral_projection_pair(pair) for pair in projection_account.pairs) if projection_account is not None else ()
+            neutral_account = neutral_projection_account(projection_account, neutral_pairs) if projection_account is not None else None
             terminal_emission_bindings: list[FiNeutralMemberEmissionBinding] = []
-            for capture in process_evidence.member_emission_captures:
+            for original_capture in process_evidence.member_emission_captures:
+                capture = original_member_capture(original_capture)
                 if type(capture) is not FiAppliedMemberEmissionCapture:
                     continue
                 neutral_matches = tuple(
@@ -4542,22 +4752,40 @@ def adapt_finland_parent_receiving_to_core_input(
                 )
                 if storage_root_prefix is None:
                     continue
-                relation = TimelineParentMemberEmissionRelation(
-                    member=neutral_member,
-                    emitted_operation=capture.emitted_operation,
-                    payload_correspondence=correspondence,
-                    storage_root_prefix=storage_root_prefix,
-                )
+                if type(original_capture) is FiProjectedSparseMemberEmissionCapture:
+                    pair_matches = tuple(neutral for original, neutral in zip(projection_account.pairs, neutral_pairs, strict=True) if original is original_capture.sanitizer_pair) if projection_account is not None else ()
+                    if len(pair_matches) != 1:
+                        continue
+                    relation = TimelineParentProjectedSparseMemberEmissionRelation(
+                        member=neutral_member,
+                        original_candidate=capture.emitted_operation,
+                        final_operation=original_capture.sanitizer_pair.emitted_operation,
+                        payload_correspondence=correspondence,
+                        storage_root_prefix=storage_root_prefix,
+                        operation_pair=pair_matches[0],
+                    )
+                else:
+                    relation = TimelineParentMemberEmissionRelation(
+                        member=neutral_member,
+                        emitted_operation=capture.emitted_operation,
+                        payload_correspondence=correspondence,
+                        storage_root_prefix=storage_root_prefix,
+                    )
                 member_emission_relations.append(relation)
                 terminal_emission_bindings.append(
                     FiNeutralMemberEmissionBinding(
-                        original_capture=capture,
+                        original_capture=original_capture,
                         neutral_emission=relation,
                     )
                 )
             joined_members = tuple(row.member for row in member_emission_relations)
             joined_emissions = tuple(
-                row.emitted_operation for row in member_emission_relations
+                row.original_candidate if type(row) is TimelineParentProjectedSparseMemberEmissionRelation else row.emitted_operation
+                for row in member_emission_relations
+            )
+            joined_final_emissions = tuple(
+                row.final_operation if type(row) is TimelineParentProjectedSparseMemberEmissionRelation else row.emitted_operation
+                for row in member_emission_relations
             )
             unmatched_members = tuple(
                 member
@@ -4625,7 +4853,11 @@ def adapt_finland_parent_receiving_to_core_input(
                 == terminal.returned_revision
             )
             unresolved_population: TimelineParentUnresolvedMemberEmissionPopulation | None
-            if unmatched_members or unmatched_emissions:
+            unmatched_final_emissions = tuple(
+                operation for operation in process_evidence.emitted_operations
+                if not any(operation is joined for joined in joined_final_emissions)
+            )
+            if unmatched_members or unmatched_emissions or unmatched_final_emissions or check_finland_emission_projection(process_evidence):
                 if not applied_members and not coalescence.input_items:
                     unresolved_reason = (
                         TimelineParentUnresolvedMemberEmissionReason.EMPTY_CAPTURE_NOT_ZERO
@@ -4747,6 +4979,7 @@ def adapt_finland_parent_receiving_to_core_input(
                 emitted_operations=tuple(process_evidence.emitted_operations),
                 member_emission_relations=tuple(member_emission_relations),
                 unresolved_member_emission_population=unresolved_population,
+                projected_sparse_process_account=neutral_account,
             )
         neutral_terminal = TimelineParentCompositionProcessTerminal(
             source_work_id=terminal.source_work_id,
@@ -5318,7 +5551,7 @@ def check_finland_parent_neutral_original_copy(
             if original_terminal.process_evidence is not None
             for capture in original_terminal.process_evidence.member_emission_captures
         )
-        joined_global_captures: list[FiAppliedMemberEmissionCapture] = []
+        joined_global_captures: list[FiAppliedMemberEmissionCapture | FiProjectedSparseMemberEmissionCapture] = []
         for binding_index, binding in enumerate(emission_bindings):
             capture_matches = tuple(
                 capture
@@ -6234,7 +6467,11 @@ def check_finland_parent_neutral_original_copy(
                 process_evidence.emitted_operations,
             )
 
-            for capture in process_evidence.member_emission_captures:
+            for residual in check_finland_emission_projection(process_evidence):
+                refuse(f"source_terminals.{residual.path}", f"{residual.reason.value}: {residual.detail}")
+            _check_projection_account_copy(process_evidence, execution_evidence, refuse)
+            for original_capture in process_evidence.member_emission_captures:
+                capture = original_member_capture(original_capture)
                 if type(capture) is not FiAppliedMemberEmissionCapture:
                     refuse(
                         "source_terminals.member_emission_captures", "original capture has an unsupported exact type"
@@ -6260,6 +6497,16 @@ def check_finland_parent_neutral_original_copy(
                         "source_terminals.member_emission_captures.source_operation",
                         "capture source operation is not the original member reference",
                     )
+                if captured_member.source_rop is not None and captured_member.source_rop.source_lo_transport is not None:
+                    from lawvm.finland.sparse_source_lo_transport import recheck_sparse_source_lo_transport
+
+                    transport = captured_member.source_rop.source_lo_transport
+                    rechecked = recheck_sparse_source_lo_transport(transport, member=captured_member)
+                    if not rechecked.accounted or transport.transported_operation is not capture.source_operation or captured_member.rop.source_lo_transport is not transport:
+                        refuse(
+                            "source_terminals.member_emission_captures.source_lo_transport",
+                            "retained source LO transport fails its original preparation/binding recheck",
+                        )
                 if capture.normalized_operation is not captured_member.rop.op.lo:
                     refuse(
                         "source_terminals.member_emission_captures.normalized_operation",
@@ -6268,7 +6515,7 @@ def check_finland_parent_neutral_original_copy(
                 emitted_capture_matches = tuple(
                     operation
                     for operation in process_evidence.emitted_operations
-                    if operation is capture.emitted_operation
+                    if operation is (original_capture.sanitizer_pair.emitted_operation if type(original_capture) is FiProjectedSparseMemberEmissionCapture else capture.emitted_operation)
                 )
                 if len(emitted_capture_matches) != 1:
                     refuse(
@@ -6406,7 +6653,7 @@ def check_finland_parent_neutral_original_copy(
                         "source_terminals.member_emission_relations",
                         "proposed member-emission relations do not join the FI emission bindings",
                     )
-                joined_binding_captures: list[FiAppliedMemberEmissionCapture] = []
+                joined_binding_captures: list[FiAppliedMemberEmissionCapture | FiProjectedSparseMemberEmissionCapture] = []
                 for binding_index, binding in enumerate(terminal_bindings):
                     binding_path = f"source_terminals.member_emission_bindings[{binding_index}]"
                     capture_matches = tuple(
@@ -6420,8 +6667,9 @@ def check_finland_parent_neutral_original_copy(
                             "binding capture is missing or ambiguously repeated in the original population",
                         )
                         continue
-                    capture = capture_matches[0]
-                    joined_binding_captures.append(capture)
+                    original_capture = capture_matches[0]
+                    joined_binding_captures.append(original_capture)
+                    capture = original_member_capture(original_capture)
                     relation = binding.neutral_emission
                     if binding_index >= len(proposed_relations) or (
                         proposed_relations[binding_index] is not relation
@@ -6453,7 +6701,28 @@ def check_finland_parent_neutral_original_copy(
                             f"{binding_path}.normalized_operation",
                             "proposed relation member normalized operation is not the original capture reference",
                         )
-                    if relation.emitted_operation is not capture.emitted_operation:
+                    if type(original_capture) is FiProjectedSparseMemberEmissionCapture:
+                        if type(relation) is not TimelineParentProjectedSparseMemberEmissionRelation:
+                            refuse(f"{binding_path}.projection.pairs.endpoints", "projected original crossed into a direct neutral relation")
+                            continue
+                        if relation.final_operation is not original_capture.sanitizer_pair.emitted_operation or relation.operation_pair.candidate_operation is not original_capture.sanitizer_pair.candidate_operation or relation.operation_pair.final_operation is not original_capture.sanitizer_pair.emitted_operation:
+                            refuse(f"{binding_path}.projection.pairs.endpoints", "neutral projected endpoints differ from the actual pair")
+                        original_account = process_evidence.emission_projection_account
+                        copied_account = execution_evidence.projected_sparse_process_account
+                        pair_copies = tuple(
+                            proposed_pair
+                            for actual_pair, proposed_pair in zip(original_account.pairs, copied_account.pairs, strict=False)
+                            if actual_pair is original_capture.sanitizer_pair
+                        ) if original_account is not None and copied_account is not None else ()
+                        if len(pair_copies) != 1 or relation.operation_pair is not pair_copies[0]:
+                            refuse(f"{binding_path}.projection.pairs.endpoints", "neutral relation references a foreign or ambiguous process pair")
+                        relation_candidate = relation.original_candidate
+                    else:
+                        if type(relation) is not TimelineParentMemberEmissionRelation:
+                            refuse(f"{binding_path}.projection.pairs.endpoints", "direct original crossed into a projected neutral relation")
+                            continue
+                        relation_candidate = relation.emitted_operation
+                    if relation_candidate is not capture.emitted_operation:
                         refuse(
                             f"{binding_path}.emitted_operation",
                             "proposed relation emitted operation is not the original capture reference",
@@ -6720,6 +6989,7 @@ __all__ = [
     "adapt_finland_parent_receiving_to_core_input",
     "finland_parent_original_member_emission_profile_supported",
     "finland_parent_original_subsection_member_emission_profile_supported",
+    "finland_parent_unassigned_sparse_subsection_member_emission_profile_supported",
     "parent_candidate_complete_nonempty_all_outside",
     "parent_candidate_outside_ordinary_composition_eligible",
 ]

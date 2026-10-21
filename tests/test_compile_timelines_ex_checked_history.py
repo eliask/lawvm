@@ -72,6 +72,7 @@ from lawvm.core.timeline_results import (
     TimelineCheckedHistoryCompositionExpectedPopulation,
     TimelineParentCompositionDisagreement,
     TimelineParentCompositionReceivingInput,
+    TimelineParentMemberEmissionRelation,
     TimelineParentCompositionRefusalCode,
     TimelineRequiredEffectUnresolvedInput,
     UnknownEffectiveInstant,
@@ -350,6 +351,7 @@ def test_mixed_parent_member_emission_hostile_claim_refuses_at_both_core_entries
         CarriedSectionHeadingCorrespondence,
         ExactSectionPayloadCorrespondence,
     }
+    assert type(original_relation) is TimelineParentMemberEmissionRelation
     relations[relation_index] = _relation_with_invalid_carried_heading_claim(
         original_relation
     )

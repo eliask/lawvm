@@ -97,6 +97,7 @@ from lawvm.core.stage_result import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.timeline_identity import timeline_identity_hash
+from lawvm.core.frozen_values import freeze_mapping
 
 from lawvm.core.timeline_plan import (
     TimelineCompilationPlan,
@@ -8894,6 +8895,29 @@ TimelineParentPayloadCorrespondence = (
 )
 
 
+def _parent_storage_prefix_shape(storage_root_prefix: TreePath) -> None:
+    if type(storage_root_prefix) is not tuple:
+        raise TypeError("member emission storage prefix must be an exact TreePath or None")
+    for index, step in enumerate(storage_root_prefix):
+        if (
+            type(step) is not tuple
+            or len(step) != 2
+            or type(step[0]) is not str
+            or type(step[1]) is not str
+        ):
+            raise TypeError(
+                f"member emission storage prefix step {index} must be an exact string pair"
+            )
+        if not step[0] or step[0] != step[0].strip():
+            raise ValueError(
+                f"member emission storage prefix kind at step {index} must be canonical"
+            )
+        if step[1] != step[1].strip():
+            raise ValueError(
+                f"member emission storage prefix label at step {index} must be canonical"
+            )
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineParentMemberEmissionRelation:
@@ -8917,26 +8941,274 @@ class TimelineParentMemberEmissionRelation:
         ):
             raise TypeError("member emission relation requires a closed payload correspondence")
         if self.storage_root_prefix is not None:
-            if type(self.storage_root_prefix) is not tuple:
-                raise TypeError("member emission storage prefix must be an exact TreePath or None")
-            for index, step in enumerate(self.storage_root_prefix):
-                if (
-                    type(step) is not tuple
-                    or len(step) != 2
-                    or type(step[0]) is not str
-                    or type(step[1]) is not str
-                ):
-                    raise TypeError(
-                        f"member emission storage prefix step {index} must be an exact string pair"
-                    )
-                if not step[0] or step[0] != step[0].strip():
-                    raise ValueError(
-                        f"member emission storage prefix kind at step {index} must be canonical"
-                    )
-                if step[1] != step[1].strip():
-                    raise ValueError(
-                        f"member emission storage prefix label at step {index} must be canonical"
-                    )
+            _parent_storage_prefix_shape(self.storage_root_prefix)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineProjectedSparseAttributeRemoval:
+    """One complete attribute value removed by a neutral tree projection.
+
+    Core deliberately does not interpret the attribute name or value.  This
+    carrier only records the exact before value so the structural checker can
+    reject additions, replacements, and copied/partial removal witnesses.
+    The frontend that owns the projection policy decides whether a particular
+    attribute is removable.
+    """
+
+    name: str
+    original_value: JsonValue
+
+    def __post_init__(self) -> None:
+        if type(self.name) is not str or not self.name or self.name.strip() != self.name:
+            raise ValueError("projected sparse removed attribute name must be canonical text")
+        # Attribute values cross a frozen semantic boundary.  The neutral
+        # carrier owns a recursive immutable snapshot, but does not decide
+        # whether the named attribute is removable; that is a frontend rule
+        # checked outside this carrier.
+        object.__setattr__(
+            self,
+            "original_value",
+            freeze_mapping(
+                {"value": self.original_value},
+                path="TimelineProjectedSparseAttributeRemoval.original_value",
+            )["value"],
+        )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineProjectedSparseNodeDelta:
+    """Immutable recursive full-node witness for one attribute-only delta."""
+
+    before_node: IRNode
+    after_node: IRNode
+    removed_attributes: tuple[TimelineProjectedSparseAttributeRemoval, ...] = ()
+    child_deltas: tuple["TimelineProjectedSparseNodeDelta", ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.before_node) is not IRNode or type(self.after_node) is not IRNode:
+            raise TypeError("projected sparse node delta requires exact IRNode endpoints")
+        if type(self.removed_attributes) is not tuple:
+            raise TypeError("projected sparse node delta removals must be an exact tuple")
+        if type(self.child_deltas) is not tuple:
+            raise TypeError("projected sparse node delta children must be an exact tuple")
+        if any(
+            type(row) is not TimelineProjectedSparseAttributeRemoval
+            for row in self.removed_attributes
+        ):
+            raise TypeError("projected sparse node delta removals must be exact typed rows")
+        if any(
+            type(row) is not TimelineProjectedSparseNodeDelta
+            for row in self.child_deltas
+        ):
+            raise TypeError("projected sparse node delta children must be exact typed rows")
+
+
+def check_timeline_projected_sparse_node_delta(
+    delta: TimelineProjectedSparseNodeDelta,
+) -> tuple[bool, str]:
+    """Recheck a recursive neutral delta independently of its producer.
+
+    The result is structural only.  It does not decide which attributes a
+    frontend may remove and therefore cannot authorize a legal-state write.
+    """
+
+    if type(delta) is not TimelineProjectedSparseNodeDelta:
+        return False, "projected sparse delta is not an exact typed delta"
+
+    def check(
+        current: TimelineProjectedSparseNodeDelta,
+        *,
+        path: str,
+    ) -> tuple[bool, str]:
+        if type(current.before_node) is not IRNode or type(current.after_node) is not IRNode:
+            return False, f"{path} has non-IRNode endpoints"
+        if type(current.removed_attributes) is not tuple:
+            return False, f"{path}.removed_attributes is not an exact tuple"
+        if type(current.child_deltas) is not tuple:
+            return False, f"{path}.child_deltas is not an exact tuple"
+        if any(
+            type(row) is not TimelineProjectedSparseAttributeRemoval
+            for row in current.removed_attributes
+        ):
+            return False, f"{path}.removed_attributes contains a foreign row"
+        if any(
+            type(row) is not TimelineProjectedSparseNodeDelta
+            for row in current.child_deltas
+        ):
+            return False, f"{path}.child_deltas contains a foreign row"
+        names = tuple(row.name for row in current.removed_attributes)
+        if any(type(name) is not str or not name or name.strip() != name for name in names):
+            return False, f"{path}.removed_attributes contains a non-canonical name"
+        if names != tuple(sorted(names)):
+            return False, f"{path}.removed_attributes is not canonically ordered"
+        if len(names) != len(set(names)):
+            return False, f"{path}.removed_attributes contains duplicate names"
+        before = current.before_node
+        after = current.after_node
+        if before.kind is not after.kind:
+            return False, f"{path} changes node kind"
+        if before.label != after.label:
+            return False, f"{path} changes node label"
+        if before.text != after.text:
+            return False, f"{path} changes node text"
+        if len(before.children) != len(after.children):
+            return False, f"{path} changes child cardinality"
+        if len(current.child_deltas) != len(before.children):
+            return False, f"{path} does not account for every child"
+        expected_attrs = {
+            key: value for key, value in before.attrs.items() if key not in names
+        }
+        if dict(after.attrs) != expected_attrs:
+            return False, f"{path} changes or adds an attribute outside the removal set"
+        for row in current.removed_attributes:
+            if row.name not in before.attrs:
+                return False, f"{path} names an absent attribute {row.name!r}"
+            if before.attrs[row.name] != row.original_value:
+                return False, f"{path} removed attribute {row.name!r} has a copied value"
+        for index, child_delta in enumerate(current.child_deltas):
+            if child_delta.before_node is not before.children[index]:
+                return False, f"{path}.child_deltas[{index}] lost before-node custody"
+            if child_delta.after_node is not after.children[index]:
+                return False, f"{path}.child_deltas[{index}] lost after-node custody"
+            child_ok, child_detail = check(
+                child_delta,
+                path=f"{path}.child_deltas[{index}]",
+            )
+            if not child_ok:
+                return False, child_detail
+        return True, ""
+
+    return check(delta, path="delta")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineProjectedSparseOperationPair:
+    """One actual candidate-to-final sanitizer call/return pair.
+
+    Equal-valued copied endpoints are intentionally not accepted: identity
+    pairs require the exact same operation object, and non-identity pairs must
+    carry a delta rooted in the exact candidate/final payload objects.
+    """
+
+    candidate_operation: LegalOperation
+    final_operation: LegalOperation
+    payload_delta: TimelineProjectedSparseNodeDelta | None
+    provenance_before: tuple[str, ...]
+    provenance_after: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.candidate_operation) is not LegalOperation or type(self.final_operation) is not LegalOperation:
+            raise TypeError("projected sparse operation pair requires exact LegalOperation endpoints")
+        if type(self.provenance_before) is not tuple or type(self.provenance_after) is not tuple:
+            raise TypeError("projected sparse operation provenance must be exact tuples")
+        if any(type(tag) is not str for tag in self.provenance_before + self.provenance_after):
+            raise TypeError("projected sparse operation provenance must be exact string tuples")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentProjectedSparseMemberEmissionRelation:
+    """Distinct Core relation retaining ``g`` while checking its successor ``f``."""
+
+    member: TimelineParentAppliedMemberEvidence
+    original_candidate: LegalOperation
+    final_operation: LegalOperation
+    payload_correspondence: TimelineParentPayloadCorrespondence
+    operation_pair: TimelineProjectedSparseOperationPair
+    storage_root_prefix: TreePath | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.member) is not TimelineParentAppliedMemberEvidence:
+            raise TypeError("projected sparse relation requires exact applied-member evidence")
+        if type(self.original_candidate) is not LegalOperation or type(self.final_operation) is not LegalOperation:
+            raise TypeError("projected sparse relation requires exact operation endpoints")
+        if type(self.payload_correspondence) is not UnassignedSparseSiblingPreserveCorrespondence:
+            raise TypeError(
+                "projected sparse relation requires the unchanged unassigned-sparse "
+                "sibling-preserve correspondence"
+            )
+        if type(self.operation_pair) is not TimelineProjectedSparseOperationPair:
+            raise TypeError("projected sparse relation requires an exact operation pair")
+        if self.storage_root_prefix is not None:
+            _parent_storage_prefix_shape(self.storage_root_prefix)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentProjectedSparseTargetRegion:
+    """One exact, disjoint storage region used by a projected state account."""
+
+    operation_pair: TimelineProjectedSparseOperationPair
+    storage_path: TreePath
+    before_node: IRNode | None
+    attempted_node: IRNode | None
+    returned_node: IRNode | None
+
+    def __post_init__(self) -> None:
+        if type(self.operation_pair) is not TimelineProjectedSparseOperationPair:
+            raise TypeError("projected sparse region requires an exact operation pair")
+        if type(self.storage_path) is not tuple or not self.storage_path:
+            raise TypeError("projected sparse region requires a non-empty storage path")
+        for index, step in enumerate(self.storage_path):
+            if type(step) is not tuple or len(step) != 2 or any(type(value) is not str for value in step):
+                raise TypeError(f"projected sparse region path step {index} must be an exact string pair")
+            if not step[0] or step[0].strip() != step[0] or step[1].strip() != step[1]:
+                raise ValueError("projected sparse region path must be canonical")
+        for name, node in (
+            ("before_node", self.before_node),
+            ("attempted_node", self.attempted_node),
+            ("returned_node", self.returned_node),
+        ):
+            if node is not None and type(node) is not IRNode:
+                raise TypeError(f"projected sparse region {name} must be exact IRNode or None")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentProjectedSparseProcessAccount:
+    """Neutral whole-state custody for the retained ``g`` → ``f`` pairs."""
+
+    before_apply_state: ImmutableIRStateSnapshot
+    before_apply_revision: int
+    attempted_state: ImmutableIRStateSnapshot
+    attempted_revision: int
+    returned_state: ImmutableIRStateSnapshot
+    returned_revision: int
+    pairs: tuple[TimelineProjectedSparseOperationPair, ...]
+    target_regions: tuple[TimelineParentProjectedSparseTargetRegion, ...]
+
+    def __post_init__(self) -> None:
+        for name, snapshot in (
+            ("before_apply_state", self.before_apply_state),
+            ("attempted_state", self.attempted_state),
+            ("returned_state", self.returned_state),
+        ):
+            if type(snapshot) is not ImmutableIRStateSnapshot:
+                raise TypeError(f"projected sparse account {name} must be an exact snapshot")
+        for name, revision in (
+            ("before_apply_revision", self.before_apply_revision),
+            ("attempted_revision", self.attempted_revision),
+            ("returned_revision", self.returned_revision),
+        ):
+            if type(revision) is not int or revision < 0:
+                raise ValueError(f"projected sparse account {name} must be non-negative")
+        if type(self.pairs) is not tuple:
+            raise TypeError("projected sparse account pairs must be an exact tuple")
+        if type(self.target_regions) is not tuple:
+            raise TypeError("projected sparse account target regions must be an exact tuple")
+        if any(type(row) is not TimelineProjectedSparseOperationPair for row in self.pairs):
+            raise TypeError("projected sparse account pairs must be exact")
+        if any(type(row) is not TimelineParentProjectedSparseTargetRegion for row in self.target_regions):
+            raise TypeError("projected sparse account target regions must be exact")
+
+
+TimelineParentMemberEmissionRelationVariant = (
+    TimelineParentMemberEmissionRelation
+    | TimelineParentProjectedSparseMemberEmissionRelation
+)
 
 
 class TimelineParentUnresolvedMemberEmissionReason(Enum):
@@ -8993,10 +9265,11 @@ class TimelineParentProcessExecutionEvidence:
     admission_accepted_operations: tuple[LegalOperation, ...]
     admission_rejections: tuple[TimelineParentCandidateRejection, ...]
     emitted_operations: tuple[LegalOperation, ...]
-    member_emission_relations: tuple[TimelineParentMemberEmissionRelation, ...] = ()
+    member_emission_relations: tuple[TimelineParentMemberEmissionRelationVariant, ...] = ()
     unresolved_member_emission_population: (
         TimelineParentUnresolvedMemberEmissionPopulation | None
     ) = None
+    projected_sparse_process_account: TimelineParentProjectedSparseProcessAccount | None = None
 
     def __post_init__(self) -> None:
         if type(self.resolved_source_operations) is not tuple or any(
@@ -9024,7 +9297,10 @@ class TimelineParentProcessExecutionEvidence:
         ):
             raise TypeError("parent candidate rejection rows must be exact")
         if type(self.member_emission_relations) is not tuple or any(
-            type(row) is not TimelineParentMemberEmissionRelation
+            type(row) not in (
+                TimelineParentMemberEmissionRelation,
+                TimelineParentProjectedSparseMemberEmissionRelation,
+            )
             for row in self.member_emission_relations
         ):
             raise TypeError("parent member emission relations must be exact")
@@ -9032,6 +9308,10 @@ class TimelineParentProcessExecutionEvidence:
             self.unresolved_member_emission_population
         ) is not TimelineParentUnresolvedMemberEmissionPopulation:
             raise TypeError("parent unresolved member-emission population must be exact")
+        if self.projected_sparse_process_account is not None and type(
+            self.projected_sparse_process_account
+        ) is not TimelineParentProjectedSparseProcessAccount:
+            raise TypeError("parent projected sparse process account must be exact")
 
 
 @final
@@ -9909,6 +10189,865 @@ def _parent_member_emission_operation_riders_agree(
     return left.producer_occurrence_derivation == right.producer_occurrence_derivation
 
 
+def _projected_sparse_paths_overlap(left: TreePath, right: TreePath) -> bool:
+    return left[: len(right)] == right or right[: len(left)] == left
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _TimelineProjectedSparseMemberRelationCheckResult:
+    """Typed result of the projected member occurrence-join check."""
+
+    member: TimelineParentAppliedMemberEvidence | None
+    candidate_operation: LegalOperation | None
+    final_operation: LegalOperation | None
+
+    def __post_init__(self) -> None:
+        if self.member is not None and type(self.member) is not TimelineParentAppliedMemberEvidence:
+            raise TypeError("projected sparse relation check result member must be exact or None")
+        if self.candidate_operation is not None and type(self.candidate_operation) is not LegalOperation:
+            raise TypeError(
+                "projected sparse relation check result candidate must be exact or None"
+            )
+        if self.final_operation is not None and type(self.final_operation) is not LegalOperation:
+            raise TypeError(
+                "projected sparse relation check result final must be exact or None"
+            )
+
+
+# Compare-participating LegalOperation fields that a projected sparse pair must
+# leave unchanged. Payload and provenance_tags are the only allowed endpoint
+# deltas; compare=False riders are owned by the explicit identity checks below.
+# Keep in lockstep with LegalOperation via the projected-sparse field-coverage
+# regression (tests may use dataclasses.fields; production must not).
+_PROJECTED_SPARSE_PAIR_FIXED_OPERATION_FIELD_NAMES: frozenset[str] = frozenset(
+    {
+        "op_id",
+        "sequence",
+        "action",
+        "target",
+        "anchor",
+        "destination",
+        "source",
+        "applicability",
+        "text_patch",
+        "group_id",
+        "witness_rule_id",
+        "parse_witness",
+        "scope_confidence",
+        "move_destination",
+        "raw_text",
+        "execution_authorization",
+        "target_version_dependency",
+        "text_split",
+        "parameter_update",
+        "insert_order",
+        "range_migration",
+        "snapshot_ownership",
+    }
+)
+
+
+def _projected_sparse_fixed_operation_fields_agree(
+    candidate: LegalOperation,
+    final: LegalOperation,
+) -> bool:
+    """Typed equality for fixed operation fields; no reflective access."""
+
+    return (
+        final.op_id == candidate.op_id
+        and final.sequence == candidate.sequence
+        and final.action == candidate.action
+        and final.target == candidate.target
+        and final.anchor == candidate.anchor
+        and final.destination == candidate.destination
+        and final.source == candidate.source
+        and final.applicability == candidate.applicability
+        and final.text_patch == candidate.text_patch
+        and final.group_id == candidate.group_id
+        and final.witness_rule_id == candidate.witness_rule_id
+        and final.parse_witness == candidate.parse_witness
+        and final.scope_confidence == candidate.scope_confidence
+        and final.move_destination == candidate.move_destination
+        and final.raw_text == candidate.raw_text
+        and final.execution_authorization == candidate.execution_authorization
+        and final.target_version_dependency == candidate.target_version_dependency
+        and final.text_split == candidate.text_split
+        and final.parameter_update == candidate.parameter_update
+        and final.insert_order == candidate.insert_order
+        and final.range_migration == candidate.range_migration
+        and final.snapshot_ownership == candidate.snapshot_ownership
+    )
+
+
+def _projected_sparse_operation_pair_holds(
+    pair: TimelineProjectedSparseOperationPair,
+) -> tuple[bool, str]:
+    """Neutral pair check; marker names and projection policy stay frontend-owned."""
+
+    if type(pair) is not TimelineProjectedSparseOperationPair:
+        return False, "projected sparse process account contains a foreign operation pair"
+    if (
+        type(pair.candidate_operation) is not LegalOperation
+        or type(pair.final_operation) is not LegalOperation
+    ):
+        return False, "projected sparse pair contains a foreign operation endpoint"
+    if (
+        type(pair.provenance_before) is not tuple
+        or type(pair.provenance_after) is not tuple
+        or any(
+            type(tag) is not str
+            for tag in pair.provenance_before + pair.provenance_after
+        )
+    ):
+        return False, "projected sparse pair contains malformed provenance custody"
+    if pair.provenance_before != pair.candidate_operation.provenance_tags:
+        return False, "projected sparse pair before provenance differs from candidate"
+    if pair.provenance_after != pair.final_operation.provenance_tags:
+        return False, "projected sparse pair after provenance differs from final operation"
+    if pair.final_operation is pair.candidate_operation:
+        if pair.payload_delta is not None or pair.provenance_before != pair.provenance_after:
+            return False, "identity projected sparse pair carries a changed delta or provenance"
+        return True, ""
+    if pair.payload_delta is None:
+        return False, "non-identity projected sparse pair omits its recursive delta"
+    if type(pair.payload_delta) is not TimelineProjectedSparseNodeDelta:
+        return False, "non-identity projected sparse pair contains a foreign recursive delta"
+    if pair.candidate_operation.payload is None or pair.final_operation.payload is None:
+        return False, "non-identity projected sparse pair omits a payload endpoint"
+    if pair.payload_delta.before_node is not pair.candidate_operation.payload:
+        return False, "projected sparse pair delta is not rooted at the exact candidate payload"
+    if pair.payload_delta.after_node is not pair.final_operation.payload:
+        return False, "projected sparse pair delta is not rooted at the exact final payload"
+    if pair.candidate_operation == pair.final_operation:
+        return False, "non-identity projected sparse pair endpoints compare equal"
+    delta_ok, delta_detail = check_timeline_projected_sparse_node_delta(pair.payload_delta)
+    if not delta_ok:
+        return False, f"projected sparse recursive delta is invalid: {delta_detail}"
+    if not _parent_member_emission_operation_riders_agree(
+        pair.candidate_operation, pair.final_operation
+    ):
+        return False, "projected sparse pair changed occurrence derivation"
+    if (
+        pair.candidate_operation.producer_occurrence_derivation
+        is not pair.final_operation.producer_occurrence_derivation
+    ):
+        return False, "projected sparse pair copied its occurrence derivation rider"
+    if pair.candidate_operation.scope_confidence is not pair.final_operation.scope_confidence:
+        return False, "projected sparse pair copied its scope-confidence rider"
+    # Payload and provenance are the only allowed endpoint deltas for this
+    # pair; compare every other equality-participating field through explicit
+    # typed access (no dataclasses.fields / getattr; hard-zero reflection).
+    if not _projected_sparse_fixed_operation_fields_agree(
+        pair.candidate_operation, pair.final_operation
+    ):
+        return False, "projected sparse pair changed an unsupported operation field"
+    return True, ""
+
+
+def _projected_sparse_pair_refusal_path(
+    pair: TimelineProjectedSparseOperationPair,
+    *,
+    path: str,
+    index: int,
+) -> str:
+    """Route pair failures to the accepted neutral projection subfields."""
+
+    pair_path = f"{path}.projection.pairs[{index}]"
+    if type(pair) is not TimelineProjectedSparseOperationPair:
+        return pair_path
+    if pair.final_operation is pair.candidate_operation:
+        return f"{pair_path}.endpoints"
+    delta = pair.payload_delta
+    if (
+        delta is None
+        or type(delta) is not TimelineProjectedSparseNodeDelta
+        or pair.candidate_operation.payload is None
+        or pair.final_operation.payload is None
+        or delta.before_node is not pair.candidate_operation.payload
+        or delta.after_node is not pair.final_operation.payload
+    ):
+        return f"{path}.projection.delta"
+    delta_ok, _detail = check_timeline_projected_sparse_node_delta(delta)
+    if not delta_ok:
+        return f"{path}.projection.delta"
+    return f"{pair_path}.endpoints"
+
+
+def _check_projected_sparse_member_relation(
+    relation: TimelineParentProjectedSparseMemberEmissionRelation,
+    execution: TimelineParentProcessExecutionEvidence,
+    *,
+    relation_path: str,
+    refuse: Callable[[TimelineParentCompositionRefusalCode, str, str], None],
+) -> _TimelineProjectedSparseMemberRelationCheckResult:
+    """Check the old sparse relation on ``g`` and the neutral pair on ``f``."""
+
+    member_matches = tuple(member for member in execution.applied_members if member is relation.member)
+    candidate_matches = tuple(
+        operation
+        for operation in execution.coalescence_input_operations
+        if operation is relation.original_candidate
+    )
+    accepted_matches = tuple(
+        operation
+        for operation in execution.admission_accepted_operations
+        if operation is relation.original_candidate
+    )
+    final_matches = tuple(
+        operation for operation in execution.emitted_operations if operation is relation.final_operation
+    )
+    if len(member_matches) != 1:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.member",
+            "projected sparse relation member is missing or ambiguously repeated",
+        )
+    if len(candidate_matches) != 1 or len(accepted_matches) != 1:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.original_candidate",
+            "projected sparse relation candidate is missing or foreign in coalescence/admission",
+        )
+    if len(final_matches) != 1:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.final_operation",
+            "projected sparse relation final operation is missing or ambiguous in final output",
+        )
+    pair_ok, pair_detail = _projected_sparse_operation_pair_holds(relation.operation_pair)
+    if not pair_ok:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.operation_pair",
+            pair_detail,
+        )
+    if relation.operation_pair.candidate_operation is not relation.original_candidate:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.operation_pair.candidate_operation",
+            "projected sparse relation pair candidate is not its exact original candidate",
+        )
+    if relation.operation_pair.final_operation is not relation.final_operation:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.operation_pair.final_operation",
+            "projected sparse relation pair final is not its exact final operation",
+        )
+    if len(member_matches) != 1 or len(candidate_matches) != 1 or len(final_matches) != 1:
+        # Cardinality-proven singleton extraction only; missing/duplicate rows
+        # stay None so the partial refusal result does not invent a winner.
+        member_only = None
+        if len(member_matches) == 1:
+            (member_only,) = member_matches
+        candidate_only = None
+        if len(candidate_matches) == 1:
+            (candidate_only,) = candidate_matches
+        final_only = None
+        if len(final_matches) == 1:
+            (final_only,) = final_matches
+        return _TimelineProjectedSparseMemberRelationCheckResult(
+            member=member_only,
+            candidate_operation=candidate_only,
+            final_operation=final_only,
+        )
+    (member,) = member_matches
+    (candidate,) = candidate_matches
+    (final,) = final_matches
+    normalized = member.normalized_operation
+    source = member.source_operation
+    if normalized is None or source is None:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.operations",
+            "projected sparse relation lacks source or normalized LegalOperation",
+        )
+        return _TimelineProjectedSparseMemberRelationCheckResult(
+            member=member,
+            candidate_operation=candidate,
+            final_operation=final,
+        )
+    if type(relation.payload_correspondence) is not UnassignedSparseSiblingPreserveCorrespondence:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.payload_correspondence",
+            "projected sparse relation lost its unchanged unassigned-sparse correspondence",
+        )
+        return _TimelineProjectedSparseMemberRelationCheckResult(
+            member=member,
+            candidate_operation=candidate,
+            final_operation=final,
+        )
+    if source != normalized:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.source_to_normalized",
+            "projected sparse source and normalized operations disagree",
+        )
+        return _TimelineProjectedSparseMemberRelationCheckResult(
+            member=member,
+            candidate_operation=candidate,
+            final_operation=final,
+        )
+    if not _parent_member_emission_operation_riders_agree(source, normalized):
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.source_to_normalized.excluded_riders",
+            "equality-excluded operation riders differ on source-to-normalized without a proved transport rule",
+        )
+        return _TimelineProjectedSparseMemberRelationCheckResult(
+            member=member,
+            candidate_operation=candidate,
+            final_operation=final,
+        )
+    unsupported_ok, unsupported_detail = _parent_member_emission_unsupported_riders_absent(
+        source
+    )
+    if not unsupported_ok:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.source_to_normalized.unsupported_riders",
+            unsupported_detail,
+        )
+        return _TimelineProjectedSparseMemberRelationCheckResult(
+            member=member,
+            candidate_operation=candidate,
+            final_operation=final,
+        )
+    transport_ok, transport_detail = _parent_member_emission_transport_agrees(
+        normalized=normalized,
+        emitted=candidate,
+        member=member,
+    )
+    if not transport_ok:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.original_candidate",
+            transport_detail,
+        )
+    correspondence = relation.payload_correspondence
+    sparse_ok, sparse_detail = _parent_member_emission_unassigned_sparse_sibling_preserve_holds(
+        normalized=normalized,
+        emitted=candidate,
+        member=member,
+        correspondence=correspondence,
+        storage_root_prefix=relation.storage_root_prefix,
+    )
+    if not sparse_ok:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.payload_correspondence",
+            sparse_detail,
+        )
+    occupancy_ok, occupancy_detail = _parent_member_emission_unassigned_sparse_occupancy_and_complement_hold(
+        normalized=normalized,
+        member=member,
+        storage_root_prefix=relation.storage_root_prefix,
+        correspondence=correspondence,
+    )
+    if not occupancy_ok:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{relation_path}.occupancy",
+            occupancy_detail,
+        )
+    return _TimelineProjectedSparseMemberRelationCheckResult(
+        member=member,
+        candidate_operation=candidate,
+        final_operation=final,
+    )
+
+
+def _check_projected_sparse_process_account(
+    account: TimelineParentProjectedSparseProcessAccount | None,
+    execution: TimelineParentProcessExecutionEvidence,
+    terminal: TimelineParentCompositionProcessTerminal,
+    *,
+    path: str,
+    refuse: Callable[[TimelineParentCompositionRefusalCode, str, str], None],
+) -> None:
+    """Check pair custody and exact attempted→returned region reconstruction."""
+
+    from lawvm.core import tree_ops
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    if type(account) is not TimelineParentProjectedSparseProcessAccount:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.projection.pairs.missing",
+            "projected sparse process account is foreign or absent",
+        )
+        return
+    if (
+        terminal.process_before_apply_state is None
+        or terminal.process_attempted_state is None
+        or terminal.process_returned_state is None
+        or terminal.process_before_apply_revision is None
+        or terminal.process_attempted_revision is None
+        or terminal.process_returned_revision is None
+    ):
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.projection.state_regions.snapshots",
+            "projected sparse account requires complete process snapshots",
+        )
+        return
+    terminal_before_apply_state = terminal.process_before_apply_state
+    terminal_before_apply_revision = terminal.process_before_apply_revision
+    terminal_attempted_state = terminal.process_attempted_state
+    terminal_attempted_revision = terminal.process_attempted_revision
+    terminal_returned_state = terminal.process_returned_state
+    terminal_returned_revision = terminal.process_returned_revision
+
+    def check_state(
+        state_name: str,
+        account_state: ImmutableIRStateSnapshot,
+        terminal_state: ImmutableIRStateSnapshot,
+        account_revision: int,
+        terminal_revision: int,
+    ) -> None:
+        if account_state is not terminal_state or account_revision != terminal_revision:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions.{state_name}",
+                "projected sparse account snapshot or revision differs from the actual process terminal",
+            )
+
+    check_state(
+        "before_apply",
+        account.before_apply_state,
+        terminal_before_apply_state,
+        account.before_apply_revision,
+        terminal_before_apply_revision,
+    )
+    check_state(
+        "attempted",
+        account.attempted_state,
+        terminal_attempted_state,
+        account.attempted_revision,
+        terminal_attempted_revision,
+    )
+    check_state(
+        "returned",
+        account.returned_state,
+        terminal_returned_state,
+        account.returned_revision,
+        terminal_returned_revision,
+    )
+
+    def require_reference_population(
+        population_name: str,
+        left: tuple[LegalOperation, ...],
+        right: tuple[LegalOperation, ...],
+    ) -> None:
+        """Recheck a process population by occurrence identity, not equality."""
+
+        if len(left) != len(right):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.population.{population_name}",
+                "projected sparse account population changed cardinality",
+            )
+            return
+        for index, (left_operation, right_operation) in enumerate(zip(left, right, strict=True)):
+            if left_operation is not right_operation:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.projection.population.{population_name}[{index}]",
+                    "projected sparse account population lost an exact operation occurrence",
+                )
+
+    # The account is independently responsible for the complete original
+    # coalescence-to-admission chain.  The enclosing checker also compares
+    # these fields for incumbent direct processes, but equality there is not
+    # sufficient once a projected account can carry equal-valued foreign
+    # operations.  Keep this identity join account-scoped so direct semantics
+    # remain unchanged when no projected account is present.
+    require_reference_population(
+        "coalescence",
+        execution.coalescence_input_operations,
+        execution.coalesced_candidate_operations,
+    )
+    require_reference_population(
+        "admission_input",
+        execution.coalesced_candidate_operations,
+        execution.admission_input_operations,
+    )
+    rejected_by_position: dict[int, TimelineParentCandidateRejection] = {}
+    for rejection_index, rejection in enumerate(execution.admission_rejections):
+        candidate_position = rejection.candidate_position
+        if candidate_position in rejected_by_position:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.population.rejections[{rejection_index}]",
+                "projected sparse account repeats a rejection coordinate",
+            )
+            continue
+        rejected_by_position[candidate_position] = rejection
+        if candidate_position >= len(execution.admission_input_operations):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.population.rejections[{rejection_index}]",
+                "projected sparse account rejection coordinate is outside admission input",
+            )
+        elif rejection.operation is not execution.admission_input_operations[candidate_position]:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.population.rejections[{rejection_index}].operation",
+                "projected sparse account rejection lost its exact candidate occurrence",
+            )
+    accepted_cursor = 0
+    for candidate_position, operation in enumerate(execution.admission_input_operations):
+        if candidate_position in rejected_by_position:
+            continue
+        if accepted_cursor >= len(execution.admission_accepted_operations):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.population.accepted",
+                "projected sparse account admission omitted an accepted candidate occurrence",
+            )
+            break
+        accepted_operation = execution.admission_accepted_operations[accepted_cursor]
+        if accepted_operation is not operation:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.population.accepted[{accepted_cursor}]",
+                "projected sparse account accepted population lost an exact candidate occurrence",
+            )
+        accepted_cursor += 1
+    if accepted_cursor != len(execution.admission_accepted_operations):
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.projection.population.accepted",
+            "projected sparse account retains accepted candidates without original coordinates",
+        )
+    projected_relations = tuple(
+        relation
+        for relation in execution.member_emission_relations
+        if type(relation) is TimelineParentProjectedSparseMemberEmissionRelation
+    )
+    pair_ids = tuple(id(pair) for pair in account.pairs)
+    pair_id_set = set(pair_ids)
+    if len(pair_ids) != len(set(pair_ids)):
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.projection.pairs",
+            "projected sparse account repeats an operation-pair occurrence",
+        )
+    for relation_index, relation in enumerate(projected_relations):
+        if id(relation.operation_pair) not in pair_id_set:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.pairs.endpoints[{relation_index}]",
+                "projected member relation references a foreign account pair",
+            )
+    candidate_ids = tuple(id(pair.candidate_operation) for pair in account.pairs)
+    if len(candidate_ids) != len(set(candidate_ids)):
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.projection.pairs.endpoints",
+            "projected sparse account repeats an accepted candidate occurrence",
+        )
+    final_ids = tuple(id(pair.final_operation) for pair in account.pairs)
+    if len(final_ids) != len(set(final_ids)):
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.projection.pairs.endpoints",
+            "projected sparse account repeats a final operation occurrence",
+        )
+    if len(account.pairs) != len(execution.admission_accepted_operations) or len(account.pairs) != len(execution.emitted_operations):
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.projection.population",
+            "projected sparse account pair population does not cover accepted and final populations",
+        )
+    else:
+        for index, pair in enumerate(account.pairs):
+            pair_ok, pair_detail = _projected_sparse_operation_pair_holds(pair)
+            if not pair_ok:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    _projected_sparse_pair_refusal_path(
+                        pair,
+                        path=path,
+                        index=index,
+                    ),
+                    pair_detail,
+                )
+            if pair.candidate_operation is not execution.admission_accepted_operations[index]:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.projection.pairs[{index}].candidate",
+                    "projected sparse pair candidate is not the exact accepted occurrence",
+                )
+            if pair.final_operation is not execution.emitted_operations[index]:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.projection.pairs[{index}].final",
+                    "projected sparse pair final is not the exact final occurrence",
+                )
+            if not any(
+                pair.candidate_operation is operation
+                for operation in execution.coalescence_input_operations
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.projection.pairs[{index}].candidate",
+                    "projected sparse pair candidate is absent from original coalescence population",
+                )
+    for rejection_index, rejection in enumerate(execution.admission_rejections):
+        if any(pair.candidate_operation is rejection.operation for pair in account.pairs):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.pairs.rejections[{rejection_index}]",
+                "rejected candidate occurrence must not have a projected pair",
+            )
+    region_paths = tuple(region.storage_path for region in account.target_regions)
+    for left_index, left in enumerate(region_paths):
+        for right in region_paths[left_index + 1 :]:
+            if _projected_sparse_paths_overlap(left, right):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.projection.state_regions.overlap",
+                    "projected sparse state target regions overlap",
+                )
+    attempted = account.attempted_state.to_ir_node()
+    returned = account.returned_state.to_ir_node()
+    before_apply = account.before_apply_state.to_ir_node()
+    projected_removals: list[TimelineProjectedSparseAttributeRemoval] = []
+
+    def retain_delta_removals(delta: TimelineProjectedSparseNodeDelta) -> None:
+        projected_removals.extend(delta.removed_attributes)
+        for child_delta in delta.child_deltas:
+            retain_delta_removals(child_delta)
+
+    for pair in account.pairs:
+        delta = pair.payload_delta
+        if type(delta) is TimelineProjectedSparseNodeDelta:
+            retain_delta_removals(delta)
+
+    def fixed_point_has_removed_value(node: IRNode) -> bool:
+        if any(
+            removal.name in node.attrs
+            and node.attrs[removal.name] == removal.original_value
+            for removal in projected_removals
+        ):
+            return True
+        return any(fixed_point_has_removed_value(child) for child in node.children)
+
+    if projected_removals and fixed_point_has_removed_value(before_apply):
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.projection.state_regions.before_apply_fixed_point",
+            "before-apply state contains a witnessed projected value and is not a neutral fixed point",
+        )
+    reconstructed = attempted
+    for region_index, region in enumerate(account.target_regions):
+        if id(region.operation_pair) not in pair_id_set:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}]",
+                "projected sparse region references a foreign pair",
+            )
+            continue
+        relation_matches = tuple(
+            relation
+            for relation in projected_relations
+            if relation.operation_pair is region.operation_pair
+        )
+        if len(relation_matches) != 1:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].operation_pair",
+                "projected sparse region is not associated with exactly one projected member relation",
+            )
+            continue
+        (relation,) = relation_matches
+        try:
+            canonical_path = tree_path_from_legal_address(
+                region.operation_pair.candidate_operation.target
+            )
+        except (KeyError, TypeError, ValueError):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].storage_path",
+                "projected sparse region candidate target cannot be converted to a canonical storage path",
+            )
+            continue
+        storage_root_prefix = relation.storage_root_prefix
+        if storage_root_prefix is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].storage_path",
+                "projected sparse region lacks the original proved storage prefix",
+            )
+            continue
+        expected_storage_path = storage_root_prefix + canonical_path
+        if region.storage_path != expected_storage_path:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].storage_path",
+                "projected sparse region path differs from the original proved storage target",
+            )
+            continue
+        attempted_node = _parent_member_emission_storage_path_node(
+            attempted,
+            storage_root_prefix=storage_root_prefix,
+            canonical_path=canonical_path,
+        )
+        returned_node = _parent_member_emission_storage_path_node(
+            returned,
+            storage_root_prefix=storage_root_prefix,
+            canonical_path=canonical_path,
+        )
+        before_node = _parent_member_emission_storage_path_node(
+            before_apply,
+            storage_root_prefix=storage_root_prefix,
+            canonical_path=canonical_path,
+        )
+        if attempted_node is None or returned_node is None or before_node is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].storage_path",
+                "projected sparse state region is missing or ambiguous at a full snapshot",
+            )
+            continue
+        if (
+            region.before_node is None
+            or region.attempted_node is None
+            or region.returned_node is None
+        ):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].nodes",
+                "projected sparse state region has an absent endpoint",
+            )
+            continue
+        target_state = relation.member.exact_target_state
+        if target_state is None or target_state.before_node is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].before_node",
+                "projected sparse region lacks the original member before endpoint",
+            )
+        elif region.before_node is not target_state.before_node:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].before_node",
+                "projected sparse region before endpoint is an equal foreign object",
+            )
+        if attempted_node != region.attempted_node or returned_node != region.returned_node or before_node != region.before_node:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].nodes",
+                "projected sparse state region endpoints differ from the actual snapshots",
+            )
+        pair = region.operation_pair
+        if pair.candidate_operation.payload is None or pair.final_operation.payload is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].payload",
+                "projected sparse state region pair lacks payload endpoints",
+            )
+        else:
+            if region.attempted_node is not pair.candidate_operation.payload:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.projection.state_regions[{region_index}].attempted_node",
+                    "attempted target node does not equal the landed candidate payload",
+                )
+            if region.returned_node is not pair.final_operation.payload:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.projection.state_regions[{region_index}].returned_node",
+                    "returned target node does not equal the final pair payload",
+                )
+        member_index = next(
+            (
+                index
+                for index, member in enumerate(execution.applied_members)
+                if member is relation.member
+            ),
+            None,
+        )
+        if member_index is None:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].intervening_write",
+                "projected sparse region member is absent from the applied sequence",
+            )
+        else:
+            for later_member in execution.applied_members[member_index + 1 :]:
+                receipt = later_member.write_receipt
+                if receipt is None:
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.projection.state_regions[{region_index}].intervening_write",
+                        "a later applied member lacks its write receipt",
+                    )
+                    continue
+                later_paths = (
+                    *receipt.created_paths,
+                    *receipt.replaced_paths,
+                    *receipt.removed_paths,
+                    *receipt.consumed_paths,
+                    *receipt.placeholder_created_paths,
+                    *receipt.placeholder_consumed_paths,
+                    *(path_item for pair_item in receipt.renumbered_paths for path_item in pair_item),
+                )
+                canonical_target_path = canonical_path
+                if any(
+                    _projected_sparse_paths_overlap(region.storage_path, later_path)
+                    or _projected_sparse_paths_overlap(canonical_target_path, later_path)
+                    for later_path in later_paths
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                        f"{path}.projection.state_regions[{region_index}].intervening_write",
+                        "a later applied member writes through a projected sparse target region",
+                    )
+        try:
+            reconstructed = tree_ops.replace_at_required(
+                reconstructed,
+                region.storage_path,
+                region.returned_node,
+            )
+        except (IndexError, KeyError, TypeError, ValueError):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions[{region_index}].storage_path",
+                "projected sparse state region cannot be applied to the attempted snapshot",
+            )
+    if reconstructed != returned:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.projection.state_regions.returned_body",
+            "projected sparse target regions do not reconstruct the actual returned full state",
+        )
+    nonidentity_pairs = tuple(pair for pair in account.pairs if pair.final_operation is not pair.candidate_operation)
+    nonidentity_regions = tuple(region.operation_pair for region in account.target_regions)
+    for pair in nonidentity_pairs:
+        if sum(region_pair is pair for region_pair in nonidentity_regions) != 1:
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions",
+                "every non-identity projected pair must bind exactly one target region",
+            )
+    for pair in account.pairs:
+        if pair.final_operation is pair.candidate_operation and any(region_pair is pair for region_pair in nonidentity_regions):
+            refuse(
+                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                f"{path}.projection.state_regions",
+                "identity projected pair must not claim a non-identity state region",
+            )
+    if not projected_relations and nonidentity_pairs:
+        refuse(
+            TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+            f"{path}.projection.pairs",
+            "non-identity projected sparse pair requires a projected member relation",
+        )
+
+
 def _parent_member_emission_transport_agrees(
     *,
     normalized: LegalOperation,
@@ -10391,15 +11530,18 @@ def _parent_member_emission_carried_heading_holds(
     )
     if num_indices and position != num_indices[0] + 1:
         return False, "carried heading must sit immediately after NUM"
-    from dataclasses import replace as dc_replace
-
-    projected = dc_replace(
-        after,
-        children=tuple(
-            child for index, child in enumerate(after.children) if index != position
-        ),
+    # Compare the normalized payload to the after-section with only the carried
+    # heading removed, without a generic IRNode reconstruction.
+    expected_children = tuple(
+        child for index, child in enumerate(after.children) if index != position
     )
-    if projected != normalized.payload:
+    if (
+        normalized.payload.kind != after.kind
+        or normalized.payload.label != after.label
+        or normalized.payload.text != after.text
+        or normalized.payload.attrs != after.attrs
+        or normalized.payload.children != expected_children
+    ):
         return False, "removing only the carried heading does not recover the exact normalized payload"
     if emitted.payload != after:
         return False, "emitted payload must equal the actual after target including the carried heading"
@@ -11235,11 +12377,35 @@ def check_timeline_parent_member_emission_relations(
 
     if type(execution) is not TimelineParentProcessExecutionEvidence:
         raise TypeError("member emission checker requires exact process execution evidence")
-    relations = execution.member_emission_relations
+    relations = tuple(
+        (relation_index, relation)
+        for relation_index, relation in enumerate(execution.member_emission_relations)
+        if type(relation) is TimelineParentMemberEmissionRelation
+    )
+    projected_relations = tuple(
+        (relation_index, relation)
+        for relation_index, relation in enumerate(execution.member_emission_relations)
+        if type(relation) is TimelineParentProjectedSparseMemberEmissionRelation
+    )
     unresolved = execution.unresolved_member_emission_population
-    joined_members: list[TimelineParentAppliedMemberEvidence] = []
-    joined_emissions: list[LegalOperation] = []
-    for relation_index, relation in enumerate(relations):
+    joined_all_members_by_relation: list[tuple[int, TimelineParentAppliedMemberEvidence]] = []
+    joined_all_candidates_by_relation: list[tuple[int, LegalOperation]] = []
+    joined_all_finals_by_relation: list[tuple[int, LegalOperation]] = []
+    for relation_index, relation in projected_relations:
+        relation_result = _check_projected_sparse_member_relation(
+            relation,
+            execution,
+            relation_path=f"{path}.member_emission_relations[{relation_index}]",
+            refuse=refuse,
+        )
+        member = relation_result.member
+        candidate = relation_result.candidate_operation
+        final = relation_result.final_operation
+        if member is not None and candidate is not None and final is not None:
+            joined_all_members_by_relation.append((relation_index, member))
+            joined_all_candidates_by_relation.append((relation_index, candidate))
+            joined_all_finals_by_relation.append((relation_index, final))
+    for relation_index, relation in relations:
         relation_path = f"{path}.member_emission_relations[{relation_index}]"
         member_matches = tuple(
             member for member in execution.applied_members if member is relation.member
@@ -11275,8 +12441,9 @@ def check_timeline_parent_member_emission_relations(
                 "member emission relation emitted operation is missing or ambiguous in process emissions",
             )
             continue
-        joined_members.append(relation.member)
-        joined_emissions.append(relation.emitted_operation)
+        joined_all_members_by_relation.append((relation_index, relation.member))
+        joined_all_candidates_by_relation.append((relation_index, relation.emitted_operation))
+        joined_all_finals_by_relation.append((relation_index, relation.emitted_operation))
         member = relation.member
         normalized = member.normalized_operation
         source = member.source_operation
@@ -11420,19 +12587,40 @@ def check_timeline_parent_member_emission_relations(
                 "receipt landed path differs from the exact target path",
             )
             continue
-    if relations:
+    if relations or projected_relations:
         # Order/multiplicity after occurrence joins: relations must preserve
         # applied-member order and coalescence-input order among joined rows.
         # Compare length and same REFERENCE after unique joins — never value
         # equality, which erases equal-valued distinct occurrence reversals.
+        ordered_members = tuple(
+            member
+            for _relation_index, member in sorted(
+                joined_all_members_by_relation,
+                key=lambda row: row[0],
+            )
+        )
+        ordered_candidates = tuple(
+            operation
+            for _relation_index, operation in sorted(
+                joined_all_candidates_by_relation,
+                key=lambda row: row[0],
+            )
+        )
+        ordered_finals = tuple(
+            operation
+            for _relation_index, operation in sorted(
+                joined_all_finals_by_relation,
+                key=lambda row: row[0],
+            )
+        )
         expected_members = tuple(
             member
             for member in execution.applied_members
-            if any(member is joined for joined in joined_members)
+            if any(member is joined for joined in ordered_members)
         )
-        if len(joined_members) != len(expected_members) or not all(
+        if len(ordered_members) != len(expected_members) or not all(
             left is right
-            for left, right in zip(joined_members, expected_members, strict=True)
+            for left, right in zip(ordered_members, expected_members, strict=True)
         ):
             refuse(
                 TimelineParentCompositionRefusalCode.PROCESS_JOIN,
@@ -11442,11 +12630,11 @@ def check_timeline_parent_member_emission_relations(
         expected_coalescence = tuple(
             operation
             for operation in execution.coalescence_input_operations
-            if any(operation is joined for joined in joined_emissions)
+            if any(operation is joined for joined in ordered_candidates)
         )
-        if len(joined_emissions) != len(expected_coalescence) or not all(
+        if len(ordered_candidates) != len(expected_coalescence) or not all(
             left is right
-            for left, right in zip(joined_emissions, expected_coalescence, strict=True)
+            for left, right in zip(ordered_candidates, expected_coalescence, strict=True)
         ):
             refuse(
                 TimelineParentCompositionRefusalCode.PROCESS_JOIN,
@@ -11456,12 +12644,12 @@ def check_timeline_parent_member_emission_relations(
         expected_process_emissions = tuple(
             operation
             for operation in execution.emitted_operations
-            if any(operation is joined for joined in joined_emissions)
+            if any(operation is joined for joined in ordered_finals)
         )
-        if len(joined_emissions) != len(expected_process_emissions) or not all(
+        if len(ordered_finals) != len(expected_process_emissions) or not all(
             left is right
             for left, right in zip(
-                joined_emissions, expected_process_emissions, strict=True
+                ordered_finals, expected_process_emissions, strict=True
             )
         ):
             refuse(
@@ -11469,22 +12657,43 @@ def check_timeline_parent_member_emission_relations(
                 f"{path}.member_emission_relations.process_emission_order",
                 "member emission relation order does not preserve process-emitted occurrence order",
             )
+    joined_all_members = tuple(
+        member
+        for _relation_index, member in sorted(
+            joined_all_members_by_relation,
+            key=lambda row: row[0],
+        )
+    )
+    joined_all_candidates = tuple(
+        operation
+        for _relation_index, operation in sorted(
+            joined_all_candidates_by_relation,
+            key=lambda row: row[0],
+        )
+    )
+    joined_all_finals = tuple(
+        operation
+        for _relation_index, operation in sorted(
+            joined_all_finals_by_relation,
+            key=lambda row: row[0],
+        )
+    )
     unmatched_members = tuple(
         member
         for member in execution.applied_members
-        if not any(member is joined for joined in joined_members)
+        if not any(member is joined for joined in joined_all_members)
     )
     unmatched_coalescence = tuple(
         operation
         for operation in execution.coalescence_input_operations
-        if not any(operation is joined for joined in joined_emissions)
+        if not any(operation is joined for joined in joined_all_candidates)
     )
     unmatched_emitted = tuple(
         operation
         for operation in execution.emitted_operations
-        if not any(operation is joined for joined in joined_emissions)
+        if not any(operation is joined for joined in joined_all_finals)
     )
-    if not relations:
+    if not relations and not projected_relations:
         # Empty or otherwise uncovered populations are not a successful
         # coverage proof; retain any unresolved account and still block.
         # Reverse coverage of emitted_operations is included: a nonempty
@@ -11635,7 +12844,7 @@ def check_timeline_parent_member_emission_relations(
                 "unmatched member or emission population remains unqualified; "
                 "the retained unresolved account does not admit the missing relation",
             )
-    if unresolved is not None and relations and not (
+    if unresolved is not None and (relations or projected_relations) and not (
         unmatched_members or unmatched_coalescence or unmatched_emitted
     ):
         # Relations already cover the populations; an unresolved account must
@@ -12053,6 +13262,22 @@ def check_timeline_parent_composition_receiving(
                     refuse=refuse,
                     terminal=terminal,
                 )
+                projected_sparse_relations_present = any(
+                    type(relation)
+                    is TimelineParentProjectedSparseMemberEmissionRelation
+                    for relation in execution.member_emission_relations
+                )
+                if (
+                    projected_sparse_relations_present
+                    or execution.projected_sparse_process_account is not None
+                ):
+                    _check_projected_sparse_process_account(
+                        execution.projected_sparse_process_account,
+                        execution,
+                        terminal,
+                        path=f"{path}.execution_evidence",
+                        refuse=refuse,
+                    )
                 normalized_member_operations = tuple(
                     member.normalized_operation
                     for member in execution.applied_members
@@ -12518,7 +13743,11 @@ def check_timeline_parent_composition_receiving(
                         f"{path}.execution_evidence.admission_accepted",
                         "admission retains accepted rows without original candidate coordinates",
                     )
-                if execution.admission_accepted_operations != execution.emitted_operations:
+                if (
+                    not projected_sparse_relations_present
+                    and execution.admission_accepted_operations
+                    != execution.emitted_operations
+                ):
                     refuse(
                         TimelineParentCompositionRefusalCode.PROCESS_JOIN,
                         f"{path}.execution_evidence.emitted_operations",
@@ -12554,6 +13783,31 @@ def check_timeline_parent_composition_receiving(
                             f"{path}.execution_evidence.rollback_return",
                             "the actual rollback does not return the complete pre-apply state with cleared output slices",
                         )
+                elif projected_sparse_relations_present:
+                    # The projected arm has its own checked attempted→returned
+                    # state relation.  Do not re-apply the incumbent body
+                    # equality here; every receipt, rollback, revision, event,
+                    # and migration obligation above remains active.
+                    account = execution.projected_sparse_process_account
+                    if type(account) is TimelineParentProjectedSparseProcessAccount:
+                        if (
+                            terminal.process_attempted_state is None
+                            or terminal.process_returned_state is None
+                            or account.attempted_state is not terminal.process_attempted_state
+                            or account.returned_state is not terminal.process_returned_state
+                            or account.attempted_revision != account.returned_revision
+                            or terminal.attempted_temporal_events
+                            != terminal.temporal_events
+                            or terminal.attempted_migration_events
+                            != terminal.migration_events
+                            or terminal.attempted_mutation_events
+                            != terminal.mutation_events
+                        ):
+                            refuse(
+                                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                                f"{path}.projection.state_regions.returned_body",
+                                "projected sparse process account endpoints differ from the actual terminal",
+                            )
                 elif (
                     terminal.process_attempted_state is None
                     or terminal.process_returned_state is None
@@ -14525,7 +15779,7 @@ _ORDINARY_HISTORY_RECEIVING_POPULATION_SCHEMA = (
     "timeline.ordinary_history_receiving_population.v1"
 )
 _ORDINARY_HISTORY_RECEIVING_TERMINAL_SCHEMA = (
-    "timeline.ordinary_history_receiving_terminal.v1"
+    "timeline.ordinary_history_receiving_terminal.v2"
 )
 _ORDINARY_HISTORY_RECEIVING_PREPARED_SCHEMA = (
     "timeline.ordinary_history_receiving_prepared_input.v1"
@@ -14859,6 +16113,122 @@ def _commit_applied_member(
     }
 
 
+def _commit_projected_sparse_node_delta(
+    delta: TimelineProjectedSparseNodeDelta,
+) -> dict[str, JsonValue]:
+    if type(delta) is not TimelineProjectedSparseNodeDelta:
+        raise TypeError("receiving commitment requires an exact projected sparse delta")
+    return {
+        "before_node": closed_ir_projection(delta.before_node),
+        "after_node": closed_ir_projection(delta.after_node),
+        "removed_attributes": [
+            {
+                "name": row.name,
+                "original_value": to_wire_jsonable(row.original_value),
+            }
+            for row in delta.removed_attributes
+        ],
+        "child_deltas": [
+            _commit_projected_sparse_node_delta(row) for row in delta.child_deltas
+        ],
+    }
+
+
+def _commit_projected_sparse_operation_pair(
+    pair: TimelineProjectedSparseOperationPair,
+) -> dict[str, JsonValue]:
+    if type(pair) is not TimelineProjectedSparseOperationPair:
+        raise TypeError("receiving commitment requires an exact projected sparse pair")
+    return {
+        "candidate_operation": _commit_operation(pair.candidate_operation),
+        "final_operation": _commit_operation(pair.final_operation),
+        "payload_delta": (
+            None
+            if pair.payload_delta is None
+            else _commit_projected_sparse_node_delta(pair.payload_delta)
+        ),
+        "provenance_before": list(pair.provenance_before),
+        "provenance_after": list(pair.provenance_after),
+    }
+
+
+def _commit_projected_sparse_region(
+    region: TimelineParentProjectedSparseTargetRegion,
+) -> dict[str, JsonValue]:
+    if type(region) is not TimelineParentProjectedSparseTargetRegion:
+        raise TypeError("receiving commitment requires an exact projected sparse region")
+    return {
+        "operation_pair": _commit_projected_sparse_operation_pair(region.operation_pair),
+        "storage_path": _commit_optional_path(region.storage_path),
+        "before_node": closed_ir_projection(region.before_node),
+        "attempted_node": closed_ir_projection(region.attempted_node),
+        "returned_node": closed_ir_projection(region.returned_node),
+    }
+
+
+def _commit_projected_sparse_relation(
+    relation: TimelineParentProjectedSparseMemberEmissionRelation,
+) -> dict[str, JsonValue]:
+    if type(relation) is not TimelineParentProjectedSparseMemberEmissionRelation:
+        raise TypeError("receiving commitment requires an exact projected sparse relation")
+    correspondence = relation.payload_correspondence
+    if type(correspondence) is not UnassignedSparseSiblingPreserveCorrespondence:
+        raise TypeError(
+            "receiving commitment requires the unchanged unassigned-sparse correspondence"
+        )
+    return {
+        "kind": type(relation).__name__,
+        "member": _commit_applied_member(relation.member),
+        "original_candidate": _commit_operation(relation.original_candidate),
+        "final_operation": _commit_operation(relation.final_operation),
+        "payload_correspondence": {
+            "kind": type(correspondence).__name__,
+            "payload_completeness": dict(
+                to_wire_jsonable(correspondence.payload_completeness.to_dict())
+            ),
+            "leftover_tokens": list(correspondence.leftover_tokens),
+            "rows": [
+                {
+                    "slot_token": row.slot_token,
+                    "carried_canonical_path": _commit_optional_path(row.carried_canonical_path),
+                    "carried_storage_path": _commit_optional_path(row.carried_storage_path),
+                    "enclosing_section_path": _commit_optional_path(row.enclosing_section_path),
+                    "before_node_hash": row.before_node_hash,
+                    "after_node_hash": row.after_node_hash,
+                    "preparation_revision": row.preparation_revision,
+                }
+                for row in correspondence.rows
+            ],
+        },
+        "operation_pair": _commit_projected_sparse_operation_pair(relation.operation_pair),
+        "storage_root_prefix": _commit_optional_path(relation.storage_root_prefix),
+    }
+
+
+def _commit_projected_sparse_process_account(
+    account: TimelineParentProjectedSparseProcessAccount | None,
+) -> JsonValue:
+    if account is None:
+        return None
+    if type(account) is not TimelineParentProjectedSparseProcessAccount:
+        raise TypeError("receiving commitment requires an exact projected sparse account")
+    return {
+        "before_apply_state": _commit_snapshot(account.before_apply_state),
+        "before_apply_revision": account.before_apply_revision,
+        "attempted_state": _commit_snapshot(account.attempted_state),
+        "attempted_revision": account.attempted_revision,
+        "returned_state": _commit_snapshot(account.returned_state),
+        "returned_revision": account.returned_revision,
+        "pairs": [
+            _commit_projected_sparse_operation_pair(pair) for pair in account.pairs
+        ],
+        "target_regions": [
+            _commit_projected_sparse_region(region)
+            for region in account.target_regions
+        ],
+    }
+
+
 def _commit_execution_evidence(
     evidence: TimelineParentProcessExecutionEvidence | None,
 ) -> JsonValue:
@@ -14866,6 +16236,9 @@ def _commit_execution_evidence(
         return None
     relations: list[JsonValue] = []
     for relation in evidence.member_emission_relations:
+        if type(relation) is TimelineParentProjectedSparseMemberEmissionRelation:
+            relations.append(_commit_projected_sparse_relation(relation))
+            continue
         correspondence = relation.payload_correspondence
         correspondence_row: dict[str, JsonValue] = {
             "kind": type(correspondence).__name__,
@@ -14945,6 +16318,9 @@ def _commit_execution_evidence(
         ],
         "member_emission_relations": relations,
         "unresolved_member_emission_population": unresolved_row,
+        "projected_sparse_process_account": _commit_projected_sparse_process_account(
+            evidence.projected_sparse_process_account
+        ),
     }
 
 

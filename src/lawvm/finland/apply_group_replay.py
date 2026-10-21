@@ -519,6 +519,11 @@ def emit_apply_group_snapshot_if_allowed(
             ),
             path_hint=group.group_path_hint,
             source_pathologies_out=source_pathologies_out,
+            member_emission_captures_out=(
+                sinks.member_emission_captures_out
+                if sinks is not None
+                else None
+            ),
         )
         if exact_members and not exact_lane_owned:
             raise RuntimeError(

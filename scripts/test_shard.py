@@ -1301,6 +1301,13 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_checked_transition_history_ingress.py",
         "test_fi_checked_transition_history_ingress_check.py",
         "test_fi_unassigned_sparse_emission.py",
+        # FI source-LO transport, emission-projection custody, commitment
+        # seals, and native process-return controls for unassigned sparse
+        # emission — same FI ingress owner as the sibling emission tests.
+        "test_fi_sparse_source_lo_transport.py",
+        "test_fi_sparse_emission_projection.py",
+        "test_fi_sparse_projection_commitments.py",
+        "test_fi_sparse_projection_native.py",
         "test_fi_maintained_checked_history.py",
         "test_fi_parent_compiler_preparation.py",
         "test_fi_parent_outside_dispatch.py",
@@ -2586,6 +2593,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_source_compilation_required_effect.py",
         "test_timeline_parent_storage_path.py",
         "test_compile_timelines_ex_checked_history.py",
+        # Core-neutral projected sparse process-account receiving (FI
+        # projects; Core receives the sealed account).
+        "test_core_timeline_projected_sparse.py",
         "test_timeline_ordinary_history_composition.py",
         "test_replay_products_checked_history.py",
         "test_checked_history_later_consumers.py",
