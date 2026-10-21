@@ -82,6 +82,7 @@ from lawvm.core.timeline_results import (
     ExactSectionPayloadCorrespondence,
     ExactSubsectionPayloadCorrespondence,
     CarriedSectionHeadingCorrespondence,
+    UnassignedSparseSiblingPreserveCorrespondence,
     TimelineParentUnresolvedMemberEmissionPopulation,
     TimelineParentUnresolvedMemberEmissionReason,
     check_timeline_parent_member_emission_relations,
@@ -18526,6 +18527,7 @@ def test_parent_mixed_five_member_emission_pass_coverage_banked() -> None:
                 ExactSectionPayloadCorrespondence,
                 ExactSubsectionPayloadCorrespondence,
                 CarriedSectionHeadingCorrespondence,
+                UnassignedSparseSiblingPreserveCorrespondence,
             }
         assert _member_emission_relation_findings(execution) == []
 
@@ -18841,6 +18843,69 @@ def test_subsection_payload_correspondence_from_member_emission_capture() -> Non
     )
     assert type(correspondence) is ExactSubsectionPayloadCorrespondence
     assert correspondence.payload_completeness is capture.projection.payload_completeness
+
+
+def test_unassigned_sparse_profile_rejects_complete_subsection_rop() -> None:
+    subsection_rop = _build_synthetic_member_emission_profile_rop(
+        unit="subsection",
+        explicit_chapter_scope=False,
+    )
+    sparse_predicate = (
+        ingress_check.finland_parent_unassigned_sparse_subsection_member_emission_profile_supported
+    )
+    complete_predicate = (
+        ingress_check.finland_parent_original_subsection_member_emission_profile_supported
+    )
+    assert complete_predicate(subsection_rop) is True
+    assert sparse_predicate(subsection_rop) is False
+
+
+def test_unassigned_sparse_row_partition_rejects_exchanged_binding() -> None:
+    """Exchanged token bindings must fail before neutral correspondence is mint."""
+
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.core.timeline_results import UnassignedSparseCarriedPreserveRow
+    from lawvm.finland.replay_history_emission import FiUnassignedSparsePreserveProjection
+
+    capture = _synthetic_subsection_member_emission_capture()
+    witness = PayloadCompletenessWitness(
+        kind="fragmentary",
+        tail_policy="preserve_unstated_tail",
+        reasons=("unassigned_sparse_payload_slots",),
+    )
+    swapped_rows = (
+        UnassignedSparseCarriedPreserveRow(
+            slot_token="2:2",
+            carried_canonical_path=(("chapter", "17"), ("section", "6"), ("subsection", "3")),
+            carried_storage_path=(
+                ("hcontainer", ""),
+                ("chapter", "17"),
+                ("section", "6"),
+                ("subsection", "3"),
+            ),
+            enclosing_section_path=(("chapter", "17"), ("section", "6")),
+            before_node_hash="sha256:dead",
+            after_node_hash="sha256:dead",
+            preparation_revision=1,
+        ),
+    )
+    projection = FiUnassignedSparsePreserveProjection(
+        payload_completeness=witness,
+        before_target=capture.projection.after_target,
+        after_target=capture.projection.after_target,
+        target_path=capture.projection.target_path,
+        assigned_replacement=capture.projection.after_target,
+        rows=swapped_rows,
+        preparation_revision=1,
+        validation_revision=1,
+    )
+    ok, detail = ingress_check._finland_parent_unassigned_sparse_rows_project_carried_slots(
+        capture,
+        projection,
+        storage_root_prefix=(("hcontainer", ""),),
+    )
+    assert ok is False
+    assert detail
 
 
 def _member_emission_relation_findings(

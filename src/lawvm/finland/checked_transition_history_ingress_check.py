@@ -87,6 +87,7 @@ from lawvm.core.timeline_results import (
     ExactSectionPayloadCorrespondence,
     ExactSubsectionPayloadCorrespondence,
     CarriedSectionHeadingCorrespondence,
+    UnassignedSparseSiblingPreserveCorrespondence,
 )
 from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
 from lawvm.finland.actual_enacted_fixed_date_plan import (
@@ -3455,7 +3456,10 @@ if TYPE_CHECKING:
     from lawvm.finland.ops import (
         ResolvedOp,
     )
-    from lawvm.finland.replay_history_emission import FiAppliedMemberEmissionCapture
+    from lawvm.finland.replay_history_emission import (
+        FiAppliedMemberEmissionCapture,
+        FiUnassignedSparsePreserveProjection,
+    )
 
 
 @final
@@ -3939,6 +3943,40 @@ def finland_parent_original_subsection_member_emission_profile_supported(
     return True
 
 
+def finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
+    resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
+) -> bool:
+    """Fragmentary whole-subsection REPLACE with unassigned sparse leftovers."""
+
+    import dataclasses
+
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.ops import ResolvedOp
+    from lawvm.finland.subsection_context_account import domain_candidate_for_resolved_op
+
+    if resolved_op is None or type(resolved_op) is not ResolvedOp:
+        return False
+    if not domain_candidate_for_resolved_op(resolved_op):
+        return False
+    witness = resolved_op.payload_completeness
+    if type(witness) is not PayloadCompletenessWitness:
+        return False
+    if witness.kind != "fragmentary" or witness.tail_policy != "preserve_unstated_tail":
+        return False
+    complete_like = dataclasses.replace(
+        resolved_op,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            tail_policy="replace_if_target_scope_requires",
+            reasons=witness.reasons,
+            detail=witness.detail,
+        ),
+    )
+    return finland_parent_original_subsection_member_emission_profile_supported(
+        complete_like
+    )
+
+
 def _finland_parent_original_member_emission_profile_supported_either(
     resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
 ) -> bool:
@@ -3947,7 +3985,85 @@ def _finland_parent_original_member_emission_profile_supported_either(
         or finland_parent_original_subsection_member_emission_profile_supported(
             resolved_op
         )
+        or finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
+            resolved_op
+        )
     )
+
+
+def _finland_parent_unassigned_sparse_rows_project_carried_slots(
+    capture: "FiAppliedMemberEmissionCapture",
+    projection: "FiUnassignedSparsePreserveProjection",
+    *,
+    storage_root_prefix: tuple[tuple[str, str], ...],
+) -> tuple[bool, str]:
+    """Check proposed rows against this occurrence's accounted carried_slots."""
+
+    from lawvm.core.ir_helpers import structural_subtree_hash
+    from lawvm.finland.replay_history_emission import FiUnassignedSparsePreserveProjection
+    from lawvm.finland.subsection_context_account import SubsectionReplaceContextAccount
+
+    if type(projection) is not FiUnassignedSparsePreserveProjection:
+        return False, "projection is not the unassigned sparse preserve witness"
+    member = capture.applied_member
+    account = member.subsection_replace_context_account
+    if type(account) is not SubsectionReplaceContextAccount or not account.accounted:
+        return False, "missing accounted subsection replace context for row partition check"
+    preparation = account.preparation
+    validation = account.validation
+    if preparation is None or validation is None:
+        return False, "subsection replace context lacks preparation or validation frames"
+    exact_target = member.exact_target_state
+    if (
+        type(member.full_tree_before) is not IRNode
+        or type(member.full_tree_after) is not IRNode
+        or exact_target is None
+        or exact_target.before_node is not projection.before_target
+        or exact_target.after_node is not projection.after_target
+    ):
+        return False, "row partition check lacks exact endpoint references"
+    if capture.normalized_operation.payload != projection.assigned_replacement:
+        return False, "assigned portion mismatch on normalized payload"
+    if capture.emitted_operation.payload != projection.after_target:
+        return False, "assigned portion mismatch on emitted payload"
+    if projection.preparation_revision != preparation.preparation_revision:
+        return False, "preparation revision seal mismatch"
+    if projection.validation_revision != validation.validation_revision:
+        return False, "validation revision seal mismatch"
+    section_path = projection.target_path[:-1]
+    carried_slots = tuple(
+        slot
+        for slot in preparation.partition.carried_slots
+        if slot.role == "carried_live_context"
+    )
+    if tuple(slot.slot_token for slot in carried_slots) != tuple(
+        row.slot_token for row in projection.rows
+    ):
+        return False, "leftover population mismatch against carried slots"
+    seen_paths: set[tuple[tuple[str, str], ...]] = set()
+    for row in projection.rows:
+        if row.carried_canonical_path in seen_paths:
+            return False, "repeated carried path in proposed rows"
+        seen_paths.add(row.carried_canonical_path)
+        matches = tuple(
+            slot for slot in carried_slots if slot.slot_token == row.slot_token
+        )
+        if len(matches) != 1:
+            return False, "carried slot unbound for row token"
+        origin = matches[0]
+        if origin.live_canonical_path != row.carried_canonical_path:
+            return False, "row partition mismatch on carried canonical path"
+        if origin.preparation_revision != row.preparation_revision:
+            return False, "row partition mismatch on preparation revision"
+        if structural_subtree_hash(origin.node) != row.before_node_hash:
+            return False, "row partition mismatch on before node hash"
+        if row.enclosing_section_path != section_path:
+            return False, "enclosing section mismatch"
+        if row.carried_storage_path != storage_root_prefix + row.carried_canonical_path:
+            return False, "row partition mismatch on qualified storage path"
+        if row.carried_canonical_path == projection.target_path:
+            return False, "carried row must not name the replaced subsection target"
+    return True, ""
 
 
 def _finland_parent_member_emission_correspondence_from_capture(
@@ -3956,17 +4072,37 @@ def _finland_parent_member_emission_correspondence_from_capture(
     ExactSectionPayloadCorrespondence
     | ExactSubsectionPayloadCorrespondence
     | CarriedSectionHeadingCorrespondence
+    | UnassignedSparseSiblingPreserveCorrespondence
     | None
 ):
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
         FiCarriedHeadingProjection,
         FiLandedMemberPayloadProjection,
+        FiUnassignedSparsePreserveProjection,
     )
 
     if type(capture) is not FiAppliedMemberEmissionCapture:
         return None
     projection = capture.projection
+    if type(projection) is FiUnassignedSparsePreserveProjection:
+        storage_root_prefix = _finland_parent_storage_root_prefix_from_original_capture(
+            capture
+        )
+        if storage_root_prefix is None:
+            return None
+        rows_ok, _detail = _finland_parent_unassigned_sparse_rows_project_carried_slots(
+            capture,
+            projection,
+            storage_root_prefix=storage_root_prefix,
+        )
+        if not rows_ok:
+            return None
+        return UnassignedSparseSiblingPreserveCorrespondence(
+            payload_completeness=projection.payload_completeness,
+            leftover_tokens=tuple(row.slot_token for row in projection.rows),
+            rows=projection.rows,
+        )
     if type(projection) is FiLandedMemberPayloadProjection:
         leaf = projection.target_path[-1][0] if projection.target_path else None
         if leaf == "subsection":
@@ -4112,6 +4248,7 @@ def _finland_parent_storage_root_prefix_from_original_capture(
         FiAppliedMemberEmissionCapture,
         FiCarriedHeadingProjection,
         FiLandedMemberPayloadProjection,
+        FiUnassignedSparsePreserveProjection,
     )
 
     if type(capture) is not FiAppliedMemberEmissionCapture:
@@ -4122,6 +4259,7 @@ def _finland_parent_storage_root_prefix_from_original_capture(
     if type(projection) not in (
         FiLandedMemberPayloadProjection,
         FiCarriedHeadingProjection,
+        FiUnassignedSparsePreserveProjection,
     ):
         return None
     if (
@@ -4865,6 +5003,7 @@ def check_finland_parent_neutral_original_copy(
         FiAppliedMemberEmissionCapture,
         FiCarriedHeadingProjection,
         FiLandedMemberPayloadProjection,
+        FiUnassignedSparsePreserveProjection,
     )
 
     findings: list[FinlandParentReceivingFinding] = []
@@ -6132,6 +6271,7 @@ def check_finland_parent_neutral_original_copy(
                 if type(capture.projection) not in (
                     FiLandedMemberPayloadProjection,
                     FiCarriedHeadingProjection,
+                    FiUnassignedSparsePreserveProjection,
                 ):
                     refuse(
                         "source_terminals.member_emission_captures.projection",
@@ -6336,6 +6476,33 @@ def check_finland_parent_neutral_original_copy(
                             refuse(
                                 f"{binding_path}.payload_correspondence.heading_position",
                                 "proposed heading position does not equal the original capture projection",
+                            )
+                    elif type(projection) is FiUnassignedSparsePreserveProjection:
+                        if type(correspondence) is not UnassignedSparseSiblingPreserveCorrespondence:
+                            refuse(
+                                f"{binding_path}.payload_correspondence",
+                                "proposed correspondence variant does not match the original capture projection",
+                            )
+                        elif (
+                            correspondence.payload_completeness
+                            is not projection.payload_completeness
+                        ):
+                            refuse(
+                                f"{binding_path}.payload_correspondence.payload_completeness",
+                                "proposed correspondence did not retain the original completeness witness reference",
+                            )
+                        elif correspondence.rows is not projection.rows:
+                            refuse(
+                                f"{binding_path}.payload_correspondence.rows",
+                                "proposed correspondence did not retain the original preserve rows",
+                            )
+                        elif (
+                            correspondence.leftover_tokens
+                            != tuple(row.slot_token for row in projection.rows)
+                        ):
+                            refuse(
+                                f"{binding_path}.payload_correspondence.leftover_tokens",
+                                "proposed leftover token population does not match the capture projection",
                             )
                     else:
                         refuse(

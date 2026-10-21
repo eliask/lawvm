@@ -1,7 +1,7 @@
 """Replay-history LegalOperation emitters for Finland replay."""
 
 import datetime as dt
-from dataclasses import dataclass, replace as dc_replace
+from dataclasses import dataclass, field, replace as dc_replace
 from typing import TYPE_CHECKING, Literal, assert_never, final
 
 from lawvm.core.canonical_intent import (
@@ -37,6 +37,7 @@ from lawvm.core.write_receipt import (
 )
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+from lawvm.core.timeline_results import UnassignedSparseCarriedPreserveRow
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalEventBindingMode
 from lawvm.core.timeline_temporal_events import (
@@ -187,6 +188,44 @@ class FiCarriedHeadingProjection:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FiUnassignedSparsePreserveProjection:
+    """Fragmentary subsection REPLACE with preserved unassigned-sparse siblings."""
+
+    payload_completeness: PayloadCompletenessWitness
+    before_target: IRNode
+    after_target: IRNode
+    target_path: tuple[tuple[str, str], ...]
+    assigned_replacement: IRNode
+    rows: tuple[UnassignedSparseCarriedPreserveRow, ...]
+    preparation_revision: int
+    validation_revision: int
+    process_call_token: object | None = field(default=None, compare=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError("payload completeness witness must be exact")
+        if type(self.before_target) is not IRNode or type(self.after_target) is not IRNode:
+            raise TypeError("unassigned sparse targets must be exact IRNodes")
+        if type(self.assigned_replacement) is not IRNode:
+            raise TypeError("assigned replacement must be exact IRNode")
+        if type(self.target_path) is not tuple or not self.target_path:
+            raise TypeError("unassigned sparse target path must be a non-empty tuple")
+        if self.target_path[-1][0] != "subsection":
+            raise ValueError("unassigned sparse preserve requires a subsection target")
+        if type(self.rows) is not tuple or any(
+            type(row) is not UnassignedSparseCarriedPreserveRow for row in self.rows
+        ):
+            raise TypeError("unassigned sparse preserve rows must be exact")
+        if type(self.preparation_revision) is not int or self.preparation_revision < 0:
+            raise ValueError("preparation revision must be non-negative")
+        if type(self.validation_revision) is not int or self.validation_revision < 0:
+            raise ValueError("validation revision must be non-negative")
+        if self.assigned_replacement != self.after_target:
+            raise ValueError("assigned replacement must equal the after target payload")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FiAppliedMemberEmissionCapture:
     """Evidence-only capture of one applied member and its actual emitted row."""
 
@@ -194,7 +233,11 @@ class FiAppliedMemberEmissionCapture:
     source_operation: _LegalOperation
     normalized_operation: _LegalOperation
     emitted_operation: _LegalOperation
-    projection: FiLandedMemberPayloadProjection | FiCarriedHeadingProjection
+    projection: (
+        FiLandedMemberPayloadProjection
+        | FiCarriedHeadingProjection
+        | FiUnassignedSparsePreserveProjection
+    )
 
     def __post_init__(self) -> None:
         if type(self.applied_member) is not AppliedGroupMemberEvidence:
@@ -211,6 +254,7 @@ class FiAppliedMemberEmissionCapture:
         if type(self.projection) not in (
             FiLandedMemberPayloadProjection,
             FiCarriedHeadingProjection,
+            FiUnassignedSparsePreserveProjection,
         ):
             raise TypeError("emission capture requires a supported projection witness")
         if self.emitted_operation.payload != self.projection.after_target:
@@ -252,6 +296,7 @@ def _member_emission_capture(
     canonical_payload: IRNode | None,
     path_state: AppliedPathState,
     carried_heading_projection: FiCarriedHeadingProjection | None,
+    unassigned_sparse_projection: FiUnassignedSparsePreserveProjection | None = None,
 ) -> FiAppliedMemberEmissionCapture | None:
     """Retain exact or checked carried-heading section/subsection projections.
 
@@ -288,10 +333,14 @@ def _member_emission_capture(
     ):
         return None
 
-    if carried_heading_projection is not None:
-        projection: FiLandedMemberPayloadProjection | FiCarriedHeadingProjection = (
-            carried_heading_projection
-        )
+    if unassigned_sparse_projection is not None:
+        projection = unassigned_sparse_projection
+    elif carried_heading_projection is not None:
+        projection: (
+            FiLandedMemberPayloadProjection
+            | FiCarriedHeadingProjection
+            | FiUnassignedSparsePreserveProjection
+        ) = carried_heading_projection
     else:
         before_tree = evidence.full_tree_before
         after_tree = evidence.full_tree_after
@@ -466,6 +515,10 @@ FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID = (
 FI_PART_REBOUND_HEADING_PROJECTION_RULE_ID = (
     "fi.timeline.part_rebound_heading_projection.v1"
 )
+FI_SUBSECTION_REPLACE_UNASSIGNED_SPARSE_PRESERVE_EMISSION_RULE_ID = (
+    "fi.timeline.subsection_replace_unassigned_sparse_preserve_emission.v1"
+)
+
 FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID = (
     "fi.timeline.complete_section_carried_heading.v1"
 )
@@ -9971,6 +10024,7 @@ def emit_landed_exact_timeline_ops(
         expired_slot_proof_valid = False
         permanent_reinsert_proof: _PermanentSectionReinsertProof | None = None
         carried_heading_projection: FiCarriedHeadingProjection | None = None
+        unassigned_sparse_projection: FiUnassignedSparsePreserveProjection | None = None
         fragmentary_tail_proof = False
         paired_source_payload_rule_id: str | None = None
         canonical_payload: IRNode | None = None
@@ -10034,6 +10088,19 @@ def emit_landed_exact_timeline_ops(
             if (
                 action is StructuralAction.REPLACE
                 and path_state.after_node is not None
+                and target_path
+                and target_path[-1][0] == "subsection"
+            ):
+                unassigned_sparse_projection = _unassigned_sparse_preserve_projection_is_proved(
+                    rop,
+                    evidence,
+                    target_path=target_path,
+                    path_state=path_state,
+                )
+            if (
+                action is StructuralAction.REPLACE
+                and path_state.after_node is not None
+                and unassigned_sparse_projection is None
                 and not _semantic_ir_equal(canonical_payload, path_state.after_node)
             ):
                 carried_heading_projection = (
@@ -10239,6 +10306,11 @@ def emit_landed_exact_timeline_ops(
                                 else ()
                             ),
                             *(
+                                (FI_SUBSECTION_REPLACE_UNASSIGNED_SPARSE_PRESERVE_EMISSION_RULE_ID,)
+                                if unassigned_sparse_projection is not None
+                                else ()
+                            ),
+                            *(
                                 (FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID,)
                                 if fragmentary_tail_proof
                                 else ()
@@ -10275,6 +10347,7 @@ def emit_landed_exact_timeline_ops(
                 canonical_payload=canonical_payload,
                 path_state=path_state,
                 carried_heading_projection=carried_heading_projection,
+                unassigned_sparse_projection=unassigned_sparse_projection,
             )
             if capture is not None:
                 member_emission_captures_out.append(capture)
@@ -11870,6 +11943,153 @@ def _complete_payload_carried_heading_delta_is_proved(
         heading_before=before_headings[0][1],
         heading_after=after_headings[0][1],
     )
+
+
+def _unassigned_sparse_preserve_projection_is_proved(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    path_state: AppliedPathState,
+) -> FiUnassignedSparsePreserveProjection | None:
+    """Prove fragmentary subsection REPLACE with preserved sparse siblings."""
+
+    from lawvm.finland.subsection_context_account import (
+        SubsectionReplaceContextAccount,
+        domain_candidate_for_resolved_op,
+    )
+    from lawvm.finland._receipt_path_norm import _qualify_canonical_receipt_storage_path
+
+    witness = rop.payload_completeness
+    account = evidence.subsection_replace_context_account
+    if (
+        rop.resolved_action_type != "REPLACE"
+        or not rop.targets_whole_unit("subsection")
+        or type(witness) is not PayloadCompletenessWitness
+        or not domain_candidate_for_resolved_op(rop)
+        or type(account) is not SubsectionReplaceContextAccount
+        or not account.accounted
+        or account.preparation is None
+        or account.validation is None
+    ):
+        return None
+    preparation = account.preparation
+    validation = account.validation
+    if preparation.target_canonical_path != target_path:
+        return None
+    before_tree = evidence.full_tree_before
+    after_tree = evidence.full_tree_after
+    if (
+        before_tree is None
+        or after_tree is None
+        or path_state.before_node is None
+        or path_state.after_node is None
+        or not _proves_exact_full_tree_transition(
+            before_tree,
+            after_tree,
+            target_path=target_path,
+            action="REPLACE",
+        )
+    ):
+        return None
+    assigned = preparation.assigned_replacement
+    if path_state.after_node != assigned:
+        return None
+    storage_root_prefix = _finland_member_emission_storage_root_prefix(
+        before_tree,
+        after_tree,
+        target_path=target_path,
+        before_target=path_state.before_node,
+        after_target=path_state.after_node,
+    )
+    if storage_root_prefix is None:
+        return None
+    section_path = target_path[:-1]
+    if len(section_path) < 2 or section_path[-1][0] != "section":
+        return None
+    carried_slots = tuple(
+        slot
+        for slot in preparation.partition.carried_slots
+        if slot.role == "carried_live_context"
+    )
+    leftover_tokens = tuple(rop.slot_assignment.unassigned_payload_slots if rop.slot_assignment else ())
+    if leftover_tokens != tuple(slot.slot_token for slot in carried_slots):
+        return None
+    row_candidates: list[UnassignedSparseCarriedPreserveRow] = []
+    for slot in carried_slots:
+        if slot.live_canonical_path is None or slot.preparation_revision is None:
+            return None
+        carried_storage = _qualify_canonical_receipt_storage_path(
+            before_tree,
+            slot.live_canonical_path,
+        )
+        if (
+            carried_storage is None
+            or carried_storage != storage_root_prefix + slot.live_canonical_path
+            or slot.live_canonical_path == target_path
+        ):
+            return None
+        before_node = _resolve_canonical_receipt_path(before_tree, slot.live_canonical_path)
+        after_node = _resolve_canonical_receipt_path(after_tree, slot.live_canonical_path)
+        if before_node is None or after_node is None or before_node != slot.node or after_node != slot.node:
+            return None
+        row_candidates.append(
+            UnassignedSparseCarriedPreserveRow(
+                slot_token=slot.slot_token,
+                carried_canonical_path=slot.live_canonical_path,
+                carried_storage_path=carried_storage,
+                enclosing_section_path=section_path,
+                before_node_hash=structural_subtree_hash(before_node),
+                after_node_hash=structural_subtree_hash(after_node),
+                preparation_revision=slot.preparation_revision,
+            )
+        )
+    rows = tuple(
+        sorted(row_candidates, key=lambda row: (row.slot_token, row.carried_canonical_path))
+    )
+    return FiUnassignedSparsePreserveProjection(
+        payload_completeness=witness,
+        before_target=path_state.before_node,
+        after_target=path_state.after_node,
+        target_path=target_path,
+        assigned_replacement=assigned,
+        rows=rows,
+        preparation_revision=preparation.preparation_revision,
+        validation_revision=validation.validation_revision,
+        process_call_token=validation.process_call_token,
+    )
+
+
+def _finland_member_emission_storage_root_prefix(
+    before_tree: IRNode,
+    after_tree: IRNode,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    before_target: IRNode,
+    after_target: IRNode,
+) -> tuple[tuple[str, str], ...] | None:
+    """Derive the unique FI storage frame for one subsection target."""
+
+    from lawvm.finland._receipt_path_norm import _qualify_canonical_receipt_storage_path
+
+    before_storage_path = _qualify_canonical_receipt_storage_path(before_tree, target_path)
+    after_storage_path = _qualify_canonical_receipt_storage_path(after_tree, target_path)
+    if (
+        before_storage_path is None
+        or after_storage_path is None
+        or before_storage_path != after_storage_path
+        or len(before_storage_path) < len(target_path)
+        or before_storage_path[-len(target_path) :] != target_path
+    ):
+        return None
+    storage_root_prefix = before_storage_path[: -len(target_path)]
+    if storage_root_prefix not in ((), (("hcontainer", ""),)):
+        return None
+    before_node = _resolve_canonical_receipt_path(before_tree, before_storage_path)
+    after_node = _resolve_canonical_receipt_path(after_tree, after_storage_path)
+    if before_node is not before_target or after_node is not after_target:
+        return None
+    return storage_root_prefix
 
 
 def _intro_list_tail_moment_split_attrs_are_proved(

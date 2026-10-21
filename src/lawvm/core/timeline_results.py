@@ -8769,6 +8769,80 @@ class TimelineParentCandidateRejection:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class UnassignedSparseCarriedPreserveRow:
+    """One preserved sibling subsection slot under fragmentary subsection REPLACE."""
+
+    slot_token: str
+    carried_canonical_path: TreePath
+    carried_storage_path: TreePath
+    enclosing_section_path: TreePath
+    before_node_hash: str
+    after_node_hash: str
+    preparation_revision: int
+
+    def __post_init__(self) -> None:
+        if type(self.slot_token) is not str or not self.slot_token:
+            raise ValueError("carried preserve row requires its slot token")
+        for name, path in (
+            ("carried_canonical_path", self.carried_canonical_path),
+            ("carried_storage_path", self.carried_storage_path),
+            ("enclosing_section_path", self.enclosing_section_path),
+        ):
+            if type(path) is not tuple or not path:
+                raise TypeError(f"{name} must be a non-empty exact TreePath")
+        if type(self.before_node_hash) is not str or not self.before_node_hash:
+            raise ValueError("carried preserve row requires its before node hash")
+        if type(self.after_node_hash) is not str or not self.after_node_hash:
+            raise ValueError("carried preserve row requires its after node hash")
+        if type(self.preparation_revision) is not int or self.preparation_revision < 0:
+            raise ValueError("carried preserve row preparation revision must be non-negative")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class UnassignedSparseSiblingPreserveCorrespondence:
+    """Fragmentary subsection REPLACE with proved preserved unassigned-sparse siblings.
+
+    Closed member-emission correspondence species only — not general omitted-source
+    authority, portable mutation authorization, or provision lineage.
+    """
+
+    payload_completeness: PayloadCompletenessWitness
+    leftover_tokens: tuple[str, ...]
+    rows: tuple[UnassignedSparseCarriedPreserveRow, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError(
+                "unassigned sparse preserve correspondence requires its completeness witness"
+            )
+        if type(self.leftover_tokens) is not tuple or any(
+            type(token) is not str or not token for token in self.leftover_tokens
+        ):
+            raise TypeError("leftover tokens must be an exact non-empty string tuple")
+        if not self.leftover_tokens:
+            raise ValueError("leftover tokens must be non-empty for sparse preserve")
+        if type(self.rows) is not tuple or any(
+            type(row) is not UnassignedSparseCarriedPreserveRow for row in self.rows
+        ):
+            raise TypeError("unassigned sparse preserve rows must be exact")
+        if len(self.leftover_tokens) != len(self.rows):
+            raise ValueError("leftover token population must equal the row population")
+        row_tokens = tuple(row.slot_token for row in self.rows)
+        if row_tokens != self.leftover_tokens:
+            raise ValueError("leftover tokens must equal the ordered row slot tokens")
+        canonical_rows = tuple(
+            sorted(self.rows, key=lambda row: (row.slot_token, row.carried_canonical_path))
+        )
+        if self.rows != canonical_rows:
+            raise ValueError(
+                "unassigned sparse preserve rows must be canonically ordered by "
+                "(slot_token, carried_canonical_path)"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExactSectionPayloadCorrespondence:
     """Finite exact whole-section payload correspondence for one member emission."""
 
@@ -8816,6 +8890,7 @@ TimelineParentPayloadCorrespondence = (
     ExactSectionPayloadCorrespondence
     | ExactSubsectionPayloadCorrespondence
     | CarriedSectionHeadingCorrespondence
+    | UnassignedSparseSiblingPreserveCorrespondence
 )
 
 
@@ -8838,6 +8913,7 @@ class TimelineParentMemberEmissionRelation:
             ExactSectionPayloadCorrespondence,
             ExactSubsectionPayloadCorrespondence,
             CarriedSectionHeadingCorrespondence,
+            UnassignedSparseSiblingPreserveCorrespondence,
         ):
             raise TypeError("member emission relation requires a closed payload correspondence")
         if self.storage_root_prefix is not None:
@@ -9987,6 +10063,228 @@ def _parent_member_emission_exact_subsection_payload_holds(
     return True, ""
 
 
+def _parent_member_emission_unassigned_sparse_completeness_supported(
+    witness: PayloadCompletenessWitness,
+) -> bool:
+    return (
+        type(witness) is PayloadCompletenessWitness
+        and witness.kind == "fragmentary"
+        and witness.tail_policy == "preserve_unstated_tail"
+    )
+
+
+def _parent_member_emission_unassigned_sparse_sibling_preserve_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: UnassignedSparseSiblingPreserveCorrespondence,
+) -> tuple[bool, str]:
+    if not _parent_member_emission_unassigned_sparse_completeness_supported(
+        correspondence.payload_completeness
+    ):
+        return (
+            False,
+            "unassigned sparse preserve correspondence lacks the fragmentary receiving witness",
+        )
+    if normalized.action is not StructuralAction.REPLACE:
+        return False, "unassigned sparse preserve profile admits only REPLACE"
+    if normalized.target.leaf_kind() != "subsection":
+        return False, "unassigned sparse preserve profile requires a whole-subsection target"
+    target = member.exact_target_state
+    if (
+        target is None
+        or target.before_node is None
+        or target.after_node is None
+        or type(target.before_node) is not IRNode
+        or type(target.after_node) is not IRNode
+    ):
+        return False, "unassigned sparse preserve correspondence lacks exact before/after nodes"
+    if normalized.payload is None or emitted.payload is None:
+        return False, "unassigned sparse preserve requires normalized and emitted payloads"
+    if (
+        normalized.payload != target.after_node
+        or emitted.payload != target.after_node
+        or normalized.payload != emitted.payload
+    ):
+        return (
+            False,
+            "unassigned sparse preserve requires normalized, landed, and emitted payloads equal",
+        )
+    from lawvm.core.ir_helpers import structural_subtree_hash
+
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "unassigned sparse preserve requires complete before/after trees"
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    seen_tokens: set[str] = set()
+    seen_paths: set[TreePath] = set()
+    replaced_label = target.path[-1][1] if target.path else ""
+    for row in correspondence.rows:
+        if row.slot_token in seen_tokens:
+            return False, "unassigned sparse preserve row slot token repeats"
+        seen_tokens.add(row.slot_token)
+        if row.carried_canonical_path in seen_paths:
+            return False, "unassigned sparse preserve carried path repeats"
+        seen_paths.add(row.carried_canonical_path)
+        if row.slot_token == replaced_label:
+            return False, "unassigned sparse slot token must not equal the replaced subsection label"
+        for tree, hash_value, label in (
+            (before_tree, row.before_node_hash, "before"),
+            (after_tree, row.after_node_hash, "after"),
+        ):
+            node = _parent_normalized_route_node(tree, row.carried_storage_path)
+            if node is None:
+                return (
+                    False,
+                    f"unassigned sparse preserve {label} carried route is missing or ambiguous",
+                )
+            if structural_subtree_hash(node) != hash_value:
+                return (
+                    False,
+                    f"unassigned sparse preserve {label} carried node hash does not match the tree",
+                )
+    if seen_tokens != set(correspondence.leftover_tokens):
+        return False, "unassigned sparse leftover token population does not match rows"
+    return True, ""
+
+
+def _parent_member_emission_storage_prefix_proves_subsection(
+    *,
+    normalized: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    storage_root_prefix: TreePath | None,
+) -> tuple[bool, str]:
+    if storage_root_prefix is None:
+        return False, "member emission relation lacks a proved storage root prefix"
+    if len(storage_root_prefix) > 1:
+        return False, (
+            "member emission storage prefix must be empty or one declared step"
+        )
+    target_state = member.exact_target_state
+    if target_state is None:
+        return False, "storage correspondence requires the exact target path state"
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "storage correspondence requires complete before/after trees"
+    if normalized.action is not StructuralAction.REPLACE:
+        return False, "storage correspondence admits only whole-subsection REPLACE"
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    typed_path = tree_path_from_legal_address(normalized.target)
+    if (
+        not typed_path
+        or target_state.path != typed_path
+        or normalized.target.special is not None
+        or normalized.target.ordinals
+        or normalized.target.root is not None
+        or normalized.target.leaf_kind() != "subsection"
+    ):
+        return False, "storage correspondence requires an unqualified body subsection target"
+    storage_path = storage_root_prefix + typed_path
+    if storage_path[-len(typed_path) :] != typed_path:
+        return False, "supplied storage path does not retain the exact canonical target suffix"
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    before_node = _parent_member_emission_storage_path_node(
+        before_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=typed_path,
+    )
+    after_node = _parent_member_emission_storage_path_node(
+        after_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=typed_path,
+    )
+    if before_node is None or after_node is None:
+        return False, (
+            "supplied storage prefix has a missing, ambiguous, aliased, or "
+            "non-literal normalized route at a full snapshot"
+        )
+    if before_node != target_state.before_node or after_node != target_state.after_node:
+        return False, "proved storage target endpoints differ from the retained exact target values"
+    return True, ""
+
+
+def _parent_member_emission_unassigned_sparse_occupancy_and_complement_hold(
+    *,
+    normalized: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    storage_root_prefix: TreePath | None,
+    correspondence: UnassignedSparseSiblingPreserveCorrespondence,
+) -> tuple[bool, str]:
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "member emission relation requires complete before/after trees"
+    target_state = member.exact_target_state
+    if target_state is None:
+        return False, "member emission relation requires the exact target path state"
+    from lawvm.core.mutation_boundary import (
+        diff_ir_paths_identity_pruned,
+        operation_storage_boundary_prefixes,
+        partition_changed_paths,
+        project_tree_paths_through_prefix,
+        tree_path_from_legal_address,
+    )
+
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    typed_path = tree_path_from_legal_address(normalized.target)
+    if target_state.path != typed_path:
+        return False, "exact target path does not equal the normalized typed target"
+    if normalized.action is not StructuralAction.REPLACE:
+        return False, "unassigned sparse member emission storage correspondence admits only REPLACE"
+    if normalized.target.leaf_kind() != "subsection":
+        return False, "unassigned sparse occupancy requires a whole-subsection target"
+    storage_ok, storage_detail = _parent_member_emission_storage_prefix_proves_subsection(
+        normalized=normalized,
+        member=member,
+        storage_root_prefix=storage_root_prefix,
+    )
+    if not storage_ok:
+        return False, storage_detail
+    if storage_root_prefix is None:
+        return False, "member emission relation lacks a proved storage root prefix"
+    storage_path = storage_root_prefix + typed_path
+    changed_paths = tuple(diff_ir_paths_identity_pruned(before_tree, after_tree))
+    for row in correspondence.rows:
+        if row.carried_storage_path in changed_paths:
+            return False, "carried sibling subsection changed outside the replaced target"
+        if row.carried_canonical_path == typed_path:
+            return False, "carried preserve row must not name the replaced subsection target"
+    outside = tuple(
+        path
+        for path in changed_paths
+        if path != storage_path and not _path_starts_with(path, storage_path)
+    )
+    if outside:
+        return False, "full-tree diff changes paths outside the proved storage target region"
+    projection = project_tree_paths_through_prefix(
+        changed_paths,
+        storage_root_prefix,
+        before=before_tree,
+        after=after_tree,
+    )
+    if len(projection.projected_paths) + len(projection.unprojectable_paths) != len(
+        changed_paths
+    ):
+        return False, "full-tree path projection does not account for every raw changed path"
+    if projection.unprojectable_paths:
+        return False, "full-tree path projection retains an unprojectable raw changed path"
+    declared_prefixes = operation_storage_boundary_prefixes(normalized)
+    if declared_prefixes != (typed_path,):
+        return False, "whole-subsection REPLACE does not have the exact canonical target boundary"
+    storage_prefixes = tuple(
+        storage_root_prefix + prefix for prefix in declared_prefixes
+    )
+    boundary_partition = partition_changed_paths(changed_paths, storage_prefixes)
+    if boundary_partition.unexplained_changed_paths:
+        return False, "full-tree diff exceeds the canonical target boundary in storage coordinates"
+    if member.migration_events:
+        return False, "member emission profile admits no migration events"
+    if member.boundary_disposition != "clear" or member.out_of_scope_paths:
+        return False, "member emission profile requires a clear mutation boundary"
+    return True, ""
+
+
 def _parent_member_emission_carried_heading_holds(
     *,
     normalized: LegalOperation,
@@ -10996,6 +11294,13 @@ def check_timeline_parent_member_emission_relations(
                 member=member,
                 correspondence=correspondence,
             )
+        elif type(correspondence) is UnassignedSparseSiblingPreserveCorrespondence:
+            ok, detail = _parent_member_emission_unassigned_sparse_sibling_preserve_holds(
+                normalized=normalized,
+                emitted=emitted,
+                member=member,
+                correspondence=correspondence,
+            )
         else:
             ok, detail = False, "payload correspondence variant is unsupported"
         if not ok:
@@ -11005,11 +11310,21 @@ def check_timeline_parent_member_emission_relations(
                 detail,
             )
             continue
-        occupancy_ok, occupancy_detail = _parent_member_emission_occupancy_and_complement_hold(
-            normalized=normalized,
-            member=member,
-            storage_root_prefix=relation.storage_root_prefix,
-        )
+        if type(correspondence) is UnassignedSparseSiblingPreserveCorrespondence:
+            occupancy_ok, occupancy_detail = (
+                _parent_member_emission_unassigned_sparse_occupancy_and_complement_hold(
+                    normalized=normalized,
+                    member=member,
+                    storage_root_prefix=relation.storage_root_prefix,
+                    correspondence=correspondence,
+                )
+            )
+        else:
+            occupancy_ok, occupancy_detail = _parent_member_emission_occupancy_and_complement_hold(
+                normalized=normalized,
+                member=member,
+                storage_root_prefix=relation.storage_root_prefix,
+            )
         if not occupancy_ok:
             refuse(
                 TimelineParentCompositionRefusalCode.PROCESS_JOIN,
@@ -14507,6 +14822,20 @@ def _commit_execution_evidence(
         }
         if type(correspondence) is CarriedSectionHeadingCorrespondence:
             correspondence_row["heading_position"] = correspondence.heading_position
+        elif type(correspondence) is UnassignedSparseSiblingPreserveCorrespondence:
+            correspondence_row["leftover_tokens"] = list(correspondence.leftover_tokens)
+            correspondence_row["rows"] = [
+                {
+                    "slot_token": row.slot_token,
+                    "carried_canonical_path": _commit_optional_path(row.carried_canonical_path),
+                    "carried_storage_path": _commit_optional_path(row.carried_storage_path),
+                    "enclosing_section_path": _commit_optional_path(row.enclosing_section_path),
+                    "before_node_hash": row.before_node_hash,
+                    "after_node_hash": row.after_node_hash,
+                    "preparation_revision": row.preparation_revision,
+                }
+                for row in correspondence.rows
+            ]
         relations.append(
             {
                 "member": _commit_applied_member(relation.member),
