@@ -5,15 +5,16 @@ preparation/validation frames and proves the accepted conjunction
 
     Fresh(P, V, H) ∧ D == tree_ops.replace_at(B, p, A)
 
-It never authorizes mutation, changes which replacement lands, relaxes
-strict mode, or makes an emission eligible. Frames are process-local
-immutable values — not a durable schema, codec, or portable permit.
+It never authorizes mutation, changes which replacement lands, or relaxes
+strict mode. Emission consumers must recheck Fresh and bind the account to
+the exact member occurrence before using its evidence. Retained frames and
+identity witnesses are process-local, not a durable schema or portable permit.
 """
 
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import ClassVar, Final, Iterable, cast
+from typing import TYPE_CHECKING, ClassVar, Final, Iterable, cast
 
 from lawvm.core.ir import IRNode
 from lawvm.core.observed_write_audit import (
@@ -42,6 +43,10 @@ from lawvm.finland.payload_normalize import (
     SubsectionSlotAssignmentResult,
     SubsectionSlotMap,
 )
+
+if TYPE_CHECKING:
+    from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
+
 
 SUBSECTION_REPLACE_CARRIED_CONTEXT_RULE_ID: Final = (
     "fi.payload.subsection_replace_carried_context.v1"
@@ -462,6 +467,9 @@ class SubsectionReplaceContextAccount:
     storage_path: TreePath | None
     residuals: tuple[SubsectionReplaceContextResidual, ...] = ()
     finding_kind: str = FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED
+    # Identity witness only; semantic checks use the retained frames and the
+    # receiving member's live source. This reference is never serialized.
+    source_rop_occurrence: ResolvedOp | None = field(default=None, compare=False, repr=False)
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -2179,6 +2187,72 @@ def _validation_live_occurrence_residual(
     return None
 
 
+def check_subsection_replace_member_occurrence(
+    member: "AppliedGroupMemberEvidence",  # pep649-forward-ref: runtime-name
+) -> tuple[SubsectionReplaceContextResidual, ...]:
+    """Bind retained Fresh/transition evidence to the actual emission member.
+
+    The account's outcome is evidence, not portable admission. Recheck Fresh
+    against the live source occurrence and join the executor-owned process seal
+    and exact transition endpoints before consuming its carried partition.
+    """
+    account = member.subsection_replace_context_account
+    if account is None or account.preparation is None or account.validation is None:
+        return (_residual(
+            SubsectionReplaceContextResidualCode.EVIDENCE_UNAVAILABLE,
+            "member lacks preparation/validation context evidence",
+        ),)
+    if not account.accounted:
+        return account.residuals or (_residual(
+            SubsectionReplaceContextResidualCode.EVIDENCE_UNAVAILABLE,
+            "member context account is unresolved",
+        ),)
+    preparation = account.preparation
+    validation = account.validation
+    if (
+        validation.before_tree is not member.full_tree_before
+        or account.after_tree is not member.full_tree_after
+    ):
+        return (_residual(
+            SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+            "context account endpoint references do not join this member",
+        ),)
+    if (
+        validation.validation_revision != member.process_before_revision
+        or account.after_revision != member.process_after_revision
+        or account.after_revision != validation.validation_revision + 1
+    ):
+        return (_residual(
+            SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+            "context account revisions do not join this member",
+        ),)
+    token = member.subsection_replace_process_call_token
+    if (
+        token is None
+        or preparation.process_call_token is not token
+        or validation.process_call_token is not token
+    ):
+        return (_residual(
+            SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+            "context account process seal does not join this member",
+        ),)
+    source = member.source_rop
+    if source is None or account.source_rop_occurrence is not source:
+        return (_residual(
+            SubsectionReplaceContextResidualCode.PREPARATION_OCCURRENCE_MISMATCH,
+            "context preparation source occurrence does not join this member",
+        ),)
+    exact = member.exact_target_state
+    if exact is None or preparation.target_canonical_path != exact.path:
+        return (_residual(
+            SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+            "context preparation target does not join this member",
+        ),)
+    return check_fresh_preparation_transport(
+        preparation, validation, account.prefix, source_rop=source
+    )
+
+
 def check_fresh_preparation_transport(
     preparation: SubsectionReplacePreparationFrame,
     validation: SubsectionReplaceValidationFrame,
@@ -3272,6 +3346,7 @@ def check_subsection_replace_context_transition(
     return SubsectionReplaceContextAccount(
         rule_id=rule_id,
         outcome="accounted",
+        source_rop_occurrence=source_rop,
         preparation=_snapshot_preparation_for_account(preparation),
         validation=_snapshot_validation_for_account(validation),
         prefix=prefix,

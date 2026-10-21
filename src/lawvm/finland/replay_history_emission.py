@@ -11956,6 +11956,7 @@ def _unassigned_sparse_preserve_projection_is_proved(
 
     from lawvm.finland.subsection_context_account import (
         SubsectionReplaceContextAccount,
+        check_subsection_replace_member_occurrence,
         domain_candidate_for_resolved_op,
     )
     from lawvm.finland._receipt_path_norm import _qualify_canonical_receipt_storage_path
@@ -11972,6 +11973,8 @@ def _unassigned_sparse_preserve_projection_is_proved(
         or account.preparation is None
         or account.validation is None
     ):
+        return None
+    if check_subsection_replace_member_occurrence(evidence):
         return None
     preparation = account.preparation
     validation = account.validation

@@ -42,6 +42,7 @@ from lawvm.finland.subsection_context_account import (
     check_fresh_preparation_transport,
     check_subsection_replace_context_preparation,
     check_subsection_replace_context_transition,
+    check_subsection_replace_member_occurrence,
 )
 
 
@@ -1263,6 +1264,7 @@ def test_native_three_member_accounts_through_production_path(
                     {
                         "key": key,
                         "accounted": account is not None and account.accounted,
+                        "occurrence_residuals": check_subsection_replace_member_occurrence(member),
                         "outcome": None if account is None else account.outcome,
                         "prep_rev": (
                             None
@@ -1304,6 +1306,7 @@ def test_native_three_member_accounts_through_production_path(
         assert "unresolved_member_emission_population" in str(exc)
 
     assert len(rows) == 3, f"expected 3 native account rows, got {rows!r}"
+    assert all(not row["occurrence_residuals"] for row in rows), rows
     assert all(row["outcome"] is not None for row in rows), rows
     accounted = [row for row in rows if row["accounted"]]
     assert len(accounted) == 3, (

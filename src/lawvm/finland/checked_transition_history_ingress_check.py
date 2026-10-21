@@ -4001,7 +4001,10 @@ def _finland_parent_unassigned_sparse_rows_project_carried_slots(
 
     from lawvm.core.ir_helpers import structural_subtree_hash
     from lawvm.finland.replay_history_emission import FiUnassignedSparsePreserveProjection
-    from lawvm.finland.subsection_context_account import SubsectionReplaceContextAccount
+    from lawvm.finland.subsection_context_account import (
+        SubsectionReplaceContextAccount,
+        check_subsection_replace_member_occurrence,
+    )
 
     if type(projection) is not FiUnassignedSparsePreserveProjection:
         return False, "projection is not the unassigned sparse preserve witness"
@@ -4013,6 +4016,12 @@ def _finland_parent_unassigned_sparse_rows_project_carried_slots(
     validation = account.validation
     if preparation is None or validation is None:
         return False, "subsection replace context lacks preparation or validation frames"
+    occurrence_residuals = check_subsection_replace_member_occurrence(member)
+    if occurrence_residuals:
+        residual = occurrence_residuals[0]
+        return False, f"{residual.code.value}: {residual.message}"
+    if projection.process_call_token is not member.subsection_replace_process_call_token:
+        return False, "preparation_occurrence_mismatch: projection process seal does not join this member"
     exact_target = member.exact_target_state
     if (
         type(member.full_tree_before) is not IRNode
@@ -4022,6 +4031,8 @@ def _finland_parent_unassigned_sparse_rows_project_carried_slots(
         or exact_target.after_node is not projection.after_target
     ):
         return False, "row partition check lacks exact endpoint references"
+    if projection.target_path != preparation.target_canonical_path:
+        return False, "row partition target path does not join this member"
     if capture.normalized_operation.payload != projection.assigned_replacement:
         return False, "assigned portion mismatch on normalized payload"
     if capture.emitted_operation.payload != projection.after_target:
@@ -4036,6 +4047,12 @@ def _finland_parent_unassigned_sparse_rows_project_carried_slots(
         for slot in preparation.partition.carried_slots
         if slot.role == "carried_live_context"
     )
+    if any(slot.live_canonical_path is None for slot in carried_slots):
+        return False, "carried partition lacks a canonical path"
+    carried_slots = tuple(sorted(
+        carried_slots,
+        key=lambda slot: (slot.slot_token, slot.live_canonical_path),
+    ))
     if tuple(slot.slot_token for slot in carried_slots) != tuple(
         row.slot_token for row in projection.rows
     ):
@@ -6326,6 +6343,15 @@ def check_finland_parent_neutral_original_copy(
                     )
                     continue
                 storage_root_prefix = before_storage_path[: -len(canonical_path)]
+                if type(capture.projection) is FiUnassignedSparsePreserveProjection:
+                    rows_ok, rows_detail = _finland_parent_unassigned_sparse_rows_project_carried_slots(
+                        capture, capture.projection, storage_root_prefix=storage_root_prefix
+                    )
+                    if not rows_ok:
+                        refuse(
+                            "source_terminals.member_emission_captures.unassigned_sparse_partition",
+                            rows_detail,
+                        )
                 if not _finland_parent_storage_prefix_is_supported(storage_root_prefix):
                     refuse(
                         "source_terminals.member_emission_captures.storage_root_prefix.original_route",

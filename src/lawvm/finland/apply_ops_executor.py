@@ -1677,6 +1677,9 @@ def _apply_ops_to_tree_typed(
             subsection_replace_context_account=(
                 subsection_replace_context_account
             ),
+            subsection_replace_process_call_token=(
+                request.subsection_replace_sealed_process_call_token
+            ),
         )
         if group_member_evidence_out is not None:
             if not grp.member_evidence:

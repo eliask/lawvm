@@ -2706,6 +2706,12 @@ class AppliedGroupMemberEvidence:
         SubsectionReplaceContextAccount | None
     ) = None
 
+    # Opaque process-local identity witness copied from the executor request,
+    # independently of the proposed context account; never a replay capability.
+    subsection_replace_process_call_token: object | None = field(
+        default=None, compare=False, repr=False
+    )
+
     def __post_init__(self) -> None:
         if self.disposition not in ("APPLIED", "APPLY_FAILED", "NO_APPLY_PASS"):
             raise ValueError(f"unknown apply disposition {self.disposition!r}")
@@ -2859,6 +2865,7 @@ class ApplyGroupState:
         subsection_replace_context_account: (
             SubsectionReplaceContextAccount | None
         ) = None,
+        subsection_replace_process_call_token: object | None = None,
     ) -> None:
         """Append a processed op to the current group and record its audit."""
         # Native XML parser-order labels are source evidence, not legal-state
@@ -2908,6 +2915,7 @@ class ApplyGroupState:
                 subsection_replace_context_account=(
                     subsection_replace_context_account
                 ),
+                subsection_replace_process_call_token=subsection_replace_process_call_token,
                 apply_sequence=self.next_apply_sequence,
             )
         )

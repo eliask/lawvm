@@ -46,13 +46,13 @@ class SparseWitness:
     execution: core.TimelineParentProcessExecutionEvidence
 
 
-def _witness(*, structured: bool = False) -> SparseWitness:
+def _witness(*, structured: bool = False, sibling_stop: int | None = None) -> SparseWitness:
     # Different source topology: nested numbered paragraphs versus plain text;
     # different carried population and storage frame as well.
     assigned = (
         _intro_paragraphs("new intro", [("1", "first"), ("2", "second")]) if structured else _subsection("1", "new")
     )
-    siblings = tuple(_subsection(str(n), "equal-looking carried text") for n in range(2, 5 if structured else 4))
+    siblings = tuple(_subsection(str(n), "equal-looking carried text") for n in range(2, sibling_stop or (5 if structured else 4)))
     live = _section("6", replace(_subsection("1", "old"), text="old target"), *siblings, heading="Heading")
     before = _wrap_chapter_section("17", live)
     # Real same-label occurrences outside the bound section are present; an
@@ -71,6 +71,7 @@ def _witness(*, structured: bool = False) -> SparseWitness:
     target = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
     tokens = tuple(f"{n}:{n}" for n in range(2, len(siblings) + 2))
     token = object()
+    source = OperationSource(statute_id="2013/910", effective="2014-01-01", raw_text="korvataan 17 luvun 6 § seuraavasti")
     prep = _make_preparation(
         compile_tree=before,
         live_section=live,
@@ -79,8 +80,11 @@ def _witness(*, structured: bool = False) -> SparseWitness:
         assigned=assigned,
         leftovers=tokens,
         process_token=token,
+        operation_source=source,
     )
     assert isinstance(prep, SubsectionReplacePreparationFrame), prep
+    from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult
+    assert isinstance(prep.slot_assignment_occurrence, SubsectionSlotAssignmentResult)
     rop = _subsection_replace_rop(
         assignment=prep.slot_assignment_occurrence,
         op_id=prep.op_id,
@@ -88,6 +92,7 @@ def _witness(*, structured: bool = False) -> SparseWitness:
         section="6",
         subsection="1",
         payload=assigned,
+        operation_source=source,
     )
     operation = LegalOperation(
         op_id=prep.op_id,
@@ -95,9 +100,32 @@ def _witness(*, structured: bool = False) -> SparseWitness:
         action=StructuralAction.REPLACE,
         target=LegalAddress(path=target),
         payload=assigned,
-        source=OperationSource(statute_id="2013/910", effective="2014-01-01", raw_text="fixture"),
+        source=source,
     )
+    from lawvm.core.canonical_intent import NodeTarget, Replace
+    from lawvm.finland.ops import ScopeConfidence, ScopeResolutionSource, ScopeResolutionConfidence
+    from lawvm.finland.scope import source_names_descendant_scope_below_section
+    from tests.test_fi_checked_transition_history_ingress_check import _build_synthetic_member_emission_profile_rop
+
+    profile = _build_synthetic_member_emission_profile_rop(unit="subsection")
+    scope = ScopeConfidence(
+        tag="chapter_scope_from_explicit_chunk",
+        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=ScopeResolutionConfidence.EXPLICIT,
+        resolved_chapter="17",
+    )
+    operation = replace(operation, scope_confidence=scope)
     rop.op.lo = operation
+    rop.scope_confidence = scope
+    rop.scope_provenance_tags = ()
+    rop._provenance = None
+    assert isinstance(profile.intent, Replace)
+    rop.intent = replace(profile.intent, target=NodeTarget(operation.target), payload=assigned)
+    descendant = source_names_descendant_scope_below_section(source, operation.target)
+    # Same bounded subsection-profile fixture binding as the owning ingress tests.
+    object.__setattr__(descendant, "_target_address", operation.target)
+    rop._source_descendant_scope_result = descendant
+    assert ingress.finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(rop)
     validation = _capture_validation(
         before_tree=before,
         validation_revision=0,
@@ -153,6 +181,7 @@ def _witness(*, structured: bool = False) -> SparseWitness:
         process_before_revision=0,
         process_after_revision=1,
         subsection_replace_context_account=account,
+        subsection_replace_process_call_token=token,
     )
     projection = emission._unassigned_sparse_preserve_projection_is_proved(
         rop,
@@ -160,7 +189,8 @@ def _witness(*, structured: bool = False) -> SparseWitness:
         target_path=target,
         path_state=state,
     )
-    assert projection is not None
+    from lawvm.finland.subsection_context_account import check_subsection_replace_member_occurrence
+    assert projection is not None, check_subsection_replace_member_occurrence(member)
     capture = emission._member_emission_capture(
         member,
         operation,
@@ -239,6 +269,7 @@ def _with_relation(execution, relation):
 @pytest.mark.parametrize("structured", [False, True])
 def test_sparse_real_partition_to_core_control(structured):
     witness = _witness(structured=structured)
+    assert isinstance(witness.capture.projection, emission.FiUnassignedSparsePreserveProjection)
     assert _findings(witness.execution) == []
     assert len(witness.capture.projection.rows) == (3 if structured else 2)
 
@@ -257,6 +288,7 @@ def test_sparse_core_rejects_false_row_population(attack, diagnostic):
     execution = _witness().execution
     relation = execution.member_emission_relations[0]
     proof = relation.payload_correspondence
+    assert isinstance(proof, core.UnassignedSparseSiblingPreserveCorrespondence)
     first, second = proof.rows
     rows = {
         "omit": (first,),
@@ -281,6 +313,9 @@ def test_sparse_core_rejects_false_tree_transition_even_with_rehashed_rows(attac
     execution = _witness().execution
     relation = execution.member_emission_relations[0]
     member = relation.member
+    assert member.exact_target_state is not None
+    assert member.full_tree_before is not None
+    assert member.full_tree_after is not None
     after = member.full_tree_after.to_ir_node()
     path = member.exact_target_state.path[:-1]
     section = tree_ops.resolve_required(after, path)
@@ -300,6 +335,7 @@ def test_sparse_core_rejects_false_tree_transition_even_with_rehashed_rows(attac
     else:
         after = tree_ops.replace_at(after, path, section)
     proof = relation.payload_correspondence
+    assert isinstance(proof, core.UnassignedSparseSiblingPreserveCorrespondence)
     # Rehash every surviving row against the forged after tree. This must fail
     # substantively, rather than merely because an old row digest was retained.
     rows = tuple(
@@ -336,7 +372,12 @@ def test_sparse_core_exact_binding_and_endpoints(attack, diagnostic):
     execution = _witness().execution
     relation = execution.member_emission_relations[0]
     member = relation.member
+    assert member.exact_target_state is not None
+    assert member.full_tree_before is not None
+    assert member.full_tree_after is not None
     state = member.exact_target_state
+    assert state is not None
+    assert state.after_node is not None
     if attack == "neighbor":
         state = replace(state, path=(("chapter", "17"), ("section", "7"), ("subsection", "1")))
     elif attack == "nested":
@@ -365,7 +406,9 @@ def test_sparse_core_exact_binding_and_endpoints(attack, diagnostic):
 )
 def test_sparse_fi_partition_rejects_corrupted_real_capture(attack, diagnostic):
     capture = _witness().capture
+    assert isinstance(capture.projection, emission.FiUnassignedSparsePreserveProjection)
     projection = capture.projection
+    assert isinstance(projection, emission.FiUnassignedSparsePreserveProjection)
     first, second = projection.rows
     if attack == "omit":
         projection = replace(projection, rows=(first,))
@@ -427,7 +470,9 @@ def test_sparse_incomplete_source_ownership_remains_unresolved():
         prep
     )
     capture = _witness().capture
+    assert isinstance(capture.projection, emission.FiUnassignedSparsePreserveProjection)
     member = replace(capture.applied_member, subsection_replace_context_account=None)
+    assert member.exact_target_state is not None
     assert (
         emission._unassigned_sparse_preserve_projection_is_proved(
             member.rop,
@@ -455,13 +500,13 @@ def test_sparse_unsupported_rider_has_no_complete_profile_fallback():
     )
 
     capture = _witness().capture
+    assert isinstance(capture.projection, emission.FiUnassignedSparsePreserveProjection)
     rop = _build_synthetic_member_emission_profile_rop(unit="subsection")
     rop = replace(
         rop,
         payload_completeness=capture.projection.payload_completeness,
         slot_assignment=capture.applied_member.rop.slot_assignment,
     )
-    rop.op.target_paragraph = 1
     assert ingress.finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(rop)
     bad = replace(rop, move_clause_target_chapter="99")
     assert not ingress._finland_parent_original_member_emission_profile_supported_either(bad)
@@ -533,6 +578,7 @@ def test_sparse_every_proof_field_commits_and_stale_root_is_rejected(field):
     execution = _witness().execution
     relation = execution.member_emission_relations[0]
     proof = relation.payload_correspondence
+    assert isinstance(proof, core.UnassignedSparseSiblingPreserveCorrespondence)
     first = proof.rows[0]
     replacements = {
         "slot_token": "2:changed",
@@ -579,6 +625,7 @@ def test_sparse_coherently_recommitted_omission_still_fails_core_relation():
     execution = _witness().execution
     relation = execution.member_emission_relations[0]
     proof = relation.payload_correspondence
+    assert isinstance(proof, core.UnassignedSparseSiblingPreserveCorrespondence)
     proof = replace(proof, rows=proof.rows[:1], leftover_tokens=proof.leftover_tokens[:1])
     bad = _with_relation(execution, replace(relation, payload_correspondence=proof))
     committed = core._ordinary_receiving_terminal_root(_terminal(bad))
@@ -592,9 +639,13 @@ def test_sparse_duplicate_equal_sibling_occurrences_are_ambiguous():
     execution = _witness().execution
     relation = execution.member_emission_relations[0]
     member = relation.member
+    assert member.exact_target_state is not None
+    assert member.full_tree_before is not None
+    assert member.full_tree_after is not None
     path = member.exact_target_state.path[:-1]
     snapshots = []
     for snapshot in (member.full_tree_before, member.full_tree_after):
+        assert snapshot is not None
         tree = snapshot.to_ir_node()
         section = tree_ops.resolve_required(tree, path)
         section = replace(
@@ -633,6 +684,7 @@ def test_sparse_population_guard_is_live_at_both_compiler_entries(
     relation = execution.member_emission_relations[0]
     if attack == "omit":
         proof = relation.payload_correspondence
+        assert isinstance(proof, core.UnassignedSparseSiblingPreserveCorrespondence)
         relation = replace(
             relation,
             payload_correspondence=replace(proof, rows=proof.rows[:1], leftover_tokens=proof.leftover_tokens[:1]),
@@ -640,6 +692,9 @@ def test_sparse_population_guard_is_live_at_both_compiler_entries(
         diagnostic = "close the tree sibling population"
     else:
         member = relation.member
+        assert member.exact_target_state is not None
+        assert member.full_tree_before is not None
+        assert member.full_tree_after is not None
         after = member.full_tree_after.to_ir_node()
         path = member.exact_target_state.path[:-1]
         section = tree_ops.resolve_required(after, path)
@@ -682,9 +737,13 @@ def test_sparse_population_guard_is_live_at_both_compiler_entries(
 
 def test_sparse_erased_fi_carried_denominator_still_fails_independent_core():
     witness = _witness()
+    assert isinstance(witness.capture.projection, emission.FiUnassignedSparsePreserveProjection)
     capture = witness.capture
+    assert isinstance(capture.projection, emission.FiUnassignedSparsePreserveProjection)
     account = capture.applied_member.subsection_replace_context_account
+    assert account is not None
     prep = account.preparation
+    assert prep is not None
     erased_prep = replace(
         prep,
         partition=replace(
@@ -699,11 +758,210 @@ def test_sparse_erased_fi_carried_denominator_still_fails_independent_core():
         ),
         projection=replace(capture.projection, rows=capture.projection.rows[:1]),
     )
-    # Even if the proposed FI denominator and rows are consistently erased,
-    # the independent tree population at Core must retain the missing sibling.
+    # Fresh now refuses the erased FI denominator. Independently submit the
+    # coherent omission to Core to pin its separate tree-population obligation.
+    assert isinstance(erased_capture.projection, emission.FiUnassignedSparsePreserveProjection)
     proof = ingress._finland_parent_member_emission_correspondence_from_capture(erased_capture)
-    assert type(proof) is core.UnassignedSparseSiblingPreserveCorrespondence
+    assert proof is None
     relation = witness.execution.member_emission_relations[0]
+    proof = replace(
+        relation.payload_correspondence,
+        rows=erased_capture.projection.rows,
+        leftover_tokens=tuple(row.slot_token for row in erased_capture.projection.rows),
+    )
     bad = _with_relation(witness.execution, replace(relation, payload_correspondence=proof))
     findings = _findings(bad)
     assert any("close the tree sibling population" in detail for _, _, detail in findings)
+
+
+def _sparse_receiving_result(host, capture):
+    """Place a profile-qualified synthetic member at the real FI adapter seam.
+
+    The host supplies enclosing process carriers only. This fixture proves the
+    member/copy relation, not source-history or whole-parent qualification.
+    """
+    from lawvm.finland.apply_loop_state import admit_final_timeline_candidates
+
+    receiver = host.finland_agreement
+    candidate = receiver.candidate
+    terminal = candidate.source_terminals[0]
+    process = terminal.process_evidence
+    member = capture.applied_member
+    operations = (capture.emitted_operation,)
+    before = ImmutableIRStateSnapshot(exclusively_owned_root=member.full_tree_before)
+    after = ImmutableIRStateSnapshot(exclusively_owned_root=member.full_tree_after)
+    process = replace(
+        process,
+        initial_state=before,
+        before_apply_state=before,
+        before_apply_revision=member.process_before_revision,
+        attempted_state=after,
+        attempted_revision=member.process_after_revision,
+        returned_state=after,
+        returned_revision=member.process_after_revision,
+        resolved_operations=(member.source_rop,),
+        applied_members=(member,),
+        coalescence=replace(process.coalescence, input_items=operations, candidates=operations),
+        candidate_admission=admit_final_timeline_candidates(operations, amendment_id="2013/910"),
+        emitted_operations=operations,
+        member_emission_captures=(capture,),
+        unjoined_emission_population=emission.FiUnjoinedEmissionPopulationResidual(
+            applied_members=(member,), emitted_operations=operations
+        ),
+        attempted_write_audits=(member.write_audit,),
+        attempted_write_receipts=(member.write_receipt,),
+    )
+    terminal = replace(terminal, process_evidence=process)
+    candidate = replace(candidate, source_terminals=(terminal, *candidate.source_terminals[1:]))
+    return replace(receiver, candidate=candidate)
+
+
+def _original_copy_findings(receiver, projection):
+    return ingress.check_finland_parent_neutral_original_copy(
+        expected_population=receiver.expected_population,
+        candidate=receiver.candidate,
+        receiver_result=receiver,
+        prepared_input_relation=receiver.prepared_input_relation,
+        proposed_input=projection.receiving_input,
+        emission_bindings=projection.emission_bindings,
+        source_bindings=projection.source_bindings,
+    )
+
+
+@pytest.mark.parametrize("sibling_stop", [4, 12])
+def test_sparse_qualified_receiving_and_canonical_numeric_population(sparse_compiler_host, sibling_stop):
+    witness = _witness(sibling_stop=sibling_stop)
+    assert isinstance(witness.capture.projection, emission.FiUnassignedSparsePreserveProjection)
+    receiver = _sparse_receiving_result(sparse_compiler_host, witness.capture)
+    projection = ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    execution = projection.receiving_input.source_terminals[0].execution_evidence
+    assert execution is not None
+    assert len(execution.member_emission_relations) == 1
+    assert _findings(execution) == []
+    assert _original_copy_findings(receiver, projection) == ()
+    if sibling_stop == 12:
+        assert tuple(row.slot_token for row in witness.capture.projection.rows) == (
+            "10:10", "11:11", "2:2", "3:3", "4:4", "5:5", "6:6", "7:7", "8:8", "9:9"
+        )
+
+
+@pytest.mark.parametrize(
+    "attack,diagnostic",
+    [
+        ("foreign_account", "endpoint references"),
+        ("before_tree", "endpoint references"),
+        ("after_tree", "endpoint references"),
+        ("validation_revision", "revisions"),
+        ("after_revision", "revisions"),
+        ("source_occurrence", "source occurrence"),
+        ("source_provenance", "operation source"),
+        ("account_token", "process seal"),
+        ("projection_token", "projection process seal"),
+    ],
+)
+def test_sparse_occurrence_hostiles_reach_independent_receiving(sparse_compiler_host, attack, diagnostic):
+    witness = _witness()
+    assert isinstance(witness.capture.projection, emission.FiUnassignedSparsePreserveProjection)
+    capture = witness.capture
+    assert isinstance(capture.projection, emission.FiUnassignedSparsePreserveProjection)
+    member = capture.applied_member
+    account = member.subsection_replace_context_account
+    assert account is not None
+    assert account.preparation is not None
+    assert account.validation is not None
+    assert account.validation.captured_operation_source is not None
+    assert member.source_rop is not None
+    assert member.full_tree_before is not None
+    assert member.full_tree_after is not None
+    if attack == "foreign_account":
+        account = _witness().capture.applied_member.subsection_replace_context_account
+    elif attack == "before_tree":
+        account = replace(account, validation=replace(account.validation, before_tree=replace(member.full_tree_before)))
+    elif attack == "after_tree":
+        account = replace(account, after_tree=replace(member.full_tree_after))
+    elif attack == "validation_revision":
+        account = replace(account, validation=replace(account.validation, validation_revision=37), after_revision=38)
+    elif attack == "after_revision":
+        account = replace(account, after_revision=38)
+    elif attack == "source_occurrence":
+        account = replace(account, source_rop_occurrence=replace(member.source_rop))
+    elif attack == "source_provenance":
+        account = replace(account, validation=replace(
+            account.validation,
+            captured_operation_source=replace(account.validation.captured_operation_source, raw_text="foreign source"),
+        ))
+    elif attack == "account_token":
+        token = object()
+        account = replace(account, preparation=replace(account.preparation, process_call_token=token),
+                          validation=replace(account.validation, process_call_token=token))
+    else:
+        capture = replace(capture, projection=replace(capture.projection, process_call_token=object()))
+    member = replace(member, subsection_replace_context_account=account)
+    assert member.exact_target_state is not None
+    capture = replace(capture, applied_member=member)
+    if attack != "projection_token":
+        assert emission._unassigned_sparse_preserve_projection_is_proved(
+            member.rop, member, target_path=member.exact_target_state.path, path_state=member.exact_target_state
+        ) is None
+    receiver = _sparse_receiving_result(sparse_compiler_host, capture)
+    projection = ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    execution = projection.receiving_input.source_terminals[0].execution_evidence
+    assert execution is not None
+    assert execution.member_emission_relations == ()
+    assert execution.unresolved_member_emission_population is not None
+    unresolved = execution.unresolved_member_emission_population
+    assert unresolved.applied_members == execution.applied_members
+    assert unresolved.coalescence_input_operations == (capture.emitted_operation,)
+    assert unresolved.emitted_operations == (capture.emitted_operation,)
+    findings = _original_copy_findings(receiver, projection)
+    assert any(
+        finding.code is ingress.FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN
+        and finding.path.endswith("unassigned_sparse_partition")
+        and diagnostic in finding.detail
+        for finding in findings
+    ), findings
+
+
+@pytest.mark.parametrize("attack", ["exchanged", "omit", "duplicate", "permute"])
+def test_sparse_original_rows_faithfully_copied_are_independently_checked(sparse_compiler_host, attack):
+    witness = _witness()
+    assert isinstance(witness.capture.projection, emission.FiUnassignedSparsePreserveProjection)
+    capture = witness.capture
+    assert isinstance(capture.projection, emission.FiUnassignedSparsePreserveProjection)
+    receiver = _sparse_receiving_result(sparse_compiler_host, capture)
+    projection = ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    first, second = capture.projection.rows
+    rows = {
+        "exchanged": (replace(second, slot_token=first.slot_token), replace(first, slot_token=second.slot_token)),
+        "omit": (first,),
+        "duplicate": (first, first),
+        "permute": (second, first),
+    }[attack]
+    # Bypass proposal construction intentionally: hostile ORIGINAL rows copied
+    # faithfully into neutral custody must still face independent FI validation.
+    bad_projection = replace(capture.projection)
+    object.__setattr__(bad_projection, "rows", rows)
+    capture = replace(capture, projection=bad_projection)
+    receiver = _sparse_receiving_result(sparse_compiler_host, capture)
+    neutral_input = projection.receiving_input
+    terminal = neutral_input.source_terminals[0]
+    execution = terminal.execution_evidence
+    assert execution is not None
+    relation = execution.member_emission_relations[0]
+    proof = replace(relation.payload_correspondence)
+    object.__setattr__(proof, "rows", rows)
+    object.__setattr__(proof, "leftover_tokens", tuple(row.slot_token for row in rows))
+    relation = replace(relation, payload_correspondence=proof)
+    execution = replace(execution, member_emission_relations=(relation,))
+    projection = replace(
+        projection,
+        receiving_input=replace(neutral_input, source_terminals=(
+            replace(terminal, execution_evidence=execution), *neutral_input.source_terminals[1:]
+        )),
+        emission_bindings=(ingress.FiNeutralMemberEmissionBinding(original_capture=capture, neutral_emission=relation),),
+    )
+    findings = _original_copy_findings(receiver, projection)
+    assert any(finding.path.endswith("unassigned_sparse_partition") for finding in findings), findings
+    if attack == "exchanged":
+        assert _findings(execution) == []  # Core cannot infer FI token ownership.
+        assert any("carried canonical path" in finding.detail for finding in findings), findings
