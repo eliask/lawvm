@@ -1306,6 +1306,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # emission — same FI ingress owner as the sibling emission tests.
         "test_fi_sparse_source_lo_transport.py",
         "test_fi_sparse_emission_projection.py",
+        "test_lane_f_absent_originals_pure_hostile.py",
+        "test_lane_f_endpoint_mismatch_pure_hostile.py",
+        "test_lane_f_state_region_pure_hostile.py",
+        "test_lane_f_duplicate_path_pure_hostile.py",
+        "test_lane_f_scope_narrow_envelope_pure_hostile.py",
         "test_fi_sparse_projection_commitments.py",
         "test_fi_sparse_projection_native.py",
         "test_fi_maintained_checked_history.py",
