@@ -1048,6 +1048,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "norway": (
         "test_no_*.py",
         "test_norway_*.py",
+        # Lane N observation-only cross-frontend falsifier hostiles (tests-local checker).
+        "test_lane_n_norway_cross_frontend_pure_hostiles.py",
     ),
     "new_zealand_sources": (
         "test_new_zealand_acquisition.py",
