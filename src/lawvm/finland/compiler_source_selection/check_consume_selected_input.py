@@ -9,6 +9,10 @@ from lawvm.finland.compiler_source_selection.consume_selected_input import (
     SelectedCompilerSourceConsumeResult,
 )
 from lawvm.finland.source_model import content_digest_witness
+from lawvm.finland.transparent_store import (
+    FiStagedSourceBindingInvalid,
+    validate_fi_staged_source_binding,
+)
 
 
 class SelectedInputConsumeViolation(StrEnum):
@@ -17,12 +21,14 @@ class SelectedInputConsumeViolation(StrEnum):
     BYTE_DIGEST_MISMATCH = "byte_digest_mismatch"
     WITNESS_MISSING = "witness_missing"
     ADMISSION_MISSING = "admission_missing"
+    SOURCE_IDENTITY_INVALID = "source_identity_invalid"
     CORRECTION_NOT_ISOLATED = "correction_not_isolated"
     POST_ACQUIRE_DIGEST_DRIFT = "post_acquire_digest_drift"
     ACQUIRE_MISSING = "acquire_missing"
     ACQUIRE_BYTES_MISMATCH = "acquire_bytes_mismatch"
     SELECTED_USE_AFFECTED_MISMATCH = "selected_use_affected_mismatch"
     SELECTED_USE_DIGEST_MISMATCH = "selected_use_digest_mismatch"
+    EXPRESSION_UNSUPPORTED = "expression_unsupported"
 
 
 def check_selected_compiler_source_consume(
@@ -43,6 +49,8 @@ def check_selected_compiler_source_consume(
         violations.append(SelectedInputConsumeViolation.SELECTED_USE_AFFECTED_MISMATCH)
     if not selected_input.content_digest_matches_selected_use():
         violations.append(SelectedInputConsumeViolation.SELECTED_USE_DIGEST_MISMATCH)
+    if selected_input.selected_use.expression_language != "fi":
+        violations.append(SelectedInputConsumeViolation.EXPRESSION_UNSUPPORTED)
     if content_digest_witness(ctx.xml_bytes).digest != selected_input.observed_content_digest:
         violations.append(SelectedInputConsumeViolation.BYTE_DIGEST_MISMATCH)
     if consume.pre_acquire_byte_digest != selected_input.observed_content_digest:
@@ -51,6 +59,16 @@ def check_selected_compiler_source_consume(
         violations.append(SelectedInputConsumeViolation.WITNESS_MISSING)
     if ctx.source_admission is None:
         violations.append(SelectedInputConsumeViolation.ADMISSION_MISSING)
+    elif ctx.source_read_witness is not None:
+        try:
+            validate_fi_staged_source_binding(
+                artifact_id=selected_input.selected_use.selected_amendment_id,
+                source_bytes=ctx.xml_bytes,
+                staged_source_witness=ctx.source_read_witness,
+                source_admission=ctx.source_admission,
+            )
+        except FiStagedSourceBindingInvalid:
+            violations.append(SelectedInputConsumeViolation.SOURCE_IDENTITY_INVALID)
     if (
         ctx.strict_profile is None
         or ctx.strict_profile.allows_source_correction_rules is not False

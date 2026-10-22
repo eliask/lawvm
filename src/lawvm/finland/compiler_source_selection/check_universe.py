@@ -43,7 +43,8 @@ def check_pinned_candidate_universe(
         if not member.content_digest:
             violations.append(PinnedUniverseViolation.MISSING_CONTENT_DIGEST)
 
-    if not universe.universe_basis.startswith(f"pinned_farchive_at_{claim.tip_pin}"):
+    expected_basis = f"pinned_farchive_at_{claim.tip_pin}"
+    if universe.universe_basis != expected_basis:
         if "latest" in universe.universe_basis or "keeper_global" in universe.universe_basis:
             violations.append(PinnedUniverseViolation.IMPLICIT_LATEST_BASIS)
         else:

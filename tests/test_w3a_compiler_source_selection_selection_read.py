@@ -236,3 +236,60 @@ def test_revision_substitution_attempt_is_contradicted() -> None:
     )
     assert account.outcome is SelectedSourceReadOutcome.CONTRADICTED
     assert check_selected_source_read_binding(account) == ()
+
+
+def test_fi_sv_same_digest_does_not_select_sv_for_fi_requirement() -> None:
+    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    payload = b"<amendment id='2026/87'/>"
+    digest = _digest(payload)
+    fi = PinnedUniverseMember(
+        amendment_id="2026/87",
+        edge_kind="amends",
+        archive_present=True,
+        revision_id=f"rev:2026/87:{digest[:16]}",
+        content_digest=digest,
+        expression_language="fi",
+    )
+    sv = PinnedUniverseMember(
+        amendment_id="2026/87",
+        edge_kind="amends",
+        archive_present=True,
+        revision_id=f"rev:2026/87:{digest[:16]}",
+        content_digest=digest,
+        expression_language="sv",
+    )
+    universe = build_pinned_candidate_universe(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        members=(fi, sv),
+        tip_pin=tip,
+    )
+    computation = select_compiler_sources(universe)
+    assert computation.outcome is SelectionSetOutcome.PRODUCED
+    assert computation.selected_set is not None
+    use = primary_selected_use(computation.selected_set)
+    assert use.expression_language == "fi"
+    assert check_compiler_source_selection(universe, computation) == ()
+
+
+def test_arbitrary_request_root_is_checker_violation() -> None:
+    from dataclasses import replace
+
+    universe = _primary_universe()
+    computation = select_compiler_sources(universe)
+    assert computation.selected_set is not None
+    use = primary_selected_use(computation.selected_set)
+    request = make_selected_source_read_request(use)
+    bad = replace(request, request_root="arbitrary-root")
+    account = bind_selected_source_read(
+        bad,
+        (
+            SelectedSourceReadAttempt(
+                replica_id="replica-a",
+                selected_amendment_id=use.selected_amendment_id,
+                expected_digest=use.content_digest,
+                observed_digest=use.content_digest,
+                outcome=SelectedSourceAttemptOutcome.PRODUCED,
+            ),
+        ),
+    )
+    assert check_selected_source_read_binding(account) != ()

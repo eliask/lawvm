@@ -72,8 +72,10 @@ from lawvm.finland.compiler_source_selection.selection import (
     select_compiler_sources,
 )
 from lawvm.finland.compiler_source_selection.staged_selected_read import (
+    ValidatedStagedSourceAttempt,
     bind_selected_compiler_source_from_staged_result,
     read_selected_compiler_source_staged,
+    validate_selected_staged_source,
 )
 from lawvm.finland.compiler_source_selection.universe import (
     PinnedCandidateUniverse,
@@ -107,6 +109,7 @@ __all__ = (
     "SelectionCheckViolation",
     "SelectionSetOutcome",
     "StagedCompilerSourceAdmission",
+    "ValidatedStagedSourceAttempt",
     "admit_selected_compiler_source_from_staged_store",
     "process_acquisition_context_from_selected_input",
     "consume_selected_compiler_source_input",
@@ -127,4 +130,5 @@ __all__ = (
     "primary_selected_use",
     "read_selected_compiler_source_staged",
     "select_compiler_sources",
+    "validate_selected_staged_source",
 )

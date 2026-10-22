@@ -151,6 +151,84 @@ def test_admit_staged_input_digest_mismatch_contradicts() -> None:
     assert admission.input_computation.input is None
 
 
+def test_admit_sv_expression_refuses_fi_only_seam() -> None:
+    use, payload, digest = _primary_selected_use()
+    from dataclasses import replace
+
+    sv_use = replace(use, expression_language="sv")
+    # Keep digest commitment; only language changes — seam must refuse.
+    request = make_selected_source_read_request(sv_use)
+    witness = SourceWitness(
+        source_role="amendment_source_xml",
+        artifact_id="2026/87",
+        digest=content_digest_witness(payload),
+    )
+    admission = admit_selected_compiler_source_from_staged_store(
+        _FakeStore(_generic_produced_result(payload, witness)), request
+    )
+    assert admission.input_computation.input is None
+    assert admission.refusal_kind == "unsupported_expression_language"
+    assert digest == content_digest_witness(payload).digest
+
+
+def test_admit_identity_witness_artifact_mismatch_contradicts() -> None:
+    use, payload, _digest = _primary_selected_use()
+    witness = SourceWitness(
+        source_role="amendment_source_xml",
+        artifact_id="2099/1",
+        digest=content_digest_witness(payload),
+    )
+    request = make_selected_source_read_request(use)
+    admission = admit_selected_compiler_source_from_staged_store(
+        _FakeStore(_generic_produced_result(payload, witness)), request
+    )
+    assert (
+        admission.input_computation.outcome
+        is CompilerSourceInputOutcome.READ_CONTRADICTED
+    )
+    assert admission.input_computation.input is None
+    assert admission.refusal_kind == "source_identity_invalid"
+    assert admission.staged_result is not None
+
+
+def test_distinct_refusal_kinds_are_not_collapsed() -> None:
+    use, payload, _digest = _primary_selected_use()
+    witness = SourceWitness(
+        source_role="amendment_source_xml",
+        artifact_id="2026/87",
+        digest=content_digest_witness(payload),
+    )
+    residual = replace(
+        _generic_produced_result(payload, witness),
+        account=replace(
+            _generic_produced_result(payload, witness).account,
+            residuals=(
+                Residual(
+                    kind="blocking_source_residual",
+                    reason="synthetic blocking residual",
+                    blocking=True,
+                ),
+            ),
+        ),
+    )
+    wrong_producer = replace(
+        _generic_produced_result(payload, witness),
+        producer=replace(
+            _generic_produced_result(payload, witness).producer,
+            producer_revision="wrong-revision",
+        ),
+    )
+    request = make_selected_source_read_request(use)
+    a = admit_selected_compiler_source_from_staged_store(_FakeStore(residual), request)
+    b = admit_selected_compiler_source_from_staged_store(
+        _FakeStore(wrong_producer), request
+    )
+    assert a.input_computation.input is None
+    assert b.input_computation.input is None
+    assert a.refusal_kind != b.refusal_kind
+    assert a.refusal_detail != b.refusal_detail
+
+
 def test_admit_blocking_residual_contradicts() -> None:
     use, payload, _digest = _primary_selected_use()
     witness = SourceWitness(

@@ -64,7 +64,7 @@ class FinlandSelectedCompilerSourceSet:
 class RequirementSelectionRow:
     requirement_id: str
     terminal: RequirementSelectionTerminal
-    eligible_revision_keys: tuple[tuple[str, str, str], ...]
+    eligible_revision_keys: tuple[tuple[str, str, str, str], ...]
     selected_amendment_id: str | None
     selected_revision_id: str | None
     content_digest: str | None
@@ -180,10 +180,20 @@ def _row_for_requirement(
         )
     eligible = _eligible_members(universe, requirement)
     keys = tuple(
-        sorted((m.amendment_id, m.revision_id, m.content_digest) for m in eligible)
+        sorted(
+            (
+                m.amendment_id,
+                m.revision_id,
+                m.content_digest,
+                m.expression_language,
+            )
+            for m in eligible
+        )
     )
-    # Distinct revision commitments (digest/revision_id), not just amendment ids.
-    distinct = {(m.revision_id, m.content_digest) for m in eligible}
+    # Distinct revision commitments including expression — not just amendment ids.
+    distinct = {
+        (m.revision_id, m.content_digest, m.expression_language) for m in eligible
+    }
     if len(eligible) == 0:
         return RequirementSelectionRow(
             requirement_id=requirement.requirement_id,
@@ -269,7 +279,12 @@ def select_compiler_sources(
         uses: list[FinlandSelectedCompilerSourceUse] = []
         req_by_id = {r.requirement_id: r for r in requirement_set.requirements}
         members_by_key = {
-            (m.amendment_id, m.revision_id, m.content_digest): m
+            (
+                m.amendment_id,
+                m.revision_id,
+                m.content_digest,
+                m.expression_language,
+            ): m
             for m in universe.members
         }
         for row in rows:
@@ -281,8 +296,17 @@ def select_compiler_sources(
             ):
                 raise RuntimeError("SELECTED row missing revision commitment")
             member = members_by_key[
-                (row.selected_amendment_id, row.selected_revision_id, row.content_digest)
+                (
+                    row.selected_amendment_id,
+                    row.selected_revision_id,
+                    row.content_digest,
+                    requirement.expression_language,
+                )
             ]
+            if member.expression_language != requirement.expression_language:
+                raise RuntimeError(
+                    "selected member expression disagrees with requirement"
+                )
             uses.append(
                 FinlandSelectedCompilerSourceUse(
                     requirement_id=requirement.requirement_id,

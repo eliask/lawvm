@@ -7,12 +7,15 @@ from lawvm.finland.compiler_source_selection.selected_read import (
     SelectedSourceReadAccount,
     SelectedSourceReadOutcome,
     bind_selected_source_read,
+    make_selected_source_read_request,
 )
+from lawvm.substrate.roots import leaf_hash
 
 
 class SelectedReadCheckViolation(StrEnum):
     REQUEST_ROOT_REWRITE = "request_root_rewrite"
     REQUEST_DIGEST_NOT_FROM_USE = "request_digest_not_from_use"
+    REQUEST_ROOT_NOT_FROM_FIELDS = "request_root_not_from_fields"
     OUTCOME_MISMATCH = "outcome_mismatch"
     ACCOUNT_ROOT_MISMATCH = "account_root_mismatch"
     DIGEST_MISMATCH_NOT_CONTRADICTED = "digest_mismatch_not_contradicted"
@@ -24,27 +27,37 @@ class SelectedReadCheckViolation(StrEnum):
 def check_selected_source_read_binding(
     account: SelectedSourceReadAccount,
 ) -> tuple[SelectedReadCheckViolation, ...]:
-    """Recompute binding from the account's request + attempts."""
+    """Recompute binding and request commitments from carried fields."""
     violations: list[SelectedReadCheckViolation] = []
-    expected = bind_selected_source_read(account.request, account.attempts)
-
-    if (
-        account.request.expected_content_digest
-        != account.request.selected_use.content_digest
-    ):
+    use = account.request.selected_use
+    expected_request = make_selected_source_read_request(use)
+    if account.request.expected_content_digest != use.content_digest:
         violations.append(SelectedReadCheckViolation.REQUEST_DIGEST_NOT_FROM_USE)
+    recomputed_root = leaf_hash(
+        "fi.w3a.selected_read_request",
+        {
+            "selected_use_root": use.selected_use_root,
+            "selected_amendment_id": use.selected_amendment_id,
+            "selected_revision_id": use.selected_revision_id,
+            "expected_content_digest": account.request.expected_content_digest,
+            "expression_language": use.expression_language,
+        },
+    )
+    if account.request.request_root != recomputed_root:
+        violations.append(SelectedReadCheckViolation.REQUEST_ROOT_NOT_FROM_FIELDS)
+    if account.request.request_root != expected_request.request_root:
+        # Free digest override or field drift vs the selected use.
+        violations.append(SelectedReadCheckViolation.REQUEST_ROOT_REWRITE)
+
+    expected = bind_selected_source_read(account.request, account.attempts)
     if expected.outcome is not account.outcome:
         violations.append(SelectedReadCheckViolation.OUTCOME_MISMATCH)
     if expected.account_root != account.account_root:
         violations.append(SelectedReadCheckViolation.ACCOUNT_ROOT_MISMATCH)
-    if expected.request.request_root != account.request.request_root:
-        violations.append(SelectedReadCheckViolation.REQUEST_ROOT_REWRITE)
 
-    selected_id = account.request.selected_use.selected_amendment_id
+    selected_id = use.selected_amendment_id
     expected_digest = account.request.expected_content_digest
     for attempt in account.attempts:
-        # Substitution/digest mismatch are required to yield CONTRADICTED; they
-        # are not themselves checker failures when the account already refuses.
         if (
             attempt.selected_amendment_id != selected_id
             and account.outcome is not SelectedSourceReadOutcome.CONTRADICTED
