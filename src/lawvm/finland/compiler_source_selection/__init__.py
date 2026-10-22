@@ -5,11 +5,20 @@ Implements the first maintained owners for
 owner YES-WITH-CONDITIONS disposition.
 
 Steps landed: requirement + pinned universe (2), pure selection (3),
-selected-read binding without I/O (4). Does not yet wire
-``ProcessAcquisitionContext`` or delete ``amendment_selection`` choosers.
-Emission remains BANK; parent Outside-ordinary / receiving / PIT remain OPEN.
+selected-read binding (4), staged I/O adapter + SelectedCompilerSourceInput
+carrier (5 prep). Does not yet wire ``ProcessAcquisitionContext`` or delete
+``amendment_selection`` choosers. Emission remains BANK; parent
+Outside-ordinary / receiving / PIT remain OPEN.
 """
 
+from lawvm.finland.compiler_source_selection.admit_staged_input import (
+    StagedCompilerSourceAdmission,
+    admit_selected_compiler_source_from_staged_store,
+)
+from lawvm.finland.compiler_source_selection.check_compiler_source_input import (
+    CompilerSourceInputCheckViolation,
+    check_selected_compiler_source_input,
+)
 from lawvm.finland.compiler_source_selection.check_selected_read import (
     SelectedReadCheckViolation,
     check_selected_source_read_binding,
@@ -21,6 +30,12 @@ from lawvm.finland.compiler_source_selection.check_selection import (
 from lawvm.finland.compiler_source_selection.check_universe import (
     PinnedUniverseViolation,
     check_pinned_candidate_universe,
+)
+from lawvm.finland.compiler_source_selection.compiler_source_input import (
+    CompilerSourceInputComputation,
+    CompilerSourceInputOutcome,
+    SelectedCompilerSourceInput,
+    build_selected_compiler_source_input,
 )
 from lawvm.finland.compiler_source_selection.requirement import (
     CompilerSourceCompilationClaim,
@@ -46,6 +61,10 @@ from lawvm.finland.compiler_source_selection.selection import (
     SelectionSetOutcome,
     select_compiler_sources,
 )
+from lawvm.finland.compiler_source_selection.staged_selected_read import (
+    bind_selected_compiler_source_from_staged_result,
+    read_selected_compiler_source_staged,
+)
 from lawvm.finland.compiler_source_selection.universe import (
     PinnedCandidateUniverse,
     PinnedUniverseMember,
@@ -55,6 +74,9 @@ from lawvm.finland.compiler_source_selection.universe import (
 
 __all__ = (
     "CompilerSourceCompilationClaim",
+    "CompilerSourceInputCheckViolation",
+    "CompilerSourceInputComputation",
+    "CompilerSourceInputOutcome",
     "CompilerSourceRequirement",
     "CompilerSourceRequirementSet",
     "FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0",
@@ -65,6 +87,7 @@ __all__ = (
     "PinnedCandidateUniverse",
     "PinnedUniverseMember",
     "PinnedUniverseViolation",
+    "SelectedCompilerSourceInput",
     "SelectedReadCheckViolation",
     "SelectedSourceAttemptOutcome",
     "SelectedSourceReadAccount",
@@ -73,13 +96,19 @@ __all__ = (
     "SelectedSourceReadRequest",
     "SelectionCheckViolation",
     "SelectionSetOutcome",
+    "StagedCompilerSourceAdmission",
+    "admit_selected_compiler_source_from_staged_store",
+    "bind_selected_compiler_source_from_staged_result",
     "bind_selected_source_read",
     "build_pinned_candidate_universe",
+    "build_selected_compiler_source_input",
     "check_compiler_source_selection",
     "check_pinned_candidate_universe",
+    "check_selected_compiler_source_input",
     "check_selected_source_read_binding",
     "make_selected_source_read_request",
     "population_root_for_members",
     "primary_selected_use",
+    "read_selected_compiler_source_staged",
     "select_compiler_sources",
 )

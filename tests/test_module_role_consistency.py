@@ -452,6 +452,71 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
     ),
     FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.staged_selected_read",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop requesting alternate revisions or treating staged I/O as selection."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_staged_input.py",
+        parity_or_replacement=(
+            "Selected-id-only staged read adapter; not ProcessAcquisitionContext cutover."
+        ),
+        deletion_trigger=(
+            "Keep as I/O adapter behind SelectedCompilerSourceInput; wire PAC in the "
+            "same qualified cutover that deletes displaced choosers."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.compiler_source_input",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop admitting input from non-PRODUCED read accounts or mismatched digests."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_staged_input.py",
+        parity_or_replacement=(
+            "Nominal SelectedCompilerSourceInput carrier; PAC consume is a later cutover."
+        ),
+        deletion_trigger=(
+            "Retain as the maintained compiler-input owner once PAC consumes it."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.check_compiler_source_input",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop collapsing input checking into the staged-read producer."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_staged_input.py",
+        parity_or_replacement=(
+            "Independent SelectedCompilerSourceInput checker."
+        ),
+        deletion_trigger=(
+            "Retain as independent input checker through Gate-2 accept."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.admit_staged_input",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop double-reading or constructing ProcessAcquisitionContext here."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_staged_input.py",
+        parity_or_replacement=(
+            "One-shot staged read + input admission composition for observation/handoff."
+        ),
+        deletion_trigger=(
+            "Fold into PAC cutover wiring or retain as the explicit admission seam."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.tools.a6_private_bundle_preflight",
         classification="dead",
         owner="complexity-reduction/fi-rc2-private-bundle",
