@@ -1256,6 +1256,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_machine_cue_account.py",
         "test_fi_substitutions_occurrence.py",
         "test_fi_amendment_selection_residuals.py",
+        # W3A Gate-2 observation scaffold (tests-local no-fallback checker only;
+        # not production selection authority). Keeps affected-gate validate clean
+        # until a dedicated compiler_source_selection shard exists.
+        "test_w3a_nofallback_pure_hostiles.py",
         "test_fi_filter_conservation.py",
         "test_fi_source_xml_label_policy_audit.py",
         "test_fi_audit_verified_finlex_yaml.py",
