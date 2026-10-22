@@ -3140,9 +3140,39 @@ def emit_granular_subsection_timeline_ops(
                 witness_rule_id=EXACT_HEADING_NODE_PROJECTION_RULE_ID,
             )
         if receipt.recovery_rule_ids:
+            recovery_id = receipt.recovery_rule_ids[0]
+            # Sparse subsection preserve captures are later joined by Core
+            # member-emission transport against the apply-time normalized LO.
+            # Retargeting ``witness_rule_id`` onto the recovery id breaks that
+            # equality without a proved transport rule; keep the normalized
+            # witness and carry the recovery id in provenance only.
+            from lawvm.finland.checked_transition_history_ingress_check import (
+                finland_parent_unassigned_sparse_subsection_member_emission_profile_supported,
+            )
+            from lawvm.finland.subsection_context_account import (
+                domain_candidate_for_resolved_op,
+            )
+
+            preserve_normalized_witness = (
+                domain_candidate_for_resolved_op(evidence.rop)
+                and finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
+                    evidence.source_rop
+                )
+                and finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
+                    evidence.rop
+                )
+            )
+            normalized_lo = evidence.rop.op.lo
             exact_row = dc_replace(
                 exact_row,
-                witness_rule_id=receipt.recovery_rule_ids[0],
+                witness_rule_id=(
+                    normalized_lo.witness_rule_id
+                    if preserve_normalized_witness and normalized_lo is not None
+                    else recovery_id
+                ),
+                provenance_tags=tuple(
+                    dict.fromkeys((*exact_row.provenance_tags, recovery_id))
+                ),
                 execution_authorization=None,
             )
         bound_expected_path = (
@@ -6677,6 +6707,23 @@ def emit_landed_recovery_timeline_ops(
                     else StructuralAction.REPLACE
                 )
             )
+            recovery_id = receipt.recovery_rule_ids[0]
+            from lawvm.finland.checked_transition_history_ingress_check import (
+                finland_parent_unassigned_sparse_subsection_member_emission_profile_supported,
+            )
+            from lawvm.finland.subsection_context_account import (
+                domain_candidate_for_resolved_op,
+            )
+
+            preserve_normalized_witness = (
+                domain_candidate_for_resolved_op(evidence.rop)
+                and finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
+                    evidence.source_rop
+                )
+                and finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
+                    evidence.rop
+                )
+            )
             lo_ops_out.append(
                 dc_replace(
                     rop.op.lo,
@@ -6701,7 +6748,14 @@ def emit_landed_recovery_timeline_ops(
                     destination=None,
                     source=source,
                     group_id=f"finland-johto:{amendment_id}",
-                    witness_rule_id=receipt.recovery_rule_ids[0],
+                    witness_rule_id=(
+                        rop.op.lo.witness_rule_id
+                        if preserve_normalized_witness
+                        else recovery_id
+                    ),
+                    provenance_tags=tuple(
+                        dict.fromkeys((*rop.op.lo.provenance_tags, recovery_id))
+                    ),
                     execution_authorization=None,
                 )
             )

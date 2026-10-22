@@ -162,6 +162,16 @@ def _witness(
         resolved_chapter="17",
     )
     operation = replace(operation, scope_confidence=scope)
+    if expression_markers:
+        from lawvm.core.parse_witness import ParseWitness
+
+        operation = replace(
+            operation,
+            witness_rule_id=EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
+            parse_witness=ParseWitness(
+                rule_id=EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID
+            ),
+        )
     rop.op.lo = operation
     rop.scope_confidence = scope
     rop.scope_provenance_tags = ()
@@ -2006,3 +2016,197 @@ def test_population_disposition_census_marks_evidence_unavailable_gaps():
         assert path.is_file()
     elif "artifact_sha256" in payload:
         assert payload["artifact_sha256"] == _CENSUS_ARTIFACT_SHA256
+
+
+def _sparse_recovery_landed_export_member(
+    *,
+    preserve_sparse_profile: bool = False,
+) -> tuple[AppliedGroupMemberEvidence, str]:
+    """Expression-marker sparse member with a proved landed recovery receipt."""
+
+    from lawvm.core.parse_witness import ParseWitness
+    from lawvm.core.recovery_kind import RecoveryKind
+
+    member = _witness(expression_markers=True).capture.applied_member
+    recovery = RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK.value
+    rop = member.rop
+    lo = rop.op.lo
+    assert lo is not None
+    if not preserve_sparse_profile:
+        witness_rule = EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID
+        rop.op.lo = replace(lo, parse_witness=ParseWitness(rule_id=witness_rule))
+    else:
+        assert lo.witness_rule_id == EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID
+        assert ingress.finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
+            rop
+        )
+        assert ingress.finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
+            member.source_rop
+        )
+    write_receipt = member.write_receipt
+    assert write_receipt is not None
+    member = replace(
+        member,
+        rop=rop,
+        source_rop=rop,
+        write_receipt=replace(write_receipt, recovery_rule_ids=(recovery,)),
+    )
+    return member, recovery
+
+
+def test_sparse_preserve_predicate_holds_on_expression_marker_witness() -> None:
+    """The bounded preserve branch precondition holds on the sparse unit witness."""
+
+    member = _witness(expression_markers=True).capture.applied_member
+    assert ingress.finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
+        member.rop
+    )
+    assert ingress.finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
+        member.source_rop
+    )
+
+
+def test_landed_recovery_export_carries_recovery_in_provenance() -> None:
+    """Recovery exports retain the recovery id in provenance with no execution grant."""
+
+    from lawvm.finland.replay_history_emission import emit_landed_recovery_timeline_ops
+    import datetime as dt
+
+    member, recovery = _sparse_recovery_landed_export_member()
+    rop = member.rop
+    rows: list[LegalOperation] = []
+    emit_landed_recovery_timeline_ops(
+        [rop],
+        (member,),
+        rows,
+        "2013/910",
+        "Sparse recovery provenance",
+        None,
+        dt.date(2014, 1, 1),
+        path_hint=(("chapter", "17"), ("section", "6")),
+    )
+    assert len(rows) == 1
+    assert recovery in rows[0].provenance_tags
+    assert rows[0].execution_authorization is None
+
+
+def test_landed_recovery_preserves_normalized_witness_when_sparse_profile_supported() -> None:
+    """When preserve is true, exported witness stays the normalized LO; recovery is provenance-only."""
+
+    from lawvm.finland.replay_history_emission import emit_landed_recovery_timeline_ops
+    import datetime as dt
+
+    member, recovery = _sparse_recovery_landed_export_member(preserve_sparse_profile=True)
+    rop = member.rop
+    normalized_lo = rop.op.lo
+    assert normalized_lo is not None
+    assert normalized_lo.witness_rule_id is not None
+    rows: list[LegalOperation] = []
+    emit_landed_recovery_timeline_ops(
+        [rop],
+        (member,),
+        rows,
+        "2013/910",
+        "Sparse preserve export",
+        None,
+        dt.date(2014, 1, 1),
+        path_hint=(("chapter", "17"), ("section", "6")),
+    )
+    assert len(rows) == 1
+    assert rows[0].witness_rule_id == normalized_lo.witness_rule_id
+    assert rows[0].witness_rule_id != recovery
+    assert recovery in rows[0].provenance_tags
+    assert rows[0].execution_authorization is None
+
+
+def test_landed_recovery_uses_recovery_witness_when_sparse_profile_unsupported() -> None:
+    """When preserve is false, witness_rule_id follows recovery; provenance still carries it."""
+
+    from lawvm.finland.replay_history_emission import emit_landed_recovery_timeline_ops
+    import datetime as dt
+
+    member, recovery = _sparse_recovery_landed_export_member(preserve_sparse_profile=False)
+    rop = replace(member.rop, move_clause_target_chapter="99")
+    member = replace(member, rop=rop, source_rop=rop)
+    rows: list[LegalOperation] = []
+    emit_landed_recovery_timeline_ops(
+        [rop],
+        (member,),
+        rows,
+        "2013/910",
+        "Sparse preserve control",
+        None,
+        dt.date(2014, 1, 1),
+        path_hint=(("chapter", "17"), ("section", "6")),
+    )
+    assert len(rows) == 1
+    assert rows[0].witness_rule_id == recovery
+    assert recovery in rows[0].provenance_tags
+
+
+def test_granular_exact_descendant_preserves_normalized_witness_when_sparse_profile_supported() -> None:
+    """Granular exact-descendant export keeps the normalized witness when preserve holds."""
+
+    from lawvm.finland.replay_history_emission import emit_granular_subsection_timeline_ops
+    from lawvm.finland.statute import ReplayState
+    import datetime as dt
+
+    from lawvm.core.compile_result import SourcePathology
+
+    member, recovery = _sparse_recovery_landed_export_member(preserve_sparse_profile=True)
+    rop = member.rop
+    normalized_lo = rop.op.lo
+    assert normalized_lo is not None
+    assert normalized_lo.witness_rule_id is not None
+    tree_after = member.full_tree_after
+    assert tree_after is not None
+    state = ReplayState(ir=tree_after)
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emit_granular_subsection_timeline_ops(
+        state,
+        [rop],
+        rows,
+        "2013/910",
+        "Sparse granular preserve",
+        None,
+        dt.date(2014, 1, 1),
+        (member,),
+        source_pathologies_out=pathologies,
+    )
+    assert rows
+    assert rows[0].witness_rule_id == normalized_lo.witness_rule_id
+    assert rows[0].witness_rule_id != recovery
+    assert recovery in rows[0].provenance_tags
+    assert rows[0].execution_authorization is None
+
+
+def test_granular_exact_descendant_recovery_carries_recovery_in_provenance() -> None:
+    """Granular exact-descendant export applies the same recovery provenance branch."""
+
+    from lawvm.finland.replay_history_emission import emit_granular_subsection_timeline_ops
+    from lawvm.finland.statute import ReplayState
+    from lawvm.core.compile_result import SourcePathology
+    import datetime as dt
+
+    member, recovery = _sparse_recovery_landed_export_member(preserve_sparse_profile=False)
+    rop = member.rop
+    tree_after = member.full_tree_after
+    assert tree_after is not None
+    state = ReplayState(ir=tree_after)
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emit_granular_subsection_timeline_ops(
+        state,
+        [rop],
+        rows,
+        "2013/910",
+        "Sparse granular recovery",
+        None,
+        dt.date(2014, 1, 1),
+        (member,),
+        source_pathologies_out=pathologies,
+    )
+    assert rows
+    assert recovery in rows[0].provenance_tags
+    assert rows[0].execution_authorization is None
