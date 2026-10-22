@@ -1325,16 +1325,69 @@ def test_sparse_coherent_origin_and_row_exchange_is_independently_refused(sparse
 
 
 _CENSUS_EVIDENCE_PATHS = (
+    Path("tests/data/fi_population_disposition_census_excerpt.json"),
     Path("tests/data/fi_population_disposition_census_2025_827_excerpt.json"),
 )
 
+_CENSUS_ARTIFACT_SHA256 = (
+    "00e4f74e13979cdcef70dbf2510e5a2c3056c8dc14545f9372c2f9dfe75bc887"
+)
+_PROPOSAL_RELATION_SPECIES = "UnassignedSparseSiblingPreserveCorrespondence"
+_TERMINAL_ACCOUNT_KEYS = frozenset(
+    {
+        "actual",
+        "captures",
+        "execution",
+        "index",
+        "kind",
+        "members",
+        "process",
+        "relation_species",
+        "relations",
+        "source",
+        "sparse_captures",
+        "unmatched",
+        "unresolved",
+    }
+)
+_EVIDENCE_UNAVAILABLE_GAPS = (
+    {
+        "gap": "coalescence_admission_final_occurrence_enumerations",
+        "status": "evidence_unavailable",
+        "notes": "remeasure JSON carries principally aggregate counts",
+    },
+    {
+        "gap": "parent_2010_76_complete_ordered_six_terminal_set",
+        "status": "evidence_unavailable",
+        "parent_work_id": "2010/76",
+        "known_selected": ("2010/76", "2020/85"),
+        "historical_pre_land_controls": (
+            "2014/1057",
+            "2017/411",
+            "2018/1197",
+            "2021/674",
+        ),
+        "remaining_sibling_ids": "evidence_unavailable",
+    },
+    {
+        "gap": "corpus_archive_snapshot_digest",
+        "status": "evidence_unavailable",
+        "notes": "remeasure JSON does not substitute a frozen source digest",
+    },
+)
 
-def _load_population_disposition_census_terminals() -> list[dict]:
+
+def _load_population_disposition_census_payload() -> tuple[Path, dict]:
     for path in _CENSUS_EVIDENCE_PATHS:
         if path.is_file():
             payload = json.loads(path.read_text(encoding="utf-8"))
-            return payload["terminals"]
+            return path, payload
     pytest.skip("population disposition census evidence JSON unavailable")
+
+
+def _load_population_disposition_census_terminals() -> list[dict]:
+    _path, payload = _load_population_disposition_census_payload()
+    return payload["terminals"]
 
 
 def _classify_population_disposition_terminal(terminal: dict) -> str:
@@ -1343,6 +1396,72 @@ def _classify_population_disposition_terminal(terminal: dict) -> str:
     if terminal.get("process") is False and terminal.get("execution") is False:
         return "excluded_no_process"
     return "ordinary_or_unresolved_process"
+
+
+def _is_population_disposition_proposal_member(member: dict) -> bool:
+    return (
+        int(member.get("sparse_captures") or 0) >= 1
+        and _PROPOSAL_RELATION_SPECIES in (member.get("relation_species") or [])
+    )
+
+
+def _select_population_disposition_proposal_members(
+    terminals: list[dict],
+) -> list[dict]:
+    """Select Approach A retain proposal rows from loaded terminal accounts.
+
+    Locator identity is (terminal_index, member_index, source, target_path).
+    Prefer the artifact ``index`` field when present so packed excerpts that
+    retain complete terminal objects stay aligned with the full remeasure.
+    """
+
+    selected: list[dict] = []
+    for list_position, terminal in enumerate(terminals):
+        members = terminal.get("members")
+        if not isinstance(members, list):
+            continue
+        terminal_index = terminal.get("index", list_position)
+        source = terminal.get("source")
+        for member_index, raw_member in enumerate(members):
+            if not isinstance(raw_member, dict):
+                continue
+            member: dict = raw_member
+            if not _is_population_disposition_proposal_member(member):
+                continue
+            selected.append(
+                {
+                    "terminal_index": terminal_index,
+                    "member_index": member_index,
+                    "source": source,
+                    "target_path": member.get("target"),
+                    "relation_species": tuple(member.get("relation_species") or ()),
+                    "sparse_captures": member.get("sparse_captures"),
+                    "captures": member.get("captures"),
+                    "relations": member.get("relations"),
+                    "accounted": member.get("accounted"),
+                    "disposition": "retain",
+                    "motivating_control": False,
+                    "member": member,
+                    "terminal": terminal,
+                }
+            )
+    return selected
+
+
+def _proposal_member_key(row: dict) -> tuple:
+    return (
+        row["terminal_index"],
+        row["member_index"],
+        row["source"],
+        tuple(tuple(level) for level in (row["target_path"] or ())),
+    )
+
+
+def _motivating_member_key(entry: dict) -> tuple:
+    return (
+        entry.get("source"),
+        tuple(tuple(level) for level in (entry.get("target") or ())),
+    )
 
 
 def _replace_process_on_receiver(receiver, process):
@@ -1765,3 +1884,125 @@ def test_census_classifies_2025_827_as_excluded_no_process_without_invented_exec
     assert row["execution"] is False
     assert "members" not in row
     assert "execution_evidence" not in row
+
+
+def test_population_disposition_census_binds_twenty_retain_proposal_members():
+    path, payload = _load_population_disposition_census_payload()
+    terminals = payload["terminals"]
+    selected = _select_population_disposition_proposal_members(terminals)
+    assert len(selected) == 20, (path, len(selected), [_proposal_member_key(row) for row in selected])
+    keys = [_proposal_member_key(row) for row in selected]
+    assert len(set(keys)) == 20
+    for row in selected:
+        assert row["disposition"] == "retain"
+        assert _PROPOSAL_RELATION_SPECIES in row["relation_species"]
+        assert int(row["sparse_captures"] or 0) >= 1
+        assert row["source"]
+        assert row["target_path"]
+        assert row["member"] is row["terminal"]["members"][row["member_index"]]
+
+
+def test_population_disposition_census_retains_full_terminal_accounts_for_proposal_sources():
+    _path, payload = _load_population_disposition_census_payload()
+    terminals = payload["terminals"]
+    selected = _select_population_disposition_proposal_members(terminals)
+    contributing_sources = {row["source"] for row in selected}
+    assert contributing_sources
+    for terminal in terminals:
+        source = terminal.get("source")
+        if source not in contributing_sources:
+            continue
+        missing = _TERMINAL_ACCOUNT_KEYS - set(terminal)
+        assert not missing, (source, sorted(missing))
+        members = terminal["members"]
+        assert isinstance(members, list) and members
+        proposal_indexes = {
+            row["member_index"]
+            for row in selected
+            if row["source"] == source and row["terminal_index"] == terminal.get("index")
+        }
+        assert proposal_indexes
+        assert proposal_indexes <= set(range(len(members)))
+        # Local sparse proposal rows must not shrink the packed terminal account.
+        assert len(members) >= len(proposal_indexes)
+        for member_index, raw_member in enumerate(members):
+            assert isinstance(raw_member, dict)
+            member: dict = raw_member
+            assert "target" in member
+            if member_index not in proposal_indexes:
+                assert not _is_population_disposition_proposal_member(member)
+
+
+def test_population_disposition_census_labels_motivating_controls():
+    _path, payload = _load_population_disposition_census_payload()
+    motivating = payload.get("motivating_members")
+    assert isinstance(motivating, list) and len(motivating) == 3
+    assert all(isinstance(entry, dict) for entry in motivating)
+    motivating_rows: list[dict] = [entry for entry in motivating if isinstance(entry, dict)]
+    by_source = [entry.get("source") for entry in motivating_rows]
+    assert by_source.count("2013/910") == 2
+    assert by_source.count("2013/1193") == 1
+    selected = _select_population_disposition_proposal_members(payload["terminals"])
+    motivating_keys = {_motivating_member_key(entry) for entry in motivating_rows}
+    labeled = 0
+    for row in selected:
+        key = (row["source"], tuple(tuple(level) for level in (row["target_path"] or ())))
+        if key in motivating_keys:
+            row["motivating_control"] = True
+            labeled += 1
+            assert row["disposition"] == "retain"
+    assert labeled == 3
+    assert motivating_keys <= {
+        (row["source"], tuple(tuple(level) for level in (row["target_path"] or ())))
+        for row in selected
+    }
+
+
+def test_population_disposition_census_excluded_no_process_row_in_disposition_table():
+    _path, payload = _load_population_disposition_census_payload()
+    terminals = payload["terminals"]
+    row = next(terminal for terminal in terminals if terminal.get("source") == "2025/827")
+    disposition = _classify_population_disposition_terminal(row)
+    assert disposition == "excluded_no_process"
+    assert row["kind"] == "unresolved"
+    assert row["process"] is False
+    assert row["execution"] is False
+    assert "members" not in row
+    assert "execution_evidence" not in row
+    # Parent-level refuse pin for 2011/587 is referenced only; not a proposal row.
+    selected = _select_population_disposition_proposal_members(terminals)
+    assert all(item["source"] != "2025/827" for item in selected)
+
+
+def test_population_disposition_census_marks_evidence_unavailable_gaps():
+    path, payload = _load_population_disposition_census_payload()
+    terminals = payload["terminals"]
+    sources = {terminal.get("source") for terminal in terminals}
+    assert "2020/85" not in sources
+    assert "2010/76" not in sources
+    for historical in ("2014/1057", "2017/411", "2018/1197", "2021/674"):
+        assert historical not in sources
+
+    table = list(_EVIDENCE_UNAVAILABLE_GAPS)
+    parent_gap = next(
+        gap for gap in table if gap["gap"] == "parent_2010_76_complete_ordered_six_terminal_set"
+    )
+    assert parent_gap["status"] == "evidence_unavailable"
+    assert parent_gap["known_selected"] == ("2010/76", "2020/85")
+    assert parent_gap["historical_pre_land_controls"] == (
+        "2014/1057",
+        "2017/411",
+        "2018/1197",
+        "2021/674",
+    )
+    assert parent_gap["remaining_sibling_ids"] == "evidence_unavailable"
+    for gap in table:
+        assert gap["status"] == "evidence_unavailable"
+
+    # Packed or full payload may carry artifact digest metadata; neither
+    # supplies a frozen corpus/archive snapshot digest.
+    assert payload.get("corpus_archive_snapshot_digest") in (None, "evidence_unavailable")
+    if path.name == "native_tip_impl_final_remeasure.json":
+        assert path.is_file()
+    elif "artifact_sha256" in payload:
+        assert payload["artifact_sha256"] == _CENSUS_ARTIFACT_SHA256

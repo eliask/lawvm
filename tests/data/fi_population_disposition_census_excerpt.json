@@ -1,0 +1,1688 @@
+{
+  "_doc": "Packed population disposition census excerpt for parent 2011/587. Retains complete proposal-bearing terminal accounts plus the unresolved no-process terminal. Source artifact:  SHA256 00e4f74e13979cdcef70dbf2510e5a2c3056c8dc14545f9372c2f9dfe75bc887",
+  "parent_work_id": "2011/587",
+  "head": "48da838bb443a3ea02ed18f130395b30da4e965d",
+  "artifact_sha256": "00e4f74e13979cdcef70dbf2510e5a2c3056c8dc14545f9372c2f9dfe75bc887",
+  "motivating_members": [
+    {
+      "source": "2013/910",
+      "target": [
+        [
+          "chapter",
+          "17"
+        ],
+        [
+          "section",
+          "6"
+        ],
+        [
+          "subsection",
+          "1"
+        ]
+      ],
+      "accounted": true,
+      "account_residuals": [],
+      "occurrence_residuals": [],
+      "captures": 1,
+      "sparse_captures": 1,
+      "relations": 1,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence"
+      ],
+      "source_sparse_profile": true,
+      "normalized_sparse_profile": true
+    },
+    {
+      "source": "2013/910",
+      "target": [
+        [
+          "chapter",
+          "17"
+        ],
+        [
+          "section",
+          "11"
+        ],
+        [
+          "subsection",
+          "1"
+        ]
+      ],
+      "accounted": true,
+      "account_residuals": [],
+      "occurrence_residuals": [],
+      "captures": 1,
+      "sparse_captures": 1,
+      "relations": 1,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence"
+      ],
+      "source_sparse_profile": true,
+      "normalized_sparse_profile": true
+    },
+    {
+      "source": "2013/1193",
+      "target": [
+        [
+          "chapter",
+          "3"
+        ],
+        [
+          "section",
+          "6"
+        ],
+        [
+          "subsection",
+          "2"
+        ]
+      ],
+      "accounted": true,
+      "account_residuals": [],
+      "occurrence_residuals": [],
+      "captures": 1,
+      "sparse_captures": 1,
+      "relations": 1,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence"
+      ],
+      "source_sparse_profile": true,
+      "normalized_sparse_profile": true
+    }
+  ],
+  "terminals": [
+    {
+      "index": 0,
+      "source": "2013/910",
+      "kind": "ordinary",
+      "process": true,
+      "execution": true,
+      "actual": [
+        3,
+        3,
+        3
+      ],
+      "relations": 3,
+      "unmatched": [
+        0,
+        0,
+        2
+      ],
+      "captures": 3,
+      "sparse_captures": 2,
+      "relation_species": [
+        "ExactSectionPayloadCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence"
+      ],
+      "unresolved": null,
+      "members": [
+        {
+          "target": [
+            [
+              "chapter",
+              "5"
+            ],
+            [
+              "section",
+              "38"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 1,
+          "sparse_captures": 0,
+          "relations": 1,
+          "relation_species": [
+            "ExactSectionPayloadCorrespondence"
+          ],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "17"
+            ],
+            [
+              "section",
+              "6"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "17"
+            ],
+            [
+              "section",
+              "11"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "source": "2013/1193",
+      "kind": "ordinary",
+      "process": true,
+      "execution": true,
+      "actual": [
+        7,
+        7,
+        7
+      ],
+      "relations": 5,
+      "unmatched": [
+        2,
+        2,
+        6
+      ],
+      "captures": 5,
+      "sparse_captures": 4,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "ExactSectionPayloadCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence"
+      ],
+      "unresolved": {
+        "counts": [
+          7,
+          7,
+          7
+        ],
+        "code": "unsupported_population_transformation",
+        "detail": "member and emission populations lack a complete one-to-one qualified relation",
+        "exact_identity_order_conserved": true
+      },
+      "members": [
+        {
+          "target": [
+            [
+              "chapter",
+              "5"
+            ],
+            [
+              "section",
+              "4"
+            ],
+            [
+              "subsection",
+              "1"
+            ],
+            [
+              "paragraph",
+              "2"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "3"
+            ],
+            [
+              "section",
+              "6"
+            ],
+            [
+              "subsection",
+              "2"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "3"
+            ],
+            [
+              "section",
+              "21"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 1,
+          "sparse_captures": 0,
+          "relations": 1,
+          "relation_species": [
+            "ExactSectionPayloadCorrespondence"
+          ],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "7"
+            ],
+            [
+              "section",
+              "2"
+            ],
+            [
+              "subsection",
+              "3"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "11"
+            ],
+            [
+              "section",
+              "21"
+            ],
+            [
+              "subsection",
+              "3"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "18"
+            ],
+            [
+              "section",
+              "4"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "18"
+            ],
+            [
+              "section",
+              "3a"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "source": "2014/531",
+      "kind": "ordinary",
+      "process": true,
+      "execution": true,
+      "actual": [
+        11,
+        11,
+        11
+      ],
+      "relations": 6,
+      "unmatched": [
+        5,
+        5,
+        10
+      ],
+      "captures": 6,
+      "sparse_captures": 5,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "ExactSectionPayloadCorrespondence"
+      ],
+      "unresolved": {
+        "counts": [
+          11,
+          11,
+          11
+        ],
+        "code": "unsupported_population_transformation",
+        "detail": "member and emission populations lack a complete one-to-one qualified relation",
+        "exact_identity_order_conserved": true
+      },
+      "members": [
+        {
+          "target": [
+            [
+              "chapter",
+              "1"
+            ],
+            [
+              "section",
+              "2"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "2"
+            ],
+            [
+              "section",
+              "6"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "3"
+            ],
+            [
+              "section",
+              "10"
+            ],
+            [
+              "subsection",
+              "3"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "domain_outside_initial"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "4"
+            ],
+            [
+              "section",
+              "1"
+            ],
+            [
+              "subsection",
+              "2"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "domain_outside_initial"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "4"
+            ],
+            [
+              "section",
+              "12"
+            ],
+            [
+              "subsection",
+              "2"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "domain_outside_initial"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "5"
+            ],
+            [
+              "section",
+              "3"
+            ],
+            [
+              "subsection",
+              "1"
+            ],
+            [
+              "paragraph",
+              "1"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "5"
+            ],
+            [
+              "section",
+              "14"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "11"
+            ],
+            [
+              "section",
+              "12"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "13"
+            ],
+            [
+              "section",
+              "6"
+            ],
+            [
+              "subsection",
+              "3"
+            ],
+            [
+              "paragraph",
+              "2"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "18"
+            ],
+            [
+              "section",
+              "1"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "19"
+            ],
+            [
+              "section",
+              "14"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 1,
+          "sparse_captures": 0,
+          "relations": 1,
+          "relation_species": [
+            "ExactSectionPayloadCorrespondence"
+          ],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "source": "2017/975",
+      "kind": "ordinary",
+      "process": true,
+      "execution": true,
+      "actual": [
+        6,
+        6,
+        6
+      ],
+      "relations": 2,
+      "unmatched": [
+        4,
+        4,
+        5
+      ],
+      "captures": 2,
+      "sparse_captures": 1,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "ExactSectionPayloadCorrespondence"
+      ],
+      "unresolved": {
+        "counts": [
+          6,
+          6,
+          6
+        ],
+        "code": "unsupported_population_transformation",
+        "detail": "member and emission populations lack a complete one-to-one qualified relation",
+        "exact_identity_order_conserved": true
+      },
+      "members": [
+        {
+          "target": [
+            [
+              "chapter",
+              "15"
+            ],
+            [
+              "section",
+              "1"
+            ],
+            [
+              "subsection",
+              "3"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "evidence_unavailable"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "15"
+            ],
+            [
+              "section",
+              "1"
+            ],
+            [
+              "subsection",
+              "2"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "evidence_unavailable"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "13"
+            ],
+            [
+              "section",
+              "6"
+            ],
+            [
+              "subsection",
+              "3"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "15"
+            ],
+            [
+              "section",
+              "3"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 1,
+          "sparse_captures": 0,
+          "relations": 1,
+          "relation_species": [
+            "ExactSectionPayloadCorrespondence"
+          ],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "15"
+            ],
+            [
+              "section",
+              "6"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "preparation_dependency_touched"
+          ],
+          "occurrence_residuals": [
+            "preparation_dependency_touched"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "15"
+            ],
+            [
+              "section",
+              "1a"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        }
+      ]
+    },
+    {
+      "index": 9,
+      "source": "2019/822",
+      "kind": "ordinary",
+      "process": true,
+      "execution": true,
+      "actual": [
+        5,
+        5,
+        5
+      ],
+      "relations": 3,
+      "unmatched": [
+        2,
+        2,
+        5
+      ],
+      "captures": 3,
+      "sparse_captures": 3,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence"
+      ],
+      "unresolved": {
+        "counts": [
+          5,
+          5,
+          5
+        ],
+        "code": "unsupported_population_transformation",
+        "detail": "member and emission populations lack a complete one-to-one qualified relation",
+        "exact_identity_order_conserved": true
+      },
+      "members": [
+        {
+          "target": [
+            [
+              "chapter",
+              "15"
+            ],
+            [
+              "section",
+              "4"
+            ],
+            [
+              "subsection",
+              "3"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "evidence_unavailable"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "15"
+            ],
+            [
+              "section",
+              "4"
+            ],
+            [
+              "subsection",
+              "2"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "evidence_unavailable"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "14"
+            ],
+            [
+              "section",
+              "5"
+            ],
+            [
+              "subsection",
+              "3"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "15"
+            ],
+            [
+              "section",
+              "1"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "15"
+            ],
+            [
+              "section",
+              "7"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        }
+      ]
+    },
+    {
+      "index": 14,
+      "source": "2023/34",
+      "kind": "ordinary",
+      "process": true,
+      "execution": true,
+      "actual": [
+        6,
+        6,
+        6
+      ],
+      "relations": 1,
+      "unmatched": [
+        5,
+        5,
+        6
+      ],
+      "captures": 1,
+      "sparse_captures": 1,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence"
+      ],
+      "unresolved": {
+        "counts": [
+          6,
+          6,
+          6
+        ],
+        "code": "unsupported_population_transformation",
+        "detail": "member and emission populations lack a complete one-to-one qualified relation",
+        "exact_identity_order_conserved": true
+      },
+      "members": [
+        {
+          "target": [
+            [
+              "chapter",
+              "1"
+            ],
+            [
+              "section",
+              "2"
+            ],
+            [
+              "subsection",
+              "2"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "domain_outside_initial"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "11"
+            ],
+            [
+              "section",
+              "3"
+            ],
+            [
+              "subsection",
+              "2"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "domain_outside_initial"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "14"
+            ],
+            [
+              "section",
+              "6"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "18"
+            ],
+            [
+              "section",
+              "1"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "18"
+            ],
+            [
+              "section",
+              "1"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "evidence_unavailable"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "18"
+            ],
+            [
+              "section",
+              "2"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "preparation_dependency_touched"
+          ],
+          "occurrence_residuals": [
+            "preparation_dependency_touched"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        }
+      ]
+    },
+    {
+      "index": 15,
+      "source": "2023/774",
+      "kind": "ordinary",
+      "process": true,
+      "execution": true,
+      "actual": [
+        4,
+        4,
+        4
+      ],
+      "relations": 2,
+      "unmatched": [
+        2,
+        2,
+        4
+      ],
+      "captures": 2,
+      "sparse_captures": 2,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "UnassignedSparseSiblingPreserveCorrespondence"
+      ],
+      "unresolved": {
+        "counts": [
+          4,
+          4,
+          4
+        ],
+        "code": "unsupported_population_transformation",
+        "detail": "member and emission populations lack a complete one-to-one qualified relation",
+        "exact_identity_order_conserved": true
+      },
+      "members": [
+        {
+          "target": [
+            [
+              "chapter",
+              "1"
+            ],
+            [
+              "section",
+              "2"
+            ],
+            [
+              "subsection",
+              "2"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "domain_outside_initial"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "3"
+            ],
+            [
+              "section",
+              "5"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "4"
+            ],
+            [
+              "section",
+              "8"
+            ],
+            [
+              "subsection",
+              "2"
+            ]
+          ],
+          "accounted": false,
+          "account_residuals": [
+            "domain_outside_initial"
+          ],
+          "occurrence_residuals": [
+            "evidence_unavailable"
+          ],
+          "captures": 0,
+          "sparse_captures": 0,
+          "relations": 0,
+          "relation_species": [],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "5"
+            ],
+            [
+              "section",
+              "9"
+            ],
+            [
+              "subsection",
+              "3"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        }
+      ]
+    },
+    {
+      "index": 17,
+      "source": "2025/521",
+      "kind": "ordinary",
+      "process": true,
+      "execution": true,
+      "actual": [
+        1,
+        1,
+        1
+      ],
+      "relations": 1,
+      "unmatched": [
+        0,
+        0,
+        1
+      ],
+      "captures": 1,
+      "sparse_captures": 1,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence"
+      ],
+      "unresolved": null,
+      "members": [
+        {
+          "target": [
+            [
+              "chapter",
+              "13"
+            ],
+            [
+              "section",
+              "11"
+            ],
+            [
+              "subsection",
+              "4"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        }
+      ]
+    },
+    {
+      "index": 19,
+      "source": "2025/826",
+      "kind": "ordinary",
+      "process": true,
+      "execution": true,
+      "actual": [
+        5,
+        5,
+        5
+      ],
+      "relations": 5,
+      "unmatched": [
+        0,
+        0,
+        1
+      ],
+      "captures": 5,
+      "sparse_captures": 1,
+      "relation_species": [
+        "UnassignedSparseSiblingPreserveCorrespondence",
+        "ExactSectionPayloadCorrespondence",
+        "ExactSectionPayloadCorrespondence",
+        "ExactSectionPayloadCorrespondence",
+        "ExactSectionPayloadCorrespondence"
+      ],
+      "unresolved": null,
+      "members": [
+        {
+          "target": [
+            [
+              "chapter",
+              "11"
+            ],
+            [
+              "section",
+              "2"
+            ],
+            [
+              "subsection",
+              "1"
+            ]
+          ],
+          "accounted": true,
+          "account_residuals": [],
+          "occurrence_residuals": [],
+          "captures": 1,
+          "sparse_captures": 1,
+          "relations": 1,
+          "relation_species": [
+            "UnassignedSparseSiblingPreserveCorrespondence"
+          ],
+          "source_sparse_profile": true,
+          "normalized_sparse_profile": true
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "11"
+            ],
+            [
+              "section",
+              "11a"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 1,
+          "sparse_captures": 0,
+          "relations": 1,
+          "relation_species": [
+            "ExactSectionPayloadCorrespondence"
+          ],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "11"
+            ],
+            [
+              "section",
+              "12"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 1,
+          "sparse_captures": 0,
+          "relations": 1,
+          "relation_species": [
+            "ExactSectionPayloadCorrespondence"
+          ],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "11"
+            ],
+            [
+              "section",
+              "24a"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 1,
+          "sparse_captures": 0,
+          "relations": 1,
+          "relation_species": [
+            "ExactSectionPayloadCorrespondence"
+          ],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        },
+        {
+          "target": [
+            [
+              "chapter",
+              "15"
+            ],
+            [
+              "section",
+              "4a"
+            ]
+          ],
+          "accounted": null,
+          "account_residuals": null,
+          "occurrence_residuals": null,
+          "captures": 1,
+          "sparse_captures": 0,
+          "relations": 1,
+          "relation_species": [
+            "ExactSectionPayloadCorrespondence"
+          ],
+          "source_sparse_profile": false,
+          "normalized_sparse_profile": false
+        }
+      ]
+    },
+    {
+      "index": 20,
+      "source": "2025/827",
+      "kind": "unresolved",
+      "process": false,
+      "execution": false
+    }
+  ]
+}
