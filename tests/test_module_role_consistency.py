@@ -303,6 +303,85 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
 
 FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop minting parallel tests-local selection engines; advance only through "
+            "pinned-universe observation → selected-read → real compiler-input handoff "
+            "per LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md under the 2026-10-22 "
+            "YES-WITH-CONDITIONS disposition."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_universe.py",
+        parity_or_replacement=(
+            "Requirement and pinned-universe owners are observation-only; they do not "
+            "replace amendment_selection or read_source_staged until a qualified "
+            "selected-family consumer cutover deletes those choosers."
+        ),
+        deletion_trigger=(
+            "Wire through ProcessAcquisitionContext / selected-read consumers and "
+            "retire scaffold-only imports once Gate-2 accept lands; delete unused "
+            "shadow adapters after cutover."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.check_universe",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop widening the universe checker into selection or compiler authority."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_universe.py",
+        parity_or_replacement=(
+            "Independent pinned-universe checker; evidence only until real selected-read "
+            "binding owns the same residuals."
+        ),
+        deletion_trigger=(
+            "Retain as the maintained universe checker or fold into the selected-read "
+            "checker once that owner exists; do not leave a second unowned checker."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.requirement",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop adding cross-frontend requirement ontologies before a second frontend "
+            "proves the same shape."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_universe.py",
+        parity_or_replacement=(
+            "Finland-local candidate-neutral requirement carriers for the W3A vertical."
+        ),
+        deletion_trigger=(
+            "Keep as the maintained requirement owner once selection/read consumers "
+            "import it; delete only if a named successor replaces the carriers with "
+            "checked parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.universe",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop expanding into ExternallyAnchoredCandidateUniverse or keeper-global "
+            "completeness claims without a separate owner decision."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_universe.py",
+        parity_or_replacement=(
+            "PinnedCandidateUniverse observation from supplied edges+presence; not "
+            "selection authority."
+        ),
+        deletion_trigger=(
+            "Retain as the pinned-universe builder for the W3A vertical or replace "
+            "with a checked successor that preserves population_root accounting."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.tools.a6_private_bundle_preflight",
         classification="dead",
         owner="complexity-reduction/fi-rc2-private-bundle",

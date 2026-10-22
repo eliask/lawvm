@@ -100,14 +100,23 @@ def check_nofallback_invariants(scenario: W3aWitnessScenario) -> tuple[Nofallbac
         if attempt.expected_digest != scenario.selection.expected_content_digest:
             violations.append(NofallbackViolation.SELECTION_ROOT_REWRITE)
 
-    if scenario.read_outcome is ReadOutcome.CONTRADICTED:
-        for attempt in scenario.read_attempts:
-            if (
-                attempt.outcome is ReadOutcome.PRODUCED
-                and attempt.observed_digest is not None
-                and attempt.observed_digest != attempt.expected_digest
-            ):
-                violations.append(NofallbackViolation.DIGEST_MISMATCH_AS_PRODUCED)
+    # Derive contradiction from evidence: a PRODUCED attempt (or aggregate
+    # PRODUCED outcome) with a wrong observed digest is a violation whether or
+    # not the producer already labeled the aggregate CONTRADICTED.
+    for attempt in scenario.read_attempts:
+        digest_mismatches = (
+            attempt.observed_digest is not None
+            and attempt.observed_digest != attempt.expected_digest
+        )
+        if not digest_mismatches:
+            continue
+        if attempt.outcome is ReadOutcome.PRODUCED:
+            violations.append(NofallbackViolation.DIGEST_MISMATCH_AS_PRODUCED)
+        elif (
+            scenario.read_outcome is ReadOutcome.PRODUCED
+            and attempt.outcome is not ReadOutcome.CONTRADICTED
+        ):
+            violations.append(NofallbackViolation.DIGEST_MISMATCH_AS_PRODUCED)
 
     if scenario.selector_rerun_after_read_failure:
         violations.append(NofallbackViolation.SELECTOR_RERUN_AFTER_FAILURE)
@@ -165,6 +174,36 @@ def test_nf_digest_contradicted_never_lowers_to_produced() -> None:
             read_outcome=ReadOutcome.CONTRADICTED,
             compilation_outcome=scenario.compilation_outcome,
         )
+    )
+
+
+def test_nf_digest_mismatch_under_produced_aggregate_is_violation() -> None:
+    """Checker must derive contradiction from evidence, not producer labels.
+
+    Wrong observed digest with attempt+aggregate both PRODUCED must violate
+    (Pro 2026-10-22 admitted scaffold hole).
+    """
+    selection = _selection_for_revision_a()
+    wrong = _digest(b"<tampered/>")
+    silent = W3aWitnessScenario(
+        profile_amendment=_W3A_PRIMARY_AMENDMENT,
+        affected_work=_W3A_AFFECTED_WORK,
+        universe_basis=_PINNED_UNIVERSE_BASIS,
+        selection=selection,
+        read_attempts=(
+            ReadAttempt(
+                revision=selection.selected_revision,
+                expected_digest=selection.expected_content_digest,
+                observed_digest=wrong,
+                outcome=ReadOutcome.PRODUCED,
+            ),
+        ),
+        read_outcome=ReadOutcome.PRODUCED,
+        compilation_outcome=CompilationOutcome.CONSUMED,
+    )
+    assert (
+        NofallbackViolation.DIGEST_MISMATCH_AS_PRODUCED
+        in check_nofallback_invariants(silent)
     )
 
 
