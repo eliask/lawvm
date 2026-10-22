@@ -20,17 +20,15 @@ from lawvm.finland.process_acquisition import (
 )
 from lawvm.finland.process_findings import ProcessFindingRecorder
 from lawvm.finland.source_model import content_digest_witness
-from lawvm.finland.strict_profile import default_finland_strict_profile
 
 
-def isolate_raw_source_correction_disposition(
-    profile: StrictProfile | None,
-) -> StrictProfile:
+def isolate_raw_source_correction_disposition(profile: StrictProfile) -> StrictProfile:
     """Keep caller policy; force raw selected bytes retained for first cutover."""
-    base = profile if profile is not None else default_finland_strict_profile()
+    if profile is None:
+        raise TypeError("isolate_raw_source_correction_disposition requires StrictProfile")
     return replace(
-        base,
-        name=f"{base.name}+w3a_raw_selected_source_v0",
+        profile,
+        name=f"{profile.name}+w3a_raw_selected_source_v0",
         allows_source_correction_rules=False,
     )
 
@@ -72,6 +70,11 @@ def process_acquisition_context_from_selected_input(
         raise ValueError(
             "FI selected-input consume requires SourceBundleAdmission "
             "(parallel evidence account bound to the staged read)"
+        )
+    if strict_profile is None:
+        raise ValueError(
+            "bound selected consume requires an explicit StrictProfile "
+            "(no default substitution)"
         )
 
     recorder = finding_recorder or ProcessFindingRecorder(process_findings=[])

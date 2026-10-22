@@ -22,6 +22,7 @@ from lawvm.finland.compiler_source_selection.consume_selected_input import (
 )
 from lawvm.finland.corpus import get_corpus_store
 from lawvm.finland.source_model import content_digest_witness
+from lawvm.finland.strict_profile import default_finland_strict_profile
 
 
 def test_real_2026_87_selected_input_consumes_into_pac_acquire() -> None:
@@ -58,6 +59,7 @@ def test_real_2026_87_selected_input_consumes_into_pac_acquire() -> None:
         admission.input_computation.input,
         parent_id="2023/127",
         source_admission=admission.source_admission,
+        strict_profile=default_finland_strict_profile(),
         run_acquire=True,
     )
     assert consume.acquisition is not None
