@@ -4,11 +4,24 @@ Implements the first maintained owners for
 ``notes/LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md`` under the 2026-10-22
 owner YES-WITH-CONDITIONS disposition.
 
-This package does not yet select revisions, read bytes into the compiler, or
-delete ``amendment_selection`` / ``read_source_staged`` choosers. Emission remains
-BANK; parent Outside-ordinary / receiving / PIT remain OPEN.
+Steps landed: requirement + pinned universe (2), pure selection (3),
+selected-read binding without I/O (4). Does not yet wire
+``ProcessAcquisitionContext`` or delete ``amendment_selection`` choosers.
+Emission remains BANK; parent Outside-ordinary / receiving / PIT remain OPEN.
 """
 
+from lawvm.finland.compiler_source_selection.check_selected_read import (
+    SelectedReadCheckViolation,
+    check_selected_source_read_binding,
+)
+from lawvm.finland.compiler_source_selection.check_selection import (
+    SelectionCheckViolation,
+    check_compiler_source_selection,
+)
+from lawvm.finland.compiler_source_selection.check_universe import (
+    PinnedUniverseViolation,
+    check_pinned_candidate_universe,
+)
 from lawvm.finland.compiler_source_selection.requirement import (
     CompilerSourceCompilationClaim,
     CompilerSourceRequirement,
@@ -16,15 +29,28 @@ from lawvm.finland.compiler_source_selection.requirement import (
     FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
     FI_AMENDMENT_INSTRUCTION_W3A_REPLICATION_V0,
 )
+from lawvm.finland.compiler_source_selection.selected_read import (
+    SelectedSourceAttemptOutcome,
+    SelectedSourceReadAccount,
+    SelectedSourceReadAttempt,
+    SelectedSourceReadOutcome,
+    SelectedSourceReadRequest,
+    bind_selected_source_read,
+    make_selected_source_read_request,
+    primary_selected_use,
+)
+from lawvm.finland.compiler_source_selection.selection import (
+    FinlandCompilerSourceSelectionComputation,
+    FinlandSelectedCompilerSourceSet,
+    FinlandSelectedCompilerSourceUse,
+    SelectionSetOutcome,
+    select_compiler_sources,
+)
 from lawvm.finland.compiler_source_selection.universe import (
     PinnedCandidateUniverse,
     PinnedUniverseMember,
     build_pinned_candidate_universe,
     population_root_for_members,
-)
-from lawvm.finland.compiler_source_selection.check_universe import (
-    PinnedUniverseViolation,
-    check_pinned_candidate_universe,
 )
 
 __all__ = (
@@ -33,10 +59,27 @@ __all__ = (
     "CompilerSourceRequirementSet",
     "FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0",
     "FI_AMENDMENT_INSTRUCTION_W3A_REPLICATION_V0",
+    "FinlandCompilerSourceSelectionComputation",
+    "FinlandSelectedCompilerSourceSet",
+    "FinlandSelectedCompilerSourceUse",
     "PinnedCandidateUniverse",
     "PinnedUniverseMember",
     "PinnedUniverseViolation",
+    "SelectedReadCheckViolation",
+    "SelectedSourceAttemptOutcome",
+    "SelectedSourceReadAccount",
+    "SelectedSourceReadAttempt",
+    "SelectedSourceReadOutcome",
+    "SelectedSourceReadRequest",
+    "SelectionCheckViolation",
+    "SelectionSetOutcome",
+    "bind_selected_source_read",
     "build_pinned_candidate_universe",
+    "check_compiler_source_selection",
     "check_pinned_candidate_universe",
+    "check_selected_source_read_binding",
+    "make_selected_source_read_request",
     "population_root_for_members",
+    "primary_selected_use",
+    "select_compiler_sources",
 )

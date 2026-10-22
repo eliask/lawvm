@@ -382,6 +382,76 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
     ),
     FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.selection",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop consulting oracle/parser/replay success inside pure selection."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_selection_read.py",
+        parity_or_replacement=(
+            "Pure total selection over a supplied pinned universe; not the serving "
+            "amendment_selection chooser."
+        ),
+        deletion_trigger=(
+            "Keep as maintained selection owner through Gate-2 cutover; delete only "
+            "if a checked successor replaces decision/set roots with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.check_selection",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop treating the checker as a second producer or universe builder."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_selection_read.py",
+        parity_or_replacement=(
+            "Independent recomputation of selection dispositions and roots."
+        ),
+        deletion_trigger=(
+            "Retain as the independent selection checker or fold into a single "
+            "maintained checker package without losing independence."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.selected_read",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop wrapping read_source_staged as selection authority; no alternate-"
+            "revision failover."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_selection_read.py",
+        parity_or_replacement=(
+            "Selected-read binding from supplied attempts; I/O adapter is a later "
+            "step before ProcessAcquisitionContext cutover."
+        ),
+        deletion_trigger=(
+            "Wire through real archive I/O adapter and compiler-input handoff; retire "
+            "tests-local nofallback scaffolds that duplicate these terminals."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.check_selected_read",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop requiring producer CONTRADICTED labels to detect digest mismatch."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_selection_read.py",
+        parity_or_replacement=(
+            "Independent selected-read binding checker; evidence-derived contradiction."
+        ),
+        deletion_trigger=(
+            "Retain as the maintained read-binding checker through Gate-2 accept."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.tools.a6_private_bundle_preflight",
         classification="dead",
         owner="complexity-reduction/fi-rc2-private-bundle",
