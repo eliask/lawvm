@@ -3,12 +3,12 @@
   "counts": {
     "dead": 122,
     "live": 1646,
-    "test_only_live": 100
+    "test_only_live": 102
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 330,
-    "in_scope": 571
+    "cold": 332,
+    "in_scope": 573
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -163,10 +163,12 @@
     "lawvm.finland.compiler_source_selection",
     "lawvm.finland.compiler_source_selection.admit_staged_input",
     "lawvm.finland.compiler_source_selection.check_compiler_source_input",
+    "lawvm.finland.compiler_source_selection.check_consume_selected_input",
     "lawvm.finland.compiler_source_selection.check_selected_read",
     "lawvm.finland.compiler_source_selection.check_selection",
     "lawvm.finland.compiler_source_selection.check_universe",
     "lawvm.finland.compiler_source_selection.compiler_source_input",
+    "lawvm.finland.compiler_source_selection.consume_selected_input",
     "lawvm.finland.compiler_source_selection.requirement",
     "lawvm.finland.compiler_source_selection.selected_read",
     "lawvm.finland.compiler_source_selection.selection",
@@ -762,10 +764,12 @@
     "lawvm.finland.compiler_source_selection": false,
     "lawvm.finland.compiler_source_selection.admit_staged_input": false,
     "lawvm.finland.compiler_source_selection.check_compiler_source_input": false,
+    "lawvm.finland.compiler_source_selection.check_consume_selected_input": false,
     "lawvm.finland.compiler_source_selection.check_selected_read": false,
     "lawvm.finland.compiler_source_selection.check_selection": false,
     "lawvm.finland.compiler_source_selection.check_universe": false,
     "lawvm.finland.compiler_source_selection.compiler_source_input": false,
+    "lawvm.finland.compiler_source_selection.consume_selected_input": false,
     "lawvm.finland.compiler_source_selection.requirement": false,
     "lawvm.finland.compiler_source_selection.selected_read": false,
     "lawvm.finland.compiler_source_selection.selection": false,

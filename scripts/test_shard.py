@@ -1265,6 +1265,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_w3a_compiler_source_selection_universe.py",
         "test_w3a_compiler_source_selection_selection_read.py",
         "test_w3a_compiler_source_selection_staged_input.py",
+        "test_w3a_compiler_source_selection_pac_consume.py",
         # W3B Gate-3 observation scaffold (tests-local source-unit conservation
         # checker only; not production compiler authority). Interim pin until
         # dedicated source_unit_compilation shard exists.

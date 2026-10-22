@@ -5,6 +5,7 @@ Observation/handoff prep only — does not construct ProcessAcquisitionContext.
 
 from dataclasses import dataclass
 
+from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.core.source_witness import SourceWitness
 from lawvm.finland.compiler_source_selection.compiler_source_input import (
@@ -29,6 +30,7 @@ class StagedCompilerSourceAdmission:
     staged_result_produced: bool
     owned_bytes: bytes | None
     source_witness: SourceWitness | None
+    source_admission: SourceBundleAdmission | None
     input_computation: CompilerSourceInputComputation
 
 
@@ -54,10 +56,12 @@ def admit_selected_compiler_source_from_staged_store(
                 source_witness=witness0,
                 read_account=read_account,
             )
+            admission = staged.account.authority.source_admission
             return StagedCompilerSourceAdmission(
                 staged_result_produced=True,
                 owned_bytes=owned,
                 source_witness=witness0,
+                source_admission=admission if isinstance(admission, SourceBundleAdmission) else None,
                 input_computation=computation,
             )
 
@@ -76,5 +80,6 @@ def admit_selected_compiler_source_from_staged_store(
         staged_result_produced=False,
         owned_bytes=None,
         source_witness=None,
+        source_admission=None,
         input_computation=computation,
     )

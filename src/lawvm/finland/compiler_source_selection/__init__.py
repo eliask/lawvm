@@ -5,8 +5,8 @@ Implements the first maintained owners for
 owner YES-WITH-CONDITIONS disposition.
 
 Steps landed: requirement + pinned universe (2), pure selection (3),
-selected-read binding (4), staged I/O adapter + SelectedCompilerSourceInput
-carrier (5 prep). Does not yet wire ``ProcessAcquisitionContext`` or delete
+selected-read binding (4), staged I/O adapter + SelectedCompilerSourceInput (5 prep) and
+PAC consume helper (pre-cutover). Does not yet replace process_pipeline or delete
 ``amendment_selection`` choosers. Emission remains BANK; parent
 Outside-ordinary / receiving / PIT remain OPEN.
 """
@@ -14,6 +14,10 @@ Outside-ordinary / receiving / PIT remain OPEN.
 from lawvm.finland.compiler_source_selection.admit_staged_input import (
     StagedCompilerSourceAdmission,
     admit_selected_compiler_source_from_staged_store,
+)
+from lawvm.finland.compiler_source_selection.check_consume_selected_input import (
+    SelectedInputConsumeViolation,
+    check_selected_compiler_source_consume,
 )
 from lawvm.finland.compiler_source_selection.check_compiler_source_input import (
     CompilerSourceInputCheckViolation,
@@ -30,6 +34,12 @@ from lawvm.finland.compiler_source_selection.check_selection import (
 from lawvm.finland.compiler_source_selection.check_universe import (
     PinnedUniverseViolation,
     check_pinned_candidate_universe,
+)
+from lawvm.finland.compiler_source_selection.consume_selected_input import (
+    SelectedCompilerSourceConsumeResult,
+    W3A_SELECTED_INPUT_STRICT_PROFILE,
+    consume_selected_compiler_source_input,
+    process_acquisition_context_from_selected_input,
 )
 from lawvm.finland.compiler_source_selection.compiler_source_input import (
     CompilerSourceInputComputation,
@@ -98,6 +108,12 @@ __all__ = (
     "SelectionSetOutcome",
     "StagedCompilerSourceAdmission",
     "admit_selected_compiler_source_from_staged_store",
+    "process_acquisition_context_from_selected_input",
+    "consume_selected_compiler_source_input",
+    "check_selected_compiler_source_consume",
+    "W3A_SELECTED_INPUT_STRICT_PROFILE",
+    "SelectedInputConsumeViolation",
+    "SelectedCompilerSourceConsumeResult",
     "bind_selected_compiler_source_from_staged_result",
     "bind_selected_source_read",
     "build_pinned_candidate_universe",

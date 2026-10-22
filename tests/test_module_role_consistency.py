@@ -501,6 +501,41 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         ),
     ),
     FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.consume_selected_input",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop editing process_pipeline or deleting choosers from this helper; "
+            "PAC cutover is a separate qualified wave."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_pac_consume.py",
+        parity_or_replacement=(
+            "Builds ProcessAcquisitionContext from SelectedCompilerSourceInput without "
+            "archive re-read; retains raw bytes under W3A selected-input strict profile."
+        ),
+        deletion_trigger=(
+            "Promote into production process_pipeline cutover with chooser deletion, or "
+            "retain as the explicit consume seam."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.compiler_source_selection.check_consume_selected_input",
+        classification="test_only_live",
+        owner="finland/w3a-compiler-source-selection",
+        expires_on=date(2026, 12, 31),
+        stop_condition=(
+            "Stop allowing post-acquire digest drift under the selected-input profile."
+        ),
+        banked_artifact="tests/test_w3a_compiler_source_selection_pac_consume.py",
+        parity_or_replacement=(
+            "Independent checker for selected-input PAC consume."
+        ),
+        deletion_trigger=(
+            "Retain through Gate-2 cutover as the consume-binding checker."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.finland.compiler_source_selection.admit_staged_input",
         classification="test_only_live",
         owner="finland/w3a-compiler-source-selection",
