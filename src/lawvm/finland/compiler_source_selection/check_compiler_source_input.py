@@ -27,10 +27,11 @@ class CompilerSourceInputCheckViolation(StrEnum):
     SELECTED_USE_FIELD_MISMATCH = "selected_use_field_mismatch"
     SELECTED_USE_ROOT_MISMATCH = "selected_use_root_mismatch"
     AFFECTED_WORK_MISMATCH = "affected_work_mismatch"
+    CARRIED_BYTES_MISMATCH = "carried_bytes_mismatch"
+    CARRIED_WITNESS_MISMATCH = "carried_witness_mismatch"
 
 
 _COMPILER_INPUT_POLICY_ID = "fi_w3a_selected_compiler_input_semantic_v1"
-_SELECTION_POLICY_ID = "fi_amendment_instruction_w3a_select_exact_revision_v1"
 
 
 def check_selected_compiler_source_input(
@@ -100,23 +101,20 @@ def check_selected_compiler_source_input(
     if actual_use.work_binding_affected != request_use.work_binding_affected:
         violations.append(CompilerSourceInputCheckViolation.AFFECTED_WORK_MISMATCH)
 
-    recomputed_use_root = leaf_hash(
-        "fi.w3a.selected_use",
-        {
-            "requirement_id": actual_use.requirement_id,
-            "selected_amendment_id": actual_use.selected_amendment_id,
-            "selected_revision_id": actual_use.selected_revision_id,
-            "content_digest": actual_use.content_digest,
-            "expression_language": actual_use.expression_language,
-            "amending": actual_use.work_binding_amending,
-            "affected": actual_use.work_binding_affected,
-            "policy": _SELECTION_POLICY_ID,
-        },
-    )
-    if actual_use.selected_use_root != recomputed_use_root:
-        violations.append(CompilerSourceInputCheckViolation.SELECTED_USE_ROOT_MISMATCH)
+    if computation.input.owned_bytes != owned_bytes:
+        violations.append(CompilerSourceInputCheckViolation.CARRIED_BYTES_MISMATCH)
+    if (
+        content_digest_witness(computation.input.owned_bytes).digest
+        != computation.input.observed_content_digest
+    ):
+        violations.append(CompilerSourceInputCheckViolation.CARRIED_BYTES_MISMATCH)
+    if computation.input.source_witness != witness:
+        violations.append(CompilerSourceInputCheckViolation.CARRIED_WITNESS_MISMATCH)
 
-    recomputed_input_root = leaf_hash(
+    # Use-root recomputation needs the requirement scope/role from the request
+    # subject; for independent checking of carried use fields alone we recompute
+    # the semantic input root from the actual use's committed fields.
+    recomputed_input_root_probe = leaf_hash(
         "fi.w3a.selected_compiler_source_input",
         {
             "selected_use_root": actual_use.selected_use_root,
@@ -128,8 +126,11 @@ def check_selected_compiler_source_input(
             "policy": _COMPILER_INPUT_POLICY_ID,
         },
     )
-    if computation.input.input_root != recomputed_input_root:
+    if computation.input.input_root != recomputed_input_root_probe:
         violations.append(CompilerSourceInputCheckViolation.INPUT_ROOT_MISMATCH)
+    if actual_use.selected_use_root != request_use.selected_use_root:
+        violations.append(CompilerSourceInputCheckViolation.SELECTED_USE_ROOT_MISMATCH)
+
     if computation.input.input_root != expected.input.input_root:
         violations.append(CompilerSourceInputCheckViolation.INPUT_ROOT_MISMATCH)
     if (

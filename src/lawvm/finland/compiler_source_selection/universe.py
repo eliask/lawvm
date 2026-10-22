@@ -11,6 +11,25 @@ from dataclasses import dataclass
 from lawvm.finland.compiler_source_selection.requirement import (
     CompilerSourceRequirementSet,
 )
+from lawvm.finland.source_history_qualification import (
+    FI_2026_87_AFFECTING_RAW_WITNESS_HASH,
+)
+
+
+# Reviewed historical content commitments for the closed v0 tip pin.
+# Digests are bare sha256 hex (no scheme prefix). Replication 2026/100 digest
+# is the real-archive observation recorded in the Astra 2026-10-22 cutover
+# review probe table and the Exact Replace family census.
+_W3A_REVIEWED_CONTENT_DIGESTS: dict[tuple[str, str], str] = {
+    (
+        "eb139d564b24c9c9d91dcc74253c01aa3646a3ec",
+        "2026/87",
+    ): FI_2026_87_AFFECTING_RAW_WITNESS_HASH.removeprefix("sha256:"),
+    (
+        "eb139d564b24c9c9d91dcc74253c01aa3646a3ec",
+        "2026/100",
+    ): "5d3740a6cf311a05064ad4da902404502dcaac89193eded76de23ac3cd41de48",
+}
 
 
 @dataclass(frozen=True, slots=True)

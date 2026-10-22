@@ -1,5 +1,7 @@
 """Real-owner tests for Finland W3A pinned universe observation."""
 
+from dataclasses import replace
+
 import pytest
 
 from lawvm.finland.compiler_source_selection import (
@@ -8,6 +10,15 @@ from lawvm.finland.compiler_source_selection import (
     PinnedUniverseViolation,
     build_pinned_candidate_universe,
     check_pinned_candidate_universe,
+)
+
+# Synthetic lab tip — does not bind the reviewed historical digest declaration.
+_LAB_REQ = replace(
+    FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+    claim=replace(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim,
+        tip_pin="synthetic_w3a_lab_v0",
+    ),
 )
 
 
@@ -42,19 +53,19 @@ def test_primary_profile_requirement_is_candidate_neutral() -> None:
 
 
 def test_pinned_universe_root_stable_and_rejects_latest_basis() -> None:
-    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    tip = _LAB_REQ.claim.tip_pin
     members = (
         _member("2026/87", "a" * 64),
         _member("2025/1", "b" * 64),
     )
     universe = build_pinned_candidate_universe(
-        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        _LAB_REQ,
         members=members,
         tip_pin=tip,
     )
     assert check_pinned_candidate_universe(universe) == ()
     rebuilt = build_pinned_candidate_universe(
-        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        _LAB_REQ,
         members=members,
         tip_pin=tip,
     )
@@ -75,9 +86,9 @@ def test_pinned_universe_root_stable_and_rejects_latest_basis() -> None:
 
 
 def test_required_amending_archive_missing_is_typed_residual() -> None:
-    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    tip = _LAB_REQ.claim.tip_pin
     universe = build_pinned_candidate_universe(
-        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        _LAB_REQ,
         members=(_member("2026/87", "c" * 64, present=False),),
         tip_pin=tip,
     )

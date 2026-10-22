@@ -1,6 +1,7 @@
 """Real-owner tests for W3A pure selection + selected-read binding."""
 
 import hashlib
+from dataclasses import replace
 
 from lawvm.finland.compiler_source_selection import (
     FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
@@ -16,6 +17,14 @@ from lawvm.finland.compiler_source_selection import (
     make_selected_source_read_request,
     primary_selected_use,
     select_compiler_sources,
+)
+
+_LAB_REQ = replace(
+    FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+    claim=replace(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim,
+        tip_pin="synthetic_w3a_lab_v0",
+    ),
 )
 
 
@@ -36,12 +45,12 @@ def _member(amendment_id: str, payload: bytes, *, language: str = "fi") -> Pinne
 
 
 def _primary_universe(*extra: PinnedUniverseMember, include_amending: bool = True):
-    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    tip = _LAB_REQ.claim.tip_pin
     members = list(extra)
     if include_amending:
         members.append(_member("2026/87", b"<amendment id='2026/87'/>"))
     return build_pinned_candidate_universe(
-        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        _LAB_REQ,
         members=tuple(members),
         tip_pin=tip,
     )
@@ -59,7 +68,7 @@ def test_pure_selection_produces_set_for_primary_profile() -> None:
 
 
 def test_pure_selection_ambiguous_on_two_revision_commitments() -> None:
-    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    tip = _LAB_REQ.claim.tip_pin
     a = _member("2026/87", b"<rev-a/>")
     b = PinnedUniverseMember(
         amendment_id="2026/87",
@@ -70,7 +79,7 @@ def test_pure_selection_ambiguous_on_two_revision_commitments() -> None:
         expression_language="fi",
     )
     universe = build_pinned_candidate_universe(
-        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        _LAB_REQ,
         members=(a, b),
         tip_pin=tip,
     )
@@ -92,7 +101,7 @@ def test_pure_selection_refuses_when_required_amending_absent() -> None:
 
 
 def test_pure_selection_unavailable_when_expression_language_mismatches() -> None:
-    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    tip = _LAB_REQ.claim.tip_pin
     # Universe closed (amending present), but no eligible FI expression → UNAVAILABLE.
     member = PinnedUniverseMember(
         amendment_id="2026/87",
@@ -103,7 +112,7 @@ def test_pure_selection_unavailable_when_expression_language_mismatches() -> Non
         expression_language="sv",
     )
     universe = build_pinned_candidate_universe(
-        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        _LAB_REQ,
         members=(member,),
         tip_pin=tip,
     )
@@ -116,7 +125,7 @@ def test_pure_selection_unavailable_when_expression_language_mismatches() -> Non
 def test_pure_selection_refuses_latest_universe_basis() -> None:
     from lawvm.finland.compiler_source_selection.universe import PinnedCandidateUniverse
 
-    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    tip = _LAB_REQ.claim.tip_pin
     good = _primary_universe()
     bad = PinnedCandidateUniverse(
         requirement_set=good.requirement_set,
@@ -130,9 +139,9 @@ def test_pure_selection_refuses_latest_universe_basis() -> None:
 
 
 def test_sv_language_is_not_eligible_for_fi_requirement() -> None:
-    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    tip = _LAB_REQ.claim.tip_pin
     universe = build_pinned_candidate_universe(
-        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        _LAB_REQ,
         members=(_member("2026/87", b"<sv/>", language="sv"),),
         tip_pin=tip,
     )
@@ -238,8 +247,46 @@ def test_revision_substitution_attempt_is_contradicted() -> None:
     assert check_selected_source_read_binding(account) == ()
 
 
+def test_unsupported_source_unit_scope_refuses_selection() -> None:
+    tip = _LAB_REQ.claim.tip_pin
+    req = replace(
+        _LAB_REQ,
+        requirements=(
+            replace(
+                _LAB_REQ.requirements[0],
+                source_unit_scope="comparison_editorial_xml",
+            ),
+        ),
+    )
+    universe = build_pinned_candidate_universe(
+        req,
+        members=(_member("2026/87", b"<amendment id='2026/87'/>"),),
+        tip_pin=tip,
+    )
+    computation = select_compiler_sources(universe)
+    assert computation.outcome is SelectionSetOutcome.CONTRADICTED
+    assert computation.selected_set is None
+    assert check_compiler_source_selection(universe, computation) == ()
+
+
+def test_claim_affected_disagreement_refuses_selection() -> None:
+    tip = _LAB_REQ.claim.tip_pin
+    req = replace(
+        _LAB_REQ,
+        claim=replace(_LAB_REQ.claim, affected_work_id="2099/1"),
+    )
+    universe = build_pinned_candidate_universe(
+        req,
+        members=(_member("2026/87", b"<amendment id='2026/87'/>"),),
+        tip_pin=tip,
+    )
+    computation = select_compiler_sources(universe)
+    assert computation.outcome is SelectionSetOutcome.CONTRADICTED
+    assert check_compiler_source_selection(universe, computation) == ()
+
+
 def test_fi_sv_same_digest_does_not_select_sv_for_fi_requirement() -> None:
-    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    tip = _LAB_REQ.claim.tip_pin
     payload = b"<amendment id='2026/87'/>"
     digest = _digest(payload)
     fi = PinnedUniverseMember(
@@ -259,7 +306,7 @@ def test_fi_sv_same_digest_does_not_select_sv_for_fi_requirement() -> None:
         expression_language="sv",
     )
     universe = build_pinned_candidate_universe(
-        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        _LAB_REQ,
         members=(fi, sv),
         tip_pin=tip,
     )

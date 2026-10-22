@@ -28,9 +28,39 @@ class SelectionCheckViolation(StrEnum):
     SELECTED_USE_ROOT_MISMATCH = "selected_use_root_mismatch"
     SELECTED_USE_EXPRESSION_MISMATCH = "selected_use_expression_mismatch"
     EMPTY_SELECTED_USES = "empty_selected_uses"
+    SELECTED_SET_PROFILE_MISMATCH = "selected_set_profile_mismatch"
+    SELECTED_SET_TIP_MISMATCH = "selected_set_tip_mismatch"
+    SELECTED_SET_DECISION_MISMATCH = "selected_set_decision_mismatch"
+    ACCOUNT_SET_ROOT_MISMATCH = "account_set_root_mismatch"
+    REQUIREMENT_CLAIM_MISMATCH = "requirement_claim_mismatch"
 
 
 _SELECTION_POLICY_ID = "fi_amendment_instruction_w3a_select_exact_revision_v1"
+
+
+def _recomputed_selected_set_root(
+    *,
+    profile_id: str,
+    tip_pin: str,
+    universe_population_root: str,
+    selection_decision_root: str,
+    uses: tuple,
+) -> str:
+    use_set = set_root(
+        "fi.w3a.selected_set.uses",
+        (use.selected_use_root for use in uses),
+    )
+    return leaf_hash(
+        "fi.w3a.selected_set",
+        {
+            "profile_id": profile_id,
+            "tip_pin": tip_pin,
+            "universe_population_root": universe_population_root,
+            "selection_decision_root": selection_decision_root,
+            "uses_root": use_set,
+            "policy": _SELECTION_POLICY_ID,
+        },
+    )
 
 
 def check_compiler_source_selection(
@@ -124,24 +154,38 @@ def check_compiler_source_selection(
         elif not computation.selected_set.selected_uses:
             violations.append(SelectionCheckViolation.EMPTY_SELECTED_USES)
         else:
-            recomputed_set_root = set_root(
-                "fi.w3a.selected_set",
-                (use.selected_use_root for use in computation.selected_set.selected_uses),
+            claim = computation.requirement_set.claim
+            selected_set = computation.selected_set
+            if selected_set.profile_id != claim.profile_id:
+                violations.append(SelectionCheckViolation.SELECTED_SET_PROFILE_MISMATCH)
+            if selected_set.tip_pin != claim.tip_pin:
+                violations.append(SelectionCheckViolation.SELECTED_SET_TIP_MISMATCH)
+            if (
+                selected_set.selection_decision_root
+                != account.selection_decision_root
+            ):
+                violations.append(SelectionCheckViolation.SELECTED_SET_DECISION_MISMATCH)
+            if account.selected_set_root != selected_set.selected_set_root:
+                violations.append(SelectionCheckViolation.ACCOUNT_SET_ROOT_MISMATCH)
+            recomputed_set_root = _recomputed_selected_set_root(
+                profile_id=selected_set.profile_id,
+                tip_pin=selected_set.tip_pin,
+                universe_population_root=computation.universe_population_root,
+                selection_decision_root=selected_set.selection_decision_root,
+                uses=selected_set.selected_uses,
             )
-            if computation.selected_set.selected_set_root != recomputed_set_root:
+            if selected_set.selected_set_root != recomputed_set_root:
                 violations.append(SelectionCheckViolation.SELECTED_SET_ROOT_MISMATCH)
             if (
-                computation.selected_set.selected_set_root
+                selected_set.selected_set_root
                 != expected.selected_set.selected_set_root
             ):
                 violations.append(SelectionCheckViolation.SELECTED_SET_ROOT_MISMATCH)
-            if len(computation.selected_set.selected_uses) != len(
-                expected.selected_set.selected_uses
-            ):
+            if len(selected_set.selected_uses) != len(expected.selected_set.selected_uses):
                 violations.append(SelectionCheckViolation.SELECTED_USE_FIELD_MISMATCH)
             else:
                 for use, expected_use in zip(
-                    computation.selected_set.selected_uses,
+                    selected_set.selected_uses,
                     expected.selected_set.selected_uses,
                     strict=True,
                 ):
@@ -169,6 +213,16 @@ def check_compiler_source_selection(
                         violations.append(
                             SelectionCheckViolation.SELECTED_USE_EXPRESSION_MISMATCH
                         )
+                    if (
+                        req is not None
+                        and (
+                            req.work_binding_affected != claim.affected_work_id
+                            or req.work_binding_amending != claim.amending_work_id
+                        )
+                    ):
+                        violations.append(
+                            SelectionCheckViolation.REQUIREMENT_CLAIM_MISMATCH
+                        )
                     recomputed = leaf_hash(
                         "fi.w3a.selected_use",
                         {
@@ -177,6 +231,10 @@ def check_compiler_source_selection(
                             "selected_revision_id": use.selected_revision_id,
                             "content_digest": use.content_digest,
                             "expression_language": use.expression_language,
+                            "source_unit_scope": (
+                                req.source_unit_scope if req is not None else ""
+                            ),
+                            "role": req.role if req is not None else "",
                             "amending": use.work_binding_amending,
                             "affected": use.work_binding_affected,
                             "policy": _SELECTION_POLICY_ID,

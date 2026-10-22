@@ -24,6 +24,15 @@ from lawvm.finland.compiler_source_selection import (
 )
 from lawvm.finland.source_model import content_digest_witness
 
+_LAB_REQ = replace(
+    FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+    claim=replace(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim,
+        tip_pin="synthetic_w3a_lab_v0",
+    ),
+)
+
+
 
 class _FakeStore:
     def __init__(self, result: SourceReadResult) -> None:
@@ -37,7 +46,7 @@ class _FakeStore:
 
 def _primary_selected_use(payload: bytes = b"<amendment id='2026/87'>w3a</amendment>"):
     digest = content_digest_witness(payload).digest
-    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    tip = _LAB_REQ.claim.tip_pin
     member = PinnedUniverseMember(
         amendment_id="2026/87",
         edge_kind="amends",
@@ -47,7 +56,7 @@ def _primary_selected_use(payload: bytes = b"<amendment id='2026/87'>w3a</amendm
         expression_language="fi",
     )
     universe = build_pinned_candidate_universe(
-        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        _LAB_REQ,
         members=(member,),
         tip_pin=tip,
     )

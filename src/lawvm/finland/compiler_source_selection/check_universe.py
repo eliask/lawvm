@@ -4,6 +4,7 @@ from enum import StrEnum
 
 from lawvm.finland.compiler_source_selection.universe import (
     PinnedCandidateUniverse,
+    _W3A_REVIEWED_CONTENT_DIGESTS,
     population_root_for_members,
 )
 
@@ -18,6 +19,8 @@ class PinnedUniverseViolation(StrEnum):
     REQUIRED_AMENDING_ARCHIVE_MISSING = "required_amending_archive_missing"
     MISSING_CONTENT_DIGEST = "missing_content_digest"
     MISSING_REVISION_ID = "missing_revision_id"
+    REVIEWED_DIGEST_MISMATCH = "reviewed_digest_mismatch"
+    REQUIREMENT_CLAIM_MISMATCH = "requirement_claim_mismatch"
 
 
 def check_pinned_candidate_universe(
@@ -62,5 +65,18 @@ def check_pinned_candidate_universe(
         violations.append(PinnedUniverseViolation.REQUIRED_AMENDING_ABSENT_FROM_EDGES)
     elif not any(m.archive_present for m in matching):
         violations.append(PinnedUniverseViolation.REQUIRED_AMENDING_ARCHIVE_MISSING)
+
+    for requirement in universe.requirement_set.requirements:
+        if (
+            requirement.work_binding_affected != claim.affected_work_id
+            or requirement.work_binding_amending != claim.amending_work_id
+        ):
+            violations.append(PinnedUniverseViolation.REQUIREMENT_CLAIM_MISMATCH)
+
+    expected_digest = _W3A_REVIEWED_CONTENT_DIGESTS.get((claim.tip_pin, amending))
+    if expected_digest is not None:
+        for member in matching:
+            if member.content_digest != expected_digest:
+                violations.append(PinnedUniverseViolation.REVIEWED_DIGEST_MISMATCH)
 
     return tuple(dict.fromkeys(violations))

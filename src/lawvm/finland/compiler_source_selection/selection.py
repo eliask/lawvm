@@ -95,6 +95,31 @@ class FinlandCompilerSourceSelectionComputation:
 _SELECTION_POLICY_ID = "fi_amendment_instruction_w3a_select_exact_revision_v1"
 
 
+_SUPPORTED_SOURCE_UNIT_SCOPES = frozenset({"amendment_instruction_xml"})
+
+
+def _requirement_set_refused(
+    requirement_set: CompilerSourceRequirementSet,
+) -> bool:
+    """Refuse unsupported claim/requirement combinations for the closed v0 profile."""
+    claim = requirement_set.claim
+    if claim.currentness_required:
+        return True
+    for requirement in requirement_set.requirements:
+        if requirement.source_unit_scope not in _SUPPORTED_SOURCE_UNIT_SCOPES:
+            return True
+        if requirement.work_binding_affected != claim.affected_work_id:
+            return True
+        if requirement.work_binding_amending != claim.amending_work_id:
+            # v0 profiles declare exactly one amending work on the claim.
+            return True
+        if requirement.expression_language != "fi":
+            return True
+        if requirement.role != "amendment_instruction_source":
+            return True
+    return False
+
+
 def _use_root(
     requirement: CompilerSourceRequirement,
     member: PinnedUniverseMember,
@@ -107,6 +132,8 @@ def _use_root(
             "selected_revision_id": member.revision_id,
             "content_digest": member.content_digest,
             "expression_language": member.expression_language,
+            "source_unit_scope": requirement.source_unit_scope,
+            "role": requirement.role,
             "amending": requirement.work_binding_amending,
             "affected": requirement.work_binding_affected,
             "policy": _SELECTION_POLICY_ID,
@@ -144,10 +171,28 @@ def _decision_root(
     )
 
 
-def _selected_set_root(uses: tuple[FinlandSelectedCompilerSourceUse, ...]) -> str:
-    return set_root(
-        "fi.w3a.selected_set",
+def _selected_set_root(
+    uses: tuple[FinlandSelectedCompilerSourceUse, ...],
+    *,
+    profile_id: str,
+    tip_pin: str,
+    universe_population_root: str,
+    selection_decision_root: str,
+) -> str:
+    use_set = set_root(
+        "fi.w3a.selected_set.uses",
         (use.selected_use_root for use in uses),
+    )
+    return leaf_hash(
+        "fi.w3a.selected_set",
+        {
+            "profile_id": profile_id,
+            "tip_pin": tip_pin,
+            "universe_population_root": universe_population_root,
+            "selection_decision_root": selection_decision_root,
+            "uses_root": use_set,
+            "policy": _SELECTION_POLICY_ID,
+        },
     )
 
 
@@ -229,7 +274,9 @@ def select_compiler_sources(
     """Pure total selection over a supplied pinned universe (no I/O)."""
     requirement_set = universe.requirement_set
     universe_violations = check_pinned_candidate_universe(universe)
-    universe_refused = bool(universe_violations)
+    universe_refused = bool(universe_violations) or _requirement_set_refused(
+        requirement_set
+    )
 
     rows = tuple(
         _row_for_requirement(universe, requirement, universe_refused=universe_refused)
@@ -320,7 +367,13 @@ def select_compiler_sources(
                 )
             )
         use_tuple = tuple(uses)
-        selected_set_root = _selected_set_root(use_tuple)
+        selected_set_root = _selected_set_root(
+            use_tuple,
+            profile_id=requirement_set.claim.profile_id,
+            tip_pin=requirement_set.claim.tip_pin,
+            universe_population_root=universe.population_root,
+            selection_decision_root=decision_root,
+        )
         selected_set = FinlandSelectedCompilerSourceSet(
             profile_id=requirement_set.claim.profile_id,
             tip_pin=requirement_set.claim.tip_pin,

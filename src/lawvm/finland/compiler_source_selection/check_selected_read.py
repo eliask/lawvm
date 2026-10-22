@@ -89,5 +89,12 @@ def check_selected_source_read_binding(
         and account.semantic_digest != expected_digest
     ):
         violations.append(SelectedReadCheckViolation.SEMANTIC_DIGEST_DRIFT)
+    if (
+        account.outcome is not SelectedSourceReadOutcome.PRODUCED
+        and account.semantic_digest is not None
+    ):
+        violations.append(SelectedReadCheckViolation.SEMANTIC_DIGEST_DRIFT)
+    if expected.semantic_digest != account.semantic_digest:
+        violations.append(SelectedReadCheckViolation.SEMANTIC_DIGEST_DRIFT)
 
     return tuple(dict.fromkeys(violations))
