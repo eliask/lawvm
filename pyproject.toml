@@ -89,7 +89,15 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.uv]
-exclude-newer = "7 days"
+# Suspended 2026-10-22: exclude-newer = "7 days" rejected certifi 2026.10.19
+# (GHSA-6q48-6c7w-9gw2 / emSign root removal, published 2026-10-20) and plain
+# `uv run` / `uv sync` silently downgraded the lock to 2026.7.22. Restore
+# `exclude-newer = "7 days"` after ~2026-10-27 when 2026.10.19 is inside the
+# window. Floor kept via lock pin + direct constraint below.
+# exclude-newer = "7 days"
+constraint-dependencies = [
+  "certifi>=2026.10.19",
+]
 
 [tool.setuptools]
 package-dir = {"" = "src"}
