@@ -7,7 +7,8 @@ owner YES-WITH-CONDITIONS disposition.
 Steps landed: requirement + pinned universe (2), pure selection (3),
 selected-read binding (4), staged I/O adapter + SelectedCompilerSourceInput (5 prep),
 PAC consume helper (pre-cutover), and pure §13.3 selected compilation account
-carrier (open-slot seed/complete; no process wiring yet). Does not yet replace
+carrier (open-slot seed/complete), typed compilation failure (C1v4 retention;
+no process wiring yet). Does not yet replace
 process_pipeline or delete ``amendment_selection`` choosers. Emission remains
 BANK; parent Outside-ordinary / receiving / PIT remain OPEN.
 """
@@ -54,6 +55,9 @@ from lawvm.finland.compiler_source_selection.requirement import (
     CompilerSourceRequirementSet,
     FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
     FI_AMENDMENT_INSTRUCTION_W3A_REPLICATION_V0,
+)
+from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+    SelectedCompilerSourceCompilationFailure,
 )
 from lawvm.finland.compiler_source_selection.selected_compilation_account import (
     OpenSelectedCompilerSourceCompilationSlot,
@@ -120,6 +124,7 @@ __all__ = (
     "SelectedCompilerSourceInput",
     "OpenSelectedCompilerSourceCompilationSlot",
     "SelectedCompilerSourceCompilationAccount",
+    "SelectedCompilerSourceCompilationFailure",
     "SelectedSourceCompilationOutcome",
     "bind_policy_on_open_slot",
     "build_selected_compilation_account_compilation_contradicted",
