@@ -36,7 +36,6 @@ from lawvm.finland.corpus import get_corpus_store
 from lawvm.finland.source_history_qualification import (
     FI_2026_87_AFFECTING_RAW_WITNESS_HASH,
 )
-from lawvm.finland.source_model import content_digest_witness
 
 
 _PRIMARY_DIGEST = FI_2026_87_AFFECTING_RAW_WITNESS_HASH.removeprefix("sha256:")
