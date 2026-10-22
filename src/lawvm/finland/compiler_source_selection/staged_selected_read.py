@@ -1,8 +1,8 @@
-"""Archive I/O adapter for an already-selected compiler source (W3A step 5 prep).
+"""Archive I/O adapter for an already-selected compiler source (W3A).
 
-Calls ``read_source_staged`` only for the selected amendment id. Does not
-reselect, consult oracle cutoffs, or edit ``process_pipeline``. Alternate
-revisions are never requested.
+Uses the maintained process_pipeline staged-result validation so blocking
+residuals / producer-profile failures cannot yield a clean consumable input.
+Calls ``read_source_staged`` only for the selected amendment id.
 """
 
 from typing import Protocol
@@ -12,7 +12,7 @@ from lawvm.core.source_read_result import (
     SourceReadResult,
     SourceReadUnavailable,
 )
-from lawvm.core.source_witness import DigestWitness, SourceWitness
+from lawvm.core.source_witness import SourceWitness
 from lawvm.finland.compiler_source_selection.selected_read import (
     SelectedSourceAttemptOutcome,
     SelectedSourceReadAccount,
@@ -20,18 +20,19 @@ from lawvm.finland.compiler_source_selection.selected_read import (
     SelectedSourceReadRequest,
     bind_selected_source_read,
 )
-from lawvm.finland.source_model import content_digest_witness
-from lawvm.finland.transparent_store import (
-    FiStagedSourceBindingInvalid,
-    validate_fi_staged_source_binding,
+from lawvm.finland.process_pipeline import (
+    _consume_staged_source_result,
+    _validate_source_read_result_profile,
 )
+from lawvm.finland.source_model import content_digest_witness
+from lawvm.finland.transparent_store import FiStagedSourceBindingInvalid
 
 
 class SupportsStagedSourceRead(Protocol):
     def read_source_staged(self, sid: str) -> SourceReadResult: ...
 
 
-def _attempt_from_staged_result(
+def _attempt_from_validated_staged_result(
     request: SelectedSourceReadRequest,
     result: SourceReadResult,
     *,
@@ -46,7 +47,23 @@ def _attempt_from_staged_result(
             observed_digest=None,
             outcome=SelectedSourceAttemptOutcome.CONTRADICTED,
         )
-    if isinstance(result.value, SourceReadUnavailable):
+    try:
+        validated = _validate_source_read_result_profile(
+            result, amendment_id=selected_id
+        )
+    except FiStagedSourceBindingInvalid:
+        observed = None
+        if isinstance(result.value, SourceReadProduced):
+            observed = content_digest_witness(result.value.data).digest
+        return SelectedSourceReadAttempt(
+            replica_id=replica_id,
+            selected_amendment_id=selected_id,
+            expected_digest=request.expected_content_digest,
+            observed_digest=observed,
+            outcome=SelectedSourceAttemptOutcome.CONTRADICTED,
+        )
+
+    if isinstance(validated.value, SourceReadUnavailable):
         return SelectedSourceReadAttempt(
             replica_id=replica_id,
             selected_amendment_id=selected_id,
@@ -54,58 +71,24 @@ def _attempt_from_staged_result(
             observed_digest=None,
             outcome=SelectedSourceAttemptOutcome.UNAVAILABLE,
         )
-    if not isinstance(result.value, SourceReadProduced):
+
+    try:
+        xml_bytes, _witness, _admission = _consume_staged_source_result(
+            validated, amendment_id=selected_id
+        )
+    except FiStagedSourceBindingInvalid:
+        observed = None
+        if isinstance(validated.value, SourceReadProduced):
+            observed = content_digest_witness(validated.value.data).digest
         return SelectedSourceReadAttempt(
             replica_id=replica_id,
             selected_amendment_id=selected_id,
             expected_digest=request.expected_content_digest,
-            observed_digest=None,
+            observed_digest=observed,
             outcome=SelectedSourceAttemptOutcome.CONTRADICTED,
         )
 
-    source_bytes = result.value.data
-    observed = content_digest_witness(source_bytes).digest
-    witnesses = result.account.evidence.witnesses
-    if len(witnesses) != 1 or not isinstance(witnesses[0], SourceWitness):
-        return SelectedSourceReadAttempt(
-            replica_id=replica_id,
-            selected_amendment_id=selected_id,
-            expected_digest=request.expected_content_digest,
-            observed_digest=observed,
-            outcome=SelectedSourceAttemptOutcome.CONTRADICTED,
-        )
-    witness = witnesses[0]
-    try:
-        validate_fi_staged_source_binding(
-            artifact_id=selected_id,
-            source_bytes=source_bytes,
-            staged_source_witness=witness,
-            source_admission=result.account.authority.source_admission,
-        )
-    except FiStagedSourceBindingInvalid:
-        return SelectedSourceReadAttempt(
-            replica_id=replica_id,
-            selected_amendment_id=selected_id,
-            expected_digest=request.expected_content_digest,
-            observed_digest=observed,
-            outcome=SelectedSourceAttemptOutcome.CONTRADICTED,
-        )
-    if witness.digest is None or not isinstance(witness.digest, DigestWitness):
-        return SelectedSourceReadAttempt(
-            replica_id=replica_id,
-            selected_amendment_id=selected_id,
-            expected_digest=request.expected_content_digest,
-            observed_digest=observed,
-            outcome=SelectedSourceAttemptOutcome.CONTRADICTED,
-        )
-    if witness.digest.digest != observed:
-        return SelectedSourceReadAttempt(
-            replica_id=replica_id,
-            selected_amendment_id=selected_id,
-            expected_digest=request.expected_content_digest,
-            observed_digest=observed,
-            outcome=SelectedSourceAttemptOutcome.CONTRADICTED,
-        )
+    observed = content_digest_witness(xml_bytes).digest
     return SelectedSourceReadAttempt(
         replica_id=replica_id,
         selected_amendment_id=selected_id,
@@ -121,8 +104,9 @@ def bind_selected_compiler_source_from_staged_result(
     *,
     replica_id: str = "fi_farchive_primary",
 ) -> SelectedSourceReadAccount:
-    """Bind a already-fetched staged result to the selected-read account."""
-    attempt = _attempt_from_staged_result(request, result, replica_id=replica_id)
+    attempt = _attempt_from_validated_staged_result(
+        request, result, replica_id=replica_id
+    )
     return bind_selected_source_read(request, (attempt,))
 
 
@@ -132,9 +116,27 @@ def read_selected_compiler_source_staged(
     *,
     replica_id: str = "fi_farchive_primary",
 ) -> SelectedSourceReadAccount:
-    """Read exact selected revision bytes via staged corpus I/O (no reselection)."""
     selected_id = request.selected_use.selected_amendment_id
     result = store.read_source_staged(selected_id)
     return bind_selected_compiler_source_from_staged_result(
         request, result, replica_id=replica_id
     )
+
+
+def extract_validated_staged_bytes_and_witness(
+    result: SourceReadResult,
+    *,
+    amendment_id: str,
+) -> tuple[bytes, SourceWitness]:
+    """Public helper: validated bytes + SourceWitness or raise."""
+    validated = _validate_source_read_result_profile(
+        result, amendment_id=amendment_id
+    )
+    xml_bytes, witness, _admission = _consume_staged_source_result(
+        validated, amendment_id=amendment_id
+    )
+    if not isinstance(witness, SourceWitness):
+        raise FiStagedSourceBindingInvalid(
+            "FI staged source witness must be exactly SourceWitness"
+        )
+    return xml_bytes, witness

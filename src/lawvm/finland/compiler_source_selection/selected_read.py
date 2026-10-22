@@ -59,15 +59,19 @@ class SelectedSourceReadAccount:
 
 def make_selected_source_read_request(
     selected_use: FinlandSelectedCompilerSourceUse,
-    *,
-    expected_content_digest: str,
 ) -> SelectedSourceReadRequest:
+    """Derive expected digest from the selected use — no free digest override."""
+    expected_content_digest = selected_use.content_digest
+    if not expected_content_digest:
+        raise ValueError("selected use must commit a content digest")
     request_root = leaf_hash(
         "fi.w3a.selected_read_request",
         {
             "selected_use_root": selected_use.selected_use_root,
             "selected_amendment_id": selected_use.selected_amendment_id,
+            "selected_revision_id": selected_use.selected_revision_id,
             "expected_content_digest": expected_content_digest,
+            "expression_language": selected_use.expression_language,
         },
     )
     return SelectedSourceReadRequest(

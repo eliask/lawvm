@@ -37,8 +37,8 @@ from lawvm.finland.compiler_source_selection.check_universe import (
 )
 from lawvm.finland.compiler_source_selection.consume_selected_input import (
     SelectedCompilerSourceConsumeResult,
-    W3A_SELECTED_INPUT_STRICT_PROFILE,
     consume_selected_compiler_source_input,
+    isolate_raw_source_correction_disposition,
     process_acquisition_context_from_selected_input,
 )
 from lawvm.finland.compiler_source_selection.compiler_source_input import (
@@ -111,7 +111,7 @@ __all__ = (
     "process_acquisition_context_from_selected_input",
     "consume_selected_compiler_source_input",
     "check_selected_compiler_source_consume",
-    "W3A_SELECTED_INPUT_STRICT_PROFILE",
+    "isolate_raw_source_correction_disposition",
     "SelectedInputConsumeViolation",
     "SelectedCompilerSourceConsumeResult",
     "bind_selected_compiler_source_from_staged_result",

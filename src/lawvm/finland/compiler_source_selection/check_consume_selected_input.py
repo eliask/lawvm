@@ -7,7 +7,6 @@ from lawvm.finland.compiler_source_selection.compiler_source_input import (
 )
 from lawvm.finland.compiler_source_selection.consume_selected_input import (
     SelectedCompilerSourceConsumeResult,
-    W3A_SELECTED_INPUT_STRICT_PROFILE,
 )
 from lawvm.finland.source_model import content_digest_witness
 
@@ -17,9 +16,13 @@ class SelectedInputConsumeViolation(StrEnum):
     PARENT_ID_MISMATCH = "parent_id_mismatch"
     BYTE_DIGEST_MISMATCH = "byte_digest_mismatch"
     WITNESS_MISSING = "witness_missing"
-    STRICT_PROFILE_MISMATCH = "strict_profile_mismatch"
+    ADMISSION_MISSING = "admission_missing"
+    CORRECTION_NOT_ISOLATED = "correction_not_isolated"
     POST_ACQUIRE_DIGEST_DRIFT = "post_acquire_digest_drift"
     ACQUIRE_MISSING = "acquire_missing"
+    ACQUIRE_BYTES_MISMATCH = "acquire_bytes_mismatch"
+    SELECTED_USE_AFFECTED_MISMATCH = "selected_use_affected_mismatch"
+    SELECTED_USE_DIGEST_MISMATCH = "selected_use_digest_mismatch"
 
 
 def check_selected_compiler_source_consume(
@@ -36,19 +39,37 @@ def check_selected_compiler_source_consume(
         violations.append(SelectedInputConsumeViolation.AMENDMENT_ID_MISMATCH)
     if ctx.parent_id != expected_parent_id:
         violations.append(SelectedInputConsumeViolation.PARENT_ID_MISMATCH)
+    if selected_input.selected_use.work_binding_affected != expected_parent_id:
+        violations.append(SelectedInputConsumeViolation.SELECTED_USE_AFFECTED_MISMATCH)
+    if not selected_input.content_digest_matches_selected_use():
+        violations.append(SelectedInputConsumeViolation.SELECTED_USE_DIGEST_MISMATCH)
     if content_digest_witness(ctx.xml_bytes).digest != selected_input.observed_content_digest:
         violations.append(SelectedInputConsumeViolation.BYTE_DIGEST_MISMATCH)
     if consume.pre_acquire_byte_digest != selected_input.observed_content_digest:
         violations.append(SelectedInputConsumeViolation.BYTE_DIGEST_MISMATCH)
     if ctx.source_read_witness is None:
         violations.append(SelectedInputConsumeViolation.WITNESS_MISSING)
-    if ctx.strict_profile != W3A_SELECTED_INPUT_STRICT_PROFILE:
-        violations.append(SelectedInputConsumeViolation.STRICT_PROFILE_MISMATCH)
+    if ctx.source_admission is None:
+        violations.append(SelectedInputConsumeViolation.ADMISSION_MISSING)
+    if (
+        ctx.strict_profile is None
+        or ctx.strict_profile.allows_source_correction_rules is not False
+    ):
+        violations.append(SelectedInputConsumeViolation.CORRECTION_NOT_ISOLATED)
 
     if require_acquire:
         if consume.acquisition is None:
             violations.append(SelectedInputConsumeViolation.ACQUIRE_MISSING)
-        elif consume.post_acquire_source_digest != selected_input.observed_content_digest:
-            violations.append(SelectedInputConsumeViolation.POST_ACQUIRE_DIGEST_DRIFT)
+        else:
+            model = consume.acquisition.source_model
+            if model.source_bytes != ctx.xml_bytes:
+                violations.append(SelectedInputConsumeViolation.ACQUIRE_BYTES_MISMATCH)
+            model_digest = (
+                model.source_digest.digest if model.source_digest is not None else None
+            )
+            if model_digest != selected_input.observed_content_digest:
+                violations.append(SelectedInputConsumeViolation.POST_ACQUIRE_DIGEST_DRIFT)
+            if consume.post_acquire_source_digest != selected_input.observed_content_digest:
+                violations.append(SelectedInputConsumeViolation.POST_ACQUIRE_DIGEST_DRIFT)
 
     return tuple(dict.fromkeys(violations))

@@ -1,18 +1,24 @@
 """Pure total compiler-source selection (Finland W3A step 3).
 
-Selects from a supplied ``PinnedCandidateUniverse`` without reading bytes,
-calling ``select_applicable_amendments``, or consulting oracle cutoffs.
-See ``notes/LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md`` §10–11 and §21 step 3.
+Selects exact revisions from a supplied ``PinnedCandidateUniverse``. Refuses
+when the universe checker reports violations. Does not read bytes or consult
+oracle cutoffs.
 """
 
 from dataclasses import dataclass
 from enum import StrEnum
 
+from lawvm.finland.compiler_source_selection.check_universe import (
+    check_pinned_candidate_universe,
+)
 from lawvm.finland.compiler_source_selection.requirement import (
     CompilerSourceRequirement,
     CompilerSourceRequirementSet,
 )
-from lawvm.finland.compiler_source_selection.universe import PinnedCandidateUniverse
+from lawvm.finland.compiler_source_selection.universe import (
+    PinnedCandidateUniverse,
+    PinnedUniverseMember,
+)
 from lawvm.substrate.roots import leaf_hash, set_root
 
 
@@ -21,6 +27,7 @@ class RequirementSelectionTerminal(StrEnum):
     NO_ELIGIBLE = "CompilerSourceRequirementNoEligible"
     AMBIGUOUS = "CompilerSourceRequirementAmbiguous"
     CONTRADICTED = "CompilerSourceRequirementContradicted"
+    UNIVERSE_REFUSED = "CompilerSourceRequirementUniverseRefused"
 
 
 class SelectionSetOutcome(StrEnum):
@@ -32,10 +39,13 @@ class SelectionSetOutcome(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class FinlandSelectedCompilerSourceUse:
-    """One immutable selected use — no bytes, handles, or parser objects."""
+    """One immutable selected use — commits exact revision + content digest."""
 
     requirement_id: str
     selected_amendment_id: str
+    selected_revision_id: str
+    content_digest: str
+    expression_language: str
     work_binding_amending: str
     work_binding_affected: str
     selected_use_root: str
@@ -43,8 +53,6 @@ class FinlandSelectedCompilerSourceUse:
 
 @dataclass(frozen=True, slots=True)
 class FinlandSelectedCompilerSourceSet:
-    """Positive selected set for one compilation claim."""
-
     profile_id: str
     tip_pin: str
     selected_uses: tuple[FinlandSelectedCompilerSourceUse, ...]
@@ -56,8 +64,10 @@ class FinlandSelectedCompilerSourceSet:
 class RequirementSelectionRow:
     requirement_id: str
     terminal: RequirementSelectionTerminal
-    eligible_amendment_ids: tuple[str, ...]
+    eligible_revision_keys: tuple[tuple[str, str, str], ...]
     selected_amendment_id: str | None
+    selected_revision_id: str | None
+    content_digest: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +80,7 @@ class FinlandCompilerSourceSelectionAccount:
     no_eligible_count: int
     ambiguous_count: int
     contradicted_count: int
+    universe_refused_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,18 +92,21 @@ class FinlandCompilerSourceSelectionComputation:
     selected_set: FinlandSelectedCompilerSourceSet | None
 
 
-_SELECTION_POLICY_ID = "fi_amendment_instruction_w3a_select_amending_member_v0"
+_SELECTION_POLICY_ID = "fi_amendment_instruction_w3a_select_exact_revision_v1"
 
 
 def _use_root(
     requirement: CompilerSourceRequirement,
-    selected_amendment_id: str,
+    member: PinnedUniverseMember,
 ) -> str:
     return leaf_hash(
         "fi.w3a.selected_use",
         {
             "requirement_id": requirement.requirement_id,
-            "selected_amendment_id": selected_amendment_id,
+            "selected_amendment_id": member.amendment_id,
+            "selected_revision_id": member.revision_id,
+            "content_digest": member.content_digest,
+            "expression_language": member.expression_language,
             "amending": requirement.work_binding_amending,
             "affected": requirement.work_binding_affected,
             "policy": _SELECTION_POLICY_ID,
@@ -111,8 +125,10 @@ def _decision_root(
             {
                 "requirement_id": row.requirement_id,
                 "terminal": str(row.terminal),
-                "eligible": list(row.eligible_amendment_ids),
-                "selected": row.selected_amendment_id,
+                "eligible": [list(k) for k in row.eligible_revision_keys],
+                "selected_amendment_id": row.selected_amendment_id,
+                "selected_revision_id": row.selected_revision_id,
+                "content_digest": row.content_digest,
             },
         )
         for row in rows
@@ -135,50 +151,65 @@ def _selected_set_root(uses: tuple[FinlandSelectedCompilerSourceUse, ...]) -> st
     )
 
 
-def _eligible_ids_for_requirement(
+def _eligible_members(
     universe: PinnedCandidateUniverse,
     requirement: CompilerSourceRequirement,
-) -> tuple[str, ...]:
-    """Eligible = universe members whose amendment_id matches amending work.
-
-    Archive presence does not decide selection; unreadability is a later read
-    terminal (spec §9–10).
-    """
+) -> tuple[PinnedUniverseMember, ...]:
     return tuple(
-        sorted(
-            {
-                member.amendment_id
-                for member in universe.members
-                if member.amendment_id == requirement.work_binding_amending
-            }
-        )
+        member
+        for member in universe.members
+        if member.amendment_id == requirement.work_binding_amending
+        and member.expression_language == requirement.expression_language
     )
 
 
 def _row_for_requirement(
     universe: PinnedCandidateUniverse,
     requirement: CompilerSourceRequirement,
+    *,
+    universe_refused: bool,
 ) -> RequirementSelectionRow:
-    eligible = _eligible_ids_for_requirement(universe, requirement)
+    if universe_refused:
+        return RequirementSelectionRow(
+            requirement_id=requirement.requirement_id,
+            terminal=RequirementSelectionTerminal.UNIVERSE_REFUSED,
+            eligible_revision_keys=(),
+            selected_amendment_id=None,
+            selected_revision_id=None,
+            content_digest=None,
+        )
+    eligible = _eligible_members(universe, requirement)
+    keys = tuple(
+        sorted((m.amendment_id, m.revision_id, m.content_digest) for m in eligible)
+    )
+    # Distinct revision commitments (digest/revision_id), not just amendment ids.
+    distinct = {(m.revision_id, m.content_digest) for m in eligible}
     if len(eligible) == 0:
         return RequirementSelectionRow(
             requirement_id=requirement.requirement_id,
             terminal=RequirementSelectionTerminal.NO_ELIGIBLE,
-            eligible_amendment_ids=(),
+            eligible_revision_keys=keys,
             selected_amendment_id=None,
+            selected_revision_id=None,
+            content_digest=None,
         )
-    if len(eligible) > 1:
+    if len(distinct) > 1:
         return RequirementSelectionRow(
             requirement_id=requirement.requirement_id,
             terminal=RequirementSelectionTerminal.AMBIGUOUS,
-            eligible_amendment_ids=eligible,
+            eligible_revision_keys=keys,
             selected_amendment_id=None,
+            selected_revision_id=None,
+            content_digest=None,
         )
+    chosen = eligible[0]
     return RequirementSelectionRow(
         requirement_id=requirement.requirement_id,
         terminal=RequirementSelectionTerminal.SELECTED,
-        eligible_amendment_ids=eligible,
-        selected_amendment_id=eligible[0],
+        eligible_revision_keys=keys,
+        selected_amendment_id=chosen.amendment_id,
+        selected_revision_id=chosen.revision_id,
+        content_digest=chosen.content_digest,
     )
 
 
@@ -187,9 +218,11 @@ def select_compiler_sources(
 ) -> FinlandCompilerSourceSelectionComputation:
     """Pure total selection over a supplied pinned universe (no I/O)."""
     requirement_set = universe.requirement_set
+    universe_violations = check_pinned_candidate_universe(universe)
+    universe_refused = bool(universe_violations)
 
     rows = tuple(
-        _row_for_requirement(universe, requirement)
+        _row_for_requirement(universe, requirement, universe_refused=universe_refused)
         for requirement in requirement_set.requirements
     )
     selected_count = sum(
@@ -204,12 +237,16 @@ def select_compiler_sources(
     contradicted_count = sum(
         1 for row in rows if row.terminal is RequirementSelectionTerminal.CONTRADICTED
     )
+    universe_refused_count = sum(
+        1 for row in rows if row.terminal is RequirementSelectionTerminal.UNIVERSE_REFUSED
+    )
     declared = len(rows)
     if (
         selected_count
         + no_eligible_count
         + ambiguous_count
         + contradicted_count
+        + universe_refused_count
         != declared
     ):
         raise RuntimeError("selection conservation broken before emit")
@@ -220,7 +257,7 @@ def select_compiler_sources(
         rows,
     )
 
-    if ambiguous_count or contradicted_count:
+    if universe_refused or ambiguous_count or contradicted_count:
         outcome = SelectionSetOutcome.CONTRADICTED
         selected_set = None
         selected_set_root: str | None = None
@@ -231,18 +268,31 @@ def select_compiler_sources(
     elif selected_count == declared:
         uses: list[FinlandSelectedCompilerSourceUse] = []
         req_by_id = {r.requirement_id: r for r in requirement_set.requirements}
+        members_by_key = {
+            (m.amendment_id, m.revision_id, m.content_digest): m
+            for m in universe.members
+        }
         for row in rows:
             requirement = req_by_id[row.requirement_id]
-            selected_id = row.selected_amendment_id
-            if selected_id is None:
-                raise RuntimeError("SELECTED row missing selected_amendment_id")
+            if (
+                row.selected_amendment_id is None
+                or row.selected_revision_id is None
+                or row.content_digest is None
+            ):
+                raise RuntimeError("SELECTED row missing revision commitment")
+            member = members_by_key[
+                (row.selected_amendment_id, row.selected_revision_id, row.content_digest)
+            ]
             uses.append(
                 FinlandSelectedCompilerSourceUse(
                     requirement_id=requirement.requirement_id,
-                    selected_amendment_id=selected_id,
+                    selected_amendment_id=member.amendment_id,
+                    selected_revision_id=member.revision_id,
+                    content_digest=member.content_digest,
+                    expression_language=member.expression_language,
                     work_binding_amending=requirement.work_binding_amending,
                     work_binding_affected=requirement.work_binding_affected,
-                    selected_use_root=_use_root(requirement, selected_id),
+                    selected_use_root=_use_root(requirement, member),
                 )
             )
         use_tuple = tuple(uses)
@@ -269,6 +319,7 @@ def select_compiler_sources(
         no_eligible_count=no_eligible_count,
         ambiguous_count=ambiguous_count,
         contradicted_count=contradicted_count,
+        universe_refused_count=universe_refused_count,
     )
     return FinlandCompilerSourceSelectionComputation(
         requirement_set=requirement_set,

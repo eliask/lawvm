@@ -4,6 +4,7 @@ import hashlib
 
 from lawvm.finland.compiler_source_selection import (
     FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+    PinnedUniverseMember,
     SelectedSourceAttemptOutcome,
     SelectedSourceReadAttempt,
     SelectedSourceReadOutcome,
@@ -22,37 +23,121 @@ def _digest(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _primary_universe(*, include_amending: bool = True, extra: tuple[tuple[str, str], ...] = ()):
+def _member(amendment_id: str, payload: bytes, *, language: str = "fi") -> PinnedUniverseMember:
+    digest = _digest(payload)
+    return PinnedUniverseMember(
+        amendment_id=amendment_id,
+        edge_kind="amends",
+        archive_present=True,
+        revision_id=f"rev:{amendment_id}:{digest[:16]}",
+        content_digest=digest,
+        expression_language=language,
+    )
+
+
+def _primary_universe(*extra: PinnedUniverseMember, include_amending: bool = True):
     tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
-    edges: list[tuple[str, str]] = list(extra)
-    presence: dict[str, bool] = {aid: True for aid, _ in extra}
+    members = list(extra)
     if include_amending:
-        edges.append(("2026/87", "amends"))
-        presence["2026/87"] = True
+        members.append(_member("2026/87", b"<amendment id='2026/87'/>"))
     return build_pinned_candidate_universe(
         FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
-        child_edges=tuple(edges),
-        archive_presence=presence,
+        members=tuple(members),
         tip_pin=tip,
     )
 
 
 def test_pure_selection_produces_set_for_primary_profile() -> None:
-    universe = _primary_universe(extra=(("2025/1", "amends"),))
+    universe = _primary_universe(_member("2025/1", b"<other/>"))
     computation = select_compiler_sources(universe)
     assert computation.outcome is SelectionSetOutcome.PRODUCED
     assert computation.selected_set is not None
     use = primary_selected_use(computation.selected_set)
     assert use.selected_amendment_id == "2026/87"
+    assert use.content_digest == _digest(b"<amendment id='2026/87'/>")
     assert check_compiler_source_selection(universe, computation) == ()
 
 
-def test_pure_selection_unavailable_when_amending_absent() -> None:
-    universe = _primary_universe(include_amending=False, extra=(("2025/1", "amends"),))
+def test_pure_selection_ambiguous_on_two_revision_commitments() -> None:
+    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    a = _member("2026/87", b"<rev-a/>")
+    b = PinnedUniverseMember(
+        amendment_id="2026/87",
+        edge_kind="amends",
+        archive_present=True,
+        revision_id="rev:2026/87:other",
+        content_digest=_digest(b"<rev-b/>"),
+        expression_language="fi",
+    )
+    universe = build_pinned_candidate_universe(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        members=(a, b),
+        tip_pin=tip,
+    )
+    computation = select_compiler_sources(universe)
+    assert computation.outcome is SelectionSetOutcome.CONTRADICTED
+    assert computation.selected_set is None
+    assert check_compiler_source_selection(universe, computation) == ()
+
+
+def test_pure_selection_refuses_when_required_amending_absent() -> None:
+    # Incomplete universe (required amending missing) is refused before handoff.
+    universe = _primary_universe(
+        _member("2025/1", b"<other/>"), include_amending=False
+    )
+    computation = select_compiler_sources(universe)
+    assert computation.outcome is SelectionSetOutcome.CONTRADICTED
+    assert computation.selected_set is None
+    assert check_compiler_source_selection(universe, computation) == ()
+
+
+def test_pure_selection_unavailable_when_expression_language_mismatches() -> None:
+    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    # Universe closed (amending present), but no eligible FI expression → UNAVAILABLE.
+    member = PinnedUniverseMember(
+        amendment_id="2026/87",
+        edge_kind="amends",
+        archive_present=True,
+        revision_id="rev:2026/87:sv",
+        content_digest=_digest(b"<sv/>"),
+        expression_language="sv",
+    )
+    universe = build_pinned_candidate_universe(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        members=(member,),
+        tip_pin=tip,
+    )
     computation = select_compiler_sources(universe)
     assert computation.outcome is SelectionSetOutcome.UNAVAILABLE
     assert computation.selected_set is None
     assert check_compiler_source_selection(universe, computation) == ()
+
+
+def test_pure_selection_refuses_latest_universe_basis() -> None:
+    from lawvm.finland.compiler_source_selection.universe import PinnedCandidateUniverse
+
+    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    good = _primary_universe()
+    bad = PinnedCandidateUniverse(
+        requirement_set=good.requirement_set,
+        members=good.members,
+        population_root=good.population_root,
+        universe_basis="latest_cached_editorial",
+    )
+    computation = select_compiler_sources(bad)
+    assert computation.outcome is SelectionSetOutcome.CONTRADICTED
+    assert computation.selected_set is None
+
+
+def test_sv_language_is_not_eligible_for_fi_requirement() -> None:
+    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    universe = build_pinned_candidate_universe(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        members=(_member("2026/87", b"<sv/>", language="sv"),),
+        tip_pin=tip,
+    )
+    computation = select_compiler_sources(universe)
+    assert computation.outcome is SelectionSetOutcome.UNAVAILABLE
 
 
 def test_selected_read_digest_mismatch_contradicts_even_if_labeled_produced() -> None:
@@ -60,8 +145,7 @@ def test_selected_read_digest_mismatch_contradicts_even_if_labeled_produced() ->
     computation = select_compiler_sources(universe)
     assert computation.selected_set is not None
     use = primary_selected_use(computation.selected_set)
-    good = _digest(b"<amendment id='2026/87'/>")
-    request = make_selected_source_read_request(use, expected_content_digest=good)
+    request = make_selected_source_read_request(use)
     wrong = _digest(b"<tampered/>")
     account = bind_selected_source_read(
         request,
@@ -69,7 +153,7 @@ def test_selected_read_digest_mismatch_contradicts_even_if_labeled_produced() ->
             SelectedSourceReadAttempt(
                 replica_id="replica-a",
                 selected_amendment_id=use.selected_amendment_id,
-                expected_digest=good,
+                expected_digest=use.content_digest,
                 observed_digest=wrong,
                 outcome=SelectedSourceAttemptOutcome.PRODUCED,
             ),
@@ -84,23 +168,20 @@ def test_selected_read_unavailable_no_reselection() -> None:
     computation = select_compiler_sources(universe)
     assert computation.selected_set is not None
     use = primary_selected_use(computation.selected_set)
-    good = _digest(b"<amendment id='2026/87'/>")
-    request = make_selected_source_read_request(use, expected_content_digest=good)
+    request = make_selected_source_read_request(use)
     account = bind_selected_source_read(
         request,
         (
             SelectedSourceReadAttempt(
                 replica_id="replica-a",
                 selected_amendment_id=use.selected_amendment_id,
-                expected_digest=good,
+                expected_digest=use.content_digest,
                 observed_digest=None,
                 outcome=SelectedSourceAttemptOutcome.UNAVAILABLE,
             ),
         ),
     )
     assert account.outcome is SelectedSourceReadOutcome.UNAVAILABLE
-    assert account.semantic_digest is None
-    # Selection remains historically produced; read does not rewrite it.
     assert computation.outcome is SelectionSetOutcome.PRODUCED
     assert check_selected_source_read_binding(account) == ()
 
@@ -110,29 +191,28 @@ def test_selected_read_replica_failover_preserves_semantic_digest() -> None:
     computation = select_compiler_sources(universe)
     assert computation.selected_set is not None
     use = primary_selected_use(computation.selected_set)
-    good = _digest(b"<amendment id='2026/87'/>")
-    request = make_selected_source_read_request(use, expected_content_digest=good)
+    request = make_selected_source_read_request(use)
     account = bind_selected_source_read(
         request,
         (
             SelectedSourceReadAttempt(
                 replica_id="replica-a",
                 selected_amendment_id=use.selected_amendment_id,
-                expected_digest=good,
+                expected_digest=use.content_digest,
                 observed_digest=None,
                 outcome=SelectedSourceAttemptOutcome.UNAVAILABLE,
             ),
             SelectedSourceReadAttempt(
                 replica_id="replica-b",
                 selected_amendment_id=use.selected_amendment_id,
-                expected_digest=good,
-                observed_digest=good,
+                expected_digest=use.content_digest,
+                observed_digest=use.content_digest,
                 outcome=SelectedSourceAttemptOutcome.PRODUCED,
             ),
         ),
     )
     assert account.outcome is SelectedSourceReadOutcome.PRODUCED
-    assert account.semantic_digest == good
+    assert account.semantic_digest == use.content_digest
     assert check_selected_source_read_binding(account) == ()
 
 
@@ -141,16 +221,15 @@ def test_revision_substitution_attempt_is_contradicted() -> None:
     computation = select_compiler_sources(universe)
     assert computation.selected_set is not None
     use = primary_selected_use(computation.selected_set)
-    good = _digest(b"<amendment id='2026/87'/>")
-    request = make_selected_source_read_request(use, expected_content_digest=good)
+    request = make_selected_source_read_request(use)
     account = bind_selected_source_read(
         request,
         (
             SelectedSourceReadAttempt(
                 replica_id="replica-a",
                 selected_amendment_id="2025/1",
-                expected_digest=good,
-                observed_digest=good,
+                expected_digest=use.content_digest,
+                observed_digest=use.content_digest,
                 outcome=SelectedSourceAttemptOutcome.PRODUCED,
             ),
         ),

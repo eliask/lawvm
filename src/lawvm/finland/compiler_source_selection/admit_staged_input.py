@@ -47,7 +47,11 @@ def admit_selected_compiler_source_from_staged_store(
         request, staged, replica_id=replica_id
     )
 
-    if isinstance(staged.value, SourceReadProduced) and staged.account.evidence.witnesses:
+    if (
+        read_account.outcome is SelectedSourceReadOutcome.PRODUCED
+        and isinstance(staged.value, SourceReadProduced)
+        and staged.account.evidence.witnesses
+    ):
         witness0 = staged.account.evidence.witnesses[0]
         if isinstance(witness0, SourceWitness):
             owned = staged.value.data

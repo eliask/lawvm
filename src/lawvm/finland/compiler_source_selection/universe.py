@@ -1,9 +1,8 @@
 """Pinned candidate-universe observation for Finland W3A.
 
-Builds a finite ``PinnedCandidateUniverse`` from supplied child-edge and
-archive-presence facts. Does not call ``select_applicable_amendments``,
-``get_consolidated_meta``, or ``latest_cached_editorial``. Does not select a
-revision or authorize compiler input.
+Each member is an exact revision commitment (amendment work + revision id +
+content digest + expression), not merely a work identifier. Does not call
+``select_applicable_amendments`` or oracle cutoffs.
 """
 
 import hashlib
@@ -16,16 +15,19 @@ from lawvm.finland.compiler_source_selection.requirement import (
 
 @dataclass(frozen=True, slots=True)
 class PinnedUniverseMember:
-    """One observed amendment-source candidate for an affected work."""
+    """One exact revision candidate for an affected work."""
 
     amendment_id: str
     edge_kind: str
     archive_present: bool
+    revision_id: str
+    content_digest: str
+    expression_language: str
 
 
 @dataclass(frozen=True, slots=True)
 class PinnedCandidateUniverse:
-    """Finite pinned population for one requirement set (observation only)."""
+    """Finite pinned revision population for one requirement set."""
 
     requirement_set: CompilerSourceRequirementSet
     members: tuple[PinnedUniverseMember, ...]
@@ -34,10 +36,22 @@ class PinnedCandidateUniverse:
 
 
 def population_root_for_members(members: tuple[PinnedUniverseMember, ...]) -> str:
-    """Deterministic root over sorted member identity + archive presence."""
+    """Deterministic root over sorted exact revision commitments."""
     lines = [
-        f"{m.amendment_id}\t{m.edge_kind}\t{int(m.archive_present)}"
-        for m in sorted(members, key=lambda m: (m.amendment_id, m.edge_kind))
+        (
+            f"{m.amendment_id}\t{m.revision_id}\t{m.content_digest}\t"
+            f"{m.expression_language}\t{m.edge_kind}\t{int(m.archive_present)}"
+        )
+        for m in sorted(
+            members,
+            key=lambda m: (
+                m.amendment_id,
+                m.revision_id,
+                m.content_digest,
+                m.expression_language,
+                m.edge_kind,
+            ),
+        )
     ]
     payload = "\n".join(lines).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
@@ -46,28 +60,26 @@ def population_root_for_members(members: tuple[PinnedUniverseMember, ...]) -> st
 def build_pinned_candidate_universe(
     requirement_set: CompilerSourceRequirementSet,
     *,
-    child_edges: tuple[tuple[str, str], ...],
-    archive_presence: dict[str, bool],
+    members: tuple[PinnedUniverseMember, ...],
     tip_pin: str,
 ) -> PinnedCandidateUniverse:
-    """Observe a pinned universe from edges + presence map.
-
-    ``child_edges`` is ``(amendment_id, edge_kind)`` for the affected work.
-    ``archive_presence`` maps amendment_id → whether bytes are present at tip.
-    Missing presence keys are treated as absent (False).
-    """
-    members = tuple(
-        PinnedUniverseMember(
-            amendment_id=amendment_id,
-            edge_kind=edge_kind,
-            archive_present=bool(archive_presence.get(amendment_id, False)),
+    """Observe a pinned universe from exact revision members."""
+    ordered = tuple(
+        sorted(
+            members,
+            key=lambda m: (
+                m.amendment_id,
+                m.revision_id,
+                m.content_digest,
+                m.expression_language,
+                m.edge_kind,
+            ),
         )
-        for amendment_id, edge_kind in sorted(child_edges, key=lambda e: (e[0], e[1]))
     )
     basis = f"pinned_farchive_at_{tip_pin}"
     return PinnedCandidateUniverse(
         requirement_set=requirement_set,
-        members=members,
-        population_root=population_root_for_members(members),
+        members=ordered,
+        population_root=population_root_for_members(ordered),
         universe_basis=basis,
     )

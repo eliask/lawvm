@@ -6,6 +6,7 @@ from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.finland.compiler_source_selection import (
     CompilerSourceInputOutcome,
     FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+    PinnedUniverseMember,
     admit_selected_compiler_source_from_staged_store,
     build_pinned_candidate_universe,
     make_selected_source_read_request,
@@ -28,21 +29,29 @@ def test_real_2026_87_selected_input_consumes_into_pac_acquire() -> None:
     if not isinstance(staged.value, SourceReadProduced):
         pytest.skip("2026/87 not present in local farchive")
 
+    digest = content_digest_witness(staged.value.data).digest
     tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    member = PinnedUniverseMember(
+        amendment_id="2026/87",
+        edge_kind="amends",
+        archive_present=True,
+        revision_id=f"rev:2026/87:{digest[:16]}",
+        content_digest=digest,
+        expression_language="fi",
+    )
     universe = build_pinned_candidate_universe(
         FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
-        child_edges=(("2026/87", "amends"),),
-        archive_presence={"2026/87": True},
+        members=(member,),
         tip_pin=tip,
     )
     selection = select_compiler_sources(universe)
     assert selection.selected_set is not None
     use = primary_selected_use(selection.selected_set)
-    digest = content_digest_witness(staged.value.data).digest
-    request = make_selected_source_read_request(use, expected_content_digest=digest)
+    request = make_selected_source_read_request(use)
     admission = admit_selected_compiler_source_from_staged_store(store, request)
     assert admission.input_computation.outcome is CompilerSourceInputOutcome.CONSUMABLE
     assert admission.input_computation.input is not None
+    assert admission.source_admission is not None
 
     consume = consume_selected_compiler_source_input(
         admission.input_computation.input,
@@ -51,6 +60,7 @@ def test_real_2026_87_selected_input_consumes_into_pac_acquire() -> None:
         run_acquire=True,
     )
     assert consume.acquisition is not None
+    assert consume.acquisition.source_model.source_bytes == admission.owned_bytes
     assert (
         check_selected_compiler_source_consume(
             admission.input_computation.input,
@@ -60,6 +70,42 @@ def test_real_2026_87_selected_input_consumes_into_pac_acquire() -> None:
         )
         == ()
     )
-    # Consume must not reopen archive for a different amendment id.
     assert consume.context.amendment_id == "2026/87"
-    assert consume.context.xml_bytes == admission.owned_bytes
+    assert consume.context.strict_profile is not None
+    assert consume.context.strict_profile.allows_source_correction_rules is False
+
+
+def test_missing_admission_refuses_consume() -> None:
+    store = get_corpus_store()
+    staged = store.read_source_staged("2026/87")
+    if not isinstance(staged.value, SourceReadProduced):
+        pytest.skip("2026/87 not present in local farchive")
+    digest = content_digest_witness(staged.value.data).digest
+    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    member = PinnedUniverseMember(
+        amendment_id="2026/87",
+        edge_kind="amends",
+        archive_present=True,
+        revision_id=f"rev:2026/87:{digest[:16]}",
+        content_digest=digest,
+        expression_language="fi",
+    )
+    universe = build_pinned_candidate_universe(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        members=(member,),
+        tip_pin=tip,
+    )
+    selection = select_compiler_sources(universe)
+    assert selection.selected_set is not None
+    use = primary_selected_use(selection.selected_set)
+    admission = admit_selected_compiler_source_from_staged_store(
+        store, make_selected_source_read_request(use)
+    )
+    assert admission.input_computation.input is not None
+    with pytest.raises(ValueError, match="SourceBundleAdmission"):
+        consume_selected_compiler_source_input(
+            admission.input_computation.input,
+            parent_id="2023/127",
+            source_admission=None,
+            run_acquire=False,
+        )

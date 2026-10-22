@@ -38,6 +38,12 @@ class SelectedCompilerSourceInput:
     source_witness: SourceWitness
     input_root: str
 
+    def content_digest_matches_selected_use(self) -> bool:
+        return (
+            self.expected_content_digest == self.selected_use.content_digest
+            and self.observed_content_digest == self.selected_use.content_digest
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class CompilerSourceInputComputation:
@@ -46,20 +52,27 @@ class CompilerSourceInputComputation:
     read_account: SelectedSourceReadAccount
 
 
+_COMPILER_INPUT_POLICY_ID = "fi_w3a_selected_compiler_input_semantic_v1"
+
+
 def _input_root(
     selected_use: FinlandSelectedCompilerSourceUse,
     *,
     expected_content_digest: str,
     observed_content_digest: str,
-    read_account_root: str,
 ) -> str:
+    # Semantic compiler-input root excludes operational replica/account roots
+    # (LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md §13.3).
     return leaf_hash(
         "fi.w3a.selected_compiler_source_input",
         {
             "selected_use_root": selected_use.selected_use_root,
+            "selected_amendment_id": selected_use.selected_amendment_id,
+            "selected_revision_id": selected_use.selected_revision_id,
             "expected_content_digest": expected_content_digest,
             "observed_content_digest": observed_content_digest,
-            "read_account_root": read_account_root,
+            "expression_language": selected_use.expression_language,
+            "policy": _COMPILER_INPUT_POLICY_ID,
         },
     )
 
@@ -122,7 +135,6 @@ def build_selected_compiler_source_input(
             selected_use,
             expected_content_digest=read_account.request.expected_content_digest,
             observed_content_digest=observed,
-            read_account_root=read_account.account_root,
         ),
     )
     return CompilerSourceInputComputation(

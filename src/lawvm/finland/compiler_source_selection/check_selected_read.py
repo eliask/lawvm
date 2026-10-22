@@ -12,6 +12,7 @@ from lawvm.finland.compiler_source_selection.selected_read import (
 
 class SelectedReadCheckViolation(StrEnum):
     REQUEST_ROOT_REWRITE = "request_root_rewrite"
+    REQUEST_DIGEST_NOT_FROM_USE = "request_digest_not_from_use"
     OUTCOME_MISMATCH = "outcome_mismatch"
     ACCOUNT_ROOT_MISMATCH = "account_root_mismatch"
     DIGEST_MISMATCH_NOT_CONTRADICTED = "digest_mismatch_not_contradicted"
@@ -27,6 +28,11 @@ def check_selected_source_read_binding(
     violations: list[SelectedReadCheckViolation] = []
     expected = bind_selected_source_read(account.request, account.attempts)
 
+    if (
+        account.request.expected_content_digest
+        != account.request.selected_use.content_digest
+    ):
+        violations.append(SelectedReadCheckViolation.REQUEST_DIGEST_NOT_FROM_USE)
     if expected.outcome is not account.outcome:
         violations.append(SelectedReadCheckViolation.OUTCOME_MISMATCH)
     if expected.account_root != account.account_root:
