@@ -24,6 +24,51 @@ def compiler_host():
     return _build_parent_positive_two_wave_witness()
 
 
+def identity_sanitizer_projected_receiver(host, *, structured=True, sibling_stop=12):
+    """Process with a real sanitize_with_custody call whose pair is identity."""
+    witness = _witness(structured=structured, sibling_stop=sibling_stop, expression_markers=False)
+    receiver = _sparse_receiving_result(host, witness.capture)
+    terminal = receiver.candidate.source_terminals[0]
+    process = terminal.process_evidence
+    assert process is not None
+    pairs: list[projection.FiEmissionSanitizerPair] = []
+    emitted = projection.sanitize_with_custody(witness.capture.emitted_operation, pairs)
+    pair_tuple = tuple(pairs)
+    assert emitted is witness.capture.emitted_operation
+    assert pair_tuple[0].candidate_operation is pair_tuple[0].emitted_operation
+    assert pair_tuple[0].payload_delta is None
+    captures = projection.projected_captures((witness.capture,), pair_tuple)
+    unjoined = FiUnjoinedEmissionPopulationResidual(
+        applied_members=process.applied_members,
+        emitted_operations=(emitted,),
+    )
+    account = projection.FiProcessEmissionProjectionAccount(
+        pairs=pair_tuple,
+        regions=projection.projection_regions(captures),
+        before_apply_state=process.before_apply_state,
+        before_apply_revision=process.before_apply_revision,
+        attempted_state=process.attempted_state,
+        attempted_revision=process.attempted_revision,
+        returned_state=process.attempted_state,
+        returned_revision=process.attempted_revision,
+    )
+    process = replace(
+        process,
+        returned_state=process.attempted_state,
+        returned_revision=process.attempted_revision,
+        emitted_operations=(emitted,),
+        member_emission_captures=captures,
+        emission_projection_account=account,
+        unjoined_emission_population=unjoined,
+    )
+    terminal = replace(terminal, process_evidence=process)
+    receiver = replace(
+        receiver,
+        candidate=replace(receiver.candidate, source_terminals=(terminal, *receiver.candidate.source_terminals[1:])),
+    )
+    return receiver
+
+
 def projected_receiver(host, *, structured=True, sibling_stop=12):
     witness = _witness(structured=structured, sibling_stop=sibling_stop, expression_markers=True)
     receiver = _sparse_receiving_result(host, witness.capture)
@@ -149,6 +194,70 @@ def test_missing_producer_capture_retains_owned_strict_residual(compiler_host):
     assert capture_residuals[0].reason is core.TimelineParentUnresolvedMemberEmissionReason.ABSENT_ORIGINALS
     assert capture_residuals[0].finding("2013/910").blocking
     assert missing.unjoined_emission_population is process.unjoined_emission_population
+
+
+def test_zero_producer_captures_with_identity_sanitizer_still_refuses(compiler_host):
+    receiver = identity_sanitizer_projected_receiver(compiler_host)
+    process = receiver.candidate.source_terminals[0].process_evidence
+    assert process is not None
+    account = process.emission_projection_account
+    assert account is not None and account.pairs
+    pair = account.pairs[0]
+    assert pair.candidate_operation is pair.emitted_operation
+    assert pair.payload_delta is None
+    assert projection.check_finland_emission_projection(process) == ()
+    assert _original_copy_findings(
+        receiver, ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    ) == ()
+    stripped = replace(process, member_emission_captures=())
+    capture_residuals = tuple(
+        row for row in projection.check_finland_emission_projection(stripped)
+        if row.path == "projection.capture"
+    )
+    assert len(capture_residuals) == 1
+    assert capture_residuals[0].reason is core.TimelineParentUnresolvedMemberEmissionReason.ABSENT_ORIGINALS
+    assert stripped.unjoined_emission_population is process.unjoined_emission_population
+    receiver = replace_process(receiver, stripped)
+    copied = ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    findings = _original_copy_findings(receiver, copied)
+    assert any(
+        finding.path == "neutral_original_copy.source_terminals.projection.capture"
+        and capture_residuals[0].reason.value in finding.detail
+        for finding in findings
+    ), findings
+
+
+def test_two_producer_captures_with_identity_sanitizer_still_refuses(compiler_host):
+    receiver = identity_sanitizer_projected_receiver(compiler_host)
+    process = receiver.candidate.source_terminals[0].process_evidence
+    assert process is not None
+    account = process.emission_projection_account
+    assert account is not None and account.pairs
+    pair = account.pairs[0]
+    assert pair.candidate_operation is pair.emitted_operation
+    assert pair.payload_delta is None
+    assert projection.check_finland_emission_projection(process) == ()
+    assert _original_copy_findings(
+        receiver, ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    ) == ()
+    first, = process.member_emission_captures
+    duplicate = replace(first)
+    forged = replace(process, member_emission_captures=(first, duplicate))
+    capture_residuals = tuple(
+        row for row in projection.check_finland_emission_projection(forged)
+        if row.path == "projection.capture"
+    )
+    assert len(capture_residuals) == 1
+    assert capture_residuals[0].reason is core.TimelineParentUnresolvedMemberEmissionReason.AMBIGUOUS_OCCURRENCE_JOIN
+    assert forged.unjoined_emission_population is process.unjoined_emission_population
+    receiver = replace_process(receiver, forged)
+    copied = ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    findings = _original_copy_findings(receiver, copied)
+    assert any(
+        finding.path == "neutral_original_copy.source_terminals.projection.capture"
+        and capture_residuals[0].reason.value in finding.detail
+        for finding in findings
+    ), findings
 
 
 def test_projected_capture_cannot_drop_original_source_transport(compiler_host):

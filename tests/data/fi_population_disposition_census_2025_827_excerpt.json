@@ -1,0 +1,13 @@
+{
+  "_doc": "No-process terminal census excerpt for parent 2011/587 remeasure. Evidence source: ",
+  "parent_work_id": "2011/587",
+  "terminals": [
+    {
+      "index": 20,
+      "source": "2025/827",
+      "kind": "unresolved",
+      "process": false,
+      "execution": false
+    }
+  ]
+}

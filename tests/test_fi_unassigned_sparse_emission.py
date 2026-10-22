@@ -4,7 +4,12 @@ Fixtures exercise the production preparation/transition and receiving owners.
 They make no parent replay qualification or serving claim.
 """
 
+from __future__ import annotations
+
+import json
+from copy import copy
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import pytest
 
@@ -17,7 +22,11 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.finland import checked_transition_history_ingress_check as ingress
 from lawvm.finland import replay_history_emission as emission
-from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence, AppliedPathState
+from lawvm.finland.apply_loop_state import (
+    AppliedGroupMemberEvidence,
+    AppliedPathState,
+    admit_final_timeline_candidates,
+)
 from lawvm.finland.promotion_apply_occurrence import (
     FiMutationBoundaryAccount,
     FiMutationBoundaryDisposition,
@@ -1201,3 +1210,265 @@ def test_sparse_coherent_origin_and_row_exchange_is_independently_refused(sparse
     assert findings[0].path.endswith("unassigned_sparse_partition")
     assert "preparation_frame_stale" in findings[0].detail
     assert "origin bindings" in findings[0].detail
+
+
+_CENSUS_EVIDENCE_PATHS = (
+    Path("tests/data/fi_population_disposition_census_2025_827_excerpt.json"),
+)
+
+
+def _load_population_disposition_census_terminals() -> list[dict]:
+    for path in _CENSUS_EVIDENCE_PATHS:
+        if path.is_file():
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            return payload["terminals"]
+    pytest.skip("population disposition census evidence JSON unavailable")
+
+
+def _classify_population_disposition_terminal(terminal: dict) -> str:
+    if terminal.get("kind") == "unresolved" and terminal.get("process") is False and terminal.get("execution") is False:
+        return "excluded_no_process"
+    if terminal.get("process") is False and terminal.get("execution") is False:
+        return "excluded_no_process"
+    return "ordinary_or_unresolved_process"
+
+
+def _replace_process_on_receiver(receiver, process):
+    terminal = replace(receiver.candidate.source_terminals[0], process_evidence=process)
+    return replace(
+        receiver,
+        candidate=replace(
+            receiver.candidate,
+            source_terminals=(terminal, *receiver.candidate.source_terminals[1:]),
+        ),
+    )
+
+
+def _assert_unresolved_reference_custody(
+    execution: core.TimelineParentProcessExecutionEvidence,
+    *,
+    expected_constructed_members: tuple,
+    expected_coalescence: tuple,
+    expected_emissions: tuple,
+) -> None:
+    """Pin Core unresolved/execution to the constructed terminal account.
+
+    Members: FI and Core member objects may differ. Require unresolved ↔
+    execution reference equality, exact length against the constructed FI
+    member population, and matching apply_sequence order vs that tuple.
+    Operations: unresolved and execution id sequences must both equal the
+    constructed coalescence/emission tuples (same objects).
+    """
+    unresolved = execution.unresolved_member_emission_population
+    assert unresolved is not None
+    expected_member_sequences = tuple(
+        member.apply_sequence for member in expected_constructed_members
+    )
+    constructed_member_count = len(expected_constructed_members)
+    assert constructed_member_count == len(execution.applied_members) == len(
+        unresolved.applied_members
+    )
+    assert [id(member) for member in unresolved.applied_members] == [
+        id(member) for member in execution.applied_members
+    ]
+    for label, members in (
+        ("unresolved", unresolved.applied_members),
+        ("execution", execution.applied_members),
+    ):
+        actual_sequences = tuple(member.apply_sequence for member in members)
+        assert actual_sequences == expected_member_sequences, (
+            f"{label} member apply_sequence order {actual_sequences!r} "
+            f"!= constructed FI {expected_member_sequences!r}"
+        )
+    assert len(expected_coalescence) == len(execution.coalescence_input_operations) == len(
+        unresolved.coalescence_input_operations
+    )
+    assert len(expected_emissions) == len(execution.emitted_operations) == len(
+        unresolved.emitted_operations
+    )
+    coalescence_ids = [id(operation) for operation in expected_coalescence]
+    emission_ids = [id(operation) for operation in expected_emissions]
+    assert [id(operation) for operation in unresolved.coalescence_input_operations] == coalescence_ids
+    assert [id(operation) for operation in execution.coalescence_input_operations] == coalescence_ids
+    assert [id(operation) for operation in unresolved.emitted_operations] == emission_ids
+    assert [id(operation) for operation in execution.emitted_operations] == emission_ids
+
+
+def test_local_capture_success_does_not_shrink_unjoined_terminal_account(sparse_compiler_host):
+    witness = _witness()
+    receiver = _sparse_receiving_result(sparse_compiler_host, witness.capture)
+    process = receiver.candidate.source_terminals[0].process_evidence
+    member = process.applied_members[0]
+    primary = process.emitted_operations[0]
+    rop2 = copy(member.source_rop)
+    rop2.op = copy(rop2.op)
+    lo = rop2.op.lo
+    assert lo is not None
+    rop2.op.lo = replace(lo, op_id="unmatched-sibling-emission")
+    sibling_op = rop2.op.lo
+    sibling_member = replace(member, rop=rop2, source_rop=rop2, apply_sequence=1)
+    full_members = (member, sibling_member)
+    full_emissions = (primary, sibling_op)
+    admission = admit_final_timeline_candidates(full_emissions, amendment_id="2013/910")
+    process = replace(
+        process,
+        resolved_operations=(*process.resolved_operations, rop2),
+        applied_members=full_members,
+        coalescence=replace(
+            process.coalescence,
+            input_items=full_emissions,
+            candidates=full_emissions,
+        ),
+        candidate_admission=admission,
+        emitted_operations=full_emissions,
+        unjoined_emission_population=emission.FiUnjoinedEmissionPopulationResidual(
+            applied_members=full_members,
+            emitted_operations=full_emissions,
+        ),
+    )
+    fi_unjoined = process.unjoined_emission_population
+    receiver = _replace_process_on_receiver(receiver, process)
+    neutral = ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    execution = neutral.receiving_input.source_terminals[0].execution_evidence
+    assert execution is not None
+    assert len(execution.member_emission_relations) == 1
+    _assert_unresolved_reference_custody(
+        execution,
+        expected_constructed_members=full_members,
+        expected_coalescence=full_emissions,
+        expected_emissions=full_emissions,
+    )
+    assert fi_unjoined.applied_members is full_members
+    assert all(
+        left is right
+        for left, right in zip(fi_unjoined.applied_members, full_members, strict=True)
+    )
+    assert fi_unjoined.emitted_operations is full_emissions
+    assert all(
+        left is right
+        for left, right in zip(fi_unjoined.emitted_operations, full_emissions, strict=True)
+    )
+    core_findings = _findings(execution)
+    assert any(
+        code is core.TimelineParentCompositionRefusalCode.PROCESS_JOIN
+        and "unmatched member or emission population remains unqualified" in detail
+        for code, _path, detail in core_findings
+    ), core_findings
+    assert _original_copy_findings(receiver, neutral)
+    shrunk = emission.FiUnjoinedEmissionPopulationResidual(
+        applied_members=(sibling_member,),
+        emitted_operations=(sibling_op,),
+    )
+    object.__setattr__(process, "unjoined_emission_population", shrunk)
+    bad_receiver = _replace_process_on_receiver(receiver, process)
+    bad_neutral = ingress.adapt_finland_parent_receiving_to_core_input(bad_receiver)
+    shrink_findings = _original_copy_findings(bad_receiver, bad_neutral)
+    assert any(
+        "unjoined_emission_population" in finding.path for finding in shrink_findings
+    ), shrink_findings
+
+
+def test_emitted_only_unmatched_operation_refuses_fi_and_core_with_full_account_retained(
+    sparse_compiler_host,
+):
+    from lawvm.finland import sparse_emission_projection as projection
+    from tests.test_fi_sparse_emission_projection import projected_receiver, replace_process
+
+    receiver = projected_receiver(sparse_compiler_host)
+    process = receiver.candidate.source_terminals[0].process_evidence
+    assert process is not None
+    primary = process.emitted_operations[0]
+    orphan = replace(primary, op_id="emitted-only-unmatched")
+    full_emissions = (primary, orphan)
+    full_unjoined = emission.FiUnjoinedEmissionPopulationResidual(
+        applied_members=process.applied_members,
+        emitted_operations=full_emissions,
+    )
+    admission = admit_final_timeline_candidates(full_emissions, amendment_id="2013/910")
+    process = replace(
+        process,
+        coalescence=replace(
+            process.coalescence,
+            input_items=full_emissions,
+            candidates=full_emissions,
+        ),
+        candidate_admission=admission,
+        emitted_operations=full_emissions,
+        unjoined_emission_population=full_unjoined,
+    )
+    assert projection.check_finland_emission_projection(process)
+    fi_unjoined = process.unjoined_emission_population
+    fi_members = process.applied_members
+    receiver = replace_process(receiver, process)
+    neutral = ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    execution = neutral.receiving_input.source_terminals[0].execution_evidence
+    assert execution is not None
+    _assert_unresolved_reference_custody(
+        execution,
+        expected_constructed_members=fi_members,
+        expected_coalescence=full_emissions,
+        expected_emissions=full_emissions,
+    )
+    assert fi_unjoined.emitted_operations is full_emissions
+    assert all(
+        left is right
+        for left, right in zip(fi_unjoined.emitted_operations, full_emissions, strict=True)
+    )
+    assert fi_unjoined.applied_members is fi_members
+    assert all(
+        left is right for left, right in zip(fi_unjoined.applied_members, fi_members, strict=True)
+    )
+    core_findings = _findings(execution)
+    assert any(
+        code is core.TimelineParentCompositionRefusalCode.PROCESS_JOIN
+        for code, _path, _detail in core_findings
+    ), core_findings
+    fi_findings = _original_copy_findings(receiver, neutral)
+    assert fi_findings
+
+
+def test_duplicate_emitted_operation_population_rows_refuse_with_full_account_retained(
+    sparse_compiler_host,
+):
+    witness = _witness()
+    receiver = _sparse_receiving_result(sparse_compiler_host, witness.capture)
+    process = receiver.candidate.source_terminals[0].process_evidence
+    primary = process.emitted_operations[0]
+    duplicate_emissions = (primary, primary)
+    full_unjoined = emission.FiUnjoinedEmissionPopulationResidual(
+        applied_members=process.applied_members,
+        emitted_operations=duplicate_emissions,
+    )
+    object.__setattr__(process.coalescence, "input_items", duplicate_emissions)
+    object.__setattr__(process.coalescence, "candidates", duplicate_emissions)
+    object.__setattr__(process, "emitted_operations", duplicate_emissions)
+    object.__setattr__(process, "unjoined_emission_population", full_unjoined)
+    receiver = _replace_process_on_receiver(receiver, process)
+    neutral = ingress.adapt_finland_parent_receiving_to_core_input(receiver)
+    execution = neutral.receiving_input.source_terminals[0].execution_evidence
+    assert execution is not None
+    unresolved = execution.unresolved_member_emission_population
+    assert unresolved is not None
+    assert unresolved.emitted_operations == duplicate_emissions
+    assert len(unresolved.emitted_operations) == 2
+    assert unresolved.emitted_operations[0] is unresolved.emitted_operations[1]
+    assert process.unjoined_emission_population.emitted_operations == duplicate_emissions
+    core_findings = _findings(execution)
+    assert any(
+        code is core.TimelineParentCompositionRefusalCode.PROCESS_JOIN
+        and "unresolved_member_emission_population" in path
+        for code, path, _detail in core_findings
+    ), core_findings
+    fi_findings = _original_copy_findings(receiver, neutral)
+    assert fi_findings
+
+
+def test_census_classifies_2025_827_as_excluded_no_process_without_invented_execution():
+    terminals = _load_population_disposition_census_terminals()
+    row = next(terminal for terminal in terminals if terminal.get("source") == "2025/827")
+    assert _classify_population_disposition_terminal(row) == "excluded_no_process"
+    assert row["kind"] == "unresolved"
+    assert row["process"] is False
+    assert row["execution"] is False
+    assert "members" not in row
+    assert "execution_evidence" not in row
