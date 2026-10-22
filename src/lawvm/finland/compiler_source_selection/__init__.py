@@ -6,20 +6,15 @@ owner YES-WITH-CONDITIONS disposition.
 
 Steps landed: requirement + pinned universe (2), pure selection (3),
 selected-read binding (4), staged I/O adapter + SelectedCompilerSourceInput (5 prep),
-PAC consume helper (pre-cutover), and pure §13.3 selected compilation account
-carrier (open-slot seed/complete), typed compilation failure (C1v4 retention;
-no process wiring yet). Does not yet replace
-process_pipeline or delete ``amendment_selection`` choosers. Emission remains
-BANK; parent Outside-ordinary / receiving / PIT remain OPEN.
+§13.3 selected compilation account + typed failure, and process WAIST #1
+handoff cutover (C1). Demonstration PAC acquire helpers are deleted; bound
+process injects verified handoff bytes. Emission remains BANK; parent
+Outside-ordinary / receiving / PIT remain OPEN.
 """
 
 from lawvm.finland.compiler_source_selection.admit_staged_input import (
     StagedCompilerSourceAdmission,
     admit_selected_compiler_source_from_staged_store,
-)
-from lawvm.finland.compiler_source_selection.check_consume_selected_input import (
-    SelectedInputConsumeViolation,
-    check_selected_compiler_source_consume,
 )
 from lawvm.finland.compiler_source_selection.check_compiler_source_input import (
     CompilerSourceInputCheckViolation,
@@ -38,10 +33,7 @@ from lawvm.finland.compiler_source_selection.check_universe import (
     check_pinned_candidate_universe,
 )
 from lawvm.finland.compiler_source_selection.consume_selected_input import (
-    SelectedCompilerSourceConsumeResult,
-    consume_selected_compiler_source_input,
     isolate_raw_source_correction_disposition,
-    process_acquisition_context_from_selected_input,
 )
 from lawvm.finland.compiler_source_selection.compiler_source_input import (
     CompilerSourceInputComputation,
@@ -148,12 +140,7 @@ __all__ = (
     "StagedCompilerSourceAdmission",
     "ValidatedStagedSourceAttempt",
     "admit_selected_compiler_source_from_staged_store",
-    "process_acquisition_context_from_selected_input",
-    "consume_selected_compiler_source_input",
-    "check_selected_compiler_source_consume",
     "isolate_raw_source_correction_disposition",
-    "SelectedInputConsumeViolation",
-    "SelectedCompilerSourceConsumeResult",
     "bind_selected_compiler_source_from_staged_result",
     "bind_selected_source_read",
     "build_pinned_candidate_universe",

@@ -505,6 +505,9 @@ def _record_source_formula_cleanup_failure(
                 result.composition_process_evidence
             ),
             source_formula_construction_accounts=result.source_formula_construction_accounts,
+            selected_compiler_source_compilation_accounts=(
+                result.selected_compiler_source_compilation_accounts
+            ),
             parser_operation_partition_results=(
                 result.parser_operation_partition_results
             ),
@@ -2145,8 +2148,37 @@ def process_muutoslaki(
             "source formula occurrence was not produced by the "
             "completed process path"
         )
+        selected_binding = None
+        if request.compiler_source_handoff is not None:
+            from lawvm.finland.compiler_source_selection.process_handoff import (
+                complete_selected_binding_for_exception,
+                mirror_selected_account_to_sink,
+                seed_selected_compilation_binding,
+            )
+            from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+                SelectedSourceCompilationOutcome,
+            )
+            from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+                SelectedCompilerSourceCompilationFailure,
+            )
+
+            selected_binding = seed_selected_compilation_binding(
+                request.compiler_source_handoff,
+                amendment_id=request.amendment_id,
+                parent_id=request.parent_id,
+            )
+        selected_accounts_sink = (
+            None
+            if sinks is None
+            else sinks.selected_compiler_source_compilation_accounts_out
+        )
         try:
             process_call = resolve_process_amendment_call(request, sinks)
+            if (
+                selected_binding is not None
+                and process_call.selected_compilation_binding_out is not None
+            ):
+                process_call.selected_compilation_binding_out.append(selected_binding)
             result = process_muutoslaki_resolved(process_call)
         except BaseException as upstream_error:
             try:
@@ -2163,6 +2195,42 @@ def process_muutoslaki(
                     upstream_error,
                     cleanup_error,
                 )
+            if selected_binding is not None:
+                from lawvm.finland.compiler_source_selection.process_handoff import (
+                    complete_selected_binding_for_exception,
+                    mirror_selected_account_to_sink,
+                )
+                from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+                    SelectedSourceCompilationOutcome,
+                )
+                from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+                    SelectedCompilerSourceCompilationFailure,
+                )
+
+                if type(upstream_error) is SelectedCompilerSourceCompilationFailure:
+                    mirror_selected_account_to_sink(
+                        upstream_error.account, selected_accounts_sink
+                    )
+                    raise
+                if (
+                    type(upstream_error) is ValueError
+                    and "FI_EXPRESSION_SOURCE_PAIR_GAP_CONFLICT" in str(upstream_error)
+                ):
+                    account = selected_binding.complete(
+                        outcome=SelectedSourceCompilationOutcome.COMPILATION_WITHHELD,
+                        detail=str(upstream_error)[:400],
+                        replace_existing=True,
+                    )
+                else:
+                    account = complete_selected_binding_for_exception(
+                        selected_binding, upstream_error
+                    )
+                mirror_selected_account_to_sink(account, selected_accounts_sink)
+                raise SelectedCompilerSourceCompilationFailure(
+                    account=account,
+                    staged_result=selected_binding.staged_result,
+                    detail=account.detail,
+                ) from upstream_error
             raise
         try:
             complete_finland_source_formula_occurrence_slot(
@@ -2176,6 +2244,48 @@ def process_muutoslaki(
                 error=cleanup_error,
                 amendment_id=request.amendment_id,
             )
+        if (
+            selected_binding is not None
+            and selected_binding.account is not None
+            and type(result) is FinlandProcessPhaseResult
+        ):
+            from lawvm.finland.compiler_source_selection.process_handoff import (
+                mirror_selected_account_to_sink,
+            )
+
+            mirror_selected_account_to_sink(
+                selected_binding.account, selected_accounts_sink
+            )
+            if not result.selected_compiler_source_compilation_accounts:
+                result = FinlandProcessPhaseResult(
+                    output=result.output,
+                    findings=result.findings(),
+                    temporal_events=result.temporal_events,
+                    migration_events=result.migration_events,
+                    source_effects=result.source_effects,
+                    effect_relations=result.effect_relations,
+                    effect_lifecycle_events=result.effect_lifecycle_events,
+                    expected_source_waves=result.expected_source_waves,
+                    checked_transition_history_evidence=(
+                        result.checked_transition_history_evidence
+                    ),
+                    composition_process_evidence=(
+                        result.composition_process_evidence
+                    ),
+                    source_formula_construction_accounts=(
+                        result.source_formula_construction_accounts
+                    ),
+                    selected_compiler_source_compilation_accounts=(
+                        selected_binding.account,
+                    ),
+                    parser_operation_partition_results=(
+                        result.parser_operation_partition_results
+                    ),
+                    parent_source_slots=result.parent_source_slots,
+                    source_compilation_history_accounts=(
+                        result.source_compilation_history_accounts
+                    ),
+                )
         return result
 
 
@@ -2925,362 +3035,440 @@ def process_muutoslaki_resolved(
     # that un-severs the previously-dead read_source_witness asset.
     # Only the archive read may report a missing source key. Later stages
     # must propagate lookup failures through the public process boundary.
-    try:
-        source_staged = corpus.read_source_staged(amendment_id)
-    except KeyError as exc:
-        if not ordinary_candidate_dossier_terminal_emitted:
-            append_ordinary_candidate_rejection(
-                "FI_ORDINARY_A3B_KEY_ERROR_BEFORE_DOSSIER_TERMINAL",
-                f"process ended on a missing typed source key before the dossier terminal: {exc}",
-                (amendment_id,),
-            )
-        from lawvm.finland.fi_substitutions_occurrence import FI_DRAFT_AMENDING_WORK_ID
+    #
+    # Bound selected handoff (W3A C1): skip corpus staged/raw reread; validate
+    # the request handoff relation; inject verified bytes into PAC.
+    selected_binding = None
+    _selected_handoff_ready = False
+    xml_bytes = b""
+    source_read_witness: SourceWitness | DigestWitness | None = None
+    source_admission: SourceBundleAdmission | None = None
+    if process_call.compiler_source_handoff is not None:
+        from lawvm.finland.compiler_source_selection.process_handoff import (
+            SelectedHandoffGateRefusal,
+            SelectedHandoffReady,
+            evaluate_selected_process_handoff_gates,
+            mirror_selected_account_to_sink,
+            seed_selected_compilation_binding,
+        )
 
-        if (
-            draft_candidate_accounts_out is not None
-            and len(draft_candidate_accounts_out) == draft_candidate_sink_start
-        ):
-            from lawvm.finland.fi_candidate_account import (
-                FiCandidateAccountRejection,
+        binding_out = process_call.selected_compilation_binding_out
+        if binding_out and len(binding_out) == 1:
+            selected_binding = binding_out[0]
+        else:
+            selected_binding = seed_selected_compilation_binding(
+                process_call.compiler_source_handoff,
+                amendment_id=amendment_id,
+                parent_id=parent_id,
             )
+            if binding_out is not None and len(binding_out) == 0:
+                binding_out.append(selected_binding)
 
+        gate = evaluate_selected_process_handoff_gates(
+            binding=selected_binding,
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            ctx=ctx,
+            strict_profile=strict_profile,
+            expression_source_pair=process_call.expression_source_pair,
+            expression_source_gap=process_call.expression_source_gap,
+        )
+        if type(gate) is SelectedHandoffGateRefusal:
+            account = selected_binding.complete(
+                outcome=gate.outcome,
+                detail=gate.detail,
+            )
+            result_builder.selected_compiler_source_compilation_accounts = (account,)
+            mirror_selected_account_to_sink(
+                account,
+                process_call.selected_compiler_source_compilation_accounts_out,
+            )
+            if source_read_results_out is not None:
+                source_read_results_out.append(selected_binding.staged_result)
+            _replay_print(
+                f"  [{amendment_id}] SELECTED handoff refused — {gate.detail[:120]}"
+            )
+            return _finish_process_amendment(
+                state,
+                result_builder=result_builder,
+                process_findings=process_findings,
+                parent_id=parent_id,
+                amendment_id=amendment_id,
+            )
+        if type(gate) is not SelectedHandoffReady:
+            raise TypeError("selected handoff gate returned an unregistered carrier")
+        xml_bytes = gate.xml_bytes
+        source_read_witness = gate.source_read_witness
+        source_admission = gate.source_admission
+        strict_profile = gate.effective_profile
+        source_staged = selected_binding.staged_result
+        if source_read_results_out is not None:
+            source_read_results_out.append(source_staged)
+        _selected_handoff_ready = True
+
+    if not _selected_handoff_ready:
+        try:
+            source_staged = corpus.read_source_staged(amendment_id)
+        except KeyError as exc:
+            if not ordinary_candidate_dossier_terminal_emitted:
+                append_ordinary_candidate_rejection(
+                    "FI_ORDINARY_A3B_KEY_ERROR_BEFORE_DOSSIER_TERMINAL",
+                    f"process ended on a missing typed source key before the dossier terminal: {exc}",
+                    (amendment_id,),
+                )
+            from lawvm.finland.fi_substitutions_occurrence import FI_DRAFT_AMENDING_WORK_ID
+
+            if (
+                draft_candidate_accounts_out is not None
+                and len(draft_candidate_accounts_out) == draft_candidate_sink_start
+            ):
+                from lawvm.finland.fi_candidate_account import (
+                    FiCandidateAccountRejection,
+                )
+
+                if amendment_id == FI_DRAFT_AMENDING_WORK_ID:
+                    draft_candidate_accounts_out.append(
+                        FiCandidateAccountRejection(
+                            code="fi_pilot_candidate_key_error",
+                            source_root="source_unavailable",
+                            message=(
+                                "pilot process ended on a missing source key before candidate closure"
+                            ),
+                        )
+                    )
             if amendment_id == FI_DRAFT_AMENDING_WORK_ID:
-                draft_candidate_accounts_out.append(
-                    FiCandidateAccountRejection(
-                        code="fi_pilot_candidate_key_error",
-                        source_root="source_unavailable",
-                        message=(
-                            "pilot process ended on a missing source key before candidate closure"
-                        ),
-                    )
-                )
-        if amendment_id == FI_DRAFT_AMENDING_WORK_ID:
-            from lawvm.finland.fi_closed_label_account import (
-                FiClosedLabelAccountRejection,
-            )
-
-            if (
-                draft_closed_label_accounts_out is not None
-                and len(draft_closed_label_accounts_out)
-                == draft_closed_label_sink_start
-            ):
-                draft_closed_label_accounts_out.append(
-                    FiClosedLabelAccountRejection(
-                        code="fi_pilot_closed_label_key_error",
-                        message=(
-                            "pilot process ended on a missing source key before "
-                            "the closed label account"
-                        ),
-                        source_snippet="",
-                    )
-                )
-            if (
-                draft_label_attestation_verifications_out is not None
-                and len(draft_label_attestation_verifications_out)
-                == draft_label_verification_sink_start
-            ):
-                draft_label_attestation_verifications_out.append(
-                    FiClosedLabelAccountRejection(
-                        code="fi_pilot_label_attestation_key_error",
-                        message=(
-                            "pilot process ended on a missing source key before "
-                            "attestation verification"
-                        ),
-                        source_snippet="",
-                    )
-                )
-            append_draft_qualification_rejection(
-                "fi_pilot_candidate_population_qualification_key_error",
-                (
-                    "pilot process ended on a missing source key before "
-                    "candidate-population qualification"
-                ),
-            )
-            if (
-                draft_authorization_assessment_sink is not None
-                and not draft_authorization_assessment_emitted
-            ):
-                from lawvm.finland.fi_dry_run_admission_assessment import (
-                    FiAuthorizationAssessmentRejected,
+                from lawvm.finland.fi_closed_label_account import (
+                    FiClosedLabelAccountRejection,
                 )
 
-                assessment_rejection = FiAuthorizationAssessmentRejected(
-                    rejection_code=(
-                        "fi_pilot_authorization_assessment_key_error"
-                    ),
-                    diagnostic=(
+                if (
+                    draft_closed_label_accounts_out is not None
+                    and len(draft_closed_label_accounts_out)
+                    == draft_closed_label_sink_start
+                ):
+                    draft_closed_label_accounts_out.append(
+                        FiClosedLabelAccountRejection(
+                            code="fi_pilot_closed_label_key_error",
+                            message=(
+                                "pilot process ended on a missing source key before "
+                                "the closed label account"
+                            ),
+                            source_snippet="",
+                        )
+                    )
+                if (
+                    draft_label_attestation_verifications_out is not None
+                    and len(draft_label_attestation_verifications_out)
+                    == draft_label_verification_sink_start
+                ):
+                    draft_label_attestation_verifications_out.append(
+                        FiClosedLabelAccountRejection(
+                            code="fi_pilot_label_attestation_key_error",
+                            message=(
+                                "pilot process ended on a missing source key before "
+                                "attestation verification"
+                            ),
+                            source_snippet="",
+                        )
+                    )
+                append_draft_qualification_rejection(
+                    "fi_pilot_candidate_population_qualification_key_error",
+                    (
                         "pilot process ended on a missing source key before "
-                        "authorization assessment"
+                        "candidate-population qualification"
                     ),
-                )
-                draft_authorization_assessment_sink.append(
-                    assessment_rejection
                 )
                 if (
-                    draft_authorization_assessment_output_sink is not None
-                    and draft_authorization_assessment_output_sink
-                    is not draft_authorization_assessment_sink
+                    draft_authorization_assessment_sink is not None
+                    and not draft_authorization_assessment_emitted
                 ):
-                    draft_authorization_assessment_output_sink.append(
+                    from lawvm.finland.fi_dry_run_admission_assessment import (
+                        FiAuthorizationAssessmentRejected,
+                    )
+
+                    assessment_rejection = FiAuthorizationAssessmentRejected(
+                        rejection_code=(
+                            "fi_pilot_authorization_assessment_key_error"
+                        ),
+                        diagnostic=(
+                            "pilot process ended on a missing source key before "
+                            "authorization assessment"
+                        ),
+                    )
+                    draft_authorization_assessment_sink.append(
                         assessment_rejection
                     )
-                draft_authorization_assessment_emitted = True
-        _replay_print(f"  [{amendment_id}] SKIPPED — not found in zip")
-        append_draft_execution_terminal_if_unowned(
-            "pilot process ended on a missing source key before execution verification"
-        )
-        return _finish_process_amendment(
-            state,
-            result_builder=result_builder,
-            process_findings=process_findings,
-            parent_id=parent_id,
-            amendment_id=amendment_id,
-        )
-    if type(source_staged) is not SourceReadResult:
-        raise FiStagedSourceBindingInvalid(
-            "FI staged source read must return exactly SourceReadResult; "
-            "outer None is no longer a source terminal"
-        )
-    _validate_source_read_result_profile(
-        source_staged,
-        amendment_id=amendment_id,
-    )
-    if source_read_results_out is not None:
-        source_read_results_out.append(source_staged)
-    source_unavailable = source_staged.value
-    if type(source_unavailable) is SourceReadUnavailable:
-        source_missing = (
-            source_unavailable.disposition
-            is SourceReadDisposition.SOURCE_NOT_PRESENT
-        )
-        ordinary_source_code = (
-            "FI_ORDINARY_A3B_STAGED_SOURCE_MISSING"
-            if source_missing
-            else "FI_ORDINARY_A3B_STAGED_SOURCE_UNAVAILABLE"
-        )
-        ordinary_source_message = (
-            "requested A3b source was absent at the staged acquisition boundary"
-            if source_missing
-            else (
-                "requested A3b source reached a typed unavailable terminal: "
-                + source_unavailable.reason
+                    if (
+                        draft_authorization_assessment_output_sink is not None
+                        and draft_authorization_assessment_output_sink
+                        is not draft_authorization_assessment_sink
+                    ):
+                        draft_authorization_assessment_output_sink.append(
+                            assessment_rejection
+                        )
+                    draft_authorization_assessment_emitted = True
+            _replay_print(f"  [{amendment_id}] SKIPPED — not found in zip")
+            append_draft_execution_terminal_if_unowned(
+                "pilot process ended on a missing source key before execution verification"
             )
-        )
-        append_ordinary_candidate_rejection(
-            ordinary_source_code,
-            ordinary_source_message,
-            (amendment_id,),
-        )
-        if draft_sink is not None and draft_sink_requested:
-            from lawvm.finland.fi_substitutions_occurrence import (
-                FiOccurrenceRejection,
+            return _finish_process_amendment(
+                state,
+                result_builder=result_builder,
+                process_findings=process_findings,
+                parent_id=parent_id,
+                amendment_id=amendment_id,
             )
-
-            draft_sink.append(
-                FiOccurrenceRejection(
-                    code=(
-                        "fi_pilot_staged_source_missing"
-                        if source_missing
-                        else "fi_pilot_staged_source_unavailable"
-                    ),
-                    source_ref=amendment_id,
-                    source_root="source_unavailable",
-                    message=ordinary_source_message,
-                    source_snippet="",
-                )
+        if type(source_staged) is not SourceReadResult:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source read must return exactly SourceReadResult; "
+                "outer None is no longer a source terminal"
             )
-        if draft_cue_sink is not None and draft_sink_requested:
-            from lawvm.finland.fi_machine_cue_account import (
-                FiCueAccountRejection,
-            )
-
-            draft_cue_sink.append(
-                FiCueAccountRejection(
-                    code=(
-                        "fi_pilot_cue_staged_source_missing"
-                        if source_missing
-                        else "fi_pilot_cue_staged_source_unavailable"
-                    ),
-                    source_ref=amendment_id,
-                    source_root="source_unavailable",
-                    message=(
-                        "requested pilot cue account had no usable staged source occurrence"
-                    ),
-                    source_snippet="",
-                )
-            )
-        append_draft_candidate_rejection(
-            (
-                "fi_pilot_candidate_staged_source_missing"
-                if source_missing
-                else "fi_pilot_candidate_staged_source_unavailable"
-            ),
-            "requested pilot candidate account had no staged source occurrence",
-        )
-        append_draft_closed_label_rejections(
-            account_code=(
-                "fi_pilot_closed_label_staged_source_missing"
-                if source_missing
-                else "fi_pilot_closed_label_staged_source_unavailable"
-            ),
-            verification_code=(
-                "fi_pilot_label_attestation_staged_source_missing"
-                if source_missing
-                else "fi_pilot_label_attestation_staged_source_unavailable"
-            ),
-            message=(
-                "requested pilot label account had no usable staged source occurrence"
-            ),
-        )
-
-        _replay_print(f"  [{amendment_id}] not found in corpus — skipping")
-        append_draft_execution_terminal_if_unowned(
-            "pilot process ended before execution verification because "
-            "the staged source was unavailable"
-        )
-        return _finish_process_amendment(
-            state,
-            result_builder=result_builder,
-            process_findings=process_findings,
-            parent_id=parent_id,
-            amendment_id=amendment_id,
-        )
-    # Validate staged bytes and their complete provenance BEFORE parsing.
-    # This makes the requested pilot sink total even when acquisition later
-    # rejects malformed XML: the source occurrence result is owned first.
-    diagnostic_source_value: object = None
-    try:
-        if type(source_staged) is SourceReadResult and type(
-            source_staged.value
-        ) is SourceReadProduced:
-            diagnostic_source_value = source_staged.value.data
-        (
-            xml_bytes,
-            source_read_witness,
-            source_admission,
-        ) = _consume_staged_source_result(
+        _validate_source_read_result_profile(
             source_staged,
             amendment_id=amendment_id,
         )
-        _verify_staged_source_identity(
-            amendment_id=amendment_id,
-            source_bytes=xml_bytes,
-            read_witness=source_read_witness,
-            admission=source_admission,
-        )
-        expression_source_gap = process_call.expression_source_gap
-        if expression_source_gap is not None:
-            observed_operation_digest = hashlib.sha256(xml_bytes).hexdigest()
-            if observed_operation_digest != expression_source_gap.operation_digest:
-                raise ValueError(
-                    "FI_EXPRESSION_OPERATION_ONLY_GAP_SOURCE_MISMATCH: "
-                    f"{amendment_id}: operation source digest "
-                    f"{observed_operation_digest} does not match the "
-                    f"preflight witness {expression_source_gap.operation_digest}"
+        if source_read_results_out is not None:
+            source_read_results_out.append(source_staged)
+        source_unavailable = source_staged.value
+        if type(source_unavailable) is SourceReadUnavailable:
+            source_missing = (
+                source_unavailable.disposition
+                is SourceReadDisposition.SOURCE_NOT_PRESENT
+            )
+            ordinary_source_code = (
+                "FI_ORDINARY_A3B_STAGED_SOURCE_MISSING"
+                if source_missing
+                else "FI_ORDINARY_A3B_STAGED_SOURCE_UNAVAILABLE"
+            )
+            ordinary_source_message = (
+                "requested A3b source was absent at the staged acquisition boundary"
+                if source_missing
+                else (
+                    "requested A3b source reached a typed unavailable terminal: "
+                    + source_unavailable.reason
                 )
-    except FiStagedSourceBindingInvalid as exc:
-        diagnostic_source_ref = (
-            f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
-            if type(diagnostic_source_value) is bytes
-            else f"type:{type(diagnostic_source_value).__name__}"
-        )
-        append_ordinary_candidate_rejection(
-            "FI_ORDINARY_A3B_STAGED_SOURCE_VERIFICATION_FAILED",
-            f"staged source failed the typed identity boundary: {exc}",
-            (amendment_id, diagnostic_source_ref),
-        )
-        if draft_sink is not None and draft_sink_requested:
-            from lawvm.finland.fi_substitutions_occurrence import (
-                FiOccurrenceRejection,
+            )
+            append_ordinary_candidate_rejection(
+                ordinary_source_code,
+                ordinary_source_message,
+                (amendment_id,),
+            )
+            if draft_sink is not None and draft_sink_requested:
+                from lawvm.finland.fi_substitutions_occurrence import (
+                    FiOccurrenceRejection,
+                )
+
+                draft_sink.append(
+                    FiOccurrenceRejection(
+                        code=(
+                            "fi_pilot_staged_source_missing"
+                            if source_missing
+                            else "fi_pilot_staged_source_unavailable"
+                        ),
+                        source_ref=amendment_id,
+                        source_root="source_unavailable",
+                        message=ordinary_source_message,
+                        source_snippet="",
+                    )
+                )
+            if draft_cue_sink is not None and draft_sink_requested:
+                from lawvm.finland.fi_machine_cue_account import (
+                    FiCueAccountRejection,
+                )
+
+                draft_cue_sink.append(
+                    FiCueAccountRejection(
+                        code=(
+                            "fi_pilot_cue_staged_source_missing"
+                            if source_missing
+                            else "fi_pilot_cue_staged_source_unavailable"
+                        ),
+                        source_ref=amendment_id,
+                        source_root="source_unavailable",
+                        message=(
+                            "requested pilot cue account had no usable staged source occurrence"
+                        ),
+                        source_snippet="",
+                    )
+                )
+            append_draft_candidate_rejection(
+                (
+                    "fi_pilot_candidate_staged_source_missing"
+                    if source_missing
+                    else "fi_pilot_candidate_staged_source_unavailable"
+                ),
+                "requested pilot candidate account had no staged source occurrence",
+            )
+            append_draft_closed_label_rejections(
+                account_code=(
+                    "fi_pilot_closed_label_staged_source_missing"
+                    if source_missing
+                    else "fi_pilot_closed_label_staged_source_unavailable"
+                ),
+                verification_code=(
+                    "fi_pilot_label_attestation_staged_source_missing"
+                    if source_missing
+                    else "fi_pilot_label_attestation_staged_source_unavailable"
+                ),
+                message=(
+                    "requested pilot label account had no usable staged source occurrence"
+                ),
             )
 
-            draft_sink.append(
-                FiOccurrenceRejection(
-                    code="fi_pilot_staged_source_verification_failed",
-                    source_ref=amendment_id,
-                    source_root=(
-                        f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
-                        if type(diagnostic_source_value) is bytes
-                        else "source_value_not_exact_bytes"
-                    ),
-                    message="staged pilot source witness or admission failed production verification",
-                    source_snippet=(
-                        diagnostic_source_value.decode(
-                            "utf-8", errors="replace"
-                        )[:400]
-                        if type(diagnostic_source_value) is bytes
-                        else (
-                            "staged source value type="
-                            f"{type(diagnostic_source_value).__name__}"
-                        )
-                    ),
-                )
+            _replay_print(f"  [{amendment_id}] not found in corpus — skipping")
+            append_draft_execution_terminal_if_unowned(
+                "pilot process ended before execution verification because "
+                "the staged source was unavailable"
             )
-        if draft_cue_sink is not None and draft_sink_requested:
-            from lawvm.finland.fi_machine_cue_account import (
-                FiCueAccountRejection,
+            return _finish_process_amendment(
+                state,
+                result_builder=result_builder,
+                process_findings=process_findings,
+                parent_id=parent_id,
+                amendment_id=amendment_id,
             )
-
-            draft_cue_sink.append(
-                FiCueAccountRejection(
-                    code="fi_pilot_cue_staged_source_verification_failed",
-                    source_ref=amendment_id,
-                    source_root=(
-                        f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
-                        if type(diagnostic_source_value) is bytes
-                        else "source_value_not_exact_bytes"
-                    ),
-                    message=(
-                        "staged pilot source failed before a cue account could be built"
-                    ),
-                    source_snippet=(
-                        diagnostic_source_value.decode(
-                            "utf-8", errors="replace"
-                        )[:400]
-                        if type(diagnostic_source_value) is bytes
-                        else (
-                            "staged source value type="
-                            f"{type(diagnostic_source_value).__name__}"
-                        )
-                    ),
-                )
+        # Validate staged bytes and their complete provenance BEFORE parsing.
+        # This makes the requested pilot sink total even when acquisition later
+        # rejects malformed XML: the source occurrence result is owned first.
+        diagnostic_source_value: object = None
+        try:
+            if type(source_staged) is SourceReadResult and type(
+                source_staged.value
+            ) is SourceReadProduced:
+                diagnostic_source_value = source_staged.value.data
+            (
+                xml_bytes,
+                source_read_witness,
+                source_admission,
+            ) = _consume_staged_source_result(
+                source_staged,
+                amendment_id=amendment_id,
             )
-        append_draft_candidate_rejection(
-            "fi_pilot_candidate_staged_source_verification_failed",
-            "staged pilot source failed before the candidate join",
-            source_root=(
+            _verify_staged_source_identity(
+                amendment_id=amendment_id,
+                source_bytes=xml_bytes,
+                read_witness=source_read_witness,
+                admission=source_admission,
+            )
+            expression_source_gap = process_call.expression_source_gap
+            if expression_source_gap is not None:
+                observed_operation_digest = hashlib.sha256(xml_bytes).hexdigest()
+                if observed_operation_digest != expression_source_gap.operation_digest:
+                    raise ValueError(
+                        "FI_EXPRESSION_OPERATION_ONLY_GAP_SOURCE_MISMATCH: "
+                        f"{amendment_id}: operation source digest "
+                        f"{observed_operation_digest} does not match the "
+                        f"preflight witness {expression_source_gap.operation_digest}"
+                    )
+        except FiStagedSourceBindingInvalid as exc:
+            diagnostic_source_ref = (
                 f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
                 if type(diagnostic_source_value) is bytes
-                else "source_value_not_exact_bytes"
-            ),
-            source_snippet=(
-                diagnostic_source_value.decode("utf-8", errors="replace")
-                if type(diagnostic_source_value) is bytes
-                else f"staged source value type={type(diagnostic_source_value).__name__}"
-            ),
-        )
-        append_draft_closed_label_rejections(
-            account_code=(
-                "fi_pilot_closed_label_staged_source_verification_failed"
-            ),
-            verification_code=(
-                "fi_pilot_label_attestation_staged_source_verification_failed"
-            ),
-            message=(
-                "staged pilot source failed before the closed label account"
-            ),
-            source_snippet=(
-                diagnostic_source_value.decode(
-                    "utf-8", errors="replace"
+                else f"type:{type(diagnostic_source_value).__name__}"
+            )
+            append_ordinary_candidate_rejection(
+                "FI_ORDINARY_A3B_STAGED_SOURCE_VERIFICATION_FAILED",
+                f"staged source failed the typed identity boundary: {exc}",
+                (amendment_id, diagnostic_source_ref),
+            )
+            if draft_sink is not None and draft_sink_requested:
+                from lawvm.finland.fi_substitutions_occurrence import (
+                    FiOccurrenceRejection,
                 )
-                if type(diagnostic_source_value) is bytes
-                else (
-                    "staged source value type="
-                    f"{type(diagnostic_source_value).__name__}"
+
+                draft_sink.append(
+                    FiOccurrenceRejection(
+                        code="fi_pilot_staged_source_verification_failed",
+                        source_ref=amendment_id,
+                        source_root=(
+                            f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
+                            if type(diagnostic_source_value) is bytes
+                            else "source_value_not_exact_bytes"
+                        ),
+                        message="staged pilot source witness or admission failed production verification",
+                        source_snippet=(
+                            diagnostic_source_value.decode(
+                                "utf-8", errors="replace"
+                            )[:400]
+                            if type(diagnostic_source_value) is bytes
+                            else (
+                                "staged source value type="
+                                f"{type(diagnostic_source_value).__name__}"
+                            )
+                        ),
+                    )
                 )
-            ),
+            if draft_cue_sink is not None and draft_sink_requested:
+                from lawvm.finland.fi_machine_cue_account import (
+                    FiCueAccountRejection,
+                )
+
+                draft_cue_sink.append(
+                    FiCueAccountRejection(
+                        code="fi_pilot_cue_staged_source_verification_failed",
+                        source_ref=amendment_id,
+                        source_root=(
+                            f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
+                            if type(diagnostic_source_value) is bytes
+                            else "source_value_not_exact_bytes"
+                        ),
+                        message=(
+                            "staged pilot source failed before a cue account could be built"
+                        ),
+                        source_snippet=(
+                            diagnostic_source_value.decode(
+                                "utf-8", errors="replace"
+                            )[:400]
+                            if type(diagnostic_source_value) is bytes
+                            else (
+                                "staged source value type="
+                                f"{type(diagnostic_source_value).__name__}"
+                            )
+                        ),
+                    )
+                )
+            append_draft_candidate_rejection(
+                "fi_pilot_candidate_staged_source_verification_failed",
+                "staged pilot source failed before the candidate join",
+                source_root=(
+                    f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
+                    if type(diagnostic_source_value) is bytes
+                    else "source_value_not_exact_bytes"
+                ),
+                source_snippet=(
+                    diagnostic_source_value.decode("utf-8", errors="replace")
+                    if type(diagnostic_source_value) is bytes
+                    else f"staged source value type={type(diagnostic_source_value).__name__}"
+                ),
+            )
+            append_draft_closed_label_rejections(
+                account_code=(
+                    "fi_pilot_closed_label_staged_source_verification_failed"
+                ),
+                verification_code=(
+                    "fi_pilot_label_attestation_staged_source_verification_failed"
+                ),
+                message=(
+                    "staged pilot source failed before the closed label account"
+                ),
+                source_snippet=(
+                    diagnostic_source_value.decode(
+                        "utf-8", errors="replace"
+                    )
+                    if type(diagnostic_source_value) is bytes
+                    else (
+                        "staged source value type="
+                        f"{type(diagnostic_source_value).__name__}"
+                    )
+                ),
+            )
+            raise
+
+    if type(xml_bytes) is not bytes or not xml_bytes or source_read_witness is None:
+        raise RuntimeError(
+            "FI_WAIST1_SOURCE_UNBOUND: staged or selected handoff failed to bind "
+            "exact source bytes and witness before acquisition"
         )
-        raise
 
     if draft_sink_requested:
         # The source-occurrence adapter runs before general XML acquisition.
@@ -3411,6 +3599,24 @@ def process_muutoslaki_resolved(
     source_title = acquired.source_title
     acquisition = acquired.acquisition
     used_preamble_body_fallback = acquired.used_preamble_body_fallback
+    if selected_binding is not None:
+        from lawvm.finland.compiler_source_selection.process_handoff import (
+            mirror_selected_account_to_sink,
+        )
+        from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+            SelectedSourceCompilationOutcome,
+        )
+
+        account = selected_binding.complete(
+            outcome=SelectedSourceCompilationOutcome.CONSUMED,
+            detail="selected compiler source injected into process acquisition",
+            occurrence_count=1,
+        )
+        result_builder.selected_compiler_source_compilation_accounts = (account,)
+        mirror_selected_account_to_sink(
+            account,
+            process_call.selected_compiler_source_compilation_accounts_out,
+        )
     if (
         source_formula_request_for_route is not None
         and source_formula_sink is not None

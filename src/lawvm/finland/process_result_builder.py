@@ -45,6 +45,9 @@ if TYPE_CHECKING:
     from lawvm.finland.checked_transition_history_ingress_check import (
         FinlandCheckedTransitionHistoryIngressAgreement,
     )
+    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        SelectedCompilerSourceCompilationAccount,
+    )
     from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
@@ -484,6 +487,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
     ]
     composition_process_evidence: tuple[FinlandCompositionProcessEvidence, ...]
     source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...]
+    selected_compiler_source_compilation_accounts: tuple[
+        "SelectedCompilerSourceCompilationAccount", ...
+    ]
     parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...]
     parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...]
     source_compilation_history_accounts: tuple[
@@ -508,6 +514,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         ],
         composition_process_evidence: tuple[FinlandCompositionProcessEvidence, ...] = (),
         source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = (),
+        selected_compiler_source_compilation_accounts: tuple[
+            "SelectedCompilerSourceCompilationAccount", ...
+        ] = (),
         parser_operation_partition_results: tuple[
             "ParserOperationPartitionResult", ...
         ] = (),
@@ -521,6 +530,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             TimelineHistoryCompositionExpectedWave,
         )
         from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
+        from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+            SelectedCompilerSourceCompilationAccount,
+        )
         from lawvm.finland.parser_operation_partition_check import (
             ParserOperationOutsideFamilyAgreement,
             ParserOperationPartitionAgreement,
@@ -547,6 +559,13 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             for account in source_formula_construction_accounts
         ):
             raise TypeError("source formula construction accounts must be an exact typed tuple")
+        if type(selected_compiler_source_compilation_accounts) is not tuple or any(
+            type(account) is not SelectedCompilerSourceCompilationAccount
+            for account in selected_compiler_source_compilation_accounts
+        ):
+            raise TypeError(
+                "selected compiler source compilation accounts must be an exact typed tuple"
+            )
         if type(parser_operation_partition_results) is not tuple or any(
             type(result)
             not in (
@@ -577,13 +596,15 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             not checked_transition_history_evidence
             and not composition_process_evidence
             and not source_formula_construction_accounts
+            and not selected_compiler_source_compilation_accounts
             and not parser_operation_partition_results
             and not parent_source_slots
             and not source_compilation_history_accounts
         ):
             raise ValueError(
                 "FinlandProcessPhaseResult requires retained source construction, "
-                "transition, composition, parser-partition, or source-compilation evidence"
+                "selected compiler-source compilation, transition, composition, "
+                "parser-partition, or source-compilation evidence"
             )
         if type(parent_source_slots) is not tuple or any(
             type(slot) is not FinlandParentSourcePlanSlot for slot in parent_source_slots
@@ -630,6 +651,11 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         )
         object.__setattr__(
             self,
+            "selected_compiler_source_compilation_accounts",
+            selected_compiler_source_compilation_accounts,
+        )
+        object.__setattr__(
+            self,
             "parser_operation_partition_results",
             parser_operation_partition_results,
         )
@@ -650,6 +676,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         other_expectations: tuple["TimelineHistoryCompositionExpectedWave", ...] = ()
         other_composition_evidence: tuple[FinlandCompositionProcessEvidence, ...] = ()
         other_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
+        other_selected_accounts: tuple[
+            "SelectedCompilerSourceCompilationAccount", ...
+        ] = ()
         other_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
         other_parent_slots: tuple["FinlandParentSourcePlanSlot", ...] = ()
         other_source_compilation: tuple[
@@ -660,6 +689,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             other_expectations = other.expected_source_waves
             other_composition_evidence = other.composition_process_evidence
             other_construction_accounts = other.source_formula_construction_accounts
+            other_selected_accounts = other.selected_compiler_source_compilation_accounts
             other_partition_results = other.parser_operation_partition_results
             other_parent_slots = other.parent_source_slots
             other_source_compilation = other.source_compilation_history_accounts
@@ -696,6 +726,10 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             ),
             source_formula_construction_accounts=(
                 self.source_formula_construction_accounts + other_construction_accounts
+            ),
+            selected_compiler_source_compilation_accounts=(
+                self.selected_compiler_source_compilation_accounts
+                + other_selected_accounts
             ),
             parser_operation_partition_results=(
                 self.parser_operation_partition_results + other_partition_results
@@ -1072,6 +1106,11 @@ class ProcessAmendmentSinks:
     # Private non-durable E2 shadow histories captured at the sealed write
     # boundary when explicitly sunk. Observation only; B remains serving.
     e2_shadow_histories_out: list["FinlandE2ShadowHistory"] | None = None
+    # Optional mirror of the §13.3 selected compilation terminal. Completeness
+    # does not depend on this sink; the PhaseResult / typed failure owns it.
+    selected_compiler_source_compilation_accounts_out: (
+        list["SelectedCompilerSourceCompilationAccount"] | None
+    ) = None
 
 
 @dataclass(slots=True)
@@ -1089,6 +1128,9 @@ class ProcessResultBuilder:
     expected_source_wave: "TimelineHistoryCompositionExpectedWave | None" = None
     composition_process_evidence: FinlandCompositionProcessEvidence | None = None
     source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
+    selected_compiler_source_compilation_accounts: tuple[
+        "SelectedCompilerSourceCompilationAccount", ...
+    ] = ()
     parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
     parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...] = ()
     source_compilation_history_accounts: tuple[
@@ -1189,6 +1231,7 @@ class ProcessResultBuilder:
             self.checked_transition_history_evidence is not None
             or self.composition_process_evidence is not None
             or self.source_formula_construction_accounts
+            or self.selected_compiler_source_compilation_accounts
             or self.parser_operation_partition_results
             or self.parent_source_slots
             or self.source_compilation_history_accounts
@@ -1213,6 +1256,9 @@ class ProcessResultBuilder:
                     else (self.composition_process_evidence,)
                 ),
                 source_formula_construction_accounts=self.source_formula_construction_accounts,
+                selected_compiler_source_compilation_accounts=(
+                    self.selected_compiler_source_compilation_accounts
+                ),
                 parser_operation_partition_results=self.parser_operation_partition_results,
                 parent_source_slots=self.parent_source_slots,
                 source_compilation_history_accounts=(

@@ -60,6 +60,15 @@ if TYPE_CHECKING:
     from lawvm.finland.fi_creation_population import FiCreationApplyObservation
     from lawvm.finland.fi_creation_population import FiCreationCanonicalMember
     from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
+    from lawvm.finland.compiler_source_selection.admit_staged_input import (
+        StagedCompilerSourceAdmission,
+    )
+    from lawvm.finland.compiler_source_selection.process_handoff import (
+        SelectedCompilationAttemptBinding,
+    )
+    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        SelectedCompilerSourceCompilationAccount,
+    )
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -189,6 +198,14 @@ class ResolvedProcessAmendmentCall:
     e2_shadow_histories_out: list["FinlandE2ShadowHistory"] | None = None
     retain_history_composition_process_evidence: bool = False
     parent_source_slot: "FinlandParentSourcePlanSlot | None" = None
+    compiler_source_handoff: "StagedCompilerSourceAdmission | None" = None
+    # Mutable selected-attempt owner (length 0 unbound; length 1 when seeded).
+    # The list object is the private returned-owner / attachment seam so the
+    # frozen call can still receive a pre-resolve binding from the wrapper.
+    selected_compilation_binding_out: list["SelectedCompilationAttemptBinding"] | None = None
+    selected_compiler_source_compilation_accounts_out: (
+        list["SelectedCompilerSourceCompilationAccount"] | None
+    ) = None
 
 
 def resolve_process_amendment_call(
@@ -318,6 +335,10 @@ def resolve_process_amendment_call(
         (
             "e2_shadow_histories_out",
             sinks.e2_shadow_histories_out,
+        ),
+        (
+            "selected_compiler_source_compilation_accounts_out",
+            sinks.selected_compiler_source_compilation_accounts_out,
         ),
     )
     parser_partition_output = sinks.parser_operation_partition_results_out
@@ -468,5 +489,12 @@ def resolve_process_amendment_call(
         e2_shadow_histories_out=sinks.e2_shadow_histories_out,
         retain_history_composition_process_evidence=(
             request.retain_history_composition_process_evidence
+        ),
+        compiler_source_handoff=request.compiler_source_handoff,
+        selected_compilation_binding_out=(
+            [] if request.compiler_source_handoff is not None else None
+        ),
+        selected_compiler_source_compilation_accounts_out=(
+            sinks.selected_compiler_source_compilation_accounts_out
         ),
     )

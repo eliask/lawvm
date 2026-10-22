@@ -1258,15 +1258,19 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_machine_cue_account.py",
         "test_fi_substitutions_occurrence.py",
         "test_fi_amendment_selection_residuals.py",
-        # W3A Gate-2 observation scaffold (tests-local no-fallback checker only;
-        # not production selection authority). Keeps affected-gate validate clean
-        # until a dedicated compiler_source_selection shard exists.
+        # W3A compiler-source selection (requirement/universe/read/input + C1
+        # process WAIST #1 handoff). Interim pin on finland_sources until a
+        # dedicated compiler_source_selection shard exists.
         "test_w3a_nofallback_pure_hostiles.py",
         "test_w3a_compiler_source_selection_universe.py",
         "test_w3a_compiler_source_selection_selection_read.py",
         "test_w3a_compiler_source_selection_staged_input.py",
         "test_w3a_compiler_source_selection_pac_consume.py",
+        "test_w3a_compiler_source_selection_process_handoff.py",
         "test_w3a_compiler_source_selection_checker_regressions.py",
+        "test_w3a_isolate_raw_source_correction.py",
+        "test_w3a_selected_compilation_account.py",
+        "test_w3a_selected_compilation_failure.py",
         # W3B Gate-3 observation scaffold (tests-local source-unit conservation
         # checker only; not production compiler authority). Interim pin until
         # dedicated source_unit_compilation shard exists.

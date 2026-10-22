@@ -5,8 +5,6 @@ Sinkless callers retrieve the terminal account (and optional staged/read
 evidence) from this exception after a bound selected attempt fails.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.compiler_source_selection.selected_compilation_account import (
     SelectedCompilerSourceCompilationAccount,
 )

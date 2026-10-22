@@ -9,8 +9,10 @@ from lawvm.finland.compiler_source_selection.consume_selected_input import (
 
 
 def test_isolate_raw_source_correction_disposition_rejects_none() -> None:
+    from typing import cast
+
     with pytest.raises(TypeError, match="StrictProfile"):
-        isolate_raw_source_correction_disposition(None)  # type: ignore[arg-type]
+        isolate_raw_source_correction_disposition(cast(StrictProfile, None))
 
 
 def test_isolate_preserves_policy_fields_and_disables_source_correction() -> None:

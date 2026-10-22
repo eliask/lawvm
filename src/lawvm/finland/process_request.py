@@ -24,6 +24,9 @@ if TYPE_CHECKING:
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceRequest,
     )
+    from lawvm.finland.compiler_source_selection.admit_staged_input import (
+        StagedCompilerSourceAdmission,
+    )
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import StrictProfile
@@ -117,3 +120,7 @@ class ProcessAmendmentRequest:
     retain_history_composition_process_evidence: bool = False
     # Exact frozen parent selection input; custody, not commencement authority.
     parent_source_slot: "FinlandParentSourcePlanSlot | None" = None
+    # Optional selected-compiler-source handoff (W3A C1). None keeps the
+    # incumbent staged corpus read. Presence selects the bound lane; a
+    # CONSUMABLE outcome does not authorize parse or mutation by itself.
+    compiler_source_handoff: "StagedCompilerSourceAdmission | None" = None

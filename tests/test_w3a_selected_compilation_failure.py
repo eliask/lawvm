@@ -3,6 +3,7 @@
 import pytest
 
 from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+    SelectedCompilerSourceCompilationAccount,
     SelectedSourceCompilationOutcome,
     build_selected_compilation_account_read_unavailable,
 )
@@ -46,5 +47,9 @@ def test_failure_preserves_original_cause() -> None:
 
 
 def test_failure_rejects_non_account() -> None:
+    from typing import cast
+
     with pytest.raises(TypeError, match="SelectedCompilerSourceCompilationAccount"):
-        SelectedCompilerSourceCompilationFailure(account=object())  # type: ignore[arg-type]
+        SelectedCompilerSourceCompilationFailure(
+            account=cast(SelectedCompilerSourceCompilationAccount, object())
+        )

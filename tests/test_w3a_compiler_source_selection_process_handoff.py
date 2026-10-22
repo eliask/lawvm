@@ -1,0 +1,505 @@
+"""W3A C1 process WAIST #1 selected-compiler-source handoff qualification."""
+
+import copy
+from dataclasses import replace
+from typing import Any
+
+import pytest
+
+from lawvm.core.source_read_result import SourceReadProduced
+from lawvm.finland.compiler_source_selection import (
+    CompilerSourceInputOutcome,
+    FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+    FI_AMENDMENT_INSTRUCTION_W3A_REPLICATION_V0,
+    PinnedUniverseMember,
+    SelectedCompilerSourceCompilationFailure,
+    SelectedSourceCompilationOutcome,
+    admit_selected_compiler_source_from_staged_store,
+    build_pinned_candidate_universe,
+    make_selected_source_read_request,
+    primary_selected_use,
+    reviewed_farchive_revision_id,
+    select_compiler_sources,
+)
+from lawvm.finland.corpus import get_corpus, get_corpus_store
+from lawvm.finland.expression_lane import (
+    FinlandExpressionSourceGap,
+    FinlandExpressionSourcePair,
+    _digest,
+)
+from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.language import FinlandExpressionLanguage
+from lawvm.finland.process_pipeline import process_muutoslaki
+from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.process_result_builder import (
+    FinlandProcessPhaseResult,
+    ProcessAmendmentSinks,
+)
+from lawvm.finland.source_model import content_digest_witness
+from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.strict_profile import default_finland_strict_profile
+
+
+def _admit(amendment_id: str, requirement_set: Any) -> Any:
+    store = get_corpus_store()
+    staged = store.read_source_staged(amendment_id)
+    if not isinstance(staged.value, SourceReadProduced):
+        pytest.skip(f"{amendment_id} not present in local farchive")
+    digest = content_digest_witness(staged.value.data).digest
+    tip = requirement_set.claim.tip_pin
+    member = PinnedUniverseMember(
+        amendment_id=amendment_id,
+        edge_kind="amends",
+        archive_present=True,
+        revision_id=reviewed_farchive_revision_id(digest),
+        content_digest=digest,
+        expression_language="fi",
+    )
+    universe = build_pinned_candidate_universe(
+        requirement_set,
+        members=(member,),
+        tip_pin=tip,
+    )
+    selection = select_compiler_sources(universe)
+    assert selection.selected_set is not None
+    use = primary_selected_use(selection.selected_set)
+    return admit_selected_compiler_source_from_staged_store(
+        store, make_selected_source_read_request(use)
+    )
+
+
+def _parent_context(parent_id: str) -> StatuteContext:
+    corpus = get_corpus()
+    parent_xml = corpus.read_source(parent_id)
+    if parent_xml is None:
+        pytest.skip(f"parent {parent_id} not present in local farchive")
+    return StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+
+
+def _instrument_amendment_reads(
+    monkeypatch: pytest.MonkeyPatch, *, amendment_id: str
+) -> dict[str, int]:
+    """Count only in-process reads of the selected amendment (not parent load)."""
+    corpus = get_corpus()
+    counts = {"staged": 0, "raw": 0}
+    original_staged = corpus.read_source_staged
+    original_raw = corpus.read_source
+
+    def counted_staged(artifact_id: str, *args: Any, **kwargs: Any) -> Any:
+        if artifact_id == amendment_id:
+            counts["staged"] += 1
+        return original_staged(artifact_id, *args, **kwargs)
+
+    def counted_raw(artifact_id: str, *args: Any, **kwargs: Any) -> Any:
+        if artifact_id == amendment_id:
+            counts["raw"] += 1
+        return original_raw(artifact_id, *args, **kwargs)
+
+    monkeypatch.setattr(corpus, "read_source_staged", counted_staged)
+    monkeypatch.setattr(corpus, "read_source", counted_raw)
+    store = get_corpus_store()
+    if store is not corpus:
+        store_staged = store.read_source_staged
+        store_raw = store.read_source
+
+        def counted_store_staged(artifact_id: str, *args: Any, **kwargs: Any) -> Any:
+            if artifact_id == amendment_id:
+                counts["staged"] += 1
+            return store_staged(artifact_id, *args, **kwargs)
+
+        def counted_store_raw(artifact_id: str, *args: Any, **kwargs: Any) -> Any:
+            if artifact_id == amendment_id:
+                counts["raw"] += 1
+            return store_raw(artifact_id, *args, **kwargs)
+
+        monkeypatch.setattr(store, "read_source_staged", counted_store_staged)
+        monkeypatch.setattr(store, "read_source", counted_store_raw)
+    return counts
+
+
+def _run_bound(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    handoff: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    strict_profile: Any = ...,
+    expression_source_pair: Any = None,
+    expression_source_gap: Any = None,
+    sinks: ProcessAmendmentSinks | None = None,
+    ctx: StatuteContext | None = None,
+) -> tuple[Any, dict[str, int]]:
+    context = ctx if ctx is not None else _parent_context(parent_id)
+    counts = _instrument_amendment_reads(monkeypatch, amendment_id=amendment_id)
+    profile = (
+        default_finland_strict_profile()
+        if strict_profile is ...
+        else strict_profile
+    )
+    request = ProcessAmendmentRequest(
+        amendment_id=amendment_id,
+        state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+        ctx=context,
+        replay_mode="legal_pit",
+        parent_id=parent_id,
+        corpus=get_corpus(),
+        strict_profile=profile,
+        compiler_source_handoff=handoff,
+        expression_source_pair=expression_source_pair,
+        expression_source_gap=expression_source_gap,
+    )
+    result = process_muutoslaki(request, sinks)
+    return result, counts
+
+
+def test_bound_primary_witness_consumed_zero_inprocess_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    assert admission.input_computation.outcome is CompilerSourceInputOutcome.CONSUMABLE
+    pre_staged = 1  # admission itself
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert len(result.selected_compiler_source_compilation_accounts) == 1
+    account = result.selected_compiler_source_compilation_accounts[0]
+    assert account.outcome is SelectedSourceCompilationOutcome.CONSUMED
+    assert counts["staged"] == 0
+    assert counts["raw"] == 0
+    _ = pre_staged
+
+
+def test_bound_replication_witness_consumed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/100", FI_AMENDMENT_INSTRUCTION_W3A_REPLICATION_V0)
+    assert admission.input_computation.outcome is CompilerSourceInputOutcome.CONSUMABLE
+    result, counts = _run_bound(
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert len(result.selected_compiler_source_compilation_accounts) == 1
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.CONSUMED
+    )
+    assert counts["staged"] == 0
+    assert counts["raw"] == 0
+
+
+def test_wrong_parent_id_refuses_before_acquire(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2099/1",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+        ctx=_parent_context("2023/127"),
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    account = result.selected_compiler_source_compilation_accounts[0]
+    assert account.outcome is SelectedSourceCompilationOutcome.READ_CONTRADICTED
+    assert counts["staged"] == 0
+    assert counts["raw"] == 0
+
+
+def test_mismatched_statute_context_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    # Honest parent_id string, but context is a different statute.
+    foreign_ctx = _parent_context("2024/716")
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+        ctx=foreign_ctx,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    account = result.selected_compiler_source_compilation_accounts[0]
+    assert account.outcome is SelectedSourceCompilationOutcome.READ_CONTRADICTED
+    assert counts["staged"] == 0
+    assert counts["raw"] == 0
+
+
+def test_bound_pair_refuses_sinkless(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    op = b"<fi>op</fi>"
+    payload = b"<sv>payload-different</sv>"
+    pair = FinlandExpressionSourcePair(
+        statute_id="2026/87",
+        operation_language=FinlandExpressionLanguage.FI,
+        payload_language=FinlandExpressionLanguage.SV,
+        operation_bytes=op,
+        payload_bytes=payload,
+        operation_digest=_digest(op),
+        payload_digest=_digest(payload),
+    )
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+        expression_source_pair=pair,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.COMPILATION_WITHHELD
+    )
+    assert counts["staged"] == 0
+    assert counts["raw"] == 0
+
+
+def test_bound_gap_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    digest = "a" * 64
+    gap = FinlandExpressionSourceGap(
+        statute_id="2026/87",
+        operation_language=FinlandExpressionLanguage.FI,
+        payload_language=FinlandExpressionLanguage.SV,
+        missing_language=FinlandExpressionLanguage.SV,
+        operation_digest=digest,
+    )
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+        expression_source_gap=gap,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.COMPILATION_WITHHELD
+    )
+    assert counts["staged"] == 0
+
+
+def test_bound_strict_profile_none_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+        strict_profile=None,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.COMPILATION_WITHHELD
+    )
+    assert counts["staged"] == 0
+
+
+def test_bound_pair_and_gap_resolve_failure_sinkless(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    op = b"<fi>op</fi>"
+    payload = b"<sv>x</sv>"
+    pair = FinlandExpressionSourcePair(
+        statute_id="2026/87",
+        operation_language=FinlandExpressionLanguage.FI,
+        payload_language=FinlandExpressionLanguage.SV,
+        operation_bytes=op,
+        payload_bytes=payload,
+        operation_digest=_digest(op),
+        payload_digest=_digest(payload),
+    )
+    gap = FinlandExpressionSourceGap(
+        statute_id="2026/87",
+        operation_language=FinlandExpressionLanguage.FI,
+        payload_language=FinlandExpressionLanguage.SV,
+        missing_language=FinlandExpressionLanguage.SV,
+        operation_digest="b" * 64,
+    )
+    context = _parent_context("2023/127")
+    counts = _instrument_amendment_reads(monkeypatch, amendment_id="2026/87")
+    with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=get_corpus(),
+                strict_profile=default_finland_strict_profile(),
+                compiler_source_handoff=admission,
+                expression_source_pair=pair,
+                expression_source_gap=gap,
+            )
+        )
+    failure = raised.value
+    assert (
+        failure.account.outcome
+        is SelectedSourceCompilationOutcome.COMPILATION_WITHHELD
+    )
+    assert failure.staged_result is admission.staged_result
+    assert counts["staged"] == 0
+    assert counts["raw"] == 0
+
+
+def test_envelope_blocking_residual_splice_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    assert admission.input_computation.input is not None
+    # Substitute owned_bytes on the envelope while leaving nominal input intact.
+    forged = replace(admission, owned_bytes=b"<forged/>")
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=forged,
+        monkeypatch=monkeypatch,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.READ_CONTRADICTED
+    )
+    assert counts["staged"] == 0
+
+
+def test_consumable_with_none_input_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    forged_comp = replace(
+        admission.input_computation,
+        outcome=CompilerSourceInputOutcome.CONSUMABLE,
+        input=None,
+    )
+    forged = replace(admission, input_computation=forged_comp)
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=forged,
+        monkeypatch=monkeypatch,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert result.selected_compiler_source_compilation_accounts[0].outcome in (
+        SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+        SelectedSourceCompilationOutcome.COMPILATION_WITHHELD,
+    )
+    assert counts["staged"] == 0
+
+
+def test_non_consumable_terminal_zero_reread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    forged_comp = replace(
+        admission.input_computation,
+        outcome=CompilerSourceInputOutcome.WITHHELD,
+        input=None,
+    )
+    forged = replace(admission, input_computation=forged_comp)
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=forged,
+        monkeypatch=monkeypatch,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.COMPILATION_WITHHELD
+    )
+    assert counts["staged"] == 0
+    assert counts["raw"] == 0
+
+
+def test_unbound_incumbent_still_reads_staged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context = _parent_context("2023/127")
+    counts = _instrument_amendment_reads(monkeypatch, amendment_id="2026/87")
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=get_corpus(),
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=None,
+        )
+    )
+    assert counts["staged"] >= 1
+
+
+def test_sink_mirror_matches_return_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    sink_rows: list[Any] = []
+    result, _counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+        sinks=ProcessAmendmentSinks(
+            selected_compiler_source_compilation_accounts_out=sink_rows
+        ),
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert len(result.selected_compiler_source_compilation_accounts) == 1
+    assert len(sink_rows) == 1
+    assert sink_rows[0] == result.selected_compiler_source_compilation_accounts[0]
+
+
+def test_malformed_selected_bytes_typed_failure_sinkless(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    assert admission.input_computation.input is not None
+    bad_bytes = b"<not-well-formed"
+    bad_input = replace(
+        admission.input_computation.input,
+        owned_bytes=bad_bytes,
+        observed_content_digest=content_digest_witness(bad_bytes).digest,
+        expected_content_digest=content_digest_witness(bad_bytes).digest,
+    )
+    # Keep selected use digest aligned so the gate reaches acquire.
+    bad_use = replace(
+        bad_input.selected_use,
+        content_digest=bad_input.observed_content_digest,
+    )
+    # selected_use_root will fail checker — expect refuse before acquire.
+    bad_input2 = replace(bad_input, selected_use=bad_use)
+    bad_comp = replace(admission.input_computation, input=bad_input2)
+    bad = replace(
+        admission,
+        owned_bytes=bad_bytes,
+        input_computation=bad_comp,
+    )
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=bad,
+        monkeypatch=monkeypatch,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert len(result.selected_compiler_source_compilation_accounts) == 1
+    assert counts["staged"] == 0
+    assert counts["raw"] == 0

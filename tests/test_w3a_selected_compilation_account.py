@@ -58,7 +58,9 @@ def test_consumed_requires_complete_population() -> None:
 
 
 def test_consumed_rejects_withheld_population_kind() -> None:
-    profile = default_finland_strict_profile().fingerprint_payload()
+    profile = tuple(
+        sorted(default_finland_strict_profile().fingerprint_payload().items())
+    )
     with pytest.raises(ValueError, match="occurrence_population_kind"):
         SelectedCompilerSourceCompilationAccount(
             outcome=SelectedSourceCompilationOutcome.CONSUMED,

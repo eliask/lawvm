@@ -7,7 +7,7 @@ to exactly one handoff outcome with an occurrence-population disposition.
 
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Literal, Mapping
+from typing import Literal, Mapping, cast
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.substrate.roots import leaf_hash
@@ -31,9 +31,11 @@ def _canonical_fingerprint(
 ) -> PolicyFingerprint | None:
     if payload is None:
         return None
-    if isinstance(payload, tuple):
-        return tuple(sorted(payload, key=lambda item: item[0]))
-    return tuple(sorted(payload.items(), key=lambda item: item[0]))
+    if type(payload) is tuple:
+        fingerprint = cast(PolicyFingerprint, payload)
+        return tuple(sorted(fingerprint))
+    mapping = cast(Mapping[str, bool | str], payload)
+    return tuple(sorted(mapping.items(), key=lambda item: item[0]))
 
 
 def _account_root_payload(
@@ -166,7 +168,7 @@ def _build_account(
     occurrence_count: int = 0,
     input_root: str | None = None,
     read_account_root: str | None = None,
-    effective_policy_fingerprint: Mapping[str, bool | str] | None = None,
+    effective_policy_fingerprint: Mapping[str, bool | str] | PolicyFingerprint | None = None,
     detail: str | None = None,
 ) -> SelectedCompilerSourceCompilationAccount:
     fingerprint = _canonical_fingerprint(effective_policy_fingerprint)
@@ -200,7 +202,7 @@ def build_selected_compilation_account_consumed(
     parent_id: str,
     input_root: str,
     read_account_root: str,
-    effective_policy_fingerprint: Mapping[str, bool | str],
+    effective_policy_fingerprint: Mapping[str, bool | str] | PolicyFingerprint,
     occurrence_count: int,
     detail: str | None = None,
 ) -> SelectedCompilerSourceCompilationAccount:
@@ -257,7 +259,7 @@ def build_selected_compilation_account_compilation_withheld(
     parent_id: str,
     input_root: str | None = None,
     read_account_root: str | None = None,
-    effective_policy_fingerprint: Mapping[str, bool | str] | None = None,
+    effective_policy_fingerprint: Mapping[str, bool | str] | PolicyFingerprint | None = None,
     detail: str | None = None,
 ) -> SelectedCompilerSourceCompilationAccount:
     return _build_account(
@@ -278,7 +280,7 @@ def build_selected_compilation_account_compilation_unavailable(
     parent_id: str,
     input_root: str | None = None,
     read_account_root: str | None = None,
-    effective_policy_fingerprint: Mapping[str, bool | str] | None = None,
+    effective_policy_fingerprint: Mapping[str, bool | str] | PolicyFingerprint | None = None,
     detail: str | None = None,
 ) -> SelectedCompilerSourceCompilationAccount:
     return _build_account(
@@ -299,7 +301,7 @@ def build_selected_compilation_account_compilation_contradicted(
     parent_id: str,
     input_root: str | None = None,
     read_account_root: str | None = None,
-    effective_policy_fingerprint: Mapping[str, bool | str] | None = None,
+    effective_policy_fingerprint: Mapping[str, bool | str] | PolicyFingerprint | None = None,
     detail: str | None = None,
 ) -> SelectedCompilerSourceCompilationAccount:
     return _build_account(
