@@ -82,6 +82,7 @@ from lawvm.finland.compiler_source_selection.universe import (
     PinnedUniverseMember,
     build_pinned_candidate_universe,
     population_root_for_members,
+    reviewed_farchive_revision_id,
 )
 
 __all__ = (
@@ -129,6 +130,7 @@ __all__ = (
     "population_root_for_members",
     "primary_selected_use",
     "read_selected_compiler_source_staged",
+    "reviewed_farchive_revision_id",
     "select_compiler_sources",
     "validate_selected_staged_source",
 )

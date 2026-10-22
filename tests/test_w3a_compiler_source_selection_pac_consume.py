@@ -9,6 +9,7 @@ from lawvm.finland.compiler_source_selection import (
     PinnedUniverseMember,
     admit_selected_compiler_source_from_staged_store,
     build_pinned_candidate_universe,
+    reviewed_farchive_revision_id,
     make_selected_source_read_request,
     primary_selected_use,
     select_compiler_sources,
@@ -35,7 +36,7 @@ def test_real_2026_87_selected_input_consumes_into_pac_acquire() -> None:
         amendment_id="2026/87",
         edge_kind="amends",
         archive_present=True,
-        revision_id=f"rev:2026/87:{digest[:16]}",
+        revision_id=reviewed_farchive_revision_id(digest),
         content_digest=digest,
         expression_language="fi",
     )
@@ -88,7 +89,7 @@ def test_affected_work_substitution_fails_input_checker() -> None:
         amendment_id="2026/87",
         edge_kind="amends",
         archive_present=True,
-        revision_id=f"rev:2026/87:{digest[:16]}",
+        revision_id=reviewed_farchive_revision_id(digest),
         content_digest=digest,
         expression_language="fi",
     )
@@ -134,7 +135,7 @@ def test_missing_admission_refuses_consume() -> None:
         amendment_id="2026/87",
         edge_kind="amends",
         archive_present=True,
-        revision_id=f"rev:2026/87:{digest[:16]}",
+        revision_id=reviewed_farchive_revision_id(digest),
         content_digest=digest,
         expression_language="fi",
     )

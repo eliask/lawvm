@@ -20,15 +20,31 @@ from lawvm.finland.source_history_qualification import (
 # Digests are bare sha256 hex (no scheme prefix). Replication 2026/100 digest
 # is the real-archive observation recorded in the Astra 2026-10-22 cutover
 # review probe table and the Exact Replace family census.
-_W3A_REVIEWED_CONTENT_DIGESTS: dict[tuple[str, str], str] = {
+# revision_id is the local manifestation label for that content commitment.
+def reviewed_farchive_revision_id(content_digest: str) -> str:
+    """Local manifestation label for a reviewed FI farchive content digest."""
+    return f"fi_farchive_content:{content_digest}"
+
+
+_W3A_REVIEWED_REVISION_POPULATION: dict[tuple[str, str], tuple[str, str]] = {
     (
         "eb139d564b24c9c9d91dcc74253c01aa3646a3ec",
         "2026/87",
-    ): FI_2026_87_AFFECTING_RAW_WITNESS_HASH.removeprefix("sha256:"),
+    ): (
+        FI_2026_87_AFFECTING_RAW_WITNESS_HASH.removeprefix("sha256:"),
+        reviewed_farchive_revision_id(
+            FI_2026_87_AFFECTING_RAW_WITNESS_HASH.removeprefix("sha256:")
+        ),
+    ),
     (
         "eb139d564b24c9c9d91dcc74253c01aa3646a3ec",
         "2026/100",
-    ): "5d3740a6cf311a05064ad4da902404502dcaac89193eded76de23ac3cd41de48",
+    ): (
+        "5d3740a6cf311a05064ad4da902404502dcaac89193eded76de23ac3cd41de48",
+        reviewed_farchive_revision_id(
+            "5d3740a6cf311a05064ad4da902404502dcaac89193eded76de23ac3cd41de48"
+        ),
+    ),
 }
 
 

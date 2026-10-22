@@ -46,6 +46,8 @@ class FinlandSelectedCompilerSourceUse:
     selected_revision_id: str
     content_digest: str
     expression_language: str
+    source_unit_scope: str
+    role: str
     work_binding_amending: str
     work_binding_affected: str
     selected_use_root: str
@@ -361,6 +363,8 @@ def select_compiler_sources(
                     selected_revision_id=member.revision_id,
                     content_digest=member.content_digest,
                     expression_language=member.expression_language,
+                    source_unit_scope=requirement.source_unit_scope,
+                    role=requirement.role,
                     work_binding_amending=requirement.work_binding_amending,
                     work_binding_affected=requirement.work_binding_affected,
                     selected_use_root=_use_root(requirement, member),

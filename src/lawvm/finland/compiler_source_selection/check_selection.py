@@ -231,21 +231,28 @@ def check_compiler_source_selection(
                             "selected_revision_id": use.selected_revision_id,
                             "content_digest": use.content_digest,
                             "expression_language": use.expression_language,
-                            "source_unit_scope": (
-                                req.source_unit_scope if req is not None else ""
-                            ),
-                            "role": req.role if req is not None else "",
+                            "source_unit_scope": use.source_unit_scope,
+                            "role": use.role,
                             "amending": use.work_binding_amending,
                             "affected": use.work_binding_affected,
                             "policy": _SELECTION_POLICY_ID,
                         },
                     )
+                    if req is not None and (
+                        use.source_unit_scope != req.source_unit_scope
+                        or use.role != req.role
+                    ):
+                        violations.append(
+                            SelectionCheckViolation.SELECTED_USE_FIELD_MISMATCH
+                        )
                     if use.selected_use_root != recomputed:
                         violations.append(
                             SelectionCheckViolation.SELECTED_USE_ROOT_MISMATCH
                         )
     elif computation.selected_set is not None:
         violations.append(SelectionCheckViolation.SELECTED_SET_UNEXPECTED)
+    elif account.selected_set_root is not None:
+        violations.append(SelectionCheckViolation.ACCOUNT_SET_ROOT_MISMATCH)
 
     for row in computation.account.requirement_rows:
         if row.terminal is not RequirementSelectionTerminal.SELECTED:

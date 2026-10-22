@@ -17,6 +17,7 @@ from lawvm.finland.compiler_source_selection import (
     SelectionSetOutcome,
     admit_selected_compiler_source_from_staged_store,
     build_pinned_candidate_universe,
+    reviewed_farchive_revision_id,
     check_selected_compiler_source_input,
     make_selected_source_read_request,
     primary_selected_use,
@@ -51,7 +52,7 @@ def _primary_selected_use(payload: bytes = b"<amendment id='2026/87'>w3a</amendm
         amendment_id="2026/87",
         edge_kind="amends",
         archive_present=True,
-        revision_id=f"rev:2026/87:{digest[:16]}",
+        revision_id=reviewed_farchive_revision_id(digest),
         content_digest=digest,
         expression_language="fi",
     )
@@ -330,7 +331,7 @@ def test_real_farchive_2026_87_admits_when_present() -> None:
         amendment_id="2026/87",
         edge_kind="amends",
         archive_present=True,
-        revision_id=f"rev:2026/87:{digest[:16]}",
+        revision_id=reviewed_farchive_revision_id(digest),
         content_digest=digest,
         expression_language="fi",
     )

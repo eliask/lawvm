@@ -111,9 +111,26 @@ def check_selected_compiler_source_input(
     if computation.input.source_witness != witness:
         violations.append(CompilerSourceInputCheckViolation.CARRIED_WITNESS_MISMATCH)
 
-    # Use-root recomputation needs the requirement scope/role from the request
-    # subject; for independent checking of carried use fields alone we recompute
-    # the semantic input root from the actual use's committed fields.
+    recomputed_use_root = leaf_hash(
+        "fi.w3a.selected_use",
+        {
+            "requirement_id": actual_use.requirement_id,
+            "selected_amendment_id": actual_use.selected_amendment_id,
+            "selected_revision_id": actual_use.selected_revision_id,
+            "content_digest": actual_use.content_digest,
+            "expression_language": actual_use.expression_language,
+            "source_unit_scope": actual_use.source_unit_scope,
+            "role": actual_use.role,
+            "amending": actual_use.work_binding_amending,
+            "affected": actual_use.work_binding_affected,
+            "policy": "fi_amendment_instruction_w3a_select_exact_revision_v1",
+        },
+    )
+    if actual_use.selected_use_root != recomputed_use_root:
+        violations.append(CompilerSourceInputCheckViolation.SELECTED_USE_ROOT_MISMATCH)
+    if actual_use.selected_use_root != request_use.selected_use_root:
+        violations.append(CompilerSourceInputCheckViolation.SELECTED_USE_ROOT_MISMATCH)
+
     recomputed_input_root_probe = leaf_hash(
         "fi.w3a.selected_compiler_source_input",
         {
@@ -128,8 +145,6 @@ def check_selected_compiler_source_input(
     )
     if computation.input.input_root != recomputed_input_root_probe:
         violations.append(CompilerSourceInputCheckViolation.INPUT_ROOT_MISMATCH)
-    if actual_use.selected_use_root != request_use.selected_use_root:
-        violations.append(CompilerSourceInputCheckViolation.SELECTED_USE_ROOT_MISMATCH)
 
     if computation.input.input_root != expected.input.input_root:
         violations.append(CompilerSourceInputCheckViolation.INPUT_ROOT_MISMATCH)

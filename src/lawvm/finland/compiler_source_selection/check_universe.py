@@ -4,7 +4,7 @@ from enum import StrEnum
 
 from lawvm.finland.compiler_source_selection.universe import (
     PinnedCandidateUniverse,
-    _W3A_REVIEWED_CONTENT_DIGESTS,
+    _W3A_REVIEWED_REVISION_POPULATION,
     population_root_for_members,
 )
 
@@ -20,6 +20,7 @@ class PinnedUniverseViolation(StrEnum):
     MISSING_CONTENT_DIGEST = "missing_content_digest"
     MISSING_REVISION_ID = "missing_revision_id"
     REVIEWED_DIGEST_MISMATCH = "reviewed_digest_mismatch"
+    REVIEWED_REVISION_MISMATCH = "reviewed_revision_mismatch"
     REQUIREMENT_CLAIM_MISMATCH = "requirement_claim_mismatch"
 
 
@@ -73,10 +74,15 @@ def check_pinned_candidate_universe(
         ):
             violations.append(PinnedUniverseViolation.REQUIREMENT_CLAIM_MISMATCH)
 
-    expected_digest = _W3A_REVIEWED_CONTENT_DIGESTS.get((claim.tip_pin, amending))
-    if expected_digest is not None:
+    expected_population = _W3A_REVIEWED_REVISION_POPULATION.get(
+        (claim.tip_pin, amending)
+    )
+    if expected_population is not None:
+        expected_digest, expected_revision_id = expected_population
         for member in matching:
             if member.content_digest != expected_digest:
                 violations.append(PinnedUniverseViolation.REVIEWED_DIGEST_MISMATCH)
+            if member.revision_id != expected_revision_id:
+                violations.append(PinnedUniverseViolation.REVIEWED_REVISION_MISMATCH)
 
     return tuple(dict.fromkeys(violations))
