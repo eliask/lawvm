@@ -1262,6 +1262,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # not production selection authority). Keeps affected-gate validate clean
         # until a dedicated compiler_source_selection shard exists.
         "test_w3a_nofallback_pure_hostiles.py",
+        # W3B Gate-3 observation scaffold (tests-local source-unit conservation
+        # checker only; not production compiler authority). Interim pin until
+        # dedicated source_unit_compilation shard exists.
+        "test_w3b_source_unit_pure_hostiles.py",
         "test_fi_filter_conservation.py",
         "test_fi_source_xml_label_policy_audit.py",
         "test_fi_audit_verified_finlex_yaml.py",
