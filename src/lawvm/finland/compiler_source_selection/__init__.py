@@ -5,10 +5,11 @@ Implements the first maintained owners for
 owner YES-WITH-CONDITIONS disposition.
 
 Steps landed: requirement + pinned universe (2), pure selection (3),
-selected-read binding (4), staged I/O adapter + SelectedCompilerSourceInput (5 prep) and
-PAC consume helper (pre-cutover). Does not yet replace process_pipeline or delete
-``amendment_selection`` choosers. Emission remains BANK; parent
-Outside-ordinary / receiving / PIT remain OPEN.
+selected-read binding (4), staged I/O adapter + SelectedCompilerSourceInput (5 prep),
+PAC consume helper (pre-cutover), and pure §13.3 selected compilation account
+carrier (open-slot seed/complete; no process wiring yet). Does not yet replace
+process_pipeline or delete ``amendment_selection`` choosers. Emission remains
+BANK; parent Outside-ordinary / receiving / PIT remain OPEN.
 """
 
 from lawvm.finland.compiler_source_selection.admit_staged_input import (

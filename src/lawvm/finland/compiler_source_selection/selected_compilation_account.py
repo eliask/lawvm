@@ -14,7 +14,7 @@ from lawvm.substrate.roots import leaf_hash
 
 SelectedCompilationPopulationKind = Literal["complete", "unavailable", "withheld"]
 
-PolicyFingerprint = dict[str, bool | str]
+PolicyFingerprint = tuple[tuple[str, bool | str], ...]
 
 
 class SelectedSourceCompilationOutcome(StrEnum):
@@ -27,11 +27,13 @@ class SelectedSourceCompilationOutcome(StrEnum):
 
 
 def _canonical_fingerprint(
-    payload: Mapping[str, bool | str] | None,
+    payload: Mapping[str, bool | str] | PolicyFingerprint | None,
 ) -> PolicyFingerprint | None:
     if payload is None:
         return None
-    return {key: payload[key] for key in sorted(payload)}
+    if isinstance(payload, tuple):
+        return tuple(sorted(payload, key=lambda item: item[0]))
+    return tuple(sorted(payload.items(), key=lambda item: item[0]))
 
 
 def _account_root_payload(
@@ -51,11 +53,7 @@ def _account_root_payload(
         "parent_id": parent_id,
         "input_root": input_root,
         "read_account_root": read_account_root,
-        "effective_policy_fingerprint": (
-            None
-            if effective_policy_fingerprint is None
-            else tuple(sorted(effective_policy_fingerprint.items()))
-        ),
+        "effective_policy_fingerprint": effective_policy_fingerprint,
         "occurrence_population_kind": occurrence_population_kind,
         "occurrence_count": occurrence_count,
     }
