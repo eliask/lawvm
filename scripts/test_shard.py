@@ -4299,6 +4299,12 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # The producer-map golden is the second committed input consumed by the
     # same hermetic census test; keep it on that exact bounded shard as well.
     "tests/data/fi_scope_confidence_producer_map_golden.json": ("tools_cli_debug",),
+    # Approach A population-disposition census excerpts (consumed by
+    # test_fi_unassigned_sparse_emission.py on finland_sources).
+    "tests/data/fi_population_disposition_census_excerpt.json": ("finland_sources",),
+    "tests/data/fi_population_disposition_census_2025_827_excerpt.json": (
+        "finland_sources",
+    ),
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
     "tests/data/naming_hygiene_ratchet_baseline.json": ("core_ir_contracts",),
     "tests/data/naming_hygiene_ratchet_exceptions.json": ("core_ir_contracts",),
