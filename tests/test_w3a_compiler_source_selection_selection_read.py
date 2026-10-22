@@ -319,8 +319,6 @@ def test_fi_sv_same_digest_does_not_select_sv_for_fi_requirement() -> None:
 
 
 def test_arbitrary_request_root_is_checker_violation() -> None:
-    from dataclasses import replace
-
     universe = _primary_universe()
     computation = select_compiler_sources(universe)
     assert computation.selected_set is not None
@@ -340,3 +338,61 @@ def test_arbitrary_request_root_is_checker_violation() -> None:
         ),
     )
     assert check_selected_source_read_binding(account) != ()
+
+
+def test_request_scope_substitution_under_stale_root_is_checker_violation() -> None:
+    universe = _primary_universe()
+    computation = select_compiler_sources(universe)
+    assert computation.selected_set is not None
+    use = primary_selected_use(computation.selected_set)
+    # Change scope while retaining the old selected_use_root (Astra F4).
+    forged_use = replace(use, source_unit_scope="comparison_editorial_xml")
+    request = make_selected_source_read_request(use)
+    forged_request = replace(request, selected_use=forged_use)
+    account = bind_selected_source_read(
+        forged_request,
+        (
+            SelectedSourceReadAttempt(
+                replica_id="replica-a",
+                selected_amendment_id=use.selected_amendment_id,
+                expected_digest=use.content_digest,
+                observed_digest=use.content_digest,
+                outcome=SelectedSourceAttemptOutcome.PRODUCED,
+            ),
+        ),
+    )
+    assert check_selected_source_read_binding(account) != ()
+
+
+def test_invented_historical_revision_label_refused_on_closed_tip() -> None:
+    from lawvm.finland.compiler_source_selection import (
+        PinnedUniverseViolation,
+        check_pinned_candidate_universe,
+        reviewed_farchive_revision_id,
+    )
+    from lawvm.finland.source_history_qualification import (
+        FI_2026_87_AFFECTING_RAW_WITNESS_HASH,
+    )
+
+    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    digest = FI_2026_87_AFFECTING_RAW_WITNESS_HASH.removeprefix("sha256:")
+    good = PinnedUniverseMember(
+        amendment_id="2026/87",
+        edge_kind="amends",
+        archive_present=True,
+        revision_id=reviewed_farchive_revision_id(digest),
+        content_digest=digest,
+        expression_language="fi",
+    )
+    bad = replace(good, revision_id="invented-historical-label")
+    good_u = build_pinned_candidate_universe(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0, members=(good,), tip_pin=tip
+    )
+    bad_u = build_pinned_candidate_universe(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0, members=(bad,), tip_pin=tip
+    )
+    assert check_pinned_candidate_universe(good_u) == ()
+    assert (
+        PinnedUniverseViolation.REVIEWED_REVISION_MISMATCH
+        in check_pinned_candidate_universe(bad_u)
+    )

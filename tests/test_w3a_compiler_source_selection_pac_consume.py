@@ -76,6 +76,70 @@ def test_real_2026_87_selected_input_consumes_into_pac_acquire() -> None:
     assert consume.context.strict_profile.allows_source_correction_rules is False
 
 
+def test_paired_affected_work_substitution_under_stale_roots_fails() -> None:
+    """Astra F1 regression: change affected on request+input, keep old roots."""
+    from dataclasses import replace
+
+    store = get_corpus_store()
+    staged = store.read_source_staged("2026/87")
+    if not isinstance(staged.value, SourceReadProduced):
+        pytest.skip("2026/87 not present in local farchive")
+    digest = content_digest_witness(staged.value.data).digest
+    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    member = PinnedUniverseMember(
+        amendment_id="2026/87",
+        edge_kind="amends",
+        archive_present=True,
+        revision_id=reviewed_farchive_revision_id(digest),
+        content_digest=digest,
+        expression_language="fi",
+    )
+    universe = build_pinned_candidate_universe(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        members=(member,),
+        tip_pin=tip,
+    )
+    selection = select_compiler_sources(universe)
+    assert selection.selected_set is not None
+    use = primary_selected_use(selection.selected_set)
+    admission = admit_selected_compiler_source_from_staged_store(
+        store, make_selected_source_read_request(use)
+    )
+    assert admission.input_computation.input is not None
+    forged_use = replace(use, work_binding_affected="2099/1")
+    forged_request = replace(
+        admission.input_computation.read_account.request,
+        selected_use=forged_use,
+    )
+    forged_account = replace(
+        admission.input_computation.read_account,
+        request=forged_request,
+    )
+    forged_input = replace(
+        admission.input_computation.input,
+        selected_use=forged_use,
+    )
+    forged_comp = replace(
+        admission.input_computation,
+        input=forged_input,
+        read_account=forged_account,
+    )
+    from lawvm.finland.compiler_source_selection import (
+        check_selected_compiler_source_input,
+        check_selected_source_read_binding,
+    )
+
+    assert check_selected_source_read_binding(forged_account) != ()
+    assert (
+        check_selected_compiler_source_input(
+            forged_comp,
+            owned_bytes=forged_input.owned_bytes,
+            source_witness=forged_input.source_witness,
+        )
+        != ()
+    )
+
+
 def test_affected_work_substitution_fails_input_checker() -> None:
     from dataclasses import replace
 

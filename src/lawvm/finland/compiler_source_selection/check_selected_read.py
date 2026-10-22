@@ -33,6 +33,23 @@ def check_selected_source_read_binding(
     expected_request = make_selected_source_read_request(use)
     if account.request.expected_content_digest != use.content_digest:
         violations.append(SelectedReadCheckViolation.REQUEST_DIGEST_NOT_FROM_USE)
+    recomputed_use_root = leaf_hash(
+        "fi.w3a.selected_use",
+        {
+            "requirement_id": use.requirement_id,
+            "selected_amendment_id": use.selected_amendment_id,
+            "selected_revision_id": use.selected_revision_id,
+            "content_digest": use.content_digest,
+            "expression_language": use.expression_language,
+            "source_unit_scope": use.source_unit_scope,
+            "role": use.role,
+            "amending": use.work_binding_amending,
+            "affected": use.work_binding_affected,
+            "policy": "fi_amendment_instruction_w3a_select_exact_revision_v1",
+        },
+    )
+    if use.selected_use_root != recomputed_use_root:
+        violations.append(SelectedReadCheckViolation.REQUEST_ROOT_NOT_FROM_FIELDS)
     recomputed_root = leaf_hash(
         "fi.w3a.selected_read_request",
         {

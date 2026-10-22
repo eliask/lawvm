@@ -93,6 +93,8 @@ def check_selected_compiler_source_input(
         or actual_use.selected_revision_id != request_use.selected_revision_id
         or actual_use.content_digest != request_use.content_digest
         or actual_use.expression_language != request_use.expression_language
+        or actual_use.source_unit_scope != request_use.source_unit_scope
+        or actual_use.role != request_use.role
         or actual_use.work_binding_amending != request_use.work_binding_amending
         or actual_use.work_binding_affected != request_use.work_binding_affected
         or actual_use.requirement_id != request_use.requirement_id
