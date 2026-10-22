@@ -18904,6 +18904,54 @@ def test_subsection_payload_correspondence_from_member_emission_capture() -> Non
     assert correspondence.payload_completeness is capture.projection.payload_completeness
 
 
+def test_fi_projection_empty_with_incomplete_ordinary_coverage_still_core_refuses() -> None:
+    """Empty FI projection residuals do not close incomplete ordinary member join."""
+
+    from lawvm.finland import sparse_emission_projection as sparse_projection
+    from tests.test_fi_unassigned_sparse_emission import (
+        _assert_unresolved_reference_custody,
+        _findings,
+        _sparse_receiving_result,
+        _witness,
+    )
+
+    host = _build_parent_positive_two_wave_witness()
+    witness = _witness()
+    capture = witness.capture
+    member = capture.applied_member
+    account = member.subsection_replace_context_account
+    assert account is not None
+    foreign = _witness().capture.applied_member.subsection_replace_context_account
+    member = dataclasses.replace(member, subsection_replace_context_account=foreign)
+    capture = dataclasses.replace(capture, applied_member=member)
+    receiver = _sparse_receiving_result(host, capture)
+    process = receiver.candidate.source_terminals[0].process_evidence
+    assert process is not None
+    assert process.emission_projection_account is None
+    assert sparse_projection.check_finland_emission_projection(process) == ()
+    neutral = ingress_check.adapt_finland_parent_receiving_to_core_input(receiver)
+    execution = neutral.receiving_input.source_terminals[0].execution_evidence
+    assert execution is not None
+    assert execution.member_emission_relations == ()
+    assert execution.unresolved_member_emission_population is not None
+    _assert_unresolved_reference_custody(
+        execution,
+        expected_constructed_members=process.applied_members,
+        expected_coalescence=process.coalescence.input_items,
+        expected_emissions=process.emitted_operations,
+    )
+    core_findings = _findings(execution)
+    assert any(
+        code is TimelineParentCompositionRefusalCode.PROCESS_JOIN
+        and path.endswith("unresolved_member_emission_population")
+        and (
+            "unmatched member or emission population remains unqualified" in detail
+            or "member-emission population remains unqualified" in detail
+        )
+        for code, path, detail in core_findings
+    ), core_findings
+
+
 def test_unassigned_sparse_profile_rejects_complete_subsection_rop() -> None:
     subsection_rop = _build_synthetic_member_emission_profile_rop(
         unit="subsection",
