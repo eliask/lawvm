@@ -1281,6 +1281,38 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         FrontierOwnership(
             module=module,
             classification="test_only_live",
+            owner="finland/exact-source-topology-observation",
+            expires_on=date(2026, 12, 31),
+            stop_condition=(
+                "Stop widening exact-source-topology observation until a Slice A "
+                "consumer binds frozen syntax/population roots without mint or "
+                "serving cutover."
+            ),
+            banked_artifact="tests/test_fi_exact_source_topology.py",
+            parity_or_replacement=(
+                "Exact source-topology rows are observation accounts over "
+                "selected-read bytes; they do not mint CheckedFinlandBaseOrigin, "
+                "absorb legal-topology §2.2+, or authorize serving/initial_state."
+            ),
+            deletion_trigger=(
+                "Wire through a maintained Slice A / genesis consumer and shrink "
+                "this frontier, or delete after successor checked-origin parity."
+            ),
+        )
+        for module in (
+            "lawvm.finland.exact_source_topology",
+            "lawvm.finland.exact_source_topology.account",
+            "lawvm.finland.exact_source_topology.check",
+            "lawvm.finland.exact_source_topology.compute",
+            "lawvm.finland.exact_source_topology.population",
+            "lawvm.finland.exact_source_topology.request",
+            "lawvm.finland.exact_source_topology.syntax",
+        )
+    ),
+    *(
+        FrontierOwnership(
+            module=module,
+            classification="test_only_live",
             owner="finland/enactment-genesis-observation",
             expires_on=date(2026, 12, 31),
             stop_condition=(

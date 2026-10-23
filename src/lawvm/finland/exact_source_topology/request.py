@@ -1,0 +1,228 @@
+"""Exact Finland source-topology request over fixed BSS selected uses + bytes.
+
+Consumes already-selected BSS use/read identity and caller-owned bytes. Does
+not open archives, reselect BSS roles/compartments, reopen CSS, or call
+chapter seed / replay / timeline / PIT / oracle.
+"""
+
+from dataclasses import dataclass
+
+from lawvm.finland.base_source_set.account import (
+    BaseSourceSetOutcome,
+    FinlandBaseSourceSetComputation,
+)
+from lawvm.finland.base_source_set.request import FinlandBaseSourceReadBinding
+from lawvm.finland.exact_source_topology.syntax import (
+    FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0,
+)
+from lawvm.finland.source_model import content_digest_witness
+from lawvm.substrate.roots import leaf_hash, set_root
+
+FI_EXACT_SOURCE_TOPOLOGY_ORIGINAL_ENACTMENT_AKN_V0 = (
+    "fi_exact_source_topology_original_enactment_akn_v0"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandOwnedSourceByteRow:
+    """Caller-owned bytes for one selected revision under fixed BSS digests."""
+
+    revision_id: str
+    owned_bytes: bytes
+    observed_content_digest: str
+    expected_content_digest: str
+    selected_use_roots: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandExactSourceTopologyRequest:
+    """Sealed request for observation-only exact source topology."""
+
+    profile_id: str
+    tip_pin: str
+    work_id: str
+    parser_freeze_policy_id: str
+    bss_request_root: str
+    bss_account_root: str
+    bss_claim_root: str
+    bss_source_set_root: str | None
+    bss_outcome: BaseSourceSetOutcome
+    selected_use_roots: tuple[str, ...]
+    read_bindings: tuple[FinlandBaseSourceReadBinding, ...]
+    owned_byte_rows: tuple[FinlandOwnedSourceByteRow, ...]
+    inherited_bss_gap: bool
+    request_root: str
+
+
+def owned_byte_row_leaf(row: FinlandOwnedSourceByteRow) -> str:
+    return leaf_hash(
+        "fi.exact_source_topology.owned_byte_row",
+        {
+            "revision_id": row.revision_id,
+            "observed_content_digest": row.observed_content_digest,
+            "expected_content_digest": row.expected_content_digest,
+            "selected_use_roots_root": set_root(
+                "fi.exact_source_topology.owned_byte_row.uses",
+                row.selected_use_roots,
+            ),
+            # Bind actual bytes via content digest only in the root — bytes
+            # themselves remain on the sealed request carrier.
+            "byte_binding_digest": content_digest_witness(row.owned_bytes).digest,
+        },
+    )
+
+
+def exact_source_topology_request_root(
+    *,
+    profile_id: str,
+    tip_pin: str,
+    work_id: str,
+    parser_freeze_policy_id: str,
+    bss_request_root: str,
+    bss_account_root: str,
+    bss_claim_root: str,
+    bss_source_set_root: str | None,
+    bss_outcome: BaseSourceSetOutcome,
+    selected_use_roots: tuple[str, ...],
+    read_bindings: tuple[FinlandBaseSourceReadBinding, ...],
+    owned_byte_rows: tuple[FinlandOwnedSourceByteRow, ...],
+    inherited_bss_gap: bool,
+) -> str:
+    binding_leaves = [
+        leaf_hash(
+            "fi.exact_source_topology.read_binding",
+            {
+                "role": str(binding.role),
+                "expected_digest": binding.expected_digest,
+                "observed_digest": binding.observed_digest,
+                "abridged_gap_marker_present": binding.abridged_gap_marker_present,
+                "pairing_group": binding.pairing_group,
+            },
+        )
+        for binding in read_bindings
+    ]
+    return leaf_hash(
+        "fi.exact_source_topology.request",
+        {
+            "profile_id": profile_id,
+            "tip_pin": tip_pin,
+            "work_id": work_id,
+            "parser_freeze_policy_id": parser_freeze_policy_id,
+            "bss_request_root": bss_request_root,
+            "bss_account_root": bss_account_root,
+            "bss_claim_root": bss_claim_root,
+            "bss_source_set_root": bss_source_set_root,
+            "bss_outcome": str(bss_outcome),
+            "selected_use_roots_root": set_root(
+                "fi.exact_source_topology.request.uses",
+                selected_use_roots,
+            ),
+            "read_bindings_root": set_root(
+                "fi.exact_source_topology.request.reads",
+                binding_leaves,
+            ),
+            "owned_byte_rows_root": set_root(
+                "fi.exact_source_topology.request.bytes",
+                (owned_byte_row_leaf(row) for row in owned_byte_rows),
+            ),
+            "inherited_bss_gap": inherited_bss_gap,
+        },
+    )
+
+
+def make_owned_byte_row(
+    *,
+    revision_id: str,
+    owned_bytes: bytes,
+    expected_content_digest: str,
+    selected_use_roots: tuple[str, ...],
+) -> FinlandOwnedSourceByteRow:
+    observed = content_digest_witness(owned_bytes).digest
+    return FinlandOwnedSourceByteRow(
+        revision_id=revision_id,
+        owned_bytes=bytes(owned_bytes),
+        observed_content_digest=observed,
+        expected_content_digest=expected_content_digest,
+        selected_use_roots=selected_use_roots,
+    )
+
+
+def make_exact_source_topology_request(
+    *,
+    tip_pin: str,
+    bss_computation: FinlandBaseSourceSetComputation,
+    owned_bytes_by_revision: dict[str, bytes] | None = None,
+    profile_id: str = FI_EXACT_SOURCE_TOPOLOGY_ORIGINAL_ENACTMENT_AKN_V0,
+    parser_freeze_policy_id: str = FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0,
+) -> FinlandExactSourceTopologyRequest:
+    """Seal a topology request from a fixed BSS computation + owned bytes.
+
+    Does not recompute BSS roles. Digests are observed via
+    ``content_digest_witness`` on supplied bytes.
+    """
+    bss_request = bss_computation.request
+    owned_bytes_by_revision = owned_bytes_by_revision or {}
+    selected_use_roots = tuple(
+        use.selected_use_root for use in bss_request.selected_uses
+    )
+
+    rows: list[FinlandOwnedSourceByteRow] = []
+    # One population per distinct revision; roles stay as use edges.
+    by_revision: dict[str, list[str]] = {}
+    expected_by_revision: dict[str, str] = {}
+    for use in bss_request.selected_uses:
+        by_revision.setdefault(use.revision_id, []).append(use.selected_use_root)
+        expected_by_revision.setdefault(use.revision_id, use.content_digest)
+    for revision_id, use_roots in by_revision.items():
+        raw = owned_bytes_by_revision.get(revision_id)
+        if raw is None:
+            continue
+        rows.append(
+            make_owned_byte_row(
+                revision_id=revision_id,
+                owned_bytes=raw,
+                expected_content_digest=expected_by_revision[revision_id],
+                selected_use_roots=tuple(use_roots),
+            )
+        )
+
+    inherited_bss_gap = (
+        bss_computation.outcome is not BaseSourceSetOutcome.PRODUCED
+        or bss_computation.source_set_root is None
+        or any(
+            binding.abridged_gap_marker_present
+            for binding in bss_request.read_bindings
+        )
+    )
+
+    request_root = exact_source_topology_request_root(
+        profile_id=profile_id,
+        tip_pin=tip_pin,
+        work_id=bss_request.work_id,
+        parser_freeze_policy_id=parser_freeze_policy_id,
+        bss_request_root=bss_request.request_root,
+        bss_account_root=bss_computation.account.account_root,
+        bss_claim_root=bss_computation.claim_root,
+        bss_source_set_root=bss_computation.source_set_root,
+        bss_outcome=bss_computation.outcome,
+        selected_use_roots=selected_use_roots,
+        read_bindings=bss_request.read_bindings,
+        owned_byte_rows=tuple(rows),
+        inherited_bss_gap=inherited_bss_gap,
+    )
+    return FinlandExactSourceTopologyRequest(
+        profile_id=profile_id,
+        tip_pin=tip_pin,
+        work_id=bss_request.work_id,
+        parser_freeze_policy_id=parser_freeze_policy_id,
+        bss_request_root=bss_request.request_root,
+        bss_account_root=bss_computation.account.account_root,
+        bss_claim_root=bss_computation.claim_root,
+        bss_source_set_root=bss_computation.source_set_root,
+        bss_outcome=bss_computation.outcome,
+        selected_use_roots=selected_use_roots,
+        read_bindings=bss_request.read_bindings,
+        owned_byte_rows=tuple(rows),
+        inherited_bss_gap=inherited_bss_gap,
+        request_root=request_root,
+    )

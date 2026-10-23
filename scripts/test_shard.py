@@ -1355,6 +1355,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # (DQ §28 first land; no genesis mint / serving cutover).
         "test_fi_base_source_set.py",
         "test_fi_base_source_set_witnesses.py",
+        # Observation-only Finland exact source topology (§2.1; BANK; no mint).
+        "test_fi_exact_source_topology.py",
+        "test_fi_exact_source_topology_witnesses.py",
         # Observation-only Finland enactment-genesis shadow (§14 step 3; BANK).
         "test_fi_enactment_genesis.py",
         "test_fi_enactment_genesis_witnesses.py",

@@ -3,12 +3,12 @@
   "counts": {
     "dead": 122,
     "live": 1663,
-    "test_only_live": 102
+    "test_only_live": 109
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 349,
-    "in_scope": 590
+    "cold": 356,
+    "in_scope": 597
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -175,6 +175,13 @@
     "lawvm.finland.enactment_genesis.compute",
     "lawvm.finland.enactment_genesis.elaboration",
     "lawvm.finland.enactment_genesis.request",
+    "lawvm.finland.exact_source_topology",
+    "lawvm.finland.exact_source_topology.account",
+    "lawvm.finland.exact_source_topology.check",
+    "lawvm.finland.exact_source_topology.compute",
+    "lawvm.finland.exact_source_topology.population",
+    "lawvm.finland.exact_source_topology.request",
+    "lawvm.finland.exact_source_topology.syntax",
     "lawvm.finland.fi_fi_dossiers",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
@@ -842,6 +849,13 @@
     "lawvm.finland.exact_prestate_binding_check": false,
     "lawvm.finland.exact_replace_idempotence": false,
     "lawvm.finland.exact_replace_idempotence_check": false,
+    "lawvm.finland.exact_source_topology": false,
+    "lawvm.finland.exact_source_topology.account": false,
+    "lawvm.finland.exact_source_topology.check": false,
+    "lawvm.finland.exact_source_topology.compute": false,
+    "lawvm.finland.exact_source_topology.population": false,
+    "lawvm.finland.exact_source_topology.request": false,
+    "lawvm.finland.exact_source_topology.syntax": false,
     "lawvm.finland.execution_subject_adapter": true,
     "lawvm.finland.execution_subject_reconcile": true,
     "lawvm.finland.expected_expression": false,
