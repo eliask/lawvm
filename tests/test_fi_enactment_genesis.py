@@ -651,3 +651,82 @@ def test_duplicate_occurrence_member_cardinality_fails_checker() -> None:
     assert (
         EnactmentGenesisCheckViolation.MEMBER_CARDINALITY_MISMATCH in violations
     )
+
+
+def _dangling_crosswalk_edge(honest):
+    """Resealed hostile edge: first honest source → nonexistent member."""
+    dangling = replace(
+        honest.account.crosswalk[0], genesis_member_id="nonexistent:member"
+    )
+    return replace(
+        dangling,
+        crosswalk_root=crosswalk_root_for(
+            source_occurrence_id=dangling.source_occurrence_id,
+            genesis_member_id=dangling.genesis_member_id,
+            terminal=dangling.terminal,
+        ),
+    )
+
+
+def test_duplicate_source_dangling_edge_first_fails_checker() -> None:
+    """Astra CE: prepend duplicate-source dangling; later honest edge kept.
+
+    Prior last-wins indexing hid the hostile edge; total crosswalk must refuse
+    before collapse. Ordered resealed roots differ from the last-order twin.
+    """
+    request, honest = _produced_observation_pair()
+    edge = _dangling_crosswalk_edge(honest)
+    forged = _rehash_genesis(
+        honest, crosswalk=(edge,) + honest.account.crosswalk
+    )
+    assert forged.account.account_root != honest.account.account_root
+    violations = check_finland_enactment_genesis(request, forged)
+    assert EnactmentGenesisCheckViolation.CROSSWALK_DANGLING in violations
+    assert EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH in violations
+
+
+def test_duplicate_source_dangling_edge_last_fails_checker() -> None:
+    """Astra CE order control: append the same duplicate-source dangling edge."""
+    request, honest = _produced_observation_pair()
+    edge = _dangling_crosswalk_edge(honest)
+    forged_first = _rehash_genesis(
+        honest, crosswalk=(edge,) + honest.account.crosswalk
+    )
+    forged_last = _rehash_genesis(
+        honest, crosswalk=honest.account.crosswalk + (edge,)
+    )
+    assert (
+        forged_first.account.account_root != forged_last.account.account_root
+    )
+    assert forged_first.programme_root != forged_last.programme_root
+    assert forged_first.claim_root != forged_last.claim_root
+    violations = check_finland_enactment_genesis(request, forged_last)
+    assert EnactmentGenesisCheckViolation.CROSSWALK_DANGLING in violations
+    assert EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH in violations
+
+
+def test_orphan_source_and_target_crosswalk_edge_fails_checker() -> None:
+    """Astra CE: edge from nonexistent:source to nonexistent:member must fail.
+
+    Occurrence-only iteration never visited orphan edges; total validation must.
+    """
+    request, honest = _produced_observation_pair()
+    orphan = replace(
+        honest.account.crosswalk[0],
+        source_occurrence_id="nonexistent:source",
+        genesis_member_id="nonexistent:member",
+    )
+    orphan = replace(
+        orphan,
+        crosswalk_root=crosswalk_root_for(
+            source_occurrence_id=orphan.source_occurrence_id,
+            genesis_member_id=orphan.genesis_member_id,
+            terminal=orphan.terminal,
+        ),
+    )
+    forged = _rehash_genesis(
+        honest, crosswalk=honest.account.crosswalk + (orphan,)
+    )
+    violations = check_finland_enactment_genesis(request, forged)
+    assert EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH in violations
+    assert EnactmentGenesisCheckViolation.CROSSWALK_DANGLING in violations

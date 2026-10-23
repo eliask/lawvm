@@ -24,6 +24,7 @@ from lawvm.finland.enactment_genesis.account import (
     PredecessorDeltaClass,
     SourceOccurrenceRow,
     SourceOccurrenceTerminal,
+    SourceToGenesisCrosswalkRow,
     contribution_root_for,
     crosswalk_root_for,
     elaboration_account_root_for,
@@ -411,66 +412,20 @@ def check_finland_enactment_genesis(
         )
     )
 
-    occurrences_by_id = {
-        row.occurrence_id: row
-        for row in computation.elaboration.account.source_occurrence_rows
-    }
-    members_by_id = {member.member_id: member for member in account.members}
-    crosswalk_by_source = {
-        row.source_occurrence_id: row for row in account.crosswalk
-    }
-    targeted_member_ids: list[str] = []
-    for occ in computation.elaboration.account.source_occurrence_rows:
-        row = crosswalk_by_source.get(occ.occurrence_id)
-        if row is None:
-            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
-            continue
-        expected_cw = crosswalk_root_for(
-            source_occurrence_id=row.source_occurrence_id,
-            genesis_member_id=row.genesis_member_id,
-            terminal=row.terminal,
+    # Total crosswalk: validate every declared edge before any source-key
+    # collapse. Last-wins indexing and occurrence-only iteration both hide
+    # duplicate-source and orphan-source rows (§4.3 multiplicity/totality).
+    violations.extend(
+        _check_source_to_genesis_crosswalk(
+            outcome=computation.outcome,
+            source_occurrence_rows=(
+                computation.elaboration.account.source_occurrence_rows
+            ),
+            members=account.members,
+            compiled_members=compiled_members,
+            crosswalk=account.crosswalk,
         )
-        if row.crosswalk_root != expected_cw or row.terminal is not occ.terminal:
-            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
-        if (
-            occ.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
-            and row.genesis_member_id is None
-            and computation.outcome is EnactmentGenesisOutcome.PRODUCED
-        ):
-            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
-        if row.genesis_member_id is None:
-            continue
-        member = members_by_id.get(row.genesis_member_id)
-        if member is None:
-            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_DANGLING)
-            continue
-        targeted_member_ids.append(row.genesis_member_id)
-        if member.occurrence_id != row.source_occurrence_id:
-            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
-            continue
-        # Exact compatible member: payload must match the linked occurrence.
-        if (
-            member.role is not occ.role
-            or member.compartment is not occ.compartment
-            or member.content_digest != occ.content_digest
-            or member.revision_id != occ.revision_id
-            or member.selected_use_root != occ.selected_use_root
-        ):
-            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
-
-    # Reverse direction + edge multiplicity: every compiled member is targeted
-    # by exactly one resolving crosswalk edge.
-    if len(targeted_member_ids) != len(set(targeted_member_ids)):
-        violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
-    targeted_set = set(targeted_member_ids)
-    for member in compiled_members:
-        if member.member_id not in targeted_set:
-            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
-            break
-        source = occurrences_by_id.get(member.occurrence_id)
-        if source is None:
-            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
-            break
+    )
 
     # Independently reclassify from frozen request + members — do not trust
     # computation-supplied delta_class labels (hide-unexplained hostile).
@@ -685,6 +640,106 @@ def _check_member_population_cardinality(
         violations.append(
             EnactmentGenesisCheckViolation.MEMBER_CARDINALITY_MISMATCH
         )
+    return violations
+
+
+def _check_source_to_genesis_crosswalk(
+    *,
+    outcome: EnactmentGenesisOutcome,
+    source_occurrence_rows: tuple[SourceOccurrenceRow, ...],
+    members: tuple[GenesisMemberRow, ...],
+    compiled_members: tuple[GenesisMemberRow, ...],
+    crosswalk: tuple[SourceToGenesisCrosswalkRow, ...],
+) -> list[EnactmentGenesisCheckViolation]:
+    """Validate the complete crosswalk population before any index collapse.
+
+    Every edge source must resolve; every non-null target must resolve and be
+    payload-compatible; duplicate sources are rejected under the current
+    one-terminal relation. Reverse coverage and undeclared edges are computed
+    from this validated population — never from a last-wins source dict.
+    """
+    violations: list[EnactmentGenesisCheckViolation] = []
+    occurrences_by_id = {row.occurrence_id: row for row in source_occurrence_rows}
+    members_by_id = {member.member_id: member for member in members}
+    seen_sources: set[str] = set()
+    sources_with_edges: set[str] = set()
+    # Only resolving edges (source + non-null target both resolve) contribute
+    # to reverse coverage; rejected rows stay visible via diagnostics above.
+    targeted_member_ids: list[str] = []
+
+    for row in crosswalk:
+        expected_cw = crosswalk_root_for(
+            source_occurrence_id=row.source_occurrence_id,
+            genesis_member_id=row.genesis_member_id,
+            terminal=row.terminal,
+        )
+        if row.crosswalk_root != expected_cw:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+
+        if row.source_occurrence_id in seen_sources:
+            # One-terminal: duplicate-source edges are not filtered away by
+            # last-wins indexing; non-1:1 proof semantics are a separate bank.
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+        seen_sources.add(row.source_occurrence_id)
+        sources_with_edges.add(row.source_occurrence_id)
+
+        occ = occurrences_by_id.get(row.source_occurrence_id)
+        if occ is None:
+            # Orphan / undeclared edge: source outside the occurrence domain.
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+            if (
+                row.genesis_member_id is not None
+                and row.genesis_member_id not in members_by_id
+            ):
+                violations.append(EnactmentGenesisCheckViolation.CROSSWALK_DANGLING)
+            continue
+
+        if row.terminal is not occ.terminal:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+        if (
+            occ.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
+            and row.genesis_member_id is None
+            and outcome is EnactmentGenesisOutcome.PRODUCED
+        ):
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+        if row.genesis_member_id is None:
+            continue
+
+        member = members_by_id.get(row.genesis_member_id)
+        if member is None:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_DANGLING)
+            continue
+
+        targeted_member_ids.append(row.genesis_member_id)
+        if member.occurrence_id != row.source_occurrence_id:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+            continue
+        if (
+            member.role is not occ.role
+            or member.compartment is not occ.compartment
+            or member.content_digest != occ.content_digest
+            or member.revision_id != occ.revision_id
+            or member.selected_use_root != occ.selected_use_root
+        ):
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+
+    # Occurrence-side totality: every source occurrence has a declared edge.
+    for occ in source_occurrence_rows:
+        if occ.occurrence_id not in sources_with_edges:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+
+    # Reverse direction + edge multiplicity from the validated resolving set.
+    if len(targeted_member_ids) != len(set(targeted_member_ids)):
+        violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+    targeted_set = set(targeted_member_ids)
+    for member in compiled_members:
+        if member.member_id not in targeted_set:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+            break
+        if member.occurrence_id not in occurrences_by_id:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+            break
+
     return violations
 
 
