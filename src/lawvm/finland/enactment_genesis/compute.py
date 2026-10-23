@@ -243,6 +243,9 @@ def compute_finland_enactment_genesis(
             outcome=outcome,
             account_root=account.account_root,
             programme_root=programme_root,
+            interpretation_observation_root=(
+                elaboration.account.interpretation_observation.observation_root
+            ),
             full_work_claim=full_work_claim,
         ),
     )

@@ -645,6 +645,9 @@ def check_finland_enactment_genesis(
         outcome=computation.outcome,
         account_root=account.account_root,
         programme_root=computation.programme_root,
+        interpretation_observation_root=(
+            computation.elaboration.account.interpretation_observation.observation_root
+        ),
         full_work_claim=account.full_work_claim,
     )
     if computation.claim_root != expected_claim:

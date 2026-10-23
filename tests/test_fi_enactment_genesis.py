@@ -190,6 +190,9 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
             }
         ),
     )
+    interpretation_observation_root = (
+        computation.elaboration.account.interpretation_observation.observation_root
+    )
     if resolved_outcome is EnactmentGenesisOutcome.PRODUCED:
         programme_root = programme_root_for(
             request_root=resolved_request.request_root,
@@ -198,9 +201,7 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
             member_roots=tuple(row.member_root for row in account.members),
             bss_source_set_root=resolved_request.bound_bss_source_set_root,
             bss_claim_root=resolved_request.bound_bss_claim_root,
-            interpretation_observation_root=(
-                computation.elaboration.account.interpretation_observation.observation_root
-            ),
+            interpretation_observation_root=interpretation_observation_root,
         )
     else:
         programme_root = None
@@ -215,6 +216,7 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
             outcome=resolved_outcome,
             account_root=account.account_root,
             programme_root=programme_root,
+            interpretation_observation_root=interpretation_observation_root,
             full_work_claim=account.full_work_claim,
         ),
     )
@@ -1315,7 +1317,7 @@ def test_attachments_named_hcontainer_not_legal_body_candidate() -> None:
     # Attachments carrier and its children stay non-positive (not legal-body).
     assert any(
         row.residual_rule_id
-        == InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED.value
+        is InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED
         for row in facet.residual_witnesses
     )
     assert all(
@@ -1526,3 +1528,388 @@ def test_lab_payload_without_wrapper_is_all_residual_interpretation() -> None:
     assert facet.positive_section_count == 0
     assert facet.residual_count == facet.declared_disposition_count > 0
     assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def _seal_interpretation_facet(facet, **changes):
+    from lawvm.finland.enactment_genesis.account import (
+        interpretation_observation_root_for,
+    )
+
+    updated = replace(facet, **changes)
+    return replace(
+        updated,
+        observation_root=interpretation_observation_root_for(
+            policy_id=updated.policy_id,
+            dispositions=updated.dispositions,
+            transparent_carriers=updated.transparent_carriers,
+            section_candidates=updated.section_candidates,
+            support_edges=updated.support_edges,
+            residual_witnesses=updated.residual_witnesses,
+            declared_disposition_count=updated.declared_disposition_count,
+            positive_carrier_count=updated.positive_carrier_count,
+            positive_section_count=updated.positive_section_count,
+            residual_count=updated.residual_count,
+        ),
+    )
+
+
+def _wrapper_with_attachments_pair():
+    payload = _wrapper_payload(
+        "<p>alpha</p>",
+        "<p>beta</p>",
+        extra_body='<hcontainer name="attachments"><p>annex</p></hcontainer>',
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    draft = compute_finland_enactment_genesis(
+        _genesis_request(bss, raw, revision_id)
+    )
+    request = _genesis_request(
+        bss,
+        raw,
+        revision_id,
+        predecessor_observations=_matching_predecessors(draft.account.members),
+    )
+    computation = compute_finland_enactment_genesis(request)
+    assert check_finland_enactment_genesis(request, computation) == ()
+    return request, computation
+
+
+def test_swapped_positive_disposition_candidates_fail_public_receivers() -> None:
+    from lawvm.finland.enactment_genesis.account import (
+        interpretation_disposition_root_for,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    request, honest = _wrapper_with_attachments_pair()
+    facet = honest.elaboration.account.interpretation_observation
+    positives = [
+        row
+        for row in facet.dispositions
+        if row.disposition_kind is InterpretationDispositionKind.POSITIVE_CANDIDATE
+        and row.candidate_id
+        in {section.candidate_id for section in facet.section_candidates}
+    ]
+    left, right = positives[0], positives[1]
+    swapped_rows = []
+    for row in facet.dispositions:
+        if row is left:
+            swapped_rows.append(
+                replace(
+                    row,
+                    candidate_id=right.candidate_id,
+                    disposition_root=interpretation_disposition_root_for(
+                        revision_id=row.revision_id,
+                        occurrence_id=row.occurrence_id,
+                        disposition_kind=row.disposition_kind,
+                        residual_rule_id=row.residual_rule_id,
+                        candidate_id=right.candidate_id,
+                        policy_id=facet.policy_id,
+                    ),
+                )
+            )
+        elif row is right:
+            swapped_rows.append(
+                replace(
+                    row,
+                    candidate_id=left.candidate_id,
+                    disposition_root=interpretation_disposition_root_for(
+                        revision_id=row.revision_id,
+                        occurrence_id=row.occurrence_id,
+                        disposition_kind=row.disposition_kind,
+                        residual_rule_id=row.residual_rule_id,
+                        candidate_id=left.candidate_id,
+                        policy_id=facet.policy_id,
+                    ),
+                )
+            )
+        else:
+            swapped_rows.append(row)
+    forged_facet = _seal_interpretation_facet(
+        facet, dispositions=tuple(swapped_rows)
+    )
+    assert (
+        InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
+        in check_interpretation_observation(request, forged_facet)
+    )
+    forged = _rehash_genesis(
+        _rehash_elaboration(honest, interpretation_observation=forged_facet)
+    )
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        check_finland_enactment_genesis(request, forged)
+    )
+
+
+def test_foreign_support_edge_revision_fails_public_receivers() -> None:
+    from lawvm.finland.enactment_genesis.account import (
+        interpretation_support_edge_root_for,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    request, honest = _wrapper_with_attachments_pair()
+    facet = honest.elaboration.account.interpretation_observation
+    edge = facet.support_edges[0]
+    foreign = replace(
+        edge,
+        revision_id="rev:foreign",
+        edge_root=interpretation_support_edge_root_for(
+            edge_id=edge.edge_id,
+            revision_id="rev:foreign",
+            parent_candidate_id=edge.parent_candidate_id,
+            child_candidate_id=edge.child_candidate_id,
+            child_source_occurrence_id=edge.child_source_occurrence_id,
+            ordinal=edge.ordinal,
+            policy_id=facet.policy_id,
+        ),
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet, support_edges=(foreign,) + facet.support_edges[1:]
+    )
+    assert (
+        InterpretationObservationCheckViolation.SUPPORT_BROKEN
+        in check_interpretation_observation(request, forged_facet)
+    )
+    forged = _rehash_genesis(
+        _rehash_elaboration(honest, interpretation_observation=forged_facet)
+    )
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        check_finland_enactment_genesis(request, forged)
+    )
+
+
+def test_attachment_extra_positive_same_candidate_fails_receivers() -> None:
+    from lawvm.finland.enactment_genesis.account import (
+        interpretation_disposition_root_for,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    request, honest = _wrapper_with_attachments_pair()
+    facet = honest.elaboration.account.interpretation_observation
+    attachment_residual = next(
+        row
+        for row in facet.residual_witnesses
+        if row.residual_rule_id
+        is InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED
+    )
+    section_id = facet.section_candidates[0].candidate_id
+    new_dispositions = []
+    for row in facet.dispositions:
+        if row.occurrence_id == attachment_residual.occurrence_id:
+            new_dispositions.append(
+                replace(
+                    row,
+                    disposition_kind=InterpretationDispositionKind.POSITIVE_CANDIDATE,
+                    residual_rule_id=None,
+                    candidate_id=section_id,
+                    disposition_root=interpretation_disposition_root_for(
+                        revision_id=row.revision_id,
+                        occurrence_id=row.occurrence_id,
+                        disposition_kind=(
+                            InterpretationDispositionKind.POSITIVE_CANDIDATE
+                        ),
+                        residual_rule_id=None,
+                        candidate_id=section_id,
+                        policy_id=facet.policy_id,
+                    ),
+                )
+            )
+        else:
+            new_dispositions.append(row)
+    new_residuals = tuple(
+        row for row in facet.residual_witnesses if row is not attachment_residual
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        dispositions=tuple(new_dispositions),
+        residual_witnesses=new_residuals,
+        residual_count=facet.residual_count - 1,
+    )
+    assert (
+        InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
+        in check_interpretation_observation(request, forged_facet)
+    )
+    forged = _rehash_genesis(
+        _rehash_elaboration(honest, interpretation_observation=forged_facet)
+    )
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        check_finland_enactment_genesis(request, forged)
+    )
+
+
+def test_attachment_residual_invent_and_witness_erase_fails_receivers() -> None:
+    from typing import cast
+
+    from lawvm.finland.enactment_genesis.account import (
+        interpretation_disposition_root_for,
+        interpretation_residual_root_for,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    request, honest = _wrapper_with_attachments_pair()
+    facet = honest.elaboration.account.interpretation_observation
+    residual = next(
+        row
+        for row in facet.residual_witnesses
+        if row.residual_rule_id
+        is InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED
+    )
+    # Unregistered reason string + erased witness — must not reseal as accepted.
+    invented = cast(InterpretationResidualRuleId, "proved_legal_absence")
+    forged_residual = replace(
+        residual,
+        residual_rule_id=invented,
+        witness_snippet=None,
+        residual_root=interpretation_residual_root_for(
+            revision_id=residual.revision_id,
+            occurrence_id=residual.occurrence_id,
+            residual_rule_id=invented,
+            witness_snippet=None,
+            policy_id=facet.policy_id,
+        ),
+    )
+    new_dispositions = []
+    for row in facet.dispositions:
+        if row.occurrence_id == residual.occurrence_id:
+            new_dispositions.append(
+                replace(
+                    row,
+                    disposition_kind=(
+                        InterpretationDispositionKind.OUT_OF_OBSERVATION_SCOPE
+                    ),
+                    residual_rule_id=invented,
+                    disposition_root=interpretation_disposition_root_for(
+                        revision_id=row.revision_id,
+                        occurrence_id=row.occurrence_id,
+                        disposition_kind=(
+                            InterpretationDispositionKind.OUT_OF_OBSERVATION_SCOPE
+                        ),
+                        residual_rule_id=invented,
+                        candidate_id=None,
+                        policy_id=facet.policy_id,
+                    ),
+                )
+            )
+        else:
+            new_dispositions.append(row)
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        dispositions=tuple(new_dispositions),
+        residual_witnesses=tuple(
+            forged_residual if row is residual else row
+            for row in facet.residual_witnesses
+        ),
+    )
+    assert (
+        InterpretationObservationCheckViolation.RESIDUAL_MISMATCH
+        in check_interpretation_observation(request, forged_facet)
+    )
+    forged = _rehash_genesis(
+        _rehash_elaboration(honest, interpretation_observation=forged_facet)
+    )
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        check_finland_enactment_genesis(request, forged)
+    )
+
+
+def test_foreign_namespaced_name_attr_does_not_qualify_positive_family() -> None:
+    payload = _akn_act(
+        '<hcontainer xmlns:x="urn:foreign" x:name="statuteProvisionsWrapper">'
+        "<section><p>one</p></section>"
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    assert facet.positive_section_count == 0
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_unknown_namespaced_outline_attr_does_not_qualify_positive_family() -> None:
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper"'
+        ' xmlns:x="urn:foreign" x:outline="invented">'
+        "<section><p>one</p></section>"
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    assert facet.positive_section_count == 0
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_finlex_outline_attr_preserves_positive_wrapper_family() -> None:
+    payload = _akn_act(
+        "<hcontainer"
+        ' xmlns:finlex="http://data.finlex.fi/schema/finlex"'
+        ' finlex:outline="Säädöksen teksti"'
+        ' name="statuteProvisionsWrapper">'
+        '<section eId="s1"><num>1</num><p>one</p></section>'
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 1
+    assert facet.positive_section_count == 1
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_nonproduced_observation_change_invalidates_unresealed_genesis_claim() -> None:
+    from lawvm.finland.enactment_genesis.account import elaboration_claim_root_for
+
+    payload = _wrapper_payload("<p>gap</p>")
+    bss, raw, revision_id = _closed_bss(payload=payload, abridged_gap=True)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    assert honest.outcome is not EnactmentGenesisOutcome.PRODUCED
+    assert honest.programme_root is None
+    facet = honest.elaboration.account.interpretation_observation
+    assert len(facet.residual_witnesses) >= 2
+    # Valid semantic permutation: reverse residual witness order (same rows).
+    reordered = facet.residual_witnesses[::-1]
+    forged_facet = _seal_interpretation_facet(
+        facet, residual_witnesses=reordered
+    )
+    assert forged_facet.observation_root != facet.observation_root
+    # Reseal elaboration account/claim (non-produced keeps elaboration_root=None)
+    # but leave the outer genesis claim at the prior root.
+    forged = _rehash_elaboration(
+        honest, interpretation_observation=forged_facet
+    )
+    elab = forged.elaboration
+    elab = replace(
+        elab,
+        elaboration_root=None,
+        claim_root=elaboration_claim_root_for(
+            request_root=request.request_root,
+            outcome=elab.outcome,
+            account_root=elab.account.account_root,
+            elaboration_root=None,
+        ),
+    )
+    forged = replace(forged, elaboration=elab)
+    assert forged.claim_root == honest.claim_root
+    assert EnactmentGenesisCheckViolation.CLAIM_ROOT_MISMATCH in (
+        check_finland_enactment_genesis(request, forged)
+    )
+    # Proper reseal binds the changed observation into the outer claim.
+    resealed = _rehash_genesis(forged)
+    assert resealed.claim_root != honest.claim_root
+    assert check_finland_enactment_genesis(request, resealed) == ()

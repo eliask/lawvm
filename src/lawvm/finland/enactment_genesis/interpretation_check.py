@@ -1,9 +1,11 @@
 """Independent checker for the interpretation-candidate observation facet.
 
-Validates frozen facet totality, support cardinality, policy binding, and
-exact evidence without calling the interpretation proposer, elaboration
-producer, topology compute/partition helpers, BSS compute, seed, replay,
-timeline, PIT, or oracle.
+Validates frozen facet totality, exact source/candidate/disposition and
+support correspondence, closed residual reason/scope/witnesses, exact
+expanded attribute qualification, policy binding, and evidence without
+calling the interpretation proposer, elaboration producer, topology
+compute/partition helpers, BSS compute, seed, replay, timeline, PIT, or
+oracle.
 """
 
 from enum import StrEnum
@@ -13,6 +15,8 @@ from lawvm.finland.enactment_genesis.account import (
     InterpretationCandidateKind,
     InterpretationDispositionKind,
     InterpretationObservationFacet,
+    InterpretationResidualRuleId,
+    InterpretationSupportEdgeRow,
     interpretation_disposition_root_for,
     interpretation_observation_root_for,
     interpretation_residual_root_for,
@@ -21,13 +25,17 @@ from lawvm.finland.enactment_genesis.account import (
     transparent_carrier_proposal_root_for,
 )
 from lawvm.finland.enactment_genesis.interpretation import (
-    ALLOWED_WRAPPER_ATTR_LOCAL_NAMES,
+    ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES,
+    POSITIVE_ELEMENT_NAMESPACES,
     PROVISIONS_WRAPPER_LOCAL_NAME,
     PROVISIONS_WRAPPER_NAME_ATTR,
     SECTION_LOCAL_NAME,
-    WRAPPER_ELEMENT_NAMESPACES,
+    UNSUPPORTED_POLICY_SNIPPET,
+    WRAPPER_NAME_ATTR_EXPANDED,
+    exact_attr_value,
     index_syntax_units,
     interpretation_policy_compatible,
+    residual_decision_for_occurrence,
     syntax_subtree_evidence_root,
 )
 from lawvm.finland.enactment_genesis.request import (
@@ -51,6 +59,7 @@ class InterpretationObservationCheckViolation(StrEnum):
     SUPPORT_BROKEN = "interpretation_support_broken"
     CANDIDATE_MISMATCH = "interpretation_candidate_mismatch"
     EVIDENCE_MISMATCH = "interpretation_evidence_mismatch"
+    RESIDUAL_MISMATCH = "interpretation_residual_mismatch"
     ROOT_MISMATCH = "interpretation_root_mismatch"
     COUNT_MISMATCH = "interpretation_count_mismatch"
     FORBIDDEN_POSITIVE = "interpretation_forbidden_positive"
@@ -77,7 +86,9 @@ def check_interpretation_observation(
 
     source_keys: list[tuple[str, str]] = []
     occurrence_by_key: dict[tuple[str, str], FinlandSourceStructuralOccurrence] = {}
+    admitted_revision_ids: set[str] = set()
     for attempt in request.exact_source_topology.account.attempts:
+        admitted_revision_ids.add(attempt.revision_id)
         for occurrence in attempt.occurrences:
             key = (occurrence.revision_id, occurrence.occurrence_id)
             source_keys.append(key)
@@ -101,6 +112,8 @@ def check_interpretation_observation(
     ]
     if sorted(residual_keys) != sorted(expected_residual_keys):
         violations.append(InterpretationObservationCheckViolation.TOTALITY_BROKEN)
+    if len(residual_keys) != len(set(residual_keys)):
+        violations.append(InterpretationObservationCheckViolation.TOTALITY_BROKEN)
 
     positive_disp = [
         row
@@ -112,13 +125,6 @@ def check_interpretation_observation(
     if len(carrier_by_id) != len(facet.transparent_carriers) or len(
         section_by_id
     ) != len(facet.section_candidates):
-        violations.append(InterpretationObservationCheckViolation.CANDIDATE_MISMATCH)
-
-    positive_candidate_ids = {row.candidate_id for row in positive_disp}
-    declared_candidate_ids = set(carrier_by_id) | set(section_by_id)
-    if positive_candidate_ids != declared_candidate_ids:
-        violations.append(InterpretationObservationCheckViolation.CANDIDATE_MISMATCH)
-    if any(row.candidate_id is None for row in positive_disp):
         violations.append(InterpretationObservationCheckViolation.CANDIDATE_MISMATCH)
 
     # Reject collapse / absence style positives — closed candidate kinds only.
@@ -138,6 +144,7 @@ def check_interpretation_observation(
     }
     expected_carrier_ids: set[str] = set()
     expected_section_ids: set[str] = set()
+    expected_positive_by_source: dict[tuple[str, str], str] = {}
 
     if interpretation_policy_compatible(request):
         for attempt in request.exact_source_topology.account.attempts:
@@ -175,6 +182,9 @@ def check_interpretation_observation(
                     f"{child.occurrence_id}"
                 )
                 expected_carrier_ids.add(carrier_id)
+                expected_positive_by_source[
+                    (child.revision_id, child.occurrence_id)
+                ] = carrier_id
                 section_children = [
                     by_id[cid]
                     for cid in child.ordered_child_ids
@@ -186,6 +196,9 @@ def check_interpretation_observation(
                         f"{section_occ.occurrence_id}"
                     )
                     expected_section_ids.add(section_id)
+                    expected_positive_by_source[
+                        (section_occ.revision_id, section_occ.occurrence_id)
+                    ] = section_id
 
     if set(carrier_by_id) != expected_carrier_ids or set(section_by_id) != (
         expected_section_ids
@@ -194,20 +207,188 @@ def check_interpretation_observation(
             InterpretationObservationCheckViolation.QUALIFICATION_MISMATCH
         )
 
-    # Support edges: complete ordered child vector per carrier; no orphans.
-    edges_by_parent: dict[str, list] = {}
+    # Exact source↔candidate↔disposition bijection (preserve multiplicity).
+    positive_candidate_ids_listed = [row.candidate_id for row in positive_disp]
+    declared_candidate_ids = set(carrier_by_id) | set(section_by_id)
+    if any(candidate_id is None for candidate_id in positive_candidate_ids_listed):
+        violations.append(InterpretationObservationCheckViolation.CANDIDATE_MISMATCH)
+    if len(positive_candidate_ids_listed) != len(set(positive_candidate_ids_listed)):
+        violations.append(InterpretationObservationCheckViolation.CANDIDATE_MISMATCH)
+    if set(positive_candidate_ids_listed) != declared_candidate_ids:
+        violations.append(InterpretationObservationCheckViolation.CANDIDATE_MISMATCH)
+    if len(positive_disp) != len(declared_candidate_ids):
+        violations.append(InterpretationObservationCheckViolation.CANDIDATE_MISMATCH)
+
+    disposition_by_key = {
+        (row.revision_id, row.occurrence_id): row for row in facet.dispositions
+    }
+    residual_by_key = {
+        (row.revision_id, row.occurrence_id): row for row in facet.residual_witnesses
+    }
+
+    for row in positive_disp:
+        key = (row.revision_id, row.occurrence_id)
+        expected_id = expected_positive_by_source.get(key)
+        if (
+            row.candidate_id is None
+            or expected_id is None
+            or row.candidate_id != expected_id
+        ):
+            violations.append(
+                InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
+            )
+            continue
+        if row.residual_rule_id is not None:
+            violations.append(
+                InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
+            )
+        if row.candidate_id in carrier_by_id:
+            carrier = carrier_by_id[row.candidate_id]
+            if (
+                carrier.revision_id != row.revision_id
+                or carrier.source_occurrence_id != row.occurrence_id
+            ):
+                violations.append(
+                    InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
+                )
+        elif row.candidate_id in section_by_id:
+            section = section_by_id[row.candidate_id]
+            if (
+                section.revision_id != row.revision_id
+                or section.source_occurrence_id != row.occurrence_id
+            ):
+                violations.append(
+                    InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
+                )
+        else:
+            violations.append(
+                InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
+            )
+
+    for candidate_id, carrier in carrier_by_id.items():
+        key = (carrier.revision_id, carrier.source_occurrence_id)
+        disp = disposition_by_key.get(key)
+        if (
+            disp is None
+            or disp.disposition_kind
+            is not InterpretationDispositionKind.POSITIVE_CANDIDATE
+            or disp.candidate_id != candidate_id
+        ):
+            violations.append(
+                InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
+            )
+    for candidate_id, section in section_by_id.items():
+        key = (section.revision_id, section.source_occurrence_id)
+        disp = disposition_by_key.get(key)
+        if (
+            disp is None
+            or disp.disposition_kind
+            is not InterpretationDispositionKind.POSITIVE_CANDIDATE
+            or disp.candidate_id != candidate_id
+        ):
+            violations.append(
+                InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
+            )
+
+    # Independently validate closed residual reason/scope/witnesses.
+    policy_compatible = interpretation_policy_compatible(request)
+    for attempt in request.exact_source_topology.account.attempts:
+        by_id = {occ.occurrence_id: occ for occ in attempt.occurrences}
+        binding = bindings_by_revision.get(attempt.revision_id)
+        syntax = None if binding is None else binding.syntax
+        units = index_syntax_units(syntax) if syntax is not None else {}
+        primary_bodies = [
+            occ
+            for occ in attempt.occurrences
+            if occ.carrier_marker is SourceCarrierMarker.PRIMARY_BODY
+        ]
+        primary_body = primary_bodies[0] if len(primary_bodies) == 1 else None
+        for occurrence in attempt.occurrences:
+            key = (occurrence.revision_id, occurrence.occurrence_id)
+            disp = disposition_by_key.get(key)
+            if disp is None:
+                continue
+            if key in expected_positive_by_source:
+                continue
+            if (
+                disp.disposition_kind
+                is InterpretationDispositionKind.POSITIVE_CANDIDATE
+            ):
+                violations.append(
+                    InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
+                )
+                continue
+            residual = residual_by_key.get(key)
+            if residual is None:
+                violations.append(
+                    InterpretationObservationCheckViolation.RESIDUAL_MISMATCH
+                )
+                continue
+            if not isinstance(disp.residual_rule_id, InterpretationResidualRuleId):
+                violations.append(
+                    InterpretationObservationCheckViolation.RESIDUAL_MISMATCH
+                )
+                continue
+            if not isinstance(
+                residual.residual_rule_id, InterpretationResidualRuleId
+            ):
+                violations.append(
+                    InterpretationObservationCheckViolation.RESIDUAL_MISMATCH
+                )
+                continue
+            if disp.candidate_id is not None:
+                violations.append(
+                    InterpretationObservationCheckViolation.RESIDUAL_MISMATCH
+                )
+            if not policy_compatible:
+                expected_kind = InterpretationDispositionKind.SCOPED_RESIDUAL
+                expected_rule = InterpretationResidualRuleId.UNSUPPORTED_POLICY
+                expected_snippet = UNSUPPORTED_POLICY_SNIPPET
+            else:
+                unit = units.get(occurrence.syntax_unit_id)
+                decision = residual_decision_for_occurrence(
+                    occurrence=occurrence,
+                    unit=unit,
+                    primary_body=primary_body,
+                    by_id=by_id,
+                    units=units,
+                    syntax_available=syntax is not None,
+                )
+                expected_kind = decision.disposition_kind
+                expected_rule = decision.residual_rule
+                expected_snippet = decision.witness_snippet
+            if (
+                disp.disposition_kind is not expected_kind
+                or disp.residual_rule_id is not expected_rule
+                or residual.residual_rule_id is not expected_rule
+                or residual.witness_snippet != expected_snippet
+            ):
+                violations.append(
+                    InterpretationObservationCheckViolation.RESIDUAL_MISMATCH
+                )
+
+    # Support edges: complete ordered child vector; revision/endpoint binding.
+    edges_by_parent: dict[str, list[InterpretationSupportEdgeRow]] = {}
     seen_edge_ids: set[str] = set()
     for edge in facet.support_edges:
         if edge.edge_id in seen_edge_ids:
             violations.append(InterpretationObservationCheckViolation.SUPPORT_BROKEN)
         seen_edge_ids.add(edge.edge_id)
+        if edge.revision_id not in admitted_revision_ids:
+            violations.append(InterpretationObservationCheckViolation.SUPPORT_BROKEN)
         if edge.parent_candidate_id not in carrier_by_id:
             violations.append(InterpretationObservationCheckViolation.SUPPORT_BROKEN)
             continue
         if edge.child_candidate_id not in section_by_id:
             violations.append(InterpretationObservationCheckViolation.SUPPORT_BROKEN)
             continue
+        carrier = carrier_by_id[edge.parent_candidate_id]
         section = section_by_id[edge.child_candidate_id]
+        if (
+            edge.revision_id != carrier.revision_id
+            or edge.revision_id != section.revision_id
+        ):
+            violations.append(InterpretationObservationCheckViolation.SUPPORT_BROKEN)
         if section.source_occurrence_id != edge.child_source_occurrence_id:
             violations.append(InterpretationObservationCheckViolation.SUPPORT_BROKEN)
         edges_by_parent.setdefault(edge.parent_candidate_id, []).append(edge)
@@ -379,37 +560,25 @@ def check_interpretation_observation(
     return tuple(dict.fromkeys(violations))
 
 
-def _checker_attr_local(key: str) -> str:
-    if key.startswith("{") and "}" in key:
-        return key.split("}", 1)[1]
-    return key
-
-
-def _checker_attr_value(unit: FinlandFrozenSyntaxUnit, local_name: str) -> str | None:
-    for key, value in unit.attributes:
-        if _checker_attr_local(key) == local_name:
-            return value
-    return None
-
-
-def _checker_insignificant(value: str | None) -> bool:
-    return value is None or value.strip() == ""
-
-
 def _checker_is_provisions_wrapper(unit: FinlandFrozenSyntaxUnit) -> bool:
     return (
         unit.kind is FrozenSyntaxUnitKind.ELEMENT
         and unit.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
-        and unit.namespace_uri in WRAPPER_ELEMENT_NAMESPACES
-        and _checker_attr_value(unit, "name") == PROVISIONS_WRAPPER_NAME_ATTR
+        and unit.namespace_uri in POSITIVE_ELEMENT_NAMESPACES
+        and exact_attr_value(unit, WRAPPER_NAME_ATTR_EXPANDED)
+        == PROVISIONS_WRAPPER_NAME_ATTR
     )
 
 
 def _checker_is_section(occurrence: FinlandSourceStructuralOccurrence) -> bool:
     return (
         occurrence.local_name == SECTION_LOCAL_NAME
-        and occurrence.namespace_uri in WRAPPER_ELEMENT_NAMESPACES
+        and occurrence.namespace_uri in POSITIVE_ELEMENT_NAMESPACES
     )
+
+
+def _checker_insignificant(value: str | None) -> bool:
+    return value is None or value.strip() == ""
 
 
 def _checker_wrapper_qualifies(
@@ -419,9 +588,12 @@ def _checker_wrapper_qualifies(
     units: dict[str, FinlandFrozenSyntaxUnit],
 ) -> bool:
     for key, _value in wrapper_unit.attributes:
-        if _checker_attr_local(key) not in ALLOWED_WRAPPER_ATTR_LOCAL_NAMES:
+        if key not in ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES:
             return False
-    if _checker_attr_value(wrapper_unit, "name") != PROVISIONS_WRAPPER_NAME_ATTR:
+    if (
+        exact_attr_value(wrapper_unit, WRAPPER_NAME_ATTR_EXPANDED)
+        != PROVISIONS_WRAPPER_NAME_ATTR
+    ):
         return False
     if not (
         _checker_insignificant(wrapper_unit.text)
@@ -444,4 +616,3 @@ def _checker_wrapper_qualifies(
     if not element_children:
         return False
     return all(_checker_is_section(child) for child in element_children)
-

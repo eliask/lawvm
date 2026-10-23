@@ -12,6 +12,7 @@ from lawvm.finland.enactment_genesis.account import (
     InterpretationDispositionKind,
     InterpretationDispositionRow,
     InterpretationObservationFacet,
+    InterpretationResidualDecision,
     InterpretationResidualRuleId,
     InterpretationResidualWitnessRow,
     InterpretationSupportEdgeRow,
@@ -34,7 +35,7 @@ from lawvm.finland.enactment_genesis.request import (
 )
 from lawvm.finland.exact_source_topology.population import (
     AKN_NS,
-    EMPTY_NS,
+    FINLEX_NS,
     FinlandSourceStructuralOccurrence,
     SourceCarrierMarker,
     SourcePopulationChannel,
@@ -45,6 +46,7 @@ from lawvm.finland.exact_source_topology.syntax import (
     FinlandFrozenSourceSyntax,
     FinlandFrozenSyntaxUnit,
     FrozenSyntaxUnitKind,
+    expanded_name,
 )
 from lawvm.substrate.roots import leaf_hash, seq_root
 
@@ -52,12 +54,23 @@ from lawvm.substrate.roots import leaf_hash, seq_root
 PROVISIONS_WRAPPER_LOCAL_NAME = "hcontainer"
 PROVISIONS_WRAPPER_NAME_ATTR = "statuteProvisionsWrapper"
 SECTION_LOCAL_NAME = "section"
-# Retained exact-source outline attrs are evidence, not legal identity.
-ALLOWED_WRAPPER_ATTR_LOCAL_NAMES: frozenset[str] = frozenset(
-    {"name", "eId", "outline"}
+# Exact expanded attribute names only — no local-name stripping.
+WRAPPER_NAME_ATTR_EXPANDED = "name"
+WRAPPER_EID_ATTR_EXPANDED = "eId"
+WRAPPER_OUTLINE_ATTR_EXPANDED = expanded_name(FINLEX_NS, "outline")
+ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES: frozenset[str] = frozenset(
+    {
+        WRAPPER_NAME_ATTR_EXPANDED,
+        WRAPPER_EID_ATTR_EXPANDED,
+        WRAPPER_OUTLINE_ATTR_EXPANDED,
+    }
 )
-WRAPPER_ELEMENT_NAMESPACES: frozenset[str] = frozenset({AKN_NS, EMPTY_NS})
+# Positive family is AKN-bound; EMPTY_NS admission upstream is not eligibility.
+POSITIVE_ELEMENT_NAMESPACES: frozenset[str] = frozenset({AKN_NS})
 ATTACHMENTS_NAME_ATTR = "attachments"
+UNSUPPORTED_POLICY_SNIPPET = (
+    "unsupported interpretation observation policy or consumer binding"
+)
 
 
 def interpretation_policy_compatible(request: FinlandEnactmentGenesisRequest) -> bool:
@@ -118,15 +131,12 @@ def index_syntax_units(
     return index
 
 
-def _attr_local_name(key: str) -> str:
-    if key.startswith("{") and "}" in key:
-        return key.split("}", 1)[1]
-    return key
-
-
-def _attr_value(unit: FinlandFrozenSyntaxUnit, local_name: str) -> str | None:
+def exact_attr_value(
+    unit: FinlandFrozenSyntaxUnit, expanded_attr_name: str
+) -> str | None:
+    """Return the value of an exact expanded attribute name, or None."""
     for key, value in unit.attributes:
-        if _attr_local_name(key) == local_name:
+        if key == expanded_attr_name:
             return value
     return None
 
@@ -138,7 +148,7 @@ def _insignificant_text(value: str | None) -> bool:
 def _is_section_element(occurrence: FinlandSourceStructuralOccurrence) -> bool:
     return (
         occurrence.local_name == SECTION_LOCAL_NAME
-        and occurrence.namespace_uri in WRAPPER_ELEMENT_NAMESPACES
+        and occurrence.namespace_uri in POSITIVE_ELEMENT_NAMESPACES
     )
 
 
@@ -146,16 +156,20 @@ def _is_provisions_wrapper_unit(unit: FinlandFrozenSyntaxUnit) -> bool:
     return (
         unit.kind is FrozenSyntaxUnitKind.ELEMENT
         and unit.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
-        and unit.namespace_uri in WRAPPER_ELEMENT_NAMESPACES
-        and _attr_value(unit, "name") == PROVISIONS_WRAPPER_NAME_ATTR
+        and unit.namespace_uri in POSITIVE_ELEMENT_NAMESPACES
+        and exact_attr_value(unit, WRAPPER_NAME_ATTR_EXPANDED)
+        == PROVISIONS_WRAPPER_NAME_ATTR
     )
 
 
 def _wrapper_attrs_allowed(unit: FinlandFrozenSyntaxUnit) -> bool:
     for key, _value in unit.attributes:
-        if _attr_local_name(key) not in ALLOWED_WRAPPER_ATTR_LOCAL_NAMES:
+        if key not in ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES:
             return False
-    return _attr_value(unit, "name") == PROVISIONS_WRAPPER_NAME_ATTR
+    return (
+        exact_attr_value(unit, WRAPPER_NAME_ATTR_EXPANDED)
+        == PROVISIONS_WRAPPER_NAME_ATTR
+    )
 
 
 def _candidate_id(
@@ -168,12 +182,13 @@ def _edge_id(parent_candidate_id: str, ordinal: int, child_occurrence_id: str) -
     return f"edge:{parent_candidate_id}:{ordinal}:{child_occurrence_id}"
 
 
-def _snippet_for(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
+def snippet_for_syntax_unit(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
+    """Source-derived residual witness snippet (declarative evidence encoding)."""
     if unit is None:
         return None
     parts = [
         f"<{unit.local_name}",
-        *(f' {_attr_local_name(k)}="{v}"' for k, v in unit.attributes[:6]),
+        *(f' {k}="{v}"' for k, v in unit.attributes[:6]),
         ">",
     ]
     text = (unit.text or "")[:120]
@@ -198,7 +213,7 @@ def propose_interpretation_observation(
             request=request,
             policy_id=policy_id,
             residual_rule=InterpretationResidualRuleId.UNSUPPORTED_POLICY,
-            snippet="unsupported interpretation observation policy or consumer binding",
+            snippet=UNSUPPORTED_POLICY_SNIPPET,
         )
 
     bindings_by_revision = {
@@ -361,7 +376,7 @@ def propose_interpretation_observation(
                 dispositions.append(disposition)
                 continue
 
-            disposition_kind, residual_rule, snippet = _residual_for_occurrence(
+            decision = residual_decision_for_occurrence(
                 occurrence=occurrence,
                 unit=unit,
                 primary_body=primary_body,
@@ -372,8 +387,8 @@ def propose_interpretation_observation(
             dispositions.append(
                 _disposition_row(
                     occurrence=occurrence,
-                    disposition_kind=disposition_kind,
-                    residual_rule_id=residual_rule.value,
+                    disposition_kind=decision.disposition_kind,
+                    residual_rule_id=decision.residual_rule,
                     candidate_id=None,
                     policy_id=policy_id,
                 )
@@ -381,8 +396,8 @@ def propose_interpretation_observation(
             residuals.append(
                 _residual_row(
                     occurrence=occurrence,
-                    residual_rule=residual_rule,
-                    snippet=snippet,
+                    residual_rule=decision.residual_rule,
+                    snippet=decision.witness_snippet,
                     policy_id=policy_id,
                 )
             )
@@ -435,7 +450,7 @@ def _qualify_direct_section_wrapper(
     return True, None
 
 
-def _residual_for_occurrence(
+def residual_decision_for_occurrence(
     *,
     occurrence: FinlandSourceStructuralOccurrence,
     unit: FinlandFrozenSyntaxUnit | None,
@@ -443,51 +458,50 @@ def _residual_for_occurrence(
     by_id: dict[str, FinlandSourceStructuralOccurrence],
     units: dict[str, FinlandFrozenSyntaxUnit],
     syntax_available: bool,
-) -> tuple[
-    InterpretationDispositionKind,
-    InterpretationResidualRuleId,
-    str | None,
-]:
-    snippet = _snippet_for(unit)
+) -> InterpretationResidualDecision:
+    """Declarative residual decision for one source occurrence (shared encoding)."""
+    snippet = snippet_for_syntax_unit(unit)
     if not syntax_available or unit is None:
-        return (
-            InterpretationDispositionKind.SCOPED_RESIDUAL,
-            InterpretationResidualRuleId.SYNTAX_UNAVAILABLE,
-            snippet,
+        return InterpretationResidualDecision(
+            disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+            residual_rule=InterpretationResidualRuleId.SYNTAX_UNAVAILABLE,
+            witness_snippet=snippet,
         )
     if occurrence.channel is SourcePopulationChannel.OUT_OF_POPULATION:
-        return (
-            InterpretationDispositionKind.OUT_OF_OBSERVATION_SCOPE,
-            InterpretationResidualRuleId.OUT_OF_POPULATION_RETAINED,
-            snippet,
+        return InterpretationResidualDecision(
+            disposition_kind=InterpretationDispositionKind.OUT_OF_OBSERVATION_SCOPE,
+            residual_rule=InterpretationResidualRuleId.OUT_OF_POPULATION_RETAINED,
+            witness_snippet=snippet,
         )
     if occurrence.region is SourceRegionKind.ATTACHMENTS:
-        return (
-            InterpretationDispositionKind.SCOPED_RESIDUAL,
-            InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED,
-            snippet,
+        return InterpretationResidualDecision(
+            disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+            residual_rule=InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED,
+            witness_snippet=snippet,
         )
     if (
         occurrence.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
-        and _attr_value(unit, "name") == ATTACHMENTS_NAME_ATTR
+        and exact_attr_value(unit, WRAPPER_NAME_ATTR_EXPANDED)
+        == ATTACHMENTS_NAME_ATTR
     ):
-        return (
-            InterpretationDispositionKind.SCOPED_RESIDUAL,
-            InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED,
-            snippet,
+        return InterpretationResidualDecision(
+            disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+            residual_rule=InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED,
+            witness_snippet=snippet,
         )
     if (
         occurrence.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
-        and _attr_value(unit, "name") == PROVISIONS_WRAPPER_NAME_ATTR
+        and exact_attr_value(unit, WRAPPER_NAME_ATTR_EXPANDED)
+        == PROVISIONS_WRAPPER_NAME_ATTR
     ):
         if (
             primary_body is None
             or occurrence.parent_occurrence_id != primary_body.occurrence_id
         ):
-            return (
-                InterpretationDispositionKind.SCOPED_RESIDUAL,
-                InterpretationResidualRuleId.NESTED_OR_FOREIGN_WRAPPER,
-                snippet,
+            return InterpretationResidualDecision(
+                disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+                residual_rule=InterpretationResidualRuleId.NESTED_OR_FOREIGN_WRAPPER,
+                witness_snippet=snippet,
             )
         _ok, reason = _qualify_direct_section_wrapper(
             wrapper=occurrence,
@@ -495,10 +509,11 @@ def _residual_for_occurrence(
             by_id=by_id,
             units=units,
         )
-        return (
-            InterpretationDispositionKind.SCOPED_RESIDUAL,
-            reason or InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY,
-            snippet,
+        return InterpretationResidualDecision(
+            disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+            residual_rule=reason
+            or InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY,
+            witness_snippet=snippet,
         )
     # Nested descendants of a positive section remain uninterpreted content.
     ancestor = occurrence.parent_occurrence_id
@@ -520,16 +535,18 @@ def _residual_for_occurrence(
                     None if primary_body is None else primary_body.occurrence_id
                 )
             ):
-                return (
-                    InterpretationDispositionKind.SCOPED_RESIDUAL,
-                    InterpretationResidualRuleId.NESTED_CONTENT_UNINTERPRETED,
-                    snippet,
+                return InterpretationResidualDecision(
+                    disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+                    residual_rule=(
+                        InterpretationResidualRuleId.NESTED_CONTENT_UNINTERPRETED
+                    ),
+                    witness_snippet=snippet,
                 )
         ancestor = parent.parent_occurrence_id
-    return (
-        InterpretationDispositionKind.SCOPED_RESIDUAL,
-        InterpretationResidualRuleId.UNRESOLVED_INTERPRETATION,
-        snippet,
+    return InterpretationResidualDecision(
+        disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+        residual_rule=InterpretationResidualRuleId.UNRESOLVED_INTERPRETATION,
+        witness_snippet=snippet,
     )
 
 
@@ -537,7 +554,7 @@ def _disposition_row(
     *,
     occurrence: FinlandSourceStructuralOccurrence,
     disposition_kind: InterpretationDispositionKind,
-    residual_rule_id: str | None,
+    residual_rule_id: InterpretationResidualRuleId | None,
     candidate_id: str | None,
     policy_id: str,
 ) -> InterpretationDispositionRow:
@@ -569,14 +586,14 @@ def _residual_row(
     root = interpretation_residual_root_for(
         revision_id=occurrence.revision_id,
         occurrence_id=occurrence.occurrence_id,
-        residual_rule_id=residual_rule.value,
+        residual_rule_id=residual_rule,
         witness_snippet=snippet,
         policy_id=policy_id,
     )
     return InterpretationResidualWitnessRow(
         revision_id=occurrence.revision_id,
         occurrence_id=occurrence.occurrence_id,
-        residual_rule_id=residual_rule.value,
+        residual_rule_id=residual_rule,
         witness_snippet=snippet,
         residual_root=root,
     )
@@ -597,7 +614,7 @@ def _all_residual_facet(
                 _disposition_row(
                     occurrence=occurrence,
                     disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
-                    residual_rule_id=residual_rule.value,
+                    residual_rule_id=residual_rule,
                     candidate_id=None,
                     policy_id=policy_id,
                 )

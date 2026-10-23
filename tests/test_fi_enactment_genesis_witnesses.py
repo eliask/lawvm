@@ -221,7 +221,7 @@ def test_2024_716_replicates_observation_shape_with_distinct_roots() -> None:
     assert facet.positive_section_count == 6
     assert any(
         row.residual_rule_id
-        == InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED.value
+        is InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED
         for row in facet.residual_witnesses
     )
     assert check_finland_enactment_genesis(request, replica) == ()

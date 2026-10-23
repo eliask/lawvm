@@ -194,13 +194,22 @@ class StructuralSourceOccurrenceRow:
 
 
 @dataclass(frozen=True, slots=True)
+class InterpretationResidualDecision:
+    """Closed residual decision for one non-positive source occurrence."""
+
+    disposition_kind: InterpretationDispositionKind
+    residual_rule: InterpretationResidualRuleId
+    witness_snippet: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class InterpretationDispositionRow:
     """One per-source interpretation disposition (candidate facet, not terminal)."""
 
     revision_id: str
     occurrence_id: str
     disposition_kind: InterpretationDispositionKind
-    residual_rule_id: str | None
+    residual_rule_id: InterpretationResidualRuleId | None
     candidate_id: str | None
     disposition_root: str
 
@@ -250,7 +259,7 @@ class InterpretationResidualWitnessRow:
 
     revision_id: str
     occurrence_id: str
-    residual_rule_id: str
+    residual_rule_id: InterpretationResidualRuleId
     witness_snippet: str | None
     residual_root: str
 
@@ -418,7 +427,9 @@ def interpretation_disposition_row_leaf(row: InterpretationDispositionRow) -> st
             "revision_id": row.revision_id,
             "occurrence_id": row.occurrence_id,
             "disposition_kind": str(row.disposition_kind),
-            "residual_rule_id": row.residual_rule_id,
+            "residual_rule_id": (
+                None if row.residual_rule_id is None else str(row.residual_rule_id)
+            ),
             "candidate_id": row.candidate_id,
             "disposition_root": row.disposition_root,
         },
@@ -478,7 +489,7 @@ def interpretation_residual_witness_leaf(
         {
             "revision_id": row.revision_id,
             "occurrence_id": row.occurrence_id,
-            "residual_rule_id": row.residual_rule_id,
+            "residual_rule_id": str(row.residual_rule_id),
             "witness_snippet": row.witness_snippet,
             "residual_root": row.residual_root,
         },
@@ -490,7 +501,7 @@ def interpretation_disposition_root_for(
     revision_id: str,
     occurrence_id: str,
     disposition_kind: InterpretationDispositionKind,
-    residual_rule_id: str | None,
+    residual_rule_id: InterpretationResidualRuleId | None,
     candidate_id: str | None,
     policy_id: str,
 ) -> str:
@@ -500,7 +511,9 @@ def interpretation_disposition_root_for(
             "revision_id": revision_id,
             "occurrence_id": occurrence_id,
             "disposition_kind": str(disposition_kind),
-            "residual_rule_id": residual_rule_id,
+            "residual_rule_id": (
+                None if residual_rule_id is None else str(residual_rule_id)
+            ),
             "candidate_id": candidate_id,
             "policy_id": policy_id,
         },
@@ -583,7 +596,7 @@ def interpretation_residual_root_for(
     *,
     revision_id: str,
     occurrence_id: str,
-    residual_rule_id: str,
+    residual_rule_id: InterpretationResidualRuleId,
     witness_snippet: str | None,
     policy_id: str,
 ) -> str:
@@ -592,7 +605,7 @@ def interpretation_residual_root_for(
         {
             "revision_id": revision_id,
             "occurrence_id": occurrence_id,
-            "residual_rule_id": residual_rule_id,
+            "residual_rule_id": str(residual_rule_id),
             "witness_snippet": witness_snippet,
             "policy_id": policy_id,
         },
@@ -1004,15 +1017,23 @@ def genesis_claim_root_for(
     outcome: EnactmentGenesisOutcome,
     account_root: str,
     programme_root: str | None,
+    interpretation_observation_root: str,
     full_work_claim: EnactmentGenesisFullWorkClaim,
 ) -> str:
+    """Outer genesis claim; always binds the returned observation result.
+
+    Observation dependency revision ``observation_dependency_v0`` — binds every
+    outcome (produced and non-produced). Does not discharge legal-programme
+    value binding.
+    """
     return leaf_hash(
-        "fi.enactment_genesis.claim",
+        "fi.enactment_genesis.claim.observation_dependency_v0",
         {
             "request_root": request_root,
             "outcome": str(outcome),
             "account_root": account_root,
             "programme_root": programme_root,
+            "interpretation_observation_root": interpretation_observation_root,
             "full_work_claim": str(full_work_claim),
             "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
         },
