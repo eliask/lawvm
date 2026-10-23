@@ -46,6 +46,9 @@ if TYPE_CHECKING:
     from lawvm.finland.structural_replace_transition_consumer_check import (
         FinlandStructuralReplaceConsumerAgreement,
     )
+    from lawvm.finland.compiler_source_selection.process_handoff import (
+        SelectedCompilationAttemptBinding,
+    )
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
@@ -2229,6 +2232,7 @@ def process_muutoslaki(
                 raise SelectedCompilerSourceCompilationFailure(
                     account=account,
                     staged_result=selected_binding.staged_result,
+                    read_account=selected_binding.read_account,
                     detail=account.detail,
                 ) from upstream_error
             raise
@@ -2313,6 +2317,83 @@ def process_muutoslaki_resolved(
     - ``temporal_events`` carry timeline/PIT selection evidence, not a
       serving permit.
     """
+
+    selected_binding = None
+    selected_accounts_sink = (
+        process_call.selected_compiler_source_compilation_accounts_out
+    )
+    if process_call.compiler_source_handoff is not None:
+        from lawvm.finland.compiler_source_selection.process_handoff import (
+            complete_selected_binding_for_exception,
+            mirror_selected_account_to_sink,
+            seed_selected_compilation_binding,
+        )
+        from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+            SelectedCompilerSourceCompilationFailure,
+        )
+
+        binding_out = process_call.selected_compilation_binding_out
+        if binding_out and len(binding_out) == 1:
+            selected_binding = binding_out[0]
+        else:
+            selected_binding = seed_selected_compilation_binding(
+                process_call.compiler_source_handoff,
+                amendment_id=process_call.amendment_id,
+                parent_id=process_call.parent_id,
+            )
+            if binding_out is not None and len(binding_out) == 0:
+                binding_out.append(selected_binding)
+    try:
+        return _process_muutoslaki_resolved_body(
+            process_call,
+            parser_denominator_receiving_results_out=(
+                parser_denominator_receiving_results_out
+            ),
+            parser_denominator_eligibility_observer=(
+                parser_denominator_eligibility_observer
+            ),
+            selected_binding=selected_binding,
+        )
+    except BaseException as upstream_error:
+        if selected_binding is None:
+            raise
+        from lawvm.finland.compiler_source_selection.process_handoff import (
+            complete_selected_binding_for_exception,
+            mirror_selected_account_to_sink,
+        )
+        from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+            SelectedCompilerSourceCompilationFailure,
+        )
+
+        if type(upstream_error) is SelectedCompilerSourceCompilationFailure:
+            mirror_selected_account_to_sink(
+                upstream_error.account, selected_accounts_sink
+            )
+            raise
+        account = complete_selected_binding_for_exception(
+            selected_binding, upstream_error
+        )
+        mirror_selected_account_to_sink(account, selected_accounts_sink)
+        raise SelectedCompilerSourceCompilationFailure(
+            account=account,
+            staged_result=selected_binding.staged_result,
+            read_account=selected_binding.read_account,
+            detail=account.detail,
+        ) from upstream_error
+
+
+def _process_muutoslaki_resolved_body(
+    process_call: ResolvedProcessAmendmentCall,
+    *,
+    parser_denominator_receiving_results_out: (
+        list[FinlandParserDenominatorReceivingResult] | None
+    ) = None,
+    parser_denominator_eligibility_observer: (
+        FinlandParserDenominatorEligibilityObserver | None
+    ) = None,
+    selected_binding: "SelectedCompilationAttemptBinding | None" = None,
+) -> PhaseResult[ReplayState]:
+    """Process one amendment statute end-to-end (internal body)."""
 
     if (
         parser_denominator_receiving_results_out is not None
@@ -3036,9 +3117,9 @@ def process_muutoslaki_resolved(
     # Only the archive read may report a missing source key. Later stages
     # must propagate lookup failures through the public process boundary.
     #
-    # Bound selected handoff (W3A C1): skip corpus staged/raw reread; validate
-    # the request handoff relation; inject verified bytes into PAC.
-    selected_binding = None
+    # Bound selected handoff: skip corpus staged/raw reread; validate the
+    # request handoff relation; inject verified bytes into PAC. Attempt seed
+    # ownership is established by the public wrapper / resolved entry boundary.
     _selected_handoff_ready = False
     xml_bytes = b""
     source_read_witness: SourceWitness | DigestWitness | None = None
@@ -3052,17 +3133,18 @@ def process_muutoslaki_resolved(
             seed_selected_compilation_binding,
         )
 
-        binding_out = process_call.selected_compilation_binding_out
-        if binding_out and len(binding_out) == 1:
-            selected_binding = binding_out[0]
-        else:
-            selected_binding = seed_selected_compilation_binding(
-                process_call.compiler_source_handoff,
-                amendment_id=amendment_id,
-                parent_id=parent_id,
-            )
-            if binding_out is not None and len(binding_out) == 0:
-                binding_out.append(selected_binding)
+        if selected_binding is None:
+            binding_out = process_call.selected_compilation_binding_out
+            if binding_out and len(binding_out) == 1:
+                selected_binding = binding_out[0]
+            else:
+                selected_binding = seed_selected_compilation_binding(
+                    process_call.compiler_source_handoff,
+                    amendment_id=amendment_id,
+                    parent_id=parent_id,
+                )
+                if binding_out is not None and len(binding_out) == 0:
+                    binding_out.append(selected_binding)
 
         gate = evaluate_selected_process_handoff_gates(
             binding=selected_binding,
@@ -3105,6 +3187,80 @@ def process_muutoslaki_resolved(
         if source_read_results_out is not None:
             source_read_results_out.append(source_staged)
         _selected_handoff_ready = True
+
+    # Filled after operative parse / formula route for §13.3 occurrence bind.
+    _selected_occurrence_bind: dict[str, object | None] = {
+        "source_expression_population": None,
+        "formula_account": None,
+    }
+
+    def _publish_open_selected_terminal(*, outcome: object, detail: str) -> None:
+        if selected_binding is None:
+            return
+        from lawvm.finland.compiler_source_selection.process_handoff import (
+            mirror_selected_account_to_sink,
+        )
+        from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+            SelectedSourceCompilationOutcome as _SelectedOutcome,
+            bind_occurrence_population_on_open_slot,
+            complete_occurrence_population_from_formula_occurrence_account,
+            complete_occurrence_population_from_source_expression_population,
+        )
+        from lawvm.finland.source_revision_physical_occurrence import (
+            FinlandPhysicalOccurrenceDisposition,
+            FinlandSourceFormulaOccurrenceAccount,
+        )
+
+        if type(outcome) is not _SelectedOutcome:
+            raise TypeError("selected terminal outcome must be SelectedSourceCompilationOutcome")
+        if selected_binding.account is None:
+            if outcome is _SelectedOutcome.CONSUMED:
+                formula_accounts = result_builder.source_formula_construction_accounts
+                formula_account = (
+                    formula_accounts[0]
+                    if formula_accounts
+                    else _selected_occurrence_bind["formula_account"]
+                )
+                source_population = _selected_occurrence_bind[
+                    "source_expression_population"
+                ]
+                if (
+                    type(formula_account) is FinlandSourceFormulaOccurrenceAccount
+                    and formula_account.disposition
+                    is FinlandPhysicalOccurrenceDisposition.VERIFIED
+                ):
+                    pop_root, owner_root, pop_ids = (
+                        complete_occurrence_population_from_formula_occurrence_account(
+                            formula_account
+                        )
+                    )
+                elif type(source_population) is SourceExpressionPopulation:
+                    pop_root, owner_root, pop_ids = (
+                        complete_occurrence_population_from_source_expression_population(
+                            source_population
+                        )
+                    )
+                else:
+                    raise ValueError(
+                        "consumed selected compilation requires a complete "
+                        "source-occurrence population from "
+                        "SourceExpressionPopulation or a verified "
+                        "FinlandSourceFormulaOccurrenceAccount"
+                    )
+                selected_binding.slot = bind_occurrence_population_on_open_slot(
+                    selected_binding.slot,
+                    occurrence_population_root=pop_root,
+                    occurrence_owner_commitment_root=owner_root,
+                    occurrence_ids=pop_ids,
+                )
+            account = selected_binding.complete(outcome=outcome, detail=detail)
+        else:
+            account = selected_binding.account
+        result_builder.selected_compiler_source_compilation_accounts = (account,)
+        mirror_selected_account_to_sink(
+            account,
+            process_call.selected_compiler_source_compilation_accounts_out,
+        )
 
     if not _selected_handoff_ready:
         try:
@@ -3599,24 +3755,8 @@ def process_muutoslaki_resolved(
     source_title = acquired.source_title
     acquisition = acquired.acquisition
     used_preamble_body_fallback = acquired.used_preamble_body_fallback
-    if selected_binding is not None:
-        from lawvm.finland.compiler_source_selection.process_handoff import (
-            mirror_selected_account_to_sink,
-        )
-        from lawvm.finland.compiler_source_selection.selected_compilation_account import (
-            SelectedSourceCompilationOutcome,
-        )
-
-        account = selected_binding.complete(
-            outcome=SelectedSourceCompilationOutcome.CONSUMED,
-            detail="selected compiler source injected into process acquisition",
-            occurrence_count=1,
-        )
-        result_builder.selected_compiler_source_compilation_accounts = (account,)
-        mirror_selected_account_to_sink(
-            account,
-            process_call.selected_compiler_source_compilation_accounts_out,
-        )
+    # Do not publish Consumed merely because PAC succeeded; retain an open
+    # attempt until the real compile/exit terminal is known (R2).
     if (
         source_formula_request_for_route is not None
         and source_formula_sink is not None
@@ -3691,6 +3831,14 @@ def process_muutoslaki_resolved(
             append_draft_execution_terminal_if_unowned(
                 "pilot process route rejected before execution verification"
             )
+            from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+                SelectedSourceCompilationOutcome,
+            )
+
+            _publish_open_selected_terminal(
+                outcome=SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE,
+                detail="selected source acquired but route rejected before compilation",
+            )
             return _finish_process_amendment(
                 state,
                 result_builder=result_builder,
@@ -3750,6 +3898,17 @@ def process_muutoslaki_resolved(
             )
             append_draft_execution_terminal_if_unowned(
                 "pilot citation route rejected before execution verification"
+            )
+            from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+                SelectedSourceCompilationOutcome,
+            )
+
+            _publish_open_selected_terminal(
+                outcome=SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE,
+                detail=(
+                    "selected source acquired but citation route rejected "
+                    "before compilation"
+                ),
             )
             return _finish_process_amendment(
                 state,
@@ -3816,6 +3975,17 @@ def process_muutoslaki_resolved(
         append_draft_execution_terminal_if_unowned(
             "pilot precompile selection rejected before execution verification"
         )
+        from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+            SelectedSourceCompilationOutcome,
+        )
+
+        _publish_open_selected_terminal(
+            outcome=SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE,
+            detail=(
+                "selected source acquired but precompile selection rejected "
+                "before compilation"
+            ),
+        )
         return _finish_process_amendment(
             state,
             result_builder=result_builder,
@@ -3859,6 +4029,9 @@ def process_muutoslaki_resolved(
         process_findings=process_findings,
         parent_id=parent_id,
         amendment_id=amendment_id,
+    )
+    _selected_occurrence_bind["source_expression_population"] = (
+        canonical_parse_result.source_expression_population
     )
     received_denominator = (
         canonical_parse_result.source_expression_denominator
@@ -6587,6 +6760,14 @@ def process_muutoslaki_resolved(
                     result_builder.composition_process_evidence, amendment_id
                 )
             )
+    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        SelectedSourceCompilationOutcome,
+    )
+
+    _publish_open_selected_terminal(
+        outcome=SelectedSourceCompilationOutcome.CONSUMED,
+        detail="selected compiler source consumed by process compilation",
+    )
     return _finish_process_amendment(
         final_state,
         result_builder=result_builder,

@@ -1,15 +1,14 @@
-"""Finland-local compiler-source selection programme (W3A).
+"""Finland-local compiler-source selection programme.
 
 Implements the first maintained owners for
 ``notes/LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md`` under the 2026-10-22
 owner YES-WITH-CONDITIONS disposition.
 
-Steps landed: requirement + pinned universe (2), pure selection (3),
-selected-read binding (4), staged I/O adapter + SelectedCompilerSourceInput (5 prep),
-§13.3 selected compilation account + typed failure, and process WAIST #1
-handoff cutover (C1). Demonstration PAC acquire helpers are deleted; bound
-process injects verified handoff bytes. Emission remains BANK; parent
-Outside-ordinary / receiving / PIT remain OPEN.
+Owners: requirement + pinned universe, pure selection, selected-read binding,
+staged I/O adapter + SelectedCompilerSourceInput, §13.3 selected compilation
+account + typed failure, and process WAIST #1 handoff. Bound process injects
+verified handoff bytes. Emission remains BANK; parent Outside-ordinary /
+receiving / PIT remain OPEN.
 """
 
 from lawvm.finland.compiler_source_selection.admit_staged_input import (
@@ -39,7 +38,9 @@ from lawvm.finland.compiler_source_selection.compiler_source_input import (
     CompilerSourceInputComputation,
     CompilerSourceInputOutcome,
     SelectedCompilerSourceInput,
+    bind_effective_policy_on_selected_compiler_source_input,
     build_selected_compiler_source_input,
+    compute_selected_compiler_source_input_root,
 )
 from lawvm.finland.compiler_source_selection.requirement import (
     CompilerSourceCompilationClaim,
@@ -55,6 +56,7 @@ from lawvm.finland.compiler_source_selection.selected_compilation_account import
     OpenSelectedCompilerSourceCompilationSlot,
     SelectedCompilerSourceCompilationAccount,
     SelectedSourceCompilationOutcome,
+    bind_occurrence_population_on_open_slot,
     bind_policy_on_open_slot,
     build_selected_compilation_account_compilation_contradicted,
     build_selected_compilation_account_compilation_unavailable,
@@ -63,7 +65,10 @@ from lawvm.finland.compiler_source_selection.selected_compilation_account import
     build_selected_compilation_account_read_contradicted,
     build_selected_compilation_account_read_unavailable,
     build_selected_compilation_account_refused_before_policy,
+    complete_occurrence_population_from_formula_occurrence_account,
+    complete_occurrence_population_from_source_expression_population,
     complete_open_selected_compilation_account,
+    recompute_occurrence_population_root,
     seed_open_selected_compilation_account,
     validate_selected_compiler_source_compilation_account,
 )
@@ -118,6 +123,8 @@ __all__ = (
     "SelectedCompilerSourceCompilationAccount",
     "SelectedCompilerSourceCompilationFailure",
     "SelectedSourceCompilationOutcome",
+    "bind_effective_policy_on_selected_compiler_source_input",
+    "bind_occurrence_population_on_open_slot",
     "bind_policy_on_open_slot",
     "build_selected_compilation_account_compilation_contradicted",
     "build_selected_compilation_account_compilation_unavailable",
@@ -126,7 +133,11 @@ __all__ = (
     "build_selected_compilation_account_read_contradicted",
     "build_selected_compilation_account_read_unavailable",
     "build_selected_compilation_account_refused_before_policy",
+    "complete_occurrence_population_from_formula_occurrence_account",
+    "complete_occurrence_population_from_source_expression_population",
     "complete_open_selected_compilation_account",
+    "compute_selected_compiler_source_input_root",
+    "recompute_occurrence_population_root",
     "seed_open_selected_compilation_account",
     "validate_selected_compiler_source_compilation_account",
     "SelectedReadCheckViolation",

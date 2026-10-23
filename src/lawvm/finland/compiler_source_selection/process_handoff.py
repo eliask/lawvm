@@ -1,8 +1,8 @@
-"""Process WAIST #1 selected-compiler-source handoff (W3A C1).
+"""Process WAIST #1 selected-compiler-source handoff.
 
-Validates the staged admission against the receiving process invocation and
-completes one §13.3 selected compilation terminal. Does not mint replay
-authority; CONSUMABLE is not mutation authorization.
+Validates the retained staged admission against the receiving process
+invocation and completes one §13.3 selected compilation terminal. Does not
+mint replay authority; CONSUMABLE is not mutation authorization.
 """
 
 from dataclasses import dataclass, replace
@@ -23,6 +23,7 @@ from lawvm.finland.compiler_source_selection.check_selected_read import (
 from lawvm.finland.compiler_source_selection.compiler_source_input import (
     CompilerSourceInputOutcome,
     SelectedCompilerSourceInput,
+    bind_effective_policy_on_selected_compiler_source_input,
 )
 from lawvm.finland.compiler_source_selection.consume_selected_input import (
     isolate_raw_source_correction_disposition,
@@ -37,6 +38,17 @@ from lawvm.finland.compiler_source_selection.selected_compilation_account import
 )
 from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
     SelectedCompilerSourceCompilationFailure,
+)
+from lawvm.finland.compiler_source_selection.selected_read import (
+    SelectedSourceAttemptOutcome,
+    SelectedSourceReadAccount,
+)
+from lawvm.finland.compiler_source_selection.staged_selected_read import (
+    validate_selected_staged_source,
+)
+from lawvm.finland.expression_lane import (
+    FinlandExpressionSourceGap,
+    FinlandExpressionSourcePair,
 )
 from lawvm.finland.language import finland_sid_to_work_ref
 from lawvm.finland.source_model import content_digest_witness
@@ -73,6 +85,10 @@ class SelectedCompilationAttemptBinding:
     def staged_result(self) -> SourceReadResult:
         return self.handoff.staged_result
 
+    @property
+    def read_account(self) -> SelectedSourceReadAccount:
+        return self.handoff.input_computation.read_account
+
     def ensure_open(self) -> OpenSelectedCompilerSourceCompilationSlot:
         if self.account is not None:
             raise RuntimeError(
@@ -85,8 +101,10 @@ class SelectedCompilationAttemptBinding:
         *,
         outcome: SelectedSourceCompilationOutcome,
         detail: str | None = None,
-        occurrence_count: int | None = None,
         replace_existing: bool = False,
+        occurrence_population_root: str | None = None,
+        occurrence_owner_commitment_root: str | None = None,
+        occurrence_ids: tuple[str, ...] | None = None,
     ) -> SelectedCompilerSourceCompilationAccount:
         if self.account is not None and not replace_existing:
             return self.account
@@ -94,7 +112,11 @@ class SelectedCompilationAttemptBinding:
             self.slot,
             outcome=outcome,
             detail=detail,
-            occurrence_count=occurrence_count,
+            occurrence_population_root=occurrence_population_root,
+            occurrence_owner_commitment_root=occurrence_owner_commitment_root,
+            occurrence_ids=occurrence_ids,
+            staged_result=self.staged_result,
+            read_account=self.read_account,
         )
         self.account = account
         return account
@@ -144,6 +166,7 @@ def raise_selected_compilation_failure(
     failure = SelectedCompilerSourceCompilationFailure(
         account=account,
         staged_result=binding.staged_result,
+        read_account=binding.read_account,
         detail=detail,
     )
     if cause is not None:
@@ -170,20 +193,104 @@ class SelectedHandoffReady:
     selected_input: SelectedCompilerSourceInput
 
 
-def _join_envelope_bytes(handoff: StagedCompilerSourceAdmission) -> str | None:
-    staged = handoff.staged_result
-    if type(staged) is not SourceReadResult:
-        return "handoff staged_result is not SourceReadResult"
-    if type(staged.value) is SourceReadProduced:
-        produced_bytes = staged.value.data
-        if handoff.owned_bytes is not None and produced_bytes != handoff.owned_bytes:
-            return "handoff owned_bytes disagree with staged produced bytes"
-        if (
-            handoff.input_computation.input is not None
-            and produced_bytes != handoff.input_computation.input.owned_bytes
-        ):
-            return "nominal input owned_bytes disagree with staged produced bytes"
+def _envelope_outcome_consistency_error(
+    handoff: StagedCompilerSourceAdmission,
+) -> str | None:
+    """Refuse contradictory produced/refusal flags beside a CONSUMABLE claim."""
+    computation = handoff.input_computation
+    if computation.outcome is CompilerSourceInputOutcome.CONSUMABLE:
+        if not handoff.staged_result_produced:
+            return (
+                "CONSUMABLE handoff contradicts staged_result_produced=False"
+            )
+        if handoff.refusal_kind is not None or handoff.refusal_detail is not None:
+            return (
+                "CONSUMABLE handoff contradicts non-None refusal_kind/detail"
+            )
+        if computation.input is None:
+            return "CONSUMABLE handoff requires non-None nominal input"
+    elif handoff.staged_result_produced and computation.input is not None:
+        if handoff.refusal_kind is not None or handoff.refusal_detail is not None:
+            return "produced handoff contradicts non-None refusal fields"
     return None
+
+
+def _join_retained_staged_validation(
+    handoff: StagedCompilerSourceAdmission,
+) -> SelectedHandoffGateRefusal | tuple[bytes, SourceWitness, SourceBundleAdmission | None]:
+    """Validate retained staged result; join its bytes/witness/admission."""
+    request = handoff.input_computation.read_account.request
+    validated = validate_selected_staged_source(request, handoff.staged_result)
+    if validated.attempt.outcome is SelectedSourceAttemptOutcome.UNAVAILABLE:
+        return SelectedHandoffGateRefusal(
+            outcome=SelectedSourceCompilationOutcome.READ_UNAVAILABLE,
+            detail=(
+                validated.refusal_detail
+                or validated.refusal_kind
+                or "retained staged result is unavailable"
+            ),
+        )
+    if validated.attempt.outcome is not SelectedSourceAttemptOutcome.PRODUCED:
+        return SelectedHandoffGateRefusal(
+            outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+            detail=(
+                validated.refusal_detail
+                or validated.refusal_kind
+                or "retained staged result is contradicted"
+            ),
+        )
+    if validated.owned_bytes is None or validated.source_witness is None:
+        return SelectedHandoffGateRefusal(
+            outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+            detail="retained staged PRODUCED result missing bytes or witness",
+        )
+
+    produced = validated.owned_bytes
+    witness = validated.source_witness
+    admission = validated.source_admission
+
+    if handoff.owned_bytes is not None and handoff.owned_bytes != produced:
+        return SelectedHandoffGateRefusal(
+            outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+            detail="handoff owned_bytes disagree with retained staged produced bytes",
+        )
+    if (
+        handoff.input_computation.input is not None
+        and handoff.input_computation.input.owned_bytes != produced
+    ):
+        return SelectedHandoffGateRefusal(
+            outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+            detail="nominal input owned_bytes disagree with retained staged produced bytes",
+        )
+    if handoff.source_witness is not None and handoff.source_witness != witness:
+        return SelectedHandoffGateRefusal(
+            outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+            detail="handoff source_witness disagrees with retained staged witness",
+        )
+    if (
+        handoff.input_computation.input is not None
+        and handoff.input_computation.input.source_witness != witness
+    ):
+        return SelectedHandoffGateRefusal(
+            outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+            detail="nominal input source_witness disagrees with retained staged witness",
+        )
+    if (
+        handoff.source_admission is not None
+        and admission is not None
+        and handoff.source_admission != admission
+    ):
+        return SelectedHandoffGateRefusal(
+            outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+            detail="handoff source_admission disagrees with retained staged admission",
+        )
+    if type(handoff.staged_result.value) is SourceReadProduced:
+        if handoff.staged_result.value.data != produced:
+            return SelectedHandoffGateRefusal(
+                outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+                detail="staged SourceReadProduced bytes disagree with validated bytes",
+            )
+    return produced, witness, admission
 
 
 def evaluate_selected_process_handoff_gates(
@@ -193,8 +300,8 @@ def evaluate_selected_process_handoff_gates(
     parent_id: str,
     ctx: StatuteContext,
     strict_profile: StrictProfile | None,
-    expression_source_pair: object | None,
-    expression_source_gap: object | None,
+    expression_source_pair: FinlandExpressionSourcePair | None,
+    expression_source_gap: FinlandExpressionSourceGap | None,
 ) -> SelectedHandoffGateRefusal | SelectedHandoffReady:
     """Run §§1–3 handoff gates. Caller must not PAC-acquire on refusal."""
     handoff = binding.handoff
@@ -206,7 +313,7 @@ def evaluate_selected_process_handoff_gates(
             outcome=SelectedSourceCompilationOutcome.COMPILATION_WITHHELD,
             detail=(
                 "bound selected lane refuses expression_source_pair and "
-                "expression_source_gap (C1 initial family)"
+                "expression_source_gap (initial selected-instruction family)"
             ),
         )
 
@@ -218,6 +325,18 @@ def evaluate_selected_process_handoff_gates(
                 "(no default substitution)"
             ),
         )
+
+    consistency_error = _envelope_outcome_consistency_error(handoff)
+    if consistency_error is not None:
+        return SelectedHandoffGateRefusal(
+            outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+            detail=consistency_error,
+        )
+
+    joined = _join_retained_staged_validation(handoff)
+    if isinstance(joined, SelectedHandoffGateRefusal):
+        return joined
+    xml_bytes, joined_witness, joined_admission = joined
 
     if use.selected_amendment_id != amendment_id:
         return SelectedHandoffGateRefusal(
@@ -270,13 +389,6 @@ def evaluate_selected_process_handoff_gates(
             ),
         )
 
-    envelope_error = _join_envelope_bytes(handoff)
-    if envelope_error is not None:
-        return SelectedHandoffGateRefusal(
-            outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
-            detail=envelope_error,
-        )
-
     read_violations = check_selected_source_read_binding(
         handoff.input_computation.read_account
     )
@@ -309,8 +421,8 @@ def evaluate_selected_process_handoff_gates(
 
     input_violations = check_selected_compiler_source_input(
         handoff.input_computation,
-        owned_bytes=handoff.owned_bytes,
-        source_witness=handoff.source_witness,
+        owned_bytes=xml_bytes,
+        source_witness=joined_witness,
     )
     if input_violations:
         return SelectedHandoffGateRefusal(
@@ -325,13 +437,15 @@ def evaluate_selected_process_handoff_gates(
             outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
             detail="CONSUMABLE handoff requires non-None nominal input",
         )
-    if handoff.source_admission is None or handoff.source_witness is None:
+    source_admission = (
+        joined_admission if joined_admission is not None else handoff.source_admission
+    )
+    if source_admission is None:
         return SelectedHandoffGateRefusal(
             outcome=SelectedSourceCompilationOutcome.READ_UNAVAILABLE,
             detail="CONSUMABLE handoff requires staged witness and source admission",
         )
 
-    xml_bytes = bytes(selected_input.owned_bytes)
     if content_digest_witness(xml_bytes).digest != selected_input.observed_content_digest:
         return SelectedHandoffGateRefusal(
             outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
@@ -347,8 +461,8 @@ def evaluate_selected_process_handoff_gates(
         validate_fi_staged_source_binding(
             artifact_id=amendment_id,
             source_bytes=xml_bytes,
-            staged_source_witness=handoff.source_witness,
-            source_admission=handoff.source_admission,
+            staged_source_witness=joined_witness,
+            source_admission=source_admission,
         )
     except FiStagedSourceBindingInvalid as exc:
         return SelectedHandoffGateRefusal(
@@ -357,19 +471,34 @@ def evaluate_selected_process_handoff_gates(
         )
 
     effective = isolate_raw_source_correction_disposition(strict_profile)
+    policy_bound_input = bind_effective_policy_on_selected_compiler_source_input(
+        selected_input,
+        effective_policy_fingerprint=effective.fingerprint_payload(),
+    )
+    # Occurrence population is bound later from the canonical source-occurrence
+    # owner (SourceExpressionPopulation / formula account) after parse — not
+    # from selected-use roots at PAC inject time.
     binding.slot = bind_policy_on_open_slot(
         slot,
         strict_profile=effective,
-        input_root=selected_input.input_root,
-        read_account_root=selected_input.read_account_root,
+        input_root=policy_bound_input.input_root,
+        read_account_root=policy_bound_input.read_account_root,
     )
     binding.effective_profile = effective
+    if (
+        binding.slot.effective_policy_fingerprint
+        != policy_bound_input.effective_policy_fingerprint
+    ):
+        return SelectedHandoffGateRefusal(
+            outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
+            detail="seed/input/account effective policy fingerprints disagree",
+        )
     return SelectedHandoffReady(
         xml_bytes=xml_bytes,
-        source_read_witness=handoff.source_witness,
-        source_admission=handoff.source_admission,
+        source_read_witness=joined_witness,
+        source_admission=source_admission,
         effective_profile=effective,
-        selected_input=selected_input,
+        selected_input=policy_bound_input,
     )
 
 
@@ -394,4 +523,34 @@ def mirror_selected_account_to_sink(
         return
     if account in sink:
         return
+    # One attempt → one terminal. If a prior row for the same attempt exists
+    # (e.g. exception replacement), replace it rather than appending a second.
+    for index, existing in enumerate(sink):
+        if (
+            existing.selected_amendment_id == account.selected_amendment_id
+            and existing.parent_id == account.parent_id
+        ):
+            sink[index] = account
+            del sink[index + 1 :]
+            return
     sink.append(account)
+
+
+def publish_selected_compilation_terminal(
+    binding: SelectedCompilationAttemptBinding | None,
+    *,
+    result_builder_accounts: tuple[SelectedCompilerSourceCompilationAccount, ...] | None,
+    sink: list[SelectedCompilerSourceCompilationAccount] | None,
+    outcome: SelectedSourceCompilationOutcome,
+    detail: str | None = None,
+) -> tuple[SelectedCompilerSourceCompilationAccount, ...] | None:
+    """Complete at most one selected terminal and mirror it.
+
+    Returns the accounts tuple to assign onto the result builder, or None when
+    there is no selected binding.
+    """
+    if binding is None:
+        return result_builder_accounts
+    account = binding.complete(outcome=outcome, detail=detail)
+    mirror_selected_account_to_sink(account, sink)
+    return (account,)

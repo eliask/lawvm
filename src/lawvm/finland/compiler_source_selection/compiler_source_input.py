@@ -1,11 +1,13 @@
-"""Nominal immutable compiler-source input (W3A step 5 carrier; no PAC cutover).
+"""Nominal immutable compiler-source input (selected-read → process handoff).
 
-Built only from a PRODUCED selected-read account plus owned bytes. Does not
-construct ``ProcessAcquisitionContext`` or delete choosers.
+Built from a PRODUCED selected-read account plus owned bytes. Effective
+StrictProfile fingerprint is bound into input identity before consumption.
+Does not construct ``ProcessAcquisitionContext`` or delete choosers.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import Mapping, cast
 
 from lawvm.core.source_witness import SourceWitness
 from lawvm.finland.compiler_source_selection.selected_read import (
@@ -18,12 +20,24 @@ from lawvm.finland.compiler_source_selection.selection import (
 from lawvm.finland.source_model import content_digest_witness
 from lawvm.substrate.roots import leaf_hash
 
+PolicyFingerprint = tuple[tuple[str, bool | str], ...]
+
 
 class CompilerSourceInputOutcome(StrEnum):
     CONSUMABLE = "SelectedCompilerSourceInputConsumable"
     READ_UNAVAILABLE = "SelectedCompilerSourceInputReadUnavailable"
     READ_CONTRADICTED = "SelectedCompilerSourceInputReadContradicted"
     WITHHELD = "SelectedCompilerSourceInputWithheld"
+
+
+def _canonical_fingerprint(
+    payload: Mapping[str, bool | str] | PolicyFingerprint | None,
+) -> PolicyFingerprint | None:
+    if payload is None:
+        return None
+    if type(payload) is tuple:
+        return tuple(sorted(cast(PolicyFingerprint, payload)))
+    return tuple(sorted(cast(Mapping[str, bool | str], payload).items(), key=lambda i: i[0]))
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +51,7 @@ class SelectedCompilerSourceInput:
     read_account_root: str
     source_witness: SourceWitness
     input_root: str
+    effective_policy_fingerprint: PolicyFingerprint | None = None
 
     def content_digest_matches_selected_use(self) -> bool:
         return (
@@ -52,19 +67,20 @@ class CompilerSourceInputComputation:
     read_account: SelectedSourceReadAccount
 
 
-_COMPILER_INPUT_POLICY_ID = "fi_w3a_selected_compiler_input_semantic_v1"
+_COMPILER_INPUT_POLICY_ID = "fi_selected_compiler_input_semantic_v1"
 
 
-def _input_root(
+def compute_selected_compiler_source_input_root(
     selected_use: FinlandSelectedCompilerSourceUse,
     *,
     expected_content_digest: str,
     observed_content_digest: str,
+    effective_policy_fingerprint: Mapping[str, bool | str] | PolicyFingerprint | None,
 ) -> str:
-    # Semantic compiler-input root excludes operational replica/account roots
-    # (LAWVM_COMPILER_SOURCE_SELECTION_PROGRAM.md §13.3).
+    """Semantic compiler-input root (program §13.3); excludes operational replicas."""
+    fingerprint = _canonical_fingerprint(effective_policy_fingerprint)
     return leaf_hash(
-        "fi.w3a.selected_compiler_source_input",
+        "fi.selected_compiler_source_input",
         {
             "selected_use_root": selected_use.selected_use_root,
             "selected_amendment_id": selected_use.selected_amendment_id,
@@ -73,7 +89,29 @@ def _input_root(
             "observed_content_digest": observed_content_digest,
             "expression_language": selected_use.expression_language,
             "policy": _COMPILER_INPUT_POLICY_ID,
+            "effective_policy_fingerprint": fingerprint,
         },
+    )
+
+
+def bind_effective_policy_on_selected_compiler_source_input(
+    selected_input: SelectedCompilerSourceInput,
+    *,
+    effective_policy_fingerprint: Mapping[str, bool | str] | PolicyFingerprint,
+) -> SelectedCompilerSourceInput:
+    """Rebind nominal input identity to the exact effective compilation profile."""
+    fingerprint = _canonical_fingerprint(effective_policy_fingerprint)
+    if fingerprint is None:
+        raise ValueError("effective_policy_fingerprint required for policy-bound input")
+    return replace(
+        selected_input,
+        effective_policy_fingerprint=fingerprint,
+        input_root=compute_selected_compiler_source_input_root(
+            selected_input.selected_use,
+            expected_content_digest=selected_input.expected_content_digest,
+            observed_content_digest=selected_input.observed_content_digest,
+            effective_policy_fingerprint=fingerprint,
+        ),
     )
 
 
@@ -82,6 +120,7 @@ def build_selected_compiler_source_input(
     owned_bytes: bytes,
     source_witness: SourceWitness,
     read_account: SelectedSourceReadAccount,
+    effective_policy_fingerprint: Mapping[str, bool | str] | PolicyFingerprint | None = None,
 ) -> CompilerSourceInputComputation:
     """Admit nominal compiler input only when the selected-read account is PRODUCED."""
     if read_account.outcome is SelectedSourceReadOutcome.UNAVAILABLE:
@@ -124,6 +163,7 @@ def build_selected_compiler_source_input(
         )
 
     selected_use = read_account.request.selected_use
+    fingerprint = _canonical_fingerprint(effective_policy_fingerprint)
     input_value = SelectedCompilerSourceInput(
         selected_use=selected_use,
         owned_bytes=owned_bytes,
@@ -131,10 +171,12 @@ def build_selected_compiler_source_input(
         observed_content_digest=observed,
         read_account_root=read_account.account_root,
         source_witness=source_witness,
-        input_root=_input_root(
+        effective_policy_fingerprint=fingerprint,
+        input_root=compute_selected_compiler_source_input_root(
             selected_use,
             expected_content_digest=read_account.request.expected_content_digest,
             observed_content_digest=observed,
+            effective_policy_fingerprint=fingerprint,
         ),
     )
     return CompilerSourceInputComputation(

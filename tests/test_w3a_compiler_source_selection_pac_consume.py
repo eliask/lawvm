@@ -29,4 +29,4 @@ def test_isolate_utility_survives_for_process_owner() -> None:
     )
     isolated = isolate_raw_source_correction_disposition(profile)
     assert isolated.allows_source_correction_rules is False
-    assert isolated.name.endswith("+w3a_raw_selected_source_v0")
+    assert isolated.name.endswith("+raw_selected_source_v0")

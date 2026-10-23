@@ -26,7 +26,7 @@ def test_isolate_preserves_policy_fields_and_disables_source_correction() -> Non
     assert isolated.requires_explicit_effective_date is True
     assert isolated.allows_word_substitution is True
     assert isolated.allows_source_correction_rules is False
-    assert isolated.name == "w3a_test_profile+w3a_raw_selected_source_v0"
+    assert isolated.name == "w3a_test_profile+raw_selected_source_v0"
 
 
 def test_isolate_same_name_different_settings_yield_distinct_fingerprints() -> None:

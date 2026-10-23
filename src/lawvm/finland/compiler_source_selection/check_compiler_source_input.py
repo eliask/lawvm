@@ -7,6 +7,7 @@ from lawvm.finland.compiler_source_selection.compiler_source_input import (
     CompilerSourceInputComputation,
     CompilerSourceInputOutcome,
     build_selected_compiler_source_input,
+    compute_selected_compiler_source_input_root,
 )
 from lawvm.finland.compiler_source_selection.selected_read import (
     SelectedSourceReadOutcome,
@@ -29,9 +30,6 @@ class CompilerSourceInputCheckViolation(StrEnum):
     AFFECTED_WORK_MISMATCH = "affected_work_mismatch"
     CARRIED_BYTES_MISMATCH = "carried_bytes_mismatch"
     CARRIED_WITNESS_MISMATCH = "carried_witness_mismatch"
-
-
-_COMPILER_INPUT_POLICY_ID = "fi_w3a_selected_compiler_input_semantic_v1"
 
 
 def check_selected_compiler_source_input(
@@ -79,6 +77,9 @@ def check_selected_compiler_source_input(
         owned_bytes=owned_bytes,
         source_witness=witness,
         read_account=computation.read_account,
+        effective_policy_fingerprint=computation.input.effective_policy_fingerprint
+        if computation.input is not None
+        else None,
     )
     if expected.outcome is not computation.outcome:
         violations.append(CompilerSourceInputCheckViolation.OUTCOME_MISMATCH)
@@ -133,17 +134,11 @@ def check_selected_compiler_source_input(
     if actual_use.selected_use_root != request_use.selected_use_root:
         violations.append(CompilerSourceInputCheckViolation.SELECTED_USE_ROOT_MISMATCH)
 
-    recomputed_input_root_probe = leaf_hash(
-        "fi.w3a.selected_compiler_source_input",
-        {
-            "selected_use_root": actual_use.selected_use_root,
-            "selected_amendment_id": actual_use.selected_amendment_id,
-            "selected_revision_id": actual_use.selected_revision_id,
-            "expected_content_digest": computation.input.expected_content_digest,
-            "observed_content_digest": computation.input.observed_content_digest,
-            "expression_language": actual_use.expression_language,
-            "policy": _COMPILER_INPUT_POLICY_ID,
-        },
+    recomputed_input_root_probe = compute_selected_compiler_source_input_root(
+        actual_use,
+        expected_content_digest=computation.input.expected_content_digest,
+        observed_content_digest=computation.input.observed_content_digest,
+        effective_policy_fingerprint=computation.input.effective_policy_fingerprint,
     )
     if computation.input.input_root != recomputed_input_root_probe:
         violations.append(CompilerSourceInputCheckViolation.INPUT_ROOT_MISMATCH)

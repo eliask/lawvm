@@ -1,4 +1,4 @@
-"""W3A C1 process WAIST #1 selected-compiler-source handoff qualification."""
+"""Process WAIST #1 selected-compiler-source handoff qualification."""
 
 import copy
 from dataclasses import replace
@@ -503,3 +503,500 @@ def test_malformed_selected_bytes_typed_failure_sinkless(
     assert len(result.selected_compiler_source_compilation_accounts) == 1
     assert counts["staged"] == 0
     assert counts["raw"] == 0
+
+
+def test_retained_staged_blocking_residual_refuses_before_pac(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core.stage_result import Residual
+
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    staged = admission.staged_result
+    altered = replace(
+        staged,
+        account=replace(
+            staged.account,
+            residuals=(
+                Residual(
+                    kind="typed_residual",
+                    reason="hostile blocking source witness",
+                    blocking=True,
+                ),
+            ),
+        ),
+    )
+    hostile = replace(admission, staged_result=altered)
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=hostile,
+        monkeypatch=monkeypatch,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    account = result.selected_compiler_source_compilation_accounts[0]
+    assert account.outcome is SelectedSourceCompilationOutcome.READ_CONTRADICTED
+    assert account.staged_result is altered
+    assert counts["staged"] == 0
+    assert counts["raw"] == 0
+
+
+def test_retained_staged_wrong_producer_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    staged = admission.staged_result
+    altered = replace(
+        staged,
+        producer=replace(staged.producer, producer_revision="hostile_wrong_revision"),
+    )
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=replace(admission, staged_result=altered),
+        monkeypatch=monkeypatch,
+    )
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.READ_CONTRADICTED
+    )
+    assert counts["staged"] == 0
+
+
+def test_retained_staged_foreign_witness_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    staged = admission.staged_result
+    altered = replace(
+        staged,
+        account=replace(
+            staged.account,
+            evidence=replace(
+                staged.account.evidence,
+                witnesses=(replace(admission.source_witness, artifact_id="2099/1"),),
+            ),
+        ),
+    )
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=replace(admission, staged_result=altered),
+        monkeypatch=monkeypatch,
+    )
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.READ_CONTRADICTED
+    )
+    assert counts["staged"] == 0
+
+
+def test_retained_staged_non_admitted_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    staged = admission.staged_result
+    assert admission.source_admission is not None
+    altered = replace(
+        staged,
+        account=replace(
+            staged.account,
+            authority=replace(
+                staged.account.authority,
+                source_admission=replace(admission.source_admission, admitted=False),
+            ),
+        ),
+    )
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=replace(admission, staged_result=altered),
+        monkeypatch=monkeypatch,
+    )
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.READ_CONTRADICTED
+    )
+    assert counts["staged"] == 0
+
+
+def test_retained_staged_unavailable_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core.source_read_result import SourceReadDisposition, SourceReadResult
+
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    staged = admission.staged_result
+    unavailable = SourceReadResult.unavailable_for(
+        request_id=staged.claim.request_id,
+        disposition=SourceReadDisposition.SOURCE_NOT_PRESENT,
+        reason="hostile unavailable",
+        provider_profile_id=staged.claim.provider_profile_id,
+        producer_id=staged.producer.producer_id,
+        producer_revision=staged.producer.producer_revision,
+        locator=staged.claim.locator,
+        source_lane=staged.claim.source_lane,
+    )
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=replace(admission, staged_result=unavailable),
+        monkeypatch=monkeypatch,
+    )
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.READ_UNAVAILABLE
+    )
+    assert counts["staged"] == 0
+
+
+def test_consumable_with_contradictory_refusal_flags_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    contradiction = replace(
+        admission,
+        staged_result_produced=False,
+        refusal_kind="hostile_withheld",
+        refusal_detail="do not consume",
+    )
+    result, counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=contradiction,
+        monkeypatch=monkeypatch,
+    )
+    assert (
+        result.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.READ_CONTRADICTED
+    )
+    assert counts["staged"] == 0
+
+
+def test_compiler_exception_one_terminal_wrapper_and_direct(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.process_pipeline as pipeline
+    from lawvm.finland.process_call import resolve_process_amendment_call
+
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    context = _parent_context("2023/127")
+
+    def _forced(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("hostile forced compiler failure")
+
+    monkeypatch.setattr(pipeline, "compile_amendment_ops", _forced)
+
+    for direct in (False, True):
+        for mirror in (False, True):
+            counts = _instrument_amendment_reads(monkeypatch, amendment_id="2026/87")
+            sink: list[Any] = []
+            sinks = (
+                ProcessAmendmentSinks(
+                    selected_compiler_source_compilation_accounts_out=sink
+                )
+                if mirror
+                else None
+            )
+            request = ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=get_corpus(),
+                strict_profile=default_finland_strict_profile(),
+                compiler_source_handoff=admission,
+            )
+            with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
+                if direct:
+                    call = resolve_process_amendment_call(request, sinks)
+                    pipeline.process_muutoslaki_resolved(call)
+                else:
+                    pipeline.process_muutoslaki(request, sinks)
+            failure = raised.value
+            assert (
+                failure.account.outcome
+                is SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE
+            )
+            assert type(failure.__cause__) is RuntimeError
+            assert failure.staged_result is admission.staged_result
+            assert failure.read_account is admission.input_computation.read_account
+            assert counts["staged"] == 0
+            assert counts["raw"] == 0
+            if mirror:
+                assert len(sink) == 1
+                assert sink[0] == failure.account
+            else:
+                assert sink == []
+
+
+def test_malformed_xml_typed_failure_direct_and_wrapper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import dataclass as _dataclass
+    from lxml.etree import XMLSyntaxError
+    import lawvm.finland.process_pipeline as pipeline
+    from lawvm.finland.process_call import resolve_process_amendment_call
+    from lawvm.core.source_read_result import SourceReadResult as _SRR
+    from lawvm.finland.compiler_source_selection import (
+        admit_selected_compiler_source_from_staged_store,
+        make_selected_source_read_request,
+    )
+
+    @_dataclass(frozen=True, slots=True)
+    class _HostileStore:
+        result: _SRR
+
+        def read_source_staged(self, sid: str) -> _SRR:
+            return self.result
+
+    honest = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    bad_bytes = b"<akn><broken></akn>"
+    digest = content_digest_witness(bad_bytes).digest
+    bad_use = replace(
+        honest.input_computation.read_account.request.selected_use,
+        content_digest=digest,
+    )
+    # Keep selected_use_root consistent with digest fields used by admission.
+    from lawvm.substrate.roots import leaf_hash
+
+    bad_use = replace(
+        bad_use,
+        selected_use_root=leaf_hash(
+            "fi.w3a.selected_use",
+            {
+                "requirement_id": bad_use.requirement_id,
+                "selected_amendment_id": bad_use.selected_amendment_id,
+                "selected_revision_id": bad_use.selected_revision_id,
+                "content_digest": digest,
+                "expression_language": bad_use.expression_language,
+                "source_unit_scope": bad_use.source_unit_scope,
+                "role": bad_use.role,
+                "amending": bad_use.work_binding_amending,
+                "affected": bad_use.work_binding_affected,
+                "policy": "fi_amendment_instruction_w3a_select_exact_revision_v1",
+            },
+        ),
+    )
+    bad_witness = replace(
+        honest.source_witness, digest=content_digest_witness(bad_bytes)
+    )
+    bad_staged = replace(
+        honest.staged_result,
+        value=SourceReadProduced(bad_bytes),
+        account=replace(
+            honest.staged_result.account,
+            evidence=replace(
+                honest.staged_result.account.evidence, witnesses=(bad_witness,)
+            ),
+        ),
+    )
+    bad = admit_selected_compiler_source_from_staged_store(
+        _HostileStore(bad_staged), make_selected_source_read_request(bad_use)
+    )
+    assert bad.input_computation.outcome is CompilerSourceInputOutcome.CONSUMABLE
+    context = _parent_context("2023/127")
+    for direct in (False, True):
+        counts = _instrument_amendment_reads(monkeypatch, amendment_id="2026/87")
+        sink: list[Any] = []
+        request = ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=get_corpus(),
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=bad,
+        )
+        with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
+            if direct:
+                call = resolve_process_amendment_call(
+                    request,
+                    ProcessAmendmentSinks(
+                        selected_compiler_source_compilation_accounts_out=sink
+                    ),
+                )
+                pipeline.process_muutoslaki_resolved(call)
+            else:
+                pipeline.process_muutoslaki(
+                    request,
+                    ProcessAmendmentSinks(
+                        selected_compiler_source_compilation_accounts_out=sink
+                    ),
+                )
+        failure = raised.value
+        assert isinstance(failure.__cause__, XMLSyntaxError)
+        assert failure.staged_result is bad_staged
+        assert failure.read_account is bad.input_computation.read_account
+        assert len(sink) == 1
+        assert counts["staged"] == 0
+
+
+def test_consumed_binds_source_expression_occurrence_population(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland import process_pipeline as pp
+    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        complete_occurrence_population_from_source_expression_population,
+        recompute_occurrence_population_root,
+    )
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionPopulation,
+    )
+
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    captured: dict[str, object] = {}
+    original_parse = pp.parse_clause
+
+    def _capture_parse(*args: Any, **kwargs: Any) -> Any:
+        parse_result = original_parse(*args, **kwargs)
+        captured["population"] = parse_result.source_expression_population
+        return parse_result
+
+    monkeypatch.setattr(pp, "parse_clause", _capture_parse)
+    result, _counts = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+    )
+    population = captured["population"]
+    assert type(population) is SourceExpressionPopulation
+    pop_root, owner_root, pop_ids = (
+        complete_occurrence_population_from_source_expression_population(population)
+    )
+    account = result.selected_compiler_source_compilation_accounts[0]
+    assert account.outcome is SelectedSourceCompilationOutcome.CONSUMED
+    assert account.occurrence_population_kind == "complete"
+    assert account.occurrence_owner_commitment_root == population.observation_root
+    assert account.occurrence_owner_commitment_root == owner_root
+    assert account.occurrence_ids == pop_ids
+    assert account.occurrence_count == population.coverage.owned
+    assert account.occurrence_count == len(population.expressions)
+    assert account.occurrence_population_root == pop_root
+    assert account.occurrence_population_root == recompute_occurrence_population_root(
+        pop_ids,
+        owner_commitment_root=owner_root,
+    )
+    use = admission.input_computation.read_account.request.selected_use
+    assert account.occurrence_ids != (use.selected_use_root,)
+    assert account.staged_result is admission.staged_result
+    assert account.read_account is admission.input_computation.read_account
+
+
+def test_consumed_rejects_substituted_occurrence_owner_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same occurrence ids with a foreign owner commitment must not construct."""
+    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        SelectedCompilerSourceCompilationAccount,
+        recompute_occurrence_population_root,
+    )
+
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    result, _ = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+    )
+    account = result.selected_compiler_source_compilation_accounts[0]
+    assert account.outcome is SelectedSourceCompilationOutcome.CONSUMED
+    foreign_owner = "sha256:" + ("b" * 64)
+    foreign_root = recompute_occurrence_population_root(
+        account.occurrence_ids,
+        owner_commitment_root=foreign_owner,
+    )
+    assert foreign_root != account.occurrence_population_root
+    # Keep honest ids + count; substitute only the owner-bound population root.
+    with pytest.raises(ValueError, match="occurrence_population_root"):
+        SelectedCompilerSourceCompilationAccount(
+            outcome=account.outcome,
+            selected_amendment_id=account.selected_amendment_id,
+            parent_id=account.parent_id,
+            input_root=account.input_root,
+            read_account_root=account.read_account_root,
+            effective_policy_fingerprint=account.effective_policy_fingerprint,
+            occurrence_population_kind=account.occurrence_population_kind,
+            occurrence_count=account.occurrence_count,
+            occurrence_population_root=foreign_root,
+            occurrence_owner_commitment_root=account.occurrence_owner_commitment_root,
+            occurrence_ids=account.occurrence_ids,
+            detail=account.detail,
+            account_root="bogus",
+        )
+
+
+def test_effective_policy_changes_nominal_input_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    base = default_finland_strict_profile()
+    flipped = replace(base, allows_word_substitution=not base.allows_word_substitution)
+    result_a, _ = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+        strict_profile=base,
+    )
+    result_b, _ = _run_bound(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        handoff=admission,
+        monkeypatch=monkeypatch,
+        strict_profile=flipped,
+    )
+    account_a = result_a.selected_compiler_source_compilation_accounts[0]
+    account_b = result_b.selected_compiler_source_compilation_accounts[0]
+    assert account_a.outcome is SelectedSourceCompilationOutcome.CONSUMED
+    assert account_b.outcome is SelectedSourceCompilationOutcome.CONSUMED
+    assert account_a.effective_policy_fingerprint != account_b.effective_policy_fingerprint
+    assert account_a.input_root != account_b.input_root
+
+
+def test_pair_gap_failure_retains_original_read_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    op = b"<fi>op</fi>"
+    payload = b"<sv>x</sv>"
+    pair = FinlandExpressionSourcePair(
+        statute_id="2026/87",
+        operation_language=FinlandExpressionLanguage.FI,
+        payload_language=FinlandExpressionLanguage.SV,
+        operation_bytes=op,
+        payload_bytes=payload,
+        operation_digest=_digest(op),
+        payload_digest=_digest(payload),
+    )
+    gap = FinlandExpressionSourceGap(
+        statute_id="2026/87",
+        operation_language=FinlandExpressionLanguage.FI,
+        payload_language=FinlandExpressionLanguage.SV,
+        missing_language=FinlandExpressionLanguage.SV,
+        operation_digest="b" * 64,
+    )
+    context = _parent_context("2023/127")
+    counts = _instrument_amendment_reads(monkeypatch, amendment_id="2026/87")
+    with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
+        process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=get_corpus(),
+                strict_profile=default_finland_strict_profile(),
+                compiler_source_handoff=admission,
+                expression_source_pair=pair,
+                expression_source_gap=gap,
+            )
+        )
+    failure = raised.value
+    assert failure.staged_result is admission.staged_result
+    assert failure.read_account is admission.input_computation.read_account
+    assert failure.account.read_account is admission.input_computation.read_account
+    assert counts["staged"] == 0
