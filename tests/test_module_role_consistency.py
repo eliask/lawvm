@@ -1246,6 +1246,37 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "frontier, or delete if a successor owner replaces it with parity."
         ),
     ),
+    *(
+        FrontierOwnership(
+            module=module,
+            classification="test_only_live",
+            owner="finland/base-source-set-observation",
+            expires_on=date(2026, 12, 31),
+            stop_condition=(
+                "Stop widening base-source-set observation until a checked "
+                "base-origin consumer binds the account without serving cutover."
+            ),
+            banked_artifact="tests/test_fi_base_source_set.py",
+            parity_or_replacement=(
+                "Base-source-set rows are observation accounts over exact "
+                "selected uses/reads; they do not mint CheckedFinlandBaseOrigin, "
+                "seed ReplayPlan.initial_state, or authorize chapter seed."
+            ),
+            deletion_trigger=(
+                "Wire through a maintained base-origin consumer and shrink this "
+                "frontier, or delete after successor genesis/observation parity."
+            ),
+        )
+        for module in (
+            "lawvm.finland.base_source_set",
+            "lawvm.finland.base_source_set.account",
+            "lawvm.finland.base_source_set.check",
+            "lawvm.finland.base_source_set.compartments",
+            "lawvm.finland.base_source_set.compute",
+            "lawvm.finland.base_source_set.request",
+            "lawvm.finland.base_source_set.roles",
+        )
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new

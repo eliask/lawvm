@@ -1351,6 +1351,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_creation_witness_census.py",
         # W3C FI-BASE shadow observation hostiles (tests-local; no CheckedFinlandBaseOrigin).
         "test_w3c_fibase_shadow_pure_hostiles.py",
+        # Observation-only Finland base-source-set compute + independent checker
+        # (DQ §28 first land; no genesis mint / serving cutover).
+        "test_fi_base_source_set.py",
+        "test_fi_base_source_set_witnesses.py",
         # FI-C0B canonical INSERT/apply population and the conditional FI-C1
         # observation-only projection; all rows remain evidence, never replay
         # or admission authority.

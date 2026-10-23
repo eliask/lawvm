@@ -3,12 +3,12 @@
   "counts": {
     "dead": 122,
     "live": 1663,
-    "test_only_live": 88
+    "test_only_live": 95
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 335,
-    "in_scope": 576
+    "cold": 342,
+    "in_scope": 583
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -160,6 +160,13 @@
     "lawvm.core.public_schema_ratification",
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
+    "lawvm.finland.base_source_set",
+    "lawvm.finland.base_source_set.account",
+    "lawvm.finland.base_source_set.check",
+    "lawvm.finland.base_source_set.compartments",
+    "lawvm.finland.base_source_set.compute",
+    "lawvm.finland.base_source_set.request",
+    "lawvm.finland.base_source_set.roles",
     "lawvm.finland.editorial_num_label",
     "lawvm.finland.fi_fi_dossiers",
     "lawvm.finland.johtolause.census_adjudication",
@@ -732,6 +739,13 @@
     "lawvm.finland.archive_store": true,
     "lawvm.finland.attachment_ir": true,
     "lawvm.finland.authority_basis": false,
+    "lawvm.finland.base_source_set": false,
+    "lawvm.finland.base_source_set.account": false,
+    "lawvm.finland.base_source_set.check": false,
+    "lawvm.finland.base_source_set.compartments": false,
+    "lawvm.finland.base_source_set.compute": false,
+    "lawvm.finland.base_source_set.request": false,
+    "lawvm.finland.base_source_set.roles": false,
     "lawvm.finland.bench_bundle_proof_projector": false,
     "lawvm.finland.bench_run_manifest": false,
     "lawvm.finland.body_coverage": true,
