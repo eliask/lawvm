@@ -3217,6 +3217,7 @@ def _process_muutoslaki_resolved_body(
         ) = None
         parser_input_text: str | None = None
         surface_profile_labels: tuple[str, ...] | None = None
+        retained_denominator: SourceExpressionDenominatorAccount | None = None
 
     _selected_occurrence_bind = _SelectedOccurrenceBindState()
 
@@ -3279,7 +3280,14 @@ def _process_muutoslaki_resolved_body(
             elif type(source_population) is SourceExpressionPopulation:
                 parse_text = _selected_occurrence_bind.parser_input_text
                 profile_labels = _selected_occurrence_bind.surface_profile_labels
-                if parse_text is None or profile_labels is None:
+                retained_denominator = (
+                    _selected_occurrence_bind.retained_denominator
+                )
+                if (
+                    parse_text is None
+                    or profile_labels is None
+                    or retained_denominator is None
+                ):
                     raise ValueError(
                         "consumed selected compilation requires selected "
                         "parse footing beside SourceExpressionPopulation"
@@ -3291,6 +3299,7 @@ def _process_muutoslaki_resolved_body(
                             selected_amendment_id=amendment_id,
                             parser_input_text=parse_text,
                             surface_profile_labels=profile_labels,
+                            retained_denominator=retained_denominator,
                         ),
                     )
                 )
@@ -4148,6 +4157,10 @@ def _process_muutoslaki_resolved_body(
                 )
             )
         )
+        if selected_binding is not None:
+            # Retain the accepted denominator beside SEP for CONSUMED join;
+            # complete_ re-checks BOUND_TO_PARSER_INPUT against parse footing.
+            _selected_occurrence_bind.retained_denominator = received_denominator
     elif type(received_denominator) is SourceExpressionDenominatorAbsence:
         emitted_denominator_check = (
             FinlandParserDenominatorAccountCheckUnavailable

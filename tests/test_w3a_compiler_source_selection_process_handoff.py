@@ -875,10 +875,17 @@ def test_consumed_binds_source_expression_occurrence_population(
         for node in surface.verb_groups[0].nodes
         if type(node) is SurfaceTargetRef
     )
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        SourceExpressionDenominatorAccount,
+    )
+
+    retained_denominator = parse_result.source_expression_denominator
+    assert type(retained_denominator) is SourceExpressionDenominatorAccount
     footing = SelectedSourceParseFooting(
         selected_amendment_id="2026/87",
         parser_input_text=parse_result.parser_input_text,
         surface_profile_labels=profile_labels,
+        retained_denominator=retained_denominator,
     )
     commitment = complete_occurrence_population_from_source_expression_population(
         population,
@@ -1240,3 +1247,114 @@ def test_consumed_rejects_foreign_source_expression_population(
         assert counts == {"staged": 0, "raw": 0}
         assert label in {"foreign", "same_subject_foreign", "omitted"}
         monkeypatch.setattr(pp, "parse_clause", original_parse)
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_consumed_rejects_same_label_foreign_token_span_population(
+    monkeypatch: pytest.MonkeyPatch,
+    direct: bool,
+) -> None:
+    """Same labels/count/request with a foreign token span must not consume.
+
+    Independently parse ``muutetaan 3 ja 4 § seuraavasti:`` under statute
+    ``2026/87`` (span (1, 6)); splice only that SEP onto the unchanged real
+    ``2026/87`` selected input (honest span (2, 7)). Both public entry points
+    must refuse with typed COMPILATION_UNAVAILABLE.
+    """
+    from lawvm.finland import process_pipeline as pp
+    from lawvm.finland.johtolause.api import parse_clause
+    from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionPopulation,
+    )
+    from lawvm.finland.process_call import resolve_process_amendment_call
+
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    context = _parent_context("2023/127")
+    original_parse = pp.parse_clause
+    honest_pop: list[Any] = []
+
+    def _capture(*args: Any, **kwargs: Any) -> Any:
+        parse_result = original_parse(*args, **kwargs)
+        honest_pop.append(parse_result.source_expression_population)
+        return parse_result
+
+    capture_patch = pytest.MonkeyPatch()
+    try:
+        capture_patch.setattr(pp, "parse_clause", _capture)
+        honest, _ = _run_bound(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            handoff=admission,
+            monkeypatch=monkeypatch,
+            ctx=context,
+        )
+    finally:
+        capture_patch.undo()
+    assert (
+        honest.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.CONSUMED
+    )
+    honest_population = honest_pop[0]
+    assert isinstance(honest_population, SourceExpressionPopulation)
+    assert honest_population.expressions[0].span == (2, 7)
+    honest_labels = tuple(
+        member.label for member in honest_population.expressions[0].members
+    )
+    assert honest_labels == ("3", "4")
+
+    synthetic = parse_clause(
+        "muutetaan 3 ja 4 § seuraavasti:",
+        statute_id="2026/87",
+    )
+    foreign_population = synthetic.source_expression_population
+    assert isinstance(foreign_population, SourceExpressionPopulation)
+    assert foreign_population.request == honest_population.request
+    assert foreign_population.coverage == honest_population.coverage
+    assert tuple(
+        member.label for member in foreign_population.expressions[0].members
+    ) == ("3", "4")
+    assert foreign_population.expressions[0].span == (1, 6)
+    assert (
+        foreign_population.observation_root
+        != honest_population.observation_root
+    )
+
+    counts = _instrument_amendment_reads(monkeypatch, amendment_id="2026/87")
+
+    def _substitute(*args: Any, **kwargs: Any) -> Any:
+        return replace(
+            original_parse(*args, **kwargs),
+            source_expression_population=foreign_population,
+        )
+
+    monkeypatch.setattr(pp, "parse_clause", _substitute)
+    sink: list[Any] = []
+    sinks = ProcessAmendmentSinks(
+        selected_compiler_source_compilation_accounts_out=sink
+    )
+    request = ProcessAmendmentRequest(
+        amendment_id="2026/87",
+        state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+        ctx=context,
+        replay_mode="legal_pit",
+        parent_id="2023/127",
+        corpus=get_corpus(),
+        strict_profile=default_finland_strict_profile(),
+        compiler_source_handoff=admission,
+    )
+    with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
+        if direct:
+            pp.process_muutoslaki_resolved(
+                resolve_process_amendment_call(request, sinks)
+            )
+        else:
+            pp.process_muutoslaki(request, sinks)
+    failure = raised.value
+    assert (
+        failure.account.outcome
+        is SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE
+    )
+    assert counts == {"staged": 0, "raw": 0}
+    assert len(sink) == 1
+    assert sink[0] is failure.account
+    monkeypatch.setattr(pp, "parse_clause", original_parse)

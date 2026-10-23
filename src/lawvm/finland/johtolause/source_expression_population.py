@@ -533,6 +533,43 @@ class SourceExpressionRecord:
                 raise ValueError(f"members[{index}].subreferences differ from expression")
 
 
+def source_expression_record_matches_section_draft(
+    record: SourceExpressionRecord,
+    *,
+    action: SourceVerb,
+    draft: SourceExpressionSectionDraft,
+) -> bool:
+    """Exact typed-fact join of one population record to one denominator draft.
+
+    Compares action, form, token span, witness, numbers, intervals, scopes,
+    subrefs, renumber facts, and conjunction — the same relation used by the
+    source-formula checked-subject join. Does not authorize replay.
+    """
+    if type(record) is not SourceExpressionRecord:
+        return False
+    if type(action) is not SourceVerb:
+        return False
+    if type(draft) is not SourceExpressionSectionDraft:
+        return False
+    return (
+        record.action is action
+        and record.form is draft.form
+        and record.span == draft.span
+        and record.witness_rule_id == draft.witness_rule_id
+        and record.numbers == draft.numbers
+        and record.numeric_intervals == draft.numeric_intervals
+        and record.chapter_scope == draft.chapter_scope
+        and record.part_scope == draft.part_scope
+        and record.subreferences == draft.subreferences
+        and record.renumber_targets == draft.renumber_targets
+        and record.renumber_backref_subreferences
+        == draft.renumber_backref_subreferences
+        and record.renumber_base_span_end == draft.renumber_base_span_end
+        and record.last_separator_is_conjunction
+        == draft.last_separator_is_conjunction
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class SourceExpressionTerminal:
     """A typed, non-authorizing disposition for an observed parser shape."""

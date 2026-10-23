@@ -28,6 +28,7 @@ from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionNumber,
     SourceExpressionPopulation,
     SourceExpressionPopulationRequest,
+    source_expression_record_matches_section_draft,
     validate_source_expression_population,
 )
 from lawvm.finland.johtolause.lexicon import Token
@@ -1110,24 +1111,10 @@ def _checked_subject_population_matches_selected_expression(
 ) -> bool:
     if len(population.expressions) != 1:
         return False
-    record = population.expressions[0]
-    draft = expression_unit.draft
-    return (
-        record.action is expression_unit.action
-        and record.form is draft.form
-        and record.span == draft.span
-        and record.witness_rule_id == draft.witness_rule_id
-        and record.numbers == draft.numbers
-        and record.numeric_intervals == draft.numeric_intervals
-        and record.chapter_scope == draft.chapter_scope
-        and record.part_scope == draft.part_scope
-        and record.subreferences == draft.subreferences
-        and record.renumber_targets == draft.renumber_targets
-        and record.renumber_backref_subreferences
-        == draft.renumber_backref_subreferences
-        and record.renumber_base_span_end == draft.renumber_base_span_end
-        and record.last_separator_is_conjunction
-        == draft.last_separator_is_conjunction
+    return source_expression_record_matches_section_draft(
+        population.expressions[0],
+        action=expression_unit.action,
+        draft=expression_unit.draft,
     )
 
 

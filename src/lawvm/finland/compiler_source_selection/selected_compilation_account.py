@@ -15,9 +15,18 @@ from lawvm.core.source_read_result import SourceReadResult
 from lawvm.finland.compiler_source_selection.selected_read import (
     SelectedSourceReadAccount,
 )
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionDenominatorAccount,
+)
+from lawvm.finland.johtolause.source_expression_denominator_check import (
+    SourceExpressionDenominatorAgreement,
+    SourceExpressionSourceHashBinding,
+    check_source_expression_denominator,
+)
 from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionPopulation,
     SourceExpressionPopulationStatus,
+    source_expression_record_matches_section_draft,
     validate_source_expression_population,
 )
 from lawvm.finland.source_revision_physical_occurrence import (
@@ -91,15 +100,17 @@ class SelectedOccurrencePopulationCommitment:
 class SelectedSourceParseFooting:
     """Canonical parse footing for the selected input being consumed.
 
-    Joins a parser-owned ``SourceExpressionPopulation`` to *this* selected
-    amendment's operative-formula text and surface profile. A coherent foreign
-    population (even with a rewritten statute_id and matching cardinality) is
-    refused when its profile disagrees with this footing.
+    Carries the retained checked source-expression denominator for this
+    selected operative formula (source-hash bound to ``parser_input_text``)
+    beside surface profile labels. A foreign population with matching
+    statute/labels/cardinality but different expression token facts is
+    refused when those facts disagree with the retained denominator units.
     """
 
     selected_amendment_id: str
     parser_input_text: str
     surface_profile_labels: tuple[str, ...]
+    retained_denominator: SourceExpressionDenominatorAccount
 
     def __post_init__(self) -> None:
         if type(self.selected_amendment_id) is not str or not self.selected_amendment_id:
@@ -115,6 +126,10 @@ class SelectedSourceParseFooting:
                 raise ValueError(
                     f"surface_profile_labels[{index}] must be non-empty text"
                 )
+        if type(self.retained_denominator) is not SourceExpressionDenominatorAccount:
+            raise TypeError(
+                "retained_denominator must be SourceExpressionDenominatorAccount"
+            )
 
 
 def _expression_occurrence_id(
@@ -136,6 +151,27 @@ def _expression_occurrence_id(
     )
 
 
+def _population_matches_retained_denominator(
+    population: SourceExpressionPopulation,
+    denominator: SourceExpressionDenominatorAccount,
+) -> bool:
+    """Join every retained SEP expression to denominator units by typed facts."""
+    if len(population.expressions) != len(denominator.expressions):
+        return False
+    return all(
+        source_expression_record_matches_section_draft(
+            record,
+            action=unit.action,
+            draft=unit.draft,
+        )
+        for record, unit in zip(
+            population.expressions,
+            denominator.expressions,
+            strict=True,
+        )
+    )
+
+
 def complete_occurrence_population_from_source_expression_population(
     population: SourceExpressionPopulation,
     *,
@@ -145,8 +181,10 @@ def complete_occurrence_population_from_source_expression_population(
 
     Canonical owner:
     ``johtolause.source_expression_population.SourceExpressionPopulation``.
-    Commits ``observation_root`` and owner-scoped expression identities — not
-    PAC success, selected-use roots, or a foreign coherent population.
+    Joins complete expression facts to the retained checked denominator for
+    this selected input (source-hash bound to ``parser_input_text``). Commits
+    ``observation_root`` and owner-scoped expression identities — not PAC
+    success, selected-use roots, or a foreign coherent population.
     """
     if type(population) is not SourceExpressionPopulation:
         raise TypeError(
@@ -182,19 +220,38 @@ def complete_occurrence_population_from_source_expression_population(
         raise ValueError(
             "source-expression population is foreign to selected parse footing"
         )
-    text_len = len(parse_footing.parser_input_text)
-    for record in population.expressions:
-        start, end = record.span
-        if not (0 <= start < end <= text_len):
-            raise ValueError(
-                "source-expression span is outside selected parse footing text"
-            )
     profile_labels = tuple(
         member.label for member in population.expressions[0].members
     )
     if profile_labels != parse_footing.surface_profile_labels:
         raise ValueError(
             "source-expression members are foreign to selected parse footing"
+        )
+    denominator = parse_footing.retained_denominator
+    denominator_verdict = check_source_expression_denominator(
+        denominator,
+        parser_input_text=parse_footing.parser_input_text,
+    )
+    if type(denominator_verdict) is not SourceExpressionDenominatorAgreement:
+        raise ValueError(
+            "selected parse footing denominator failed independent check"
+        )
+    if (
+        denominator_verdict.source_hash_binding
+        is not SourceExpressionSourceHashBinding.BOUND_TO_PARSER_INPUT
+    ):
+        raise ValueError(
+            "selected parse footing denominator source hash is unbound "
+            "to parser input"
+        )
+    if denominator_verdict.account_root != denominator.account_root:
+        raise ValueError(
+            "selected parse footing denominator agreement root disagrees"
+        )
+    if not _population_matches_retained_denominator(population, denominator):
+        raise ValueError(
+            "source-expression population facts disagree with retained "
+            "checked denominator for selected parse footing"
         )
     owner_commitment_root = population.observation_root
     occurrence_ids = tuple(
