@@ -17,6 +17,7 @@ from lawvm.finland.base_source_set.account import (
     source_set_root_for,
 )
 from lawvm.finland.base_source_set.compartments import BaseCompartmentDisposition
+from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.request import (
     BaseSourceSetClaimedScope,
     FinlandBaseSourceSetRequest,
@@ -25,6 +26,7 @@ from lawvm.finland.base_source_set.request import (
 )
 from lawvm.finland.base_source_set.roles import (
     OPTIONAL_BASE_SOURCE_ROLES,
+    REQUIRED_BASE_SOURCE_ROLES,
     BaseSourceRole,
     BaseSourceRoleTerminal,
 )
@@ -51,6 +53,19 @@ class BaseSourceSetCheckViolation(StrEnum):
     FULL_WORK_CLAIM_OVERCLAIM = "full_work_claim_overclaim"
     OUTCOME_INCONSISTENT = "outcome_inconsistent"
     WORK_BINDING_MISMATCH = "work_binding_mismatch"
+    SOURCE_HORIZON_MISMATCH = "source_horizon_mismatch"
+    COMPARTMENT_DISPOSITION_MISMATCH = "compartment_disposition_mismatch"
+    PAIRING_GROUP_MISMATCH = "pairing_group_mismatch"
+    UNDECLARED_INPUT = "undeclared_input"
+    EMPTY_FULL_WORK_DENOMINATOR = "empty_full_work_denominator"
+
+
+def _count_by_role(items: tuple[object, ...], *, attr: str = "role") -> dict[BaseSourceRole, int]:
+    counts: dict[BaseSourceRole, int] = {}
+    for item in items:
+        role = getattr(item, attr)
+        counts[role] = counts.get(role, 0) + 1
+    return counts
 
 
 def check_finland_base_source_set(
@@ -60,6 +75,7 @@ def check_finland_base_source_set(
     """Return independent violations for ``computation`` against ``request``."""
     violations: list[BaseSourceSetCheckViolation] = []
     account = computation.account
+    declared_role_set = set(request.declared_roles)
 
     if computation.request.request_root != request.request_root:
         violations.append(BaseSourceSetCheckViolation.REQUEST_ROOT_MISMATCH)
@@ -90,6 +106,33 @@ def check_finland_base_source_set(
         violations.append(
             BaseSourceSetCheckViolation.COMPARTMENT_POPULATION_MISMATCH
         )
+
+    has_undeclared_input = any(
+        use.role not in declared_role_set for use in request.selected_uses
+    ) or any(
+        binding.role not in declared_role_set for binding in request.read_bindings
+    )
+    if has_undeclared_input and (
+        computation.outcome is BaseSourceSetOutcome.PRODUCED
+        or computation.outcome is not BaseSourceSetOutcome.CONTRADICTED
+    ):
+        # Undeclared uses/bindings must surface as Contradicted, never Produced.
+        violations.append(BaseSourceSetCheckViolation.UNDECLARED_INPUT)
+        if computation.outcome is BaseSourceSetOutcome.PRODUCED:
+            violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
+
+    incomplete_full_work_denominator = (
+        request.claimed_scope is BaseSourceSetClaimedScope.FULL_WORK
+        and not REQUIRED_BASE_SOURCE_ROLES.issubset(declared_role_set)
+    )
+    if incomplete_full_work_denominator and (
+        computation.outcome is BaseSourceSetOutcome.PRODUCED
+    ):
+        violations.append(BaseSourceSetCheckViolation.EMPTY_FULL_WORK_DENOMINATOR)
+        violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
+
+    if account.source_horizon is not request.source_horizon:
+        violations.append(BaseSourceSetCheckViolation.SOURCE_HORIZON_MISMATCH)
 
     bound = sum(
         1
@@ -216,24 +259,40 @@ def check_finland_base_source_set(
     if account.account_root != recomputed_account_root:
         violations.append(BaseSourceSetCheckViolation.ACCOUNT_ROOT_MISMATCH)
 
-    uses_by_role = {
-        use.role: use for use in request.selected_uses if use.role in role_ids
-    }
-    # If multiple uses share a role, producer must not claim Bound for that role.
-    role_use_counts: dict[BaseSourceRole, int] = {}
+    role_use_counts = _count_by_role(request.selected_uses)
+    role_binding_counts = _count_by_role(request.read_bindings)
+    uses_for_role: dict[BaseSourceRole, list] = {}
     for use in request.selected_uses:
-        role_use_counts[use.role] = role_use_counts.get(use.role, 0) + 1
+        uses_for_role.setdefault(use.role, []).append(use)
+    bindings_for_role: dict[BaseSourceRole, list] = {}
+    for binding in request.read_bindings:
+        bindings_for_role.setdefault(binding.role, []).append(binding)
 
-    bindings_by_role = {binding.role: binding for binding in request.read_bindings}
     bound_use_roots: list[str] = []
+    bound_pairing_groups: set[str] = set()
     for row in account.role_rows:
         if row.terminal is BaseSourceRoleTerminal.BOUND:
-            use = uses_by_role.get(row.role)
-            binding = bindings_by_role.get(row.role)
-            if use is None or binding is None:
+            uses = uses_for_role.get(row.role, [])
+            bindings = bindings_for_role.get(row.role, [])
+            if not uses or not bindings:
                 violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
                 continue
+            # Totality: duplicate / conflicting uses or reads for one role must
+            # never silently accept via last-wins map order.
             if role_use_counts.get(row.role, 0) != 1:
+                violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
+            if role_binding_counts.get(row.role, 0) != 1:
+                violations.append(BaseSourceSetCheckViolation.BOUND_READ_MISMATCH)
+            use = uses[0]
+            if any(
+                (
+                    other.work_id != use.work_id
+                    or other.revision_id != use.revision_id
+                    or other.content_digest != use.content_digest
+                    or other.selected_use_root != use.selected_use_root
+                )
+                for other in uses
+            ):
                 violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
             if use.work_id != request.work_id:
                 violations.append(BaseSourceSetCheckViolation.WORK_BINDING_MISMATCH)
@@ -254,11 +313,17 @@ def check_finland_base_source_set(
                 or row.revision_id != use.revision_id
             ):
                 violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
-            if (
-                binding.expected_digest != use.content_digest
-                or binding.observed_digest != use.content_digest
-            ):
-                violations.append(BaseSourceSetCheckViolation.BOUND_READ_MISMATCH)
+            # Every binding for the role must agree with the selected use —
+            # order-independent; a laundered "good last" binding is not enough.
+            for binding in bindings:
+                if (
+                    binding.expected_digest != use.content_digest
+                    or binding.observed_digest != use.content_digest
+                ):
+                    violations.append(
+                        BaseSourceSetCheckViolation.BOUND_READ_MISMATCH
+                    )
+                bound_pairing_groups.add(binding.pairing_group)
             if use.content_digest in request.later_amendment_digests:
                 violations.append(
                     BaseSourceSetCheckViolation.LATER_AMENDMENT_RETROJECTION
@@ -272,6 +337,52 @@ def check_finland_base_source_set(
                 violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
         elif row.selected_use_root is not None:
             violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
+
+    if len(bound_pairing_groups) > 1 and (
+        computation.outcome is BaseSourceSetOutcome.PRODUCED
+        or computation.outcome is not BaseSourceSetOutcome.CONTRADICTED
+    ):
+        violations.append(BaseSourceSetCheckViolation.PAIRING_GROUP_MISMATCH)
+        if computation.outcome is BaseSourceSetOutcome.PRODUCED:
+            violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
+
+    roles_by_id = {row.role: row for row in account.role_rows}
+    for compartment_row in account.compartment_rows:
+        kind = compartment_row.compartment
+        disposition = compartment_row.disposition
+        if kind is BaseCompartmentKind.ATTACHMENT:
+            attachment = roles_by_id.get(BaseSourceRole.ATTACHMENT_SOURCE)
+            if (
+                disposition is BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT
+                and (
+                    attachment is None
+                    or attachment.terminal is not BaseSourceRoleTerminal.BOUND
+                )
+            ):
+                violations.append(
+                    BaseSourceSetCheckViolation.COMPARTMENT_DISPOSITION_MISMATCH
+                )
+            elif (
+                disposition
+                is BaseCompartmentDisposition.OUTSIDE_EXPLICIT_SCOPED_PRODUCT
+                and attachment is not None
+                and attachment.terminal is not BaseSourceRoleTerminal.NOT_APPLICABLE
+            ):
+                violations.append(
+                    BaseSourceSetCheckViolation.COMPARTMENT_DISPOSITION_MISMATCH
+                )
+        elif kind is BaseCompartmentKind.BODY:
+            body_structure = roles_by_id.get(BaseSourceRole.BODY_STRUCTURE_EXPRESSION)
+            body_text = roles_by_id.get(BaseSourceRole.BODY_TEXT_EXPRESSION)
+            if disposition is BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT and (
+                body_structure is None
+                or body_text is None
+                or body_structure.terminal is not BaseSourceRoleTerminal.BOUND
+                or body_text.terminal is not BaseSourceRoleTerminal.BOUND
+            ):
+                violations.append(
+                    BaseSourceSetCheckViolation.COMPARTMENT_DISPOSITION_MISMATCH
+                )
 
     abridged_gap = any(
         binding.abridged_gap_marker_present for binding in request.read_bindings
@@ -318,6 +429,21 @@ def check_finland_base_source_set(
         and account.frontier_terminal is not BaseSourceSetFrontierTerminal.NONE
     ):
         violations.append(BaseSourceSetCheckViolation.FULL_WORK_CLAIM_OVERCLAIM)
+
+    # Produced forbids unresolved / missing required roles (A_missing_body_promoted).
+    if computation.outcome is BaseSourceSetOutcome.PRODUCED:
+        if unavailable > 0 or ambiguous > 0 or contradicted > 0:
+            violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
+        if compartment_unavailable > 0 or compartment_contradicted > 0:
+            violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
+        for row in account.role_rows:
+            if (
+                row.role in REQUIRED_BASE_SOURCE_ROLES
+                and row.role in declared_role_set
+                and row.terminal is not BaseSourceRoleTerminal.BOUND
+            ):
+                violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
+                break
 
     if computation.outcome is BaseSourceSetOutcome.PRODUCED:
         if computation.source_set_root is None:

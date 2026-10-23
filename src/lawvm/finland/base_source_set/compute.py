@@ -30,6 +30,7 @@ from lawvm.finland.base_source_set.request import (
 )
 from lawvm.finland.base_source_set.roles import (
     OPTIONAL_BASE_SOURCE_ROLES,
+    REQUIRED_BASE_SOURCE_ROLES,
     BaseSourceRole,
     BaseSourceRoleTerminal,
 )
@@ -231,6 +232,29 @@ def _count_compartment(
     return sum(1 for row in rows if row.disposition is disposition)
 
 
+def _undeclared_inputs(request: FinlandBaseSourceSetRequest) -> bool:
+    declared = set(request.declared_roles)
+    return any(use.role not in declared for use in request.selected_uses) or any(
+        binding.role not in declared for binding in request.read_bindings
+    )
+
+
+def _bound_pairing_groups(
+    request: FinlandBaseSourceSetRequest,
+    role_rows: tuple[BaseSourceRoleRow, ...],
+) -> set[str]:
+    bound_roles = {
+        row.role
+        for row in role_rows
+        if row.terminal is BaseSourceRoleTerminal.BOUND
+    }
+    return {
+        binding.pairing_group
+        for binding in request.read_bindings
+        if binding.role in bound_roles
+    }
+
+
 def compute_finland_base_source_set(
     request: FinlandBaseSourceSetRequest,
 ) -> FinlandBaseSourceSetComputation:
@@ -278,9 +302,26 @@ def compute_finland_base_source_set(
         compartment_rows, BaseCompartmentDisposition.CONTRADICTED
     )
 
-    if contradicted_count > 0 or compartment_contradicted_count > 0:
+    undeclared_input = _undeclared_inputs(request)
+    pairing_groups = _bound_pairing_groups(request, role_rows)
+    pairing_conflict = len(pairing_groups) > 1
+    incomplete_full_work_denominator = (
+        request.claimed_scope is BaseSourceSetClaimedScope.FULL_WORK
+        and not REQUIRED_BASE_SOURCE_ROLES.issubset(set(request.declared_roles))
+    )
+
+    if (
+        contradicted_count > 0
+        or compartment_contradicted_count > 0
+        or undeclared_input
+        or pairing_conflict
+    ):
         outcome = BaseSourceSetOutcome.CONTRADICTED
         frontier = BaseSourceSetFrontierTerminal.ROLE_CONTRADICTED
+        full_work_claim = BaseSourceSetFullWorkClaim.WITHHELD_FRONTIER
+    elif incomplete_full_work_denominator:
+        outcome = BaseSourceSetOutcome.UNAVAILABLE
+        frontier = BaseSourceSetFrontierTerminal.ROLE_UNAVAILABLE
         full_work_claim = BaseSourceSetFullWorkClaim.WITHHELD_FRONTIER
     elif ambiguous_count > 0:
         outcome = BaseSourceSetOutcome.WITHHELD

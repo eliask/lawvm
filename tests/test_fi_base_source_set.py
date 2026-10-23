@@ -1,15 +1,17 @@
 """Synthetic observation tests for Finland base-source-set compute + check."""
 
 import ast
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 
 from lawvm.finland.base_source_set import (
+    BaseSourceHorizon,
     BaseSourceRole,
     BaseSourceRoleTerminal,
     BaseSourceSetCheckViolation,
     BaseSourceSetClaimedScope,
     BaseSourceSetFrontierTerminal,
+    BaseSourceSetFullWorkClaim,
     BaseSourceSetOutcome,
     FinlandBaseSourceReadBinding,
     check_finland_base_source_set,
@@ -17,11 +19,61 @@ from lawvm.finland.base_source_set import (
     make_base_source_set_request,
     make_selected_base_source_use,
 )
-from lawvm.finland.base_source_set.account import BaseSourceRoleRow
+from lawvm.finland.base_source_set.account import (
+    BaseSourceRoleRow,
+    account_root_for,
+    claim_root_for,
+    source_set_root_for,
+)
 from lawvm.finland.base_source_set.compartments import (
     BaseCompartmentDisposition,
     BaseCompartmentKind,
 )
+
+
+def _rehash_computation(computation, *, outcome=None, request=None, **account_changes):
+    """Hostile helper: mutate account/outcome and rehash roots (Astra launder shape)."""
+    resolved_outcome = computation.outcome if outcome is None else outcome
+    resolved_request = computation.request if request is None else request
+    account = replace(computation.account, **account_changes)
+    account = replace(
+        account,
+        account_root=account_root_for(
+            **{
+                f.name: getattr(account, f.name)
+                for f in fields(account)
+                if f.name != "account_root"
+            }
+        ),
+    )
+    if resolved_outcome is BaseSourceSetOutcome.PRODUCED:
+        source_set_root = source_set_root_for(
+            request_root=resolved_request.request_root,
+            account_root=account.account_root,
+            outcome=resolved_outcome,
+            bound_use_roots=tuple(
+                row.selected_use_root
+                for row in account.role_rows
+                if row.terminal is BaseSourceRoleTerminal.BOUND
+                and row.selected_use_root is not None
+            ),
+        )
+    else:
+        source_set_root = None
+    return replace(
+        computation,
+        request=resolved_request,
+        outcome=resolved_outcome,
+        account=account,
+        source_set_root=source_set_root,
+        claim_root=claim_root_for(
+            request_root=resolved_request.request_root,
+            outcome=resolved_outcome,
+            account_root=account.account_root,
+            source_set_root=source_set_root,
+            full_work_claim=account.full_work_claim,
+        ),
+    )
 
 
 def _closed_consolidated_request(
@@ -402,3 +454,167 @@ def test_land_modules_do_not_call_seed_or_replay_surfaces() -> None:
                 for alias in node.names:
                     assert "chapter_seed" not in alias.name, path.name
                     assert "replay_pipeline" not in alias.name, path.name
+
+
+def test_checker_rejects_promoted_produced_while_required_body_unavailable() -> None:
+    """A_missing_body_promoted: cannot Produced-launder an unavailable required role."""
+    request = _closed_consolidated_request()
+    uses = tuple(
+        use
+        for use in request.selected_uses
+        if use.role is not BaseSourceRole.BODY_TEXT_EXPRESSION
+    )
+    bindings = tuple(
+        binding
+        for binding in request.read_bindings
+        if binding.role is not BaseSourceRole.BODY_TEXT_EXPRESSION
+    )
+    missing = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=uses,
+        read_bindings=bindings,
+    )
+    honest = compute_finland_base_source_set(missing)
+    assert honest.outcome is BaseSourceSetOutcome.UNAVAILABLE
+    assert check_finland_base_source_set(missing, honest) == ()
+
+    forged = _rehash_computation(
+        honest,
+        outcome=BaseSourceSetOutcome.PRODUCED,
+        frontier_terminal=BaseSourceSetFrontierTerminal.NONE,
+        full_work_claim=BaseSourceSetFullWorkClaim.NOT_CLAIMED,
+    )
+    violations = check_finland_base_source_set(missing, forged)
+    assert BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT in violations
+    assert forged.outcome is BaseSourceSetOutcome.PRODUCED
+
+
+def test_checker_rejects_duplicate_bound_read_launder_order_independently() -> None:
+    """F_duplicate_read_laundered / reorder: same request root, never silent Produced."""
+    request = _closed_consolidated_request(digest="55" * 32)
+    base = compute_finland_base_source_set(request)
+    bad_binding = replace(request.read_bindings[0], observed_digest="ff" * 32)
+    dup = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=request.selected_uses,
+        read_bindings=(bad_binding,) + request.read_bindings,
+    )
+    dup_reverse = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=request.selected_uses,
+        read_bindings=request.read_bindings + (bad_binding,),
+    )
+    assert dup.request_root == dup_reverse.request_root
+    honest = compute_finland_base_source_set(dup)
+    assert honest.outcome is BaseSourceSetOutcome.CONTRADICTED
+    assert check_finland_base_source_set(dup, honest) == ()
+
+    laundered = _rehash_computation(
+        base,
+        outcome=BaseSourceSetOutcome.PRODUCED,
+        request=dup,
+    )
+    left = check_finland_base_source_set(dup, laundered)
+    right = check_finland_base_source_set(dup_reverse, laundered)
+    assert BaseSourceSetCheckViolation.BOUND_READ_MISMATCH in left
+    assert BaseSourceSetCheckViolation.BOUND_READ_MISMATCH in right
+    assert left == right
+
+
+def test_checker_rejects_unbound_attachment_included_and_horizon_launder() -> None:
+    request = _closed_consolidated_request()
+    base = compute_finland_base_source_set(request)
+    assert check_finland_base_source_set(request, base) == ()
+
+    rows = tuple(
+        replace(
+            row,
+            disposition=BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT,
+        )
+        if row.compartment is BaseCompartmentKind.ATTACHMENT
+        else row
+        for row in base.account.compartment_rows
+    )
+    attachment_included = _rehash_computation(
+        base,
+        compartment_rows=rows,
+        included_legal_count=base.account.included_legal_count + 1,
+        outside_scoped_count=max(0, base.account.outside_scoped_count - 1),
+    )
+    assert (
+        BaseSourceSetCheckViolation.COMPARTMENT_DISPOSITION_MISMATCH
+        in check_finland_base_source_set(request, attachment_included)
+    )
+
+    horizon_changed = _rehash_computation(
+        base, source_horizon=BaseSourceHorizon.IMPORTED_SNAPSHOT
+    )
+    assert (
+        BaseSourceSetCheckViolation.SOURCE_HORIZON_MISMATCH
+        in check_finland_base_source_set(request, horizon_changed)
+    )
+
+
+def test_empty_full_work_denominator_and_undeclared_body_inputs_refuse_produced() -> None:
+    request = _closed_consolidated_request()
+    empty = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=(),
+        read_bindings=(),
+        declared_roles=(),
+        declared_compartments=(),
+    )
+    empty_comp = compute_finland_base_source_set(empty)
+    assert empty_comp.outcome is BaseSourceSetOutcome.UNAVAILABLE
+    assert check_finland_base_source_set(empty, empty_comp) == ()
+
+    ignored = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=request.selected_uses,
+        read_bindings=request.read_bindings,
+        declared_roles=(BaseSourceRole.METADATA_EXPRESSION,),
+        declared_compartments=(BaseCompartmentKind.PUBLICATION_MEDIA,),
+    )
+    ignored_comp = compute_finland_base_source_set(ignored)
+    assert ignored_comp.outcome is BaseSourceSetOutcome.CONTRADICTED
+    assert check_finland_base_source_set(ignored, ignored_comp) == ()
+
+    forged_empty = _rehash_computation(
+        empty_comp,
+        outcome=BaseSourceSetOutcome.PRODUCED,
+        frontier_terminal=BaseSourceSetFrontierTerminal.NONE,
+        full_work_claim=BaseSourceSetFullWorkClaim.NOT_CLAIMED,
+    )
+    empty_violations = check_finland_base_source_set(empty, forged_empty)
+    assert BaseSourceSetCheckViolation.EMPTY_FULL_WORK_DENOMINATOR in empty_violations
+
+
+def test_unrelated_pairing_groups_contradict_and_reject_produced_launder() -> None:
+    request = _closed_consolidated_request()
+    pair = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=request.selected_uses,
+        read_bindings=tuple(
+            replace(binding, pairing_group=f"unrelated-{index}")
+            for index, binding in enumerate(request.read_bindings)
+        ),
+    )
+    computation = compute_finland_base_source_set(pair)
+    assert computation.outcome is BaseSourceSetOutcome.CONTRADICTED
+    assert check_finland_base_source_set(pair, computation) == ()
+
+    closed = compute_finland_base_source_set(request)
+    laundered = _rehash_computation(
+        closed,
+        outcome=BaseSourceSetOutcome.PRODUCED,
+        request=pair,
+    )
+    violations = check_finland_base_source_set(pair, laundered)
+    assert BaseSourceSetCheckViolation.PAIRING_GROUP_MISMATCH in violations
+

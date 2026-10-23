@@ -30,6 +30,15 @@ OPTIONAL_BASE_SOURCE_ROLES: frozenset[BaseSourceRole] = frozenset(
     }
 )
 
+# Required roles for a Produced full-work base-source-set observation.
+REQUIRED_BASE_SOURCE_ROLES: frozenset[BaseSourceRole] = frozenset(
+    {
+        BaseSourceRole.METADATA_EXPRESSION,
+        BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+        BaseSourceRole.BODY_TEXT_EXPRESSION,
+    }
+)
+
 # Default Finland original-enactment observation denominator.
 DEFAULT_DECLARED_BASE_SOURCE_ROLES: tuple[BaseSourceRole, ...] = (
     BaseSourceRole.METADATA_EXPRESSION,

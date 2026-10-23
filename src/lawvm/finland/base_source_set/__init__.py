@@ -38,6 +38,7 @@ from lawvm.finland.base_source_set.request import (
 from lawvm.finland.base_source_set.roles import (
     DEFAULT_DECLARED_BASE_SOURCE_ROLES,
     OPTIONAL_BASE_SOURCE_ROLES,
+    REQUIRED_BASE_SOURCE_ROLES,
     BaseSourceRole,
     BaseSourceRoleTerminal,
 )
@@ -64,6 +65,7 @@ __all__ = (
     "FinlandBaseSourceSetRequest",
     "FinlandSelectedBaseSourceUse",
     "OPTIONAL_BASE_SOURCE_ROLES",
+    "REQUIRED_BASE_SOURCE_ROLES",
     "check_finland_base_source_set",
     "compute_finland_base_source_set",
     "make_base_source_set_request",
