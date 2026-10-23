@@ -11,6 +11,7 @@ Shared profile constants, typed carriers, and declarative evidence
 encoders may be reused; producer classification dispatch may not.
 """
 
+from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.finland.enactment_genesis.account import (
@@ -20,6 +21,7 @@ from lawvm.finland.enactment_genesis.account import (
     InterpretationObservationFacet,
     InterpretationResidualDecision,
     InterpretationResidualRuleId,
+    InterpretationResidualScopeKind,
     InterpretationSupportEdgeRow,
     interpretation_disposition_root_for,
     interpretation_observation_root_for,
@@ -40,6 +42,7 @@ from lawvm.finland.enactment_genesis.interpretation import (
     exact_attr_value,
     index_syntax_units,
     interpretation_policy_compatible,
+    local_syntax_evidence_root,
     snippet_for_syntax_unit,
     syntax_subtree_evidence_root,
 )
@@ -66,6 +69,7 @@ class InterpretationObservationCheckViolation(StrEnum):
     CANDIDATE_MISMATCH = "interpretation_candidate_mismatch"
     EVIDENCE_MISMATCH = "interpretation_evidence_mismatch"
     RESIDUAL_MISMATCH = "interpretation_residual_mismatch"
+    SCOPE_MISMATCH = "interpretation_scope_mismatch"
     ROOT_MISMATCH = "interpretation_root_mismatch"
     COUNT_MISMATCH = "interpretation_count_mismatch"
     FORBIDDEN_POSITIVE = "interpretation_forbidden_positive"
@@ -309,6 +313,21 @@ def check_interpretation_observation(
             if occ.carrier_marker is SourceCarrierMarker.PRIMARY_BODY
         ]
         primary_body = primary_bodies[0] if len(primary_bodies) == 1 else None
+        section_scope_by_occ, ambiguous_section_scope = (
+            _checker_section_descendant_scope_map(
+                revision_id=attempt.revision_id,
+                expected_section_ids=expected_section_ids,
+                section_by_id=section_by_id,
+                by_id=by_id,
+            )
+        )
+        sibling_scope_by_occ = _checker_sibling_region_scope_map(
+            revision_id=attempt.revision_id,
+            expected_carrier_ids=expected_carrier_ids,
+            carrier_by_id=carrier_by_id,
+            primary_body=primary_body,
+            by_id=by_id,
+        )
         for occurrence in attempt.occurrences:
             key = (occurrence.revision_id, occurrence.occurrence_id)
             disp = disposition_by_key.get(key)
@@ -342,16 +361,35 @@ def check_interpretation_observation(
                     InterpretationObservationCheckViolation.RESIDUAL_MISMATCH
                 )
                 continue
+            if not isinstance(
+                residual.scope_kind, InterpretationResidualScopeKind
+            ):
+                violations.append(
+                    InterpretationObservationCheckViolation.SCOPE_MISMATCH
+                )
+                continue
             if disp.candidate_id is not None:
                 violations.append(
                     InterpretationObservationCheckViolation.RESIDUAL_MISMATCH
                 )
+            unit = units.get(occurrence.syntax_unit_id)
             if not policy_compatible:
                 expected_kind = InterpretationDispositionKind.SCOPED_RESIDUAL
                 expected_rule = InterpretationResidualRuleId.UNSUPPORTED_POLICY
                 expected_snippet = UNSUPPORTED_POLICY_SNIPPET
+                expected_scope = _CheckerScopeExpectation(
+                    scope_kind=(
+                        InterpretationResidualScopeKind.SCOPE_UNAVAILABLE_OR_UNSUPPORTED
+                    ),
+                    section_candidate_id=None,
+                    section_source_occurrence_id=None,
+                    source_region_root_occurrence_id=None,
+                    source_body_occurrence_id=None,
+                    syntax_unit_id=None,
+                    source_occurrence_leaf=occurrence_leaf(occurrence),
+                    local_syntax_evidence_root=None,
+                )
             else:
-                unit = units.get(occurrence.syntax_unit_id)
                 decision = _checker_residual_decision(
                     occurrence=occurrence,
                     unit=unit,
@@ -363,6 +401,14 @@ def check_interpretation_observation(
                 expected_kind = decision.disposition_kind
                 expected_rule = decision.residual_rule
                 expected_snippet = decision.witness_snippet
+                expected_scope = _checker_expected_scope(
+                    occurrence=occurrence,
+                    unit=unit,
+                    syntax_available=syntax is not None,
+                    section_scope_by_occ=section_scope_by_occ,
+                    ambiguous_section_scope=ambiguous_section_scope,
+                    sibling_scope_by_occ=sibling_scope_by_occ,
+                )
             if (
                 disp.disposition_kind is not expected_kind
                 or disp.residual_rule_id is not expected_rule
@@ -371,6 +417,33 @@ def check_interpretation_observation(
             ):
                 violations.append(
                     InterpretationObservationCheckViolation.RESIDUAL_MISMATCH
+                )
+            if (
+                residual.scope_kind is not expected_scope.scope_kind
+                or residual.section_candidate_id
+                != expected_scope.section_candidate_id
+                or residual.section_source_occurrence_id
+                != expected_scope.section_source_occurrence_id
+                or residual.source_region_root_occurrence_id
+                != expected_scope.source_region_root_occurrence_id
+                or residual.source_body_occurrence_id
+                != expected_scope.source_body_occurrence_id
+                or residual.syntax_unit_id != expected_scope.syntax_unit_id
+                or residual.source_occurrence_leaf
+                != expected_scope.source_occurrence_leaf
+                or residual.local_syntax_evidence_root
+                != expected_scope.local_syntax_evidence_root
+            ):
+                violations.append(
+                    InterpretationObservationCheckViolation.SCOPE_MISMATCH
+                )
+            if not _checker_scope_fields_well_formed(residual):
+                violations.append(
+                    InterpretationObservationCheckViolation.SCOPE_MISMATCH
+                )
+            if occurrence.occurrence_id in ambiguous_section_scope:
+                violations.append(
+                    InterpretationObservationCheckViolation.SCOPE_MISMATCH
                 )
 
     # Support edges: complete ordered child vector; revision/endpoint binding.
@@ -521,6 +594,16 @@ def check_interpretation_observation(
             occurrence_id=row.occurrence_id,
             residual_rule_id=row.residual_rule_id,
             witness_snippet=row.witness_snippet,
+            scope_kind=row.scope_kind,
+            section_candidate_id=row.section_candidate_id,
+            section_source_occurrence_id=row.section_source_occurrence_id,
+            source_region_root_occurrence_id=(
+                row.source_region_root_occurrence_id
+            ),
+            source_body_occurrence_id=row.source_body_occurrence_id,
+            syntax_unit_id=row.syntax_unit_id,
+            source_occurrence_leaf=row.source_occurrence_leaf,
+            local_syntax_evidence_root=row.local_syntax_evidence_root,
             policy_id=policy_id,
         )
         if row.residual_root != expected:
@@ -646,6 +729,218 @@ def _checker_wrapper_qualifies(
     return (
         _checker_wrapper_reject_rule(wrapper, wrapper_unit, by_id, units) is None
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _CheckerScopeExpectation:
+    scope_kind: InterpretationResidualScopeKind
+    section_candidate_id: str | None
+    section_source_occurrence_id: str | None
+    source_region_root_occurrence_id: str | None
+    source_body_occurrence_id: str | None
+    syntax_unit_id: str | None
+    source_occurrence_leaf: str | None
+    local_syntax_evidence_root: str | None
+
+
+def _checker_collect_descendants(
+    root_occurrence_id: str,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+) -> set[str]:
+    root = by_id.get(root_occurrence_id)
+    if root is None:
+        return set()
+    found: set[str] = set()
+    stack = list(root.ordered_child_ids)
+    while stack:
+        child_id = stack.pop()
+        if child_id in found:
+            continue
+        found.add(child_id)
+        child = by_id.get(child_id)
+        if child is not None:
+            stack.extend(child.ordered_child_ids)
+    return found
+
+
+def _checker_section_descendant_scope_map(
+    *,
+    revision_id: str,
+    expected_section_ids: set[str],
+    section_by_id: dict,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+) -> tuple[dict[str, tuple[str, str]], set[str]]:
+    scope: dict[str, tuple[str, str]] = {}
+    ambiguous: set[str] = set()
+    for candidate_id in expected_section_ids:
+        section = section_by_id.get(candidate_id)
+        if section is None or section.revision_id != revision_id:
+            continue
+        for desc_id in _checker_collect_descendants(
+            section.source_occurrence_id, by_id
+        ):
+            if desc_id in ambiguous:
+                continue
+            binding = (section.candidate_id, section.source_occurrence_id)
+            prior = scope.get(desc_id)
+            if prior is None:
+                scope[desc_id] = binding
+            elif prior != binding:
+                del scope[desc_id]
+                ambiguous.add(desc_id)
+    return scope, ambiguous
+
+
+def _checker_sibling_region_scope_map(
+    *,
+    revision_id: str,
+    expected_carrier_ids: set[str],
+    carrier_by_id: dict,
+    primary_body: FinlandSourceStructuralOccurrence | None,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+) -> dict[str, tuple[str, str]]:
+    if primary_body is None:
+        return {}
+    carriers = [
+        carrier_by_id[cid]
+        for cid in expected_carrier_ids
+        if cid in carrier_by_id and carrier_by_id[cid].revision_id == revision_id
+    ]
+    if not carriers:
+        return {}
+    carrier_occurrence_ids = {row.source_occurrence_id for row in carriers}
+    scope: dict[str, tuple[str, str]] = {}
+    body_id = primary_body.occurrence_id
+    for child_id in primary_body.ordered_child_ids:
+        if child_id in carrier_occurrence_ids:
+            continue
+        if child_id not in by_id:
+            continue
+        region_ids = {child_id} | _checker_collect_descendants(child_id, by_id)
+        for occ_id in region_ids:
+            scope.setdefault(occ_id, (child_id, body_id))
+    return scope
+
+
+def _checker_expected_scope(
+    *,
+    occurrence: FinlandSourceStructuralOccurrence,
+    unit: FinlandFrozenSyntaxUnit | None,
+    syntax_available: bool,
+    section_scope_by_occ: dict[str, tuple[str, str]],
+    ambiguous_section_scope: set[str],
+    sibling_scope_by_occ: dict[str, tuple[str, str]],
+) -> _CheckerScopeExpectation:
+    leaf = occurrence_leaf(occurrence)
+    if not syntax_available or unit is None:
+        return _CheckerScopeExpectation(
+            scope_kind=(
+                InterpretationResidualScopeKind.SCOPE_UNAVAILABLE_OR_UNSUPPORTED
+            ),
+            section_candidate_id=None,
+            section_source_occurrence_id=None,
+            source_region_root_occurrence_id=None,
+            source_body_occurrence_id=None,
+            syntax_unit_id=None,
+            source_occurrence_leaf=leaf,
+            local_syntax_evidence_root=None,
+        )
+    local_evidence = local_syntax_evidence_root(unit)
+    occ_id = occurrence.occurrence_id
+    if occ_id in ambiguous_section_scope:
+        return _CheckerScopeExpectation(
+            scope_kind=InterpretationResidualScopeKind.OTHER_RETAINED_SOURCE_SCOPE,
+            section_candidate_id=None,
+            section_source_occurrence_id=None,
+            source_region_root_occurrence_id=None,
+            source_body_occurrence_id=None,
+            syntax_unit_id=unit.unit_id,
+            source_occurrence_leaf=leaf,
+            local_syntax_evidence_root=local_evidence,
+        )
+    section_binding = section_scope_by_occ.get(occ_id)
+    if section_binding is not None:
+        candidate_id, section_occ_id = section_binding
+        return _CheckerScopeExpectation(
+            scope_kind=(
+                InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+            ),
+            section_candidate_id=candidate_id,
+            section_source_occurrence_id=section_occ_id,
+            source_region_root_occurrence_id=None,
+            source_body_occurrence_id=None,
+            syntax_unit_id=unit.unit_id,
+            source_occurrence_leaf=leaf,
+            local_syntax_evidence_root=local_evidence,
+        )
+    sibling_binding = sibling_scope_by_occ.get(occ_id)
+    if sibling_binding is not None:
+        region_root, body_id = sibling_binding
+        return _CheckerScopeExpectation(
+            scope_kind=(
+                InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+            ),
+            section_candidate_id=None,
+            section_source_occurrence_id=None,
+            source_region_root_occurrence_id=region_root,
+            source_body_occurrence_id=body_id,
+            syntax_unit_id=unit.unit_id,
+            source_occurrence_leaf=leaf,
+            local_syntax_evidence_root=local_evidence,
+        )
+    return _CheckerScopeExpectation(
+        scope_kind=InterpretationResidualScopeKind.OTHER_RETAINED_SOURCE_SCOPE,
+        section_candidate_id=None,
+        section_source_occurrence_id=None,
+        source_region_root_occurrence_id=None,
+        source_body_occurrence_id=None,
+        syntax_unit_id=unit.unit_id,
+        source_occurrence_leaf=leaf,
+        local_syntax_evidence_root=local_evidence,
+    )
+
+
+def _checker_scope_fields_well_formed(residual) -> bool:
+    kind = residual.scope_kind
+    if kind is InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT:
+        return (
+            residual.section_candidate_id is not None
+            and residual.section_source_occurrence_id is not None
+            and residual.source_region_root_occurrence_id is None
+            and residual.source_body_occurrence_id is None
+            and residual.local_syntax_evidence_root is not None
+            and residual.syntax_unit_id is not None
+        )
+    if kind is (
+        InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+    ):
+        return (
+            residual.section_candidate_id is None
+            and residual.section_source_occurrence_id is None
+            and residual.source_region_root_occurrence_id is not None
+            and residual.source_body_occurrence_id is not None
+            and residual.local_syntax_evidence_root is not None
+            and residual.syntax_unit_id is not None
+        )
+    if kind is InterpretationResidualScopeKind.OTHER_RETAINED_SOURCE_SCOPE:
+        return (
+            residual.section_candidate_id is None
+            and residual.section_source_occurrence_id is None
+            and residual.source_region_root_occurrence_id is None
+            and residual.source_body_occurrence_id is None
+        )
+    if kind is (
+        InterpretationResidualScopeKind.SCOPE_UNAVAILABLE_OR_UNSUPPORTED
+    ):
+        return (
+            residual.section_candidate_id is None
+            and residual.section_source_occurrence_id is None
+            and residual.source_region_root_occurrence_id is None
+            and residual.source_body_occurrence_id is None
+            and residual.local_syntax_evidence_root is None
+            and residual.syntax_unit_id is None
+        )
+    return False
 
 
 def _checker_residual_decision(

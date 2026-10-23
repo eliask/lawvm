@@ -25,6 +25,7 @@ from lawvm.finland.enactment_genesis import (
     EnactmentGenesisOutcome,
     InterpretationDispositionKind,
     InterpretationResidualRuleId,
+    InterpretationResidualScopeKind,
     PredecessorObservationKind,
     PredecessorObservationRow,
     SourceOccurrenceTerminal,
@@ -178,6 +179,34 @@ def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> No
     assert facet.positive_carrier_count == 1
     assert facet.positive_section_count == 9
     assert len(facet.support_edges) == 9
+    section_ids = {row.candidate_id for row in facet.section_candidates}
+    section_scoped = [
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+    ]
+    assert section_scoped
+    assert {row.section_candidate_id for row in section_scoped} <= section_ids
+    assert all(
+        row.local_syntax_evidence_root is not None
+        and row.syntax_unit_id is not None
+        for row in section_scoped
+    )
+    # Nested tables/content under positives keep exact local witnesses.
+    assert any(
+        row.witness_snippet is not None
+        and ("<table" in row.witness_snippet or "<td" in row.witness_snippet)
+        for row in section_scoped
+    )
+    sibling_scoped = [
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+    ]
+    assert sibling_scoped
+    assert all(row.section_candidate_id is None for row in sibling_scoped)
     # Structural terminals stay unsupported; candidates are a separate facet.
     assert all(
         row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
@@ -223,6 +252,30 @@ def test_2024_716_replicates_observation_shape_with_distinct_roots() -> None:
         row.residual_rule_id
         is InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED
         for row in facet.residual_witnesses
+    )
+    sibling_scoped = [
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+    ]
+    assert sibling_scoped
+    assert all(row.section_candidate_id is None for row in sibling_scoped)
+    section_scoped = [
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+    ]
+    assert section_scoped
+    assert all(
+        row.local_syntax_evidence_root is not None for row in section_scoped
+    )
+    # Source BODY classification is not a legal-body ruling.
+    assert all(
+        row.disposition_kind is not InterpretationDispositionKind.POSITIVE_CANDIDATE
+        or row.candidate_id is not None
+        for row in facet.dispositions
     )
     assert check_finland_enactment_genesis(request, replica) == ()
 
@@ -344,4 +397,37 @@ def test_2002_1248_mixed_wrapper_stays_nonpositive_first_family() -> None:
         row.disposition_kind is InterpretationDispositionKind.SCOPED_RESIDUAL
         for row in facet.dispositions
     )
+    # Trailing direct-section descendants stay non-positive without section scope.
+    assert all(
+        row.scope_kind
+        is not InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+        for row in facet.residual_witnesses
+    )
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_2009_1182_direct_section_table_and_attachments_scopes() -> None:
+    bss, payload, revision_id = _bss_and_bytes_for_work("2009/1182")
+    request, computation = _genesis_for_produced_bss(bss, payload, revision_id)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count >= 1
+    assert facet.positive_section_count >= 1
+    section_scoped = [
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+    ]
+    assert section_scoped
+    assert all(
+        row.local_syntax_evidence_root is not None for row in section_scoped
+    )
+    sibling_scoped = [
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+    ]
+    assert sibling_scoped
+    assert all(row.section_candidate_id is None for row in sibling_scoped)
     assert check_finland_enactment_genesis(request, computation) == ()

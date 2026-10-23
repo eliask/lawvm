@@ -6,6 +6,8 @@ only — never LegalLocus, genesis members, attachment/legal-body rulings, or
 split/collapse/proved-absence positives.
 """
 
+from dataclasses import dataclass
+
 from lawvm.finland.enactment_genesis.account import (
     FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0,
     InterpretationCandidateKind,
@@ -14,6 +16,7 @@ from lawvm.finland.enactment_genesis.account import (
     InterpretationObservationFacet,
     InterpretationResidualDecision,
     InterpretationResidualRuleId,
+    InterpretationResidualScopeKind,
     InterpretationResidualWitnessRow,
     InterpretationSupportEdgeRow,
     SectionNodeCandidateRow,
@@ -26,7 +29,7 @@ from lawvm.finland.enactment_genesis.account import (
     transparent_carrier_proposal_root_for,
 )
 from lawvm.finland.enactment_genesis.request import (
-    FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0,
+    FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FinlandEnactmentGenesisRequest,
     SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID,
@@ -112,6 +115,28 @@ def syntax_subtree_evidence_root(unit: FinlandFrozenSyntaxUnit) -> str:
     )
 
 
+def local_syntax_evidence_root(unit: FinlandFrozenSyntaxUnit) -> str:
+    """Exact local frozen-syntax witness for one residual occurrence.
+
+    Covers kind, expanded name footing, all attributes, direct text, tail, and
+    ordered child unit references — not a recursive subtree digest and not a
+    truncated diagnostic snippet.
+    """
+    return leaf_hash(
+        "fi.enactment_genesis.interpretation.local_syntax_evidence",
+        {
+            "unit_id": unit.unit_id,
+            "kind": str(unit.kind),
+            "namespace_uri": unit.namespace_uri,
+            "local_name": unit.local_name,
+            "attributes": [list(pair) for pair in unit.attributes],
+            "text": unit.text,
+            "tail": unit.tail,
+            "ordered_child_unit_ids": [child.unit_id for child in unit.children],
+        },
+    )
+
+
 def index_syntax_units(
     syntax: FinlandFrozenSourceSyntax,
 ) -> dict[str, FinlandFrozenSyntaxUnit]:
@@ -183,7 +208,12 @@ def _edge_id(parent_candidate_id: str, ordinal: int, child_occurrence_id: str) -
 
 
 def snippet_for_syntax_unit(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
-    """Source-derived residual witness snippet (declarative evidence encoding)."""
+    """Source-derived residual witness snippet (declarative evidence encoding).
+
+    Bounded diagnostic only — exact coverage is ``local_syntax_evidence_root``.
+    Significant tail text is exposed when present so residuals are not
+    diagnosed as empty start tags alone.
+    """
     if unit is None:
         return None
     parts = [
@@ -194,6 +224,9 @@ def snippet_for_syntax_unit(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
     text = (unit.text or "")[:120]
     if text:
         parts.append(text)
+    tail = unit.tail or ""
+    if not _insignificant_text(tail):
+        parts.append(f"|tail:{tail[:120]}")
     return "".join(parts)[:400]
 
 
@@ -349,6 +382,22 @@ def propose_interpretation_observation(
                 )
                 positive_occurrence_ids.add(child.occurrence_id)
 
+        # Scope maps over independently admitted candidates for this revision.
+        revision_sections = [
+            row for row in sections if row.revision_id == attempt.revision_id
+        ]
+        revision_carriers = [
+            row for row in carriers if row.revision_id == attempt.revision_id
+        ]
+        section_scope_by_occ, ambiguous_section_scope = (
+            _section_descendant_scope_map(revision_sections, by_id)
+        )
+        sibling_scope_by_occ = _sibling_region_scope_map(
+            carriers=revision_carriers,
+            primary_body=primary_body,
+            by_id=by_id,
+        )
+
         for occurrence in attempt.occurrences:
             unit = units.get(occurrence.syntax_unit_id)
             if occurrence.occurrence_id in positive_occurrence_ids:
@@ -393,11 +442,21 @@ def propose_interpretation_observation(
                     policy_id=policy_id,
                 )
             )
+            scope = _residual_scope_for_occurrence(
+                occurrence=occurrence,
+                unit=unit,
+                syntax_available=syntax is not None,
+                section_scope_by_occ=section_scope_by_occ,
+                ambiguous_section_scope=ambiguous_section_scope,
+                sibling_scope_by_occ=sibling_scope_by_occ,
+            )
             residuals.append(
                 _residual_row(
                     occurrence=occurrence,
                     residual_rule=decision.residual_rule,
                     snippet=decision.witness_snippet,
+                    scope=scope,
+                    unit=unit,
                     policy_id=policy_id,
                 )
             )
@@ -555,6 +614,157 @@ def residual_decision_for_occurrence(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _ResidualScopeBinding:
+    scope_kind: InterpretationResidualScopeKind
+    section_candidate_id: str | None
+    section_source_occurrence_id: str | None
+    source_region_root_occurrence_id: str | None
+    source_body_occurrence_id: str | None
+
+
+def _collect_descendant_occurrence_ids(
+    root_occurrence_id: str,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+) -> set[str]:
+    """Strict descendants via ordered-child edges (excludes the root)."""
+    root = by_id.get(root_occurrence_id)
+    if root is None:
+        return set()
+    found: set[str] = set()
+    stack = list(root.ordered_child_ids)
+    while stack:
+        child_id = stack.pop()
+        if child_id in found:
+            continue
+        found.add(child_id)
+        child = by_id.get(child_id)
+        if child is not None:
+            stack.extend(child.ordered_child_ids)
+    return found
+
+
+def _section_descendant_scope_map(
+    section_candidates: list[SectionNodeCandidateRow],
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+) -> tuple[dict[str, tuple[str, str]], set[str]]:
+    """Map occurrence_id → (section_candidate_id, section_source_occurrence_id).
+
+    Ambiguous/conflicting anchors are collected and never chosen by iteration.
+    """
+    scope: dict[str, tuple[str, str]] = {}
+    ambiguous: set[str] = set()
+    for section in section_candidates:
+        for desc_id in _collect_descendant_occurrence_ids(
+            section.source_occurrence_id, by_id
+        ):
+            if desc_id in ambiguous:
+                continue
+            prior = scope.get(desc_id)
+            binding = (section.candidate_id, section.source_occurrence_id)
+            if prior is None:
+                scope[desc_id] = binding
+            elif prior != binding:
+                del scope[desc_id]
+                ambiguous.add(desc_id)
+    return scope, ambiguous
+
+
+def _sibling_region_scope_map(
+    *,
+    carriers: list[TransparentCarrierProposalRow],
+    primary_body: FinlandSourceStructuralOccurrence | None,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+) -> dict[str, tuple[str, str]]:
+    """Map occurrence_id → (source_region_root_id, source_body_id).
+
+    Non-candidate direct children of the same primary body as a qualified
+    transparent carrier, including each root and its retained descendants.
+    """
+    if primary_body is None or not carriers:
+        return {}
+    carrier_occurrence_ids = {
+        row.source_occurrence_id for row in carriers
+    }
+    scope: dict[str, tuple[str, str]] = {}
+    body_id = primary_body.occurrence_id
+    for child_id in primary_body.ordered_child_ids:
+        if child_id in carrier_occurrence_ids:
+            continue
+        if child_id not in by_id:
+            continue
+        region_ids = {child_id} | _collect_descendant_occurrence_ids(
+            child_id, by_id
+        )
+        for occ_id in region_ids:
+            # Account each sibling occurrence once (first region root wins).
+            scope.setdefault(occ_id, (child_id, body_id))
+    return scope
+
+
+def _residual_scope_for_occurrence(
+    *,
+    occurrence: FinlandSourceStructuralOccurrence,
+    unit: FinlandFrozenSyntaxUnit | None,
+    syntax_available: bool,
+    section_scope_by_occ: dict[str, tuple[str, str]],
+    ambiguous_section_scope: set[str],
+    sibling_scope_by_occ: dict[str, tuple[str, str]],
+) -> _ResidualScopeBinding:
+    """Producer scope association for one residual occurrence."""
+    if not syntax_available or unit is None:
+        return _ResidualScopeBinding(
+            scope_kind=(
+                InterpretationResidualScopeKind.SCOPE_UNAVAILABLE_OR_UNSUPPORTED
+            ),
+            section_candidate_id=None,
+            section_source_occurrence_id=None,
+            source_region_root_occurrence_id=None,
+            source_body_occurrence_id=None,
+        )
+    occ_id = occurrence.occurrence_id
+    if occ_id in ambiguous_section_scope:
+        # Conflicting anchors are rejected — no invented section binding.
+        return _ResidualScopeBinding(
+            scope_kind=InterpretationResidualScopeKind.OTHER_RETAINED_SOURCE_SCOPE,
+            section_candidate_id=None,
+            section_source_occurrence_id=None,
+            source_region_root_occurrence_id=None,
+            source_body_occurrence_id=None,
+        )
+    section_binding = section_scope_by_occ.get(occ_id)
+    if section_binding is not None:
+        candidate_id, section_occ_id = section_binding
+        return _ResidualScopeBinding(
+            scope_kind=(
+                InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+            ),
+            section_candidate_id=candidate_id,
+            section_source_occurrence_id=section_occ_id,
+            source_region_root_occurrence_id=None,
+            source_body_occurrence_id=None,
+        )
+    sibling_binding = sibling_scope_by_occ.get(occ_id)
+    if sibling_binding is not None:
+        region_root, body_id = sibling_binding
+        return _ResidualScopeBinding(
+            scope_kind=(
+                InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+            ),
+            section_candidate_id=None,
+            section_source_occurrence_id=None,
+            source_region_root_occurrence_id=region_root,
+            source_body_occurrence_id=body_id,
+        )
+    return _ResidualScopeBinding(
+        scope_kind=InterpretationResidualScopeKind.OTHER_RETAINED_SOURCE_SCOPE,
+        section_candidate_id=None,
+        section_source_occurrence_id=None,
+        source_region_root_occurrence_id=None,
+        source_body_occurrence_id=None,
+    )
+
+
 def _disposition_row(
     *,
     occurrence: FinlandSourceStructuralOccurrence,
@@ -586,13 +796,30 @@ def _residual_row(
     occurrence: FinlandSourceStructuralOccurrence,
     residual_rule: InterpretationResidualRuleId,
     snippet: str | None,
+    scope: _ResidualScopeBinding,
+    unit: FinlandFrozenSyntaxUnit | None,
     policy_id: str,
 ) -> InterpretationResidualWitnessRow:
+    syntax_unit_id = None if unit is None else unit.unit_id
+    source_leaf = occurrence_leaf(occurrence)
+    local_evidence = (
+        None if unit is None else local_syntax_evidence_root(unit)
+    )
     root = interpretation_residual_root_for(
         revision_id=occurrence.revision_id,
         occurrence_id=occurrence.occurrence_id,
         residual_rule_id=residual_rule,
         witness_snippet=snippet,
+        scope_kind=scope.scope_kind,
+        section_candidate_id=scope.section_candidate_id,
+        section_source_occurrence_id=scope.section_source_occurrence_id,
+        source_region_root_occurrence_id=(
+            scope.source_region_root_occurrence_id
+        ),
+        source_body_occurrence_id=scope.source_body_occurrence_id,
+        syntax_unit_id=syntax_unit_id,
+        source_occurrence_leaf=source_leaf,
+        local_syntax_evidence_root=local_evidence,
         policy_id=policy_id,
     )
     return InterpretationResidualWitnessRow(
@@ -600,6 +827,16 @@ def _residual_row(
         occurrence_id=occurrence.occurrence_id,
         residual_rule_id=residual_rule,
         witness_snippet=snippet,
+        scope_kind=scope.scope_kind,
+        section_candidate_id=scope.section_candidate_id,
+        section_source_occurrence_id=scope.section_source_occurrence_id,
+        source_region_root_occurrence_id=(
+            scope.source_region_root_occurrence_id
+        ),
+        source_body_occurrence_id=scope.source_body_occurrence_id,
+        syntax_unit_id=syntax_unit_id,
+        source_occurrence_leaf=source_leaf,
+        local_syntax_evidence_root=local_evidence,
         residual_root=root,
     )
 
@@ -613,6 +850,15 @@ def _all_residual_facet(
 ) -> InterpretationObservationFacet:
     dispositions: list[InterpretationDispositionRow] = []
     residuals: list[InterpretationResidualWitnessRow] = []
+    unsupported_scope = _ResidualScopeBinding(
+        scope_kind=(
+            InterpretationResidualScopeKind.SCOPE_UNAVAILABLE_OR_UNSUPPORTED
+        ),
+        section_candidate_id=None,
+        section_source_occurrence_id=None,
+        source_region_root_occurrence_id=None,
+        source_body_occurrence_id=None,
+    )
     for attempt in request.exact_source_topology.account.attempts:
         for occurrence in attempt.occurrences:
             dispositions.append(
@@ -629,6 +875,8 @@ def _all_residual_facet(
                     occurrence=occurrence,
                     residual_rule=residual_rule,
                     snippet=snippet,
+                    scope=unsupported_scope,
+                    unit=None,
                     policy_id=policy_id,
                 )
             )
@@ -685,4 +933,4 @@ def _seal_facet(
 
 
 # Re-export policy constant for consumers.
-INTERPRETATION_OBSERVATION_POLICY_V0 = FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0
+INTERPRETATION_OBSERVATION_POLICY_V1 = FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1

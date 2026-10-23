@@ -39,8 +39,13 @@ FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0 = (
 
 # Distinct versioned observation-interpretation policy (not a LegalStateValue
 # construction profile; compatible with the original-enactment genesis profile).
+# v0: disposition + residual reason/snippet only (superseded; unsupported).
 FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0 = (
     "fi_enactment_genesis_interpretation_observation_v0"
+)
+# v1: residual scope association + exact local frozen-syntax witnesses.
+FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1 = (
+    "fi_enactment_genesis_interpretation_observation_v1"
 )
 
 
@@ -282,7 +287,7 @@ def make_enactment_genesis_request(
     allow_collapse_rule_ids: tuple[str, ...] = (),
     profile_id: str = FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     interpretation_observation_policy_id: str = (
-        FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0
+        FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1
     ),
     revision_syntax_bindings: tuple[FinlandRevisionSyntaxBinding, ...] | None = None,
 ) -> FinlandEnactmentGenesisRequest:
@@ -349,5 +354,5 @@ def make_enactment_genesis_request(
 SUPPORTED_TOPOLOGY_PROFILE_ID = FI_EXACT_SOURCE_TOPOLOGY_ORIGINAL_ENACTMENT_AKN_V0
 SUPPORTED_PARSER_FREEZE_POLICY_ID = FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0
 SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID = (
-    FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0
+    FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1
 )

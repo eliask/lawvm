@@ -25,6 +25,7 @@ from lawvm.finland.enactment_genesis.account import (
     InterpretationObservationFacet,
     InterpretationResidualDecision,
     InterpretationResidualRuleId,
+    InterpretationResidualScopeKind,
     InterpretationResidualWitnessRow,
     InterpretationSupportEdgeRow,
     LegalContentContributionRow,
@@ -58,6 +59,7 @@ from lawvm.finland.enactment_genesis.interpretation_check import (
 )
 from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0,
+    FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FinlandEnactmentGenesisRequest,
     FinlandRevisionSyntaxBinding,
@@ -73,6 +75,7 @@ __all__ = (
     "EnactmentGenesisFullWorkClaim",
     "EnactmentGenesisOutcome",
     "FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0",
+    "FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1",
     "FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0",
     "FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0",
     "FinlandBaseElaborationAccount",
@@ -90,6 +93,7 @@ __all__ = (
     "InterpretationObservationFacet",
     "InterpretationResidualDecision",
     "InterpretationResidualRuleId",
+    "InterpretationResidualScopeKind",
     "InterpretationResidualWitnessRow",
     "InterpretationSupportEdgeRow",
     "LegalContentContributionRow",

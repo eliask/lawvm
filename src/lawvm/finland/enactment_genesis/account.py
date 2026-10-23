@@ -14,7 +14,7 @@ from enum import StrEnum
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.roles import BaseSourceRole
 from lawvm.finland.enactment_genesis.request import (
-    FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0,
+    FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FinlandEnactmentGenesisRequest,
 )
@@ -100,6 +100,15 @@ class InterpretationResidualRuleId(StrEnum):
     FORBIDDEN_POSITIVE_ARM = (
         "fi.enactment_genesis.interpretation.forbidden_positive_arm"
     )
+
+
+class InterpretationResidualScopeKind(StrEnum):
+    """Closed residual-scope alternatives (distinct from residual reason)."""
+
+    SECTION_CANDIDATE_DESCENDANT = "section_candidate_descendant"
+    NONCANDIDATE_SIBLING_SOURCE_SUBTREE = "noncandidate_sibling_source_subtree"
+    OTHER_RETAINED_SOURCE_SCOPE = "other_retained_source_scope"
+    SCOPE_UNAVAILABLE_OR_UNSUPPORTED = "scope_unavailable_or_unsupported"
 
 
 # Exact first-family rule id (not a legal transparency ruling).
@@ -255,12 +264,26 @@ class InterpretationSupportEdgeRow:
 
 @dataclass(frozen=True, slots=True)
 class InterpretationResidualWitnessRow:
-    """Scoped residual witness for a non-positive interpretation disposition."""
+    """Scoped residual witness for a non-positive interpretation disposition.
+
+    Scope association is independent of residual reason and of positive
+    ``candidate_id`` on dispositions (non-positive dispositions keep
+    ``candidate_id=None``). Exact local syntax evidence binds the frozen unit
+    fields; a diagnostic snippet alone is not coverage.
+    """
 
     revision_id: str
     occurrence_id: str
     residual_rule_id: InterpretationResidualRuleId
     witness_snippet: str | None
+    scope_kind: InterpretationResidualScopeKind
+    section_candidate_id: str | None
+    section_source_occurrence_id: str | None
+    source_region_root_occurrence_id: str | None
+    source_body_occurrence_id: str | None
+    syntax_unit_id: str | None
+    source_occurrence_leaf: str | None
+    local_syntax_evidence_root: str | None
     residual_root: str
 
 
@@ -491,6 +514,16 @@ def interpretation_residual_witness_leaf(
             "occurrence_id": row.occurrence_id,
             "residual_rule_id": str(row.residual_rule_id),
             "witness_snippet": row.witness_snippet,
+            "scope_kind": str(row.scope_kind),
+            "section_candidate_id": row.section_candidate_id,
+            "section_source_occurrence_id": row.section_source_occurrence_id,
+            "source_region_root_occurrence_id": (
+                row.source_region_root_occurrence_id
+            ),
+            "source_body_occurrence_id": row.source_body_occurrence_id,
+            "syntax_unit_id": row.syntax_unit_id,
+            "source_occurrence_leaf": row.source_occurrence_leaf,
+            "local_syntax_evidence_root": row.local_syntax_evidence_root,
             "residual_root": row.residual_root,
         },
     )
@@ -598,6 +631,14 @@ def interpretation_residual_root_for(
     occurrence_id: str,
     residual_rule_id: InterpretationResidualRuleId,
     witness_snippet: str | None,
+    scope_kind: InterpretationResidualScopeKind,
+    section_candidate_id: str | None,
+    section_source_occurrence_id: str | None,
+    source_region_root_occurrence_id: str | None,
+    source_body_occurrence_id: str | None,
+    syntax_unit_id: str | None,
+    source_occurrence_leaf: str | None,
+    local_syntax_evidence_root: str | None,
     policy_id: str,
 ) -> str:
     return leaf_hash(
@@ -607,6 +648,16 @@ def interpretation_residual_root_for(
             "occurrence_id": occurrence_id,
             "residual_rule_id": str(residual_rule_id),
             "witness_snippet": witness_snippet,
+            "scope_kind": str(scope_kind),
+            "section_candidate_id": section_candidate_id,
+            "section_source_occurrence_id": section_source_occurrence_id,
+            "source_region_root_occurrence_id": (
+                source_region_root_occurrence_id
+            ),
+            "source_body_occurrence_id": source_body_occurrence_id,
+            "syntax_unit_id": syntax_unit_id,
+            "source_occurrence_leaf": source_occurrence_leaf,
+            "local_syntax_evidence_root": local_syntax_evidence_root,
             "policy_id": policy_id,
         },
     )
@@ -651,7 +702,7 @@ def interpretation_observation_root_for(
             "residual_count": residual_count,
             "genesis_policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
             "default_interpretation_policy": (
-                FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0
+                FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1
             ),
         },
     )
