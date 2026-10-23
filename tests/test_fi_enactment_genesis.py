@@ -27,6 +27,11 @@ from lawvm.finland.enactment_genesis import (
     member_observation_fingerprint,
 )
 from lawvm.finland.enactment_genesis.account import (
+    LegalContentContributionRow,
+    contribution_root_for,
+    elaboration_account_root_for,
+    elaboration_claim_root_for,
+    elaboration_root_for,
     genesis_account_root_for,
     genesis_claim_root_for,
     programme_root_for,
@@ -129,6 +134,60 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
             full_work_claim=account.full_work_claim,
         ),
     )
+
+
+def _rehash_elaboration(computation, **account_changes):
+    """Astra CE shape: mutate elaboration account and reseal its roots only."""
+    old = computation.elaboration
+    account = replace(old.account, **account_changes)
+    account = replace(
+        account,
+        account_root=elaboration_account_root_for(
+            **{
+                field.name: getattr(account, field.name)
+                for field in fields(account)
+                if field.name != "account_root"
+            }
+        ),
+    )
+    root = elaboration_root_for(
+        request_root=computation.request.request_root,
+        account_root=account.account_root,
+        outcome=old.outcome,
+    )
+    elaboration = replace(
+        old,
+        account=account,
+        elaboration_root=root,
+        claim_root=elaboration_claim_root_for(
+            request_root=computation.request.request_root,
+            outcome=old.outcome,
+            account_root=account.account_root,
+            elaboration_root=root,
+        ),
+    )
+    return replace(computation, elaboration=elaboration)
+
+
+def _produced_observation_pair():
+    bss = _closed_bss()
+    draft = compute_finland_enactment_genesis(
+        make_enactment_genesis_request(
+            tip_pin="synthetic_enactment_genesis_lab_v0",
+            base_source_set=bss,
+        )
+    )
+    request = make_enactment_genesis_request(
+        tip_pin="synthetic_enactment_genesis_lab_v0",
+        base_source_set=bss,
+        predecessor_observations=_matching_predecessors(draft.account.members),
+    )
+    computation = compute_finland_enactment_genesis(request)
+    assert computation.outcome is EnactmentGenesisOutcome.PRODUCED
+    assert computation.account.members
+    assert computation.elaboration.account.legal_content_rows
+    assert check_finland_enactment_genesis(request, computation) == ()
+    return request, computation
 
 
 def test_closed_bss_produces_observation_programme_without_checked_origin_mint() -> None:
@@ -395,6 +454,67 @@ def test_land_modules_do_not_call_seed_or_replay_or_checked_origin() -> None:
                 for alias in node.names:
                     assert "chapter_seed" not in alias.name, path.name
                     assert "replay_pipeline" not in alias.name, path.name
+
+
+def test_drop_all_legal_content_contributions_fails_checker() -> None:
+    """Astra CE: empty contributions + rehashed elaboration + intact members."""
+    request, honest = _produced_observation_pair()
+    forged = _rehash_elaboration(honest, legal_content_rows=())
+    assert forged.outcome is EnactmentGenesisOutcome.PRODUCED
+    assert forged.account.members
+    assert forged.elaboration.account.legal_content_rows == ()
+    assert forged.programme_root == honest.programme_root
+    assert forged.claim_root == honest.claim_root
+    violations = check_finland_enactment_genesis(request, forged)
+    assert (
+        EnactmentGenesisCheckViolation.CONTRIBUTION_CONSERVATION_BROKEN in violations
+    )
+    assert (
+        EnactmentGenesisCheckViolation.ELABORATION_PROGRAMME_DEPENDENCY_BROKEN
+        in violations
+    )
+
+
+def test_elaboration_programme_dependency_requires_contribution_coverage() -> None:
+    """Produced members must equal contribution contributor occurrence ids."""
+    request, honest = _produced_observation_pair()
+    # Keep one contribution row but drop all contributors → programme unbound.
+    emptied = tuple(
+        LegalContentContributionRow(
+            compartment=row.compartment,
+            contributor_occurrence_ids=(),
+            contribution_root=contribution_root_for(
+                compartment=row.compartment,
+                contributor_occurrence_ids=(),
+            ),
+        )
+        for row in honest.elaboration.account.legal_content_rows
+    )
+    forged = _rehash_elaboration(honest, legal_content_rows=emptied)
+    violations = check_finland_enactment_genesis(request, forged)
+    assert (
+        EnactmentGenesisCheckViolation.ELABORATION_PROGRAMME_DEPENDENCY_BROKEN
+        in violations
+    )
+    assert (
+        EnactmentGenesisCheckViolation.CONTRIBUTION_CONSERVATION_BROKEN in violations
+    )
+
+
+def test_contribution_root_swap_fails_checker() -> None:
+    """Contribution population conserved but contribution_root forged."""
+    request, honest = _produced_observation_pair()
+    swapped = tuple(
+        replace(row, contribution_root="sha256:" + ("0" * 64))
+        for row in honest.elaboration.account.legal_content_rows
+    )
+    forged = _rehash_elaboration(honest, legal_content_rows=swapped)
+    violations = check_finland_enactment_genesis(request, forged)
+    assert EnactmentGenesisCheckViolation.CONTRIBUTION_ROOT_MISMATCH in violations
+    assert (
+        EnactmentGenesisCheckViolation.CONTRIBUTION_CONSERVATION_BROKEN
+        not in violations
+    )
 
 
 def test_later_amendment_retrojection_contradicts_genesis() -> None:

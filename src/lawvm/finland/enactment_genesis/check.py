@@ -1,7 +1,8 @@
 """Independent checkers for Finland base-elaboration and enactment-genesis.
 
-Verifies conservation, multiplicity, BSS binding, predecessor-delta totality,
-and roots from frozen request + computation fields. Does **not** import or call
+Verifies occurrence/contribution conservation, elaboration→programme
+dependency, multiplicity, BSS binding, predecessor-delta totality, and roots
+from frozen request + computation fields. Does **not** import or call
 elaboration/genesis producers, BSS compute, chapter seed, replay, timeline,
 PIT, or oracle.
 """
@@ -9,6 +10,7 @@ PIT, or oracle.
 from enum import StrEnum
 
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
+from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.request import BaseSourceSetClaimedScope
 from lawvm.finland.enactment_genesis.account import (
     EnactmentGenesisFrontierTerminal,
@@ -17,8 +19,11 @@ from lawvm.finland.enactment_genesis.account import (
     FinlandBaseElaborationComputation,
     FinlandEnactmentGenesisComputation,
     GenesisMemberTerminal,
+    LegalContentContributionRow,
     PredecessorDeltaClass,
+    SourceOccurrenceRow,
     SourceOccurrenceTerminal,
+    contribution_root_for,
     crosswalk_root_for,
     elaboration_account_root_for,
     elaboration_claim_root_for,
@@ -41,11 +46,16 @@ class EnactmentGenesisCheckViolation(StrEnum):
     BSS_BINDING_MISMATCH = "bss_binding_mismatch"
     BSS_NOT_PRODUCED_FORGED = "bss_not_produced_forged"
     OCCURRENCE_CONSERVATION_BROKEN = "occurrence_conservation_broken"
+    CONTRIBUTION_CONSERVATION_BROKEN = "contribution_conservation_broken"
+    CONTRIBUTION_ROOT_MISMATCH = "contribution_root_mismatch"
     MEMBER_CONSERVATION_BROKEN = "member_conservation_broken"
     COUNT_FIELD_MISMATCH = "count_field_mismatch"
     ELABORATION_ACCOUNT_ROOT_MISMATCH = "elaboration_account_root_mismatch"
     ELABORATION_ROOT_MISMATCH = "elaboration_root_mismatch"
     ELABORATION_CLAIM_ROOT_MISMATCH = "elaboration_claim_root_mismatch"
+    ELABORATION_PROGRAMME_DEPENDENCY_BROKEN = (
+        "elaboration_programme_dependency_broken"
+    )
     GENESIS_ACCOUNT_ROOT_MISMATCH = "genesis_account_root_mismatch"
     PROGRAMME_ROOT_MISMATCH = "programme_root_mismatch"
     PROGRAMME_ROOT_UNEXPECTED = "programme_root_unexpected"
@@ -189,6 +199,15 @@ def check_finland_base_elaboration(
             violations.append(
                 EnactmentGenesisCheckViolation.DUPLICATE_COLLAPSE_WITHOUT_PROOF
             )
+
+    # Exact correspondence: legal-content contribution rows ↔ emitted legal
+    # occurrences grouped by compartment (source-to-contribution totality).
+    violations.extend(
+        _check_legal_content_contribution_conservation(
+            source_occurrence_rows=account.source_occurrence_rows,
+            legal_content_rows=account.legal_content_rows,
+        )
+    )
 
     recomputed_account = elaboration_account_root_for(
         source_occurrence_rows=account.source_occurrence_rows,
@@ -350,6 +369,21 @@ def check_finland_enactment_genesis(
     ):
         violations.append(
             EnactmentGenesisCheckViolation.DUPLICATE_COLLAPSE_WITHOUT_PROOF
+        )
+
+    # Elaboration → programme dependency: Produced members must be exactly the
+    # contribution-covered occurrence set (empty contributions with members fail).
+    contribution_occurrence_ids = {
+        occurrence_id
+        for row in computation.elaboration.account.legal_content_rows
+        for occurrence_id in row.contributor_occurrence_ids
+    }
+    if (
+        computation.outcome is EnactmentGenesisOutcome.PRODUCED
+        and contribution_occurrence_ids != compiled_from_emitted
+    ):
+        violations.append(
+            EnactmentGenesisCheckViolation.ELABORATION_PROGRAMME_DEPENDENCY_BROKEN
         )
 
     crosswalk_by_source = {
@@ -520,4 +554,79 @@ def _check_request_binding(
         or request.work_id != bss.request.work_id
     ):
         violations.append(EnactmentGenesisCheckViolation.BSS_BINDING_MISMATCH)
+    return violations
+
+
+def _expected_legal_content_rows(
+    source_occurrence_rows: tuple[SourceOccurrenceRow, ...],
+) -> tuple[LegalContentContributionRow, ...]:
+    """Rebuild contribution rows from emitted legal occurrences by compartment."""
+    contributors_by_compartment: dict[BaseCompartmentKind, list[str]] = {}
+    for row in source_occurrence_rows:
+        if row.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE:
+            contributors_by_compartment.setdefault(row.compartment, []).append(
+                row.occurrence_id
+            )
+    return tuple(
+        LegalContentContributionRow(
+            compartment=compartment,
+            contributor_occurrence_ids=tuple(ids),
+            contribution_root=contribution_root_for(
+                compartment=compartment,
+                contributor_occurrence_ids=tuple(ids),
+            ),
+        )
+        for compartment, ids in sorted(
+            contributors_by_compartment.items(), key=lambda item: str(item[0])
+        )
+    )
+
+
+def _check_legal_content_contribution_conservation(
+    *,
+    source_occurrence_rows: tuple[SourceOccurrenceRow, ...],
+    legal_content_rows: tuple[LegalContentContributionRow, ...],
+) -> list[EnactmentGenesisCheckViolation]:
+    """Reject empty/extra/mismatched contribution accounts vs elaboration value."""
+    violations: list[EnactmentGenesisCheckViolation] = []
+    expected = _expected_legal_content_rows(source_occurrence_rows)
+    emitted_by_id = {
+        row.occurrence_id: row
+        for row in source_occurrence_rows
+        if row.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
+    }
+
+    seen_compartments: set[BaseCompartmentKind] = set()
+    for row in legal_content_rows:
+        if row.compartment in seen_compartments:
+            violations.append(
+                EnactmentGenesisCheckViolation.CONTRIBUTION_CONSERVATION_BROKEN
+            )
+        seen_compartments.add(row.compartment)
+        for occurrence_id in row.contributor_occurrence_ids:
+            emitted = emitted_by_id.get(occurrence_id)
+            if emitted is None or emitted.compartment is not row.compartment:
+                violations.append(
+                    EnactmentGenesisCheckViolation.CONTRIBUTION_CONSERVATION_BROKEN
+                )
+        recomputed_root = contribution_root_for(
+            compartment=row.compartment,
+            contributor_occurrence_ids=row.contributor_occurrence_ids,
+        )
+        if row.contribution_root != recomputed_root:
+            violations.append(
+                EnactmentGenesisCheckViolation.CONTRIBUTION_ROOT_MISMATCH
+            )
+
+    expected_keys = {
+        (row.compartment, row.contributor_occurrence_ids) for row in expected
+    }
+    actual_keys = {
+        (row.compartment, row.contributor_occurrence_ids)
+        for row in legal_content_rows
+    }
+    if expected_keys != actual_keys:
+        violations.append(
+            EnactmentGenesisCheckViolation.CONTRIBUTION_CONSERVATION_BROKEN
+        )
     return violations
