@@ -37,6 +37,12 @@ FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0 = (
     "fi_enactment_genesis_original_enactment_observation_v0"
 )
 
+# Distinct versioned observation-interpretation policy (not a LegalStateValue
+# construction profile; compatible with the original-enactment genesis profile).
+FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0 = (
+    "fi_enactment_genesis_interpretation_observation_v0"
+)
+
 
 class PredecessorObservationKind(StrEnum):
     BASE_IR_LOCUS = "base_ir_locus"
@@ -97,6 +103,7 @@ class FinlandEnactmentGenesisRequest:
     predecessor_observations: tuple[PredecessorObservationRow, ...]
     exact_negative_absence_rule_ids: tuple[str, ...]
     allow_collapse_rule_ids: tuple[str, ...]
+    interpretation_observation_policy_id: str
     request_root: str
 
 
@@ -202,6 +209,7 @@ def enactment_genesis_request_root(
     predecessor_observations: tuple[PredecessorObservationRow, ...],
     exact_negative_absence_rule_ids: tuple[str, ...],
     allow_collapse_rule_ids: tuple[str, ...],
+    interpretation_observation_policy_id: str,
 ) -> str:
     return leaf_hash(
         "fi.enactment_genesis.request",
@@ -256,6 +264,9 @@ def enactment_genesis_request_root(
                     for rule_id in allow_collapse_rule_ids
                 ),
             ),
+            "interpretation_observation_policy_id": (
+                interpretation_observation_policy_id
+            ),
             "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
         },
     )
@@ -270,6 +281,9 @@ def make_enactment_genesis_request(
     exact_negative_absence_rule_ids: tuple[str, ...] = (),
     allow_collapse_rule_ids: tuple[str, ...] = (),
     profile_id: str = FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
+    interpretation_observation_policy_id: str = (
+        FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0
+    ),
     revision_syntax_bindings: tuple[FinlandRevisionSyntaxBinding, ...] | None = None,
 ) -> FinlandEnactmentGenesisRequest:
     """Bind genesis request to frozen BSS + exact source-topology computation.
@@ -305,6 +319,7 @@ def make_enactment_genesis_request(
         predecessor_observations=predecessor_observations,
         exact_negative_absence_rule_ids=exact_negative_absence_rule_ids,
         allow_collapse_rule_ids=allow_collapse_rule_ids,
+        interpretation_observation_policy_id=interpretation_observation_policy_id,
     )
     return FinlandEnactmentGenesisRequest(
         profile_id=profile_id,
@@ -325,6 +340,7 @@ def make_enactment_genesis_request(
         predecessor_observations=predecessor_observations,
         exact_negative_absence_rule_ids=exact_negative_absence_rule_ids,
         allow_collapse_rule_ids=allow_collapse_rule_ids,
+        interpretation_observation_policy_id=interpretation_observation_policy_id,
         request_root=request_root,
     )
 
@@ -332,3 +348,6 @@ def make_enactment_genesis_request(
 # Re-export pinned consumer policies for request/check correspondence.
 SUPPORTED_TOPOLOGY_PROFILE_ID = FI_EXACT_SOURCE_TOPOLOGY_ORIGINAL_ENACTMENT_AKN_V0
 SUPPORTED_PARSER_FREEZE_POLICY_ID = FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0
+SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID = (
+    FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0
+)

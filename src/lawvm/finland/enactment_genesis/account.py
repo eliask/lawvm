@@ -14,6 +14,7 @@ from enum import StrEnum
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.roles import BaseSourceRole
 from lawvm.finland.enactment_genesis.request import (
+    FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FinlandEnactmentGenesisRequest,
 )
@@ -46,6 +47,65 @@ class StructuralDispositionRuleId(StrEnum):
     RETAINED_OUT_OF_POPULATION_OBSERVATION = (
         "fi.enactment_genesis.structural.retained_out_of_population_observation"
     )
+
+
+class InterpretationDispositionKind(StrEnum):
+    """Per-source disposition under the observation-interpretation facet."""
+
+    POSITIVE_CANDIDATE = "positive_candidate"
+    SCOPED_RESIDUAL = "scoped_residual"
+    OUT_OF_OBSERVATION_SCOPE = "out_of_observation_scope"
+
+
+class InterpretationCandidateKind(StrEnum):
+    """Closed positive observation-candidate kinds for the first family."""
+
+    TRANSPARENT_PROVISIONS_CARRIER = "transparent_provisions_carrier"
+    SECTION_NODE = "section_node"
+
+
+class InterpretationResidualRuleId(StrEnum):
+    """Named residual reasons for the observation-interpretation facet."""
+
+    UNSUPPORTED_POLICY = (
+        "fi.enactment_genesis.interpretation.unsupported_policy"
+    )
+    UNRESOLVED_INTERPRETATION = (
+        "fi.enactment_genesis.interpretation.unresolved"
+    )
+    OUTSIDE_FIRST_FAMILY = (
+        "fi.enactment_genesis.interpretation.outside_first_family"
+    )
+    MIXED_OR_NONSECTION_WRAPPER_CHILDREN = (
+        "fi.enactment_genesis.interpretation.mixed_or_nonsection_wrapper_children"
+    )
+    CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE = (
+        "fi.enactment_genesis.interpretation.carrier_text_tail_or_unknown_attribute"
+    )
+    NESTED_OR_FOREIGN_WRAPPER = (
+        "fi.enactment_genesis.interpretation.nested_or_foreign_wrapper"
+    )
+    ATTACHMENTS_OR_REGION_UNRESOLVED = (
+        "fi.enactment_genesis.interpretation.attachments_or_region_unresolved"
+    )
+    NESTED_CONTENT_UNINTERPRETED = (
+        "fi.enactment_genesis.interpretation.nested_content_uninterpreted"
+    )
+    OUT_OF_POPULATION_RETAINED = (
+        "fi.enactment_genesis.interpretation.out_of_population_retained"
+    )
+    SYNTAX_UNAVAILABLE = (
+        "fi.enactment_genesis.interpretation.syntax_unavailable"
+    )
+    FORBIDDEN_POSITIVE_ARM = (
+        "fi.enactment_genesis.interpretation.forbidden_positive_arm"
+    )
+
+
+# Exact first-family rule id (not a legal transparency ruling).
+FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0 = (
+    "fi.enactment_genesis.interpretation.transparent_provisions_wrapper_direct_sections_v0"
+)
 
 
 class GenesisMemberTerminal(StrEnum):
@@ -134,6 +194,85 @@ class StructuralSourceOccurrenceRow:
 
 
 @dataclass(frozen=True, slots=True)
+class InterpretationDispositionRow:
+    """One per-source interpretation disposition (candidate facet, not terminal)."""
+
+    revision_id: str
+    occurrence_id: str
+    disposition_kind: InterpretationDispositionKind
+    residual_rule_id: str | None
+    candidate_id: str | None
+    disposition_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class TransparentCarrierProposalRow:
+    """Observation proposal: transparent provisions carrier with zero own nodes."""
+
+    candidate_id: str
+    revision_id: str
+    source_occurrence_id: str
+    rule_id: str
+    ordered_child_candidate_ids: tuple[str, ...]
+    source_occurrence_leaf: str
+    proposal_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class SectionNodeCandidateRow:
+    """Observation proposal: one direct section-node candidate."""
+
+    candidate_id: str
+    revision_id: str
+    source_occurrence_id: str
+    rule_id: str
+    source_occurrence_leaf: str
+    subtree_evidence_root: str
+    candidate_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class InterpretationSupportEdgeRow:
+    """Ordered child-to-candidate support edge under a transparent carrier."""
+
+    edge_id: str
+    revision_id: str
+    parent_candidate_id: str
+    child_candidate_id: str
+    child_source_occurrence_id: str
+    ordinal: int
+    edge_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class InterpretationResidualWitnessRow:
+    """Scoped residual witness for a non-positive interpretation disposition."""
+
+    revision_id: str
+    occurrence_id: str
+    residual_rule_id: str
+    witness_snippet: str | None
+    residual_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class InterpretationObservationFacet:
+    """Typed interpretation-candidate facet over the structural denominator."""
+
+    policy_id: str
+    dispositions: tuple[InterpretationDispositionRow, ...]
+    transparent_carriers: tuple[TransparentCarrierProposalRow, ...]
+    section_candidates: tuple[SectionNodeCandidateRow, ...]
+    support_edges: tuple[InterpretationSupportEdgeRow, ...]
+    residual_witnesses: tuple[InterpretationResidualWitnessRow, ...]
+    declared_disposition_count: int
+    positive_carrier_count: int
+    positive_section_count: int
+    residual_count: int
+    observation_root: str
+
+
+@dataclass(frozen=True, slots=True)
 class LegalContentContributionRow:
     """Legal-content contribution derived from frozen BSS compartments."""
 
@@ -180,6 +319,7 @@ class FinlandBaseElaborationAccount:
     source_occurrence_rows: tuple[SourceOccurrenceRow, ...]
     structural_occurrence_rows: tuple[StructuralSourceOccurrenceRow, ...]
     legal_content_rows: tuple[LegalContentContributionRow, ...]
+    interpretation_observation: InterpretationObservationFacet
     frontier_terminal: EnactmentGenesisFrontierTerminal
     declared_occurrence_count: int
     declared_structural_count: int
@@ -267,6 +407,239 @@ def structural_occurrence_row_leaf(row: StructuralSourceOccurrenceRow) -> str:
             "terminal": str(row.terminal),
             "disposition_rule_id": row.disposition_rule_id,
             "terminal_root": row.terminal_root,
+        },
+    )
+
+
+def interpretation_disposition_row_leaf(row: InterpretationDispositionRow) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.interpretation_disposition",
+        {
+            "revision_id": row.revision_id,
+            "occurrence_id": row.occurrence_id,
+            "disposition_kind": str(row.disposition_kind),
+            "residual_rule_id": row.residual_rule_id,
+            "candidate_id": row.candidate_id,
+            "disposition_root": row.disposition_root,
+        },
+    )
+
+
+def transparent_carrier_proposal_leaf(row: TransparentCarrierProposalRow) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.transparent_carrier_proposal",
+        {
+            "candidate_id": row.candidate_id,
+            "revision_id": row.revision_id,
+            "source_occurrence_id": row.source_occurrence_id,
+            "rule_id": row.rule_id,
+            "ordered_child_candidate_ids": list(row.ordered_child_candidate_ids),
+            "source_occurrence_leaf": row.source_occurrence_leaf,
+            "proposal_root": row.proposal_root,
+        },
+    )
+
+
+def section_node_candidate_leaf(row: SectionNodeCandidateRow) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.section_node_candidate",
+        {
+            "candidate_id": row.candidate_id,
+            "revision_id": row.revision_id,
+            "source_occurrence_id": row.source_occurrence_id,
+            "rule_id": row.rule_id,
+            "source_occurrence_leaf": row.source_occurrence_leaf,
+            "subtree_evidence_root": row.subtree_evidence_root,
+            "candidate_root": row.candidate_root,
+        },
+    )
+
+
+def interpretation_support_edge_leaf(row: InterpretationSupportEdgeRow) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.interpretation_support_edge",
+        {
+            "edge_id": row.edge_id,
+            "revision_id": row.revision_id,
+            "parent_candidate_id": row.parent_candidate_id,
+            "child_candidate_id": row.child_candidate_id,
+            "child_source_occurrence_id": row.child_source_occurrence_id,
+            "ordinal": row.ordinal,
+            "edge_root": row.edge_root,
+        },
+    )
+
+
+def interpretation_residual_witness_leaf(
+    row: InterpretationResidualWitnessRow,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.interpretation_residual_witness",
+        {
+            "revision_id": row.revision_id,
+            "occurrence_id": row.occurrence_id,
+            "residual_rule_id": row.residual_rule_id,
+            "witness_snippet": row.witness_snippet,
+            "residual_root": row.residual_root,
+        },
+    )
+
+
+def interpretation_disposition_root_for(
+    *,
+    revision_id: str,
+    occurrence_id: str,
+    disposition_kind: InterpretationDispositionKind,
+    residual_rule_id: str | None,
+    candidate_id: str | None,
+    policy_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.interpretation_disposition_value",
+        {
+            "revision_id": revision_id,
+            "occurrence_id": occurrence_id,
+            "disposition_kind": str(disposition_kind),
+            "residual_rule_id": residual_rule_id,
+            "candidate_id": candidate_id,
+            "policy_id": policy_id,
+        },
+    )
+
+
+def transparent_carrier_proposal_root_for(
+    *,
+    candidate_id: str,
+    revision_id: str,
+    source_occurrence_id: str,
+    rule_id: str,
+    ordered_child_candidate_ids: tuple[str, ...],
+    source_occurrence_leaf: str,
+    policy_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.transparent_carrier_proposal_value",
+        {
+            "candidate_id": candidate_id,
+            "revision_id": revision_id,
+            "source_occurrence_id": source_occurrence_id,
+            "rule_id": rule_id,
+            "ordered_child_candidate_ids": list(ordered_child_candidate_ids),
+            "source_occurrence_leaf": source_occurrence_leaf,
+            "policy_id": policy_id,
+        },
+    )
+
+
+def section_node_candidate_root_for(
+    *,
+    candidate_id: str,
+    revision_id: str,
+    source_occurrence_id: str,
+    rule_id: str,
+    source_occurrence_leaf: str,
+    subtree_evidence_root: str,
+    policy_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.section_node_candidate_value",
+        {
+            "candidate_id": candidate_id,
+            "revision_id": revision_id,
+            "source_occurrence_id": source_occurrence_id,
+            "rule_id": rule_id,
+            "source_occurrence_leaf": source_occurrence_leaf,
+            "subtree_evidence_root": subtree_evidence_root,
+            "policy_id": policy_id,
+        },
+    )
+
+
+def interpretation_support_edge_root_for(
+    *,
+    edge_id: str,
+    revision_id: str,
+    parent_candidate_id: str,
+    child_candidate_id: str,
+    child_source_occurrence_id: str,
+    ordinal: int,
+    policy_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.interpretation_support_edge_value",
+        {
+            "edge_id": edge_id,
+            "revision_id": revision_id,
+            "parent_candidate_id": parent_candidate_id,
+            "child_candidate_id": child_candidate_id,
+            "child_source_occurrence_id": child_source_occurrence_id,
+            "ordinal": ordinal,
+            "policy_id": policy_id,
+        },
+    )
+
+
+def interpretation_residual_root_for(
+    *,
+    revision_id: str,
+    occurrence_id: str,
+    residual_rule_id: str,
+    witness_snippet: str | None,
+    policy_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.interpretation_residual_value",
+        {
+            "revision_id": revision_id,
+            "occurrence_id": occurrence_id,
+            "residual_rule_id": residual_rule_id,
+            "witness_snippet": witness_snippet,
+            "policy_id": policy_id,
+        },
+    )
+
+
+def interpretation_observation_root_for(
+    *,
+    policy_id: str,
+    dispositions: tuple[InterpretationDispositionRow, ...],
+    transparent_carriers: tuple[TransparentCarrierProposalRow, ...],
+    section_candidates: tuple[SectionNodeCandidateRow, ...],
+    support_edges: tuple[InterpretationSupportEdgeRow, ...],
+    residual_witnesses: tuple[InterpretationResidualWitnessRow, ...],
+    declared_disposition_count: int,
+    positive_carrier_count: int,
+    positive_section_count: int,
+    residual_count: int,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.interpretation_observation",
+        {
+            "policy_id": policy_id,
+            "dispositions": [
+                interpretation_disposition_row_leaf(row) for row in dispositions
+            ],
+            "transparent_carriers": [
+                transparent_carrier_proposal_leaf(row) for row in transparent_carriers
+            ],
+            "section_candidates": [
+                section_node_candidate_leaf(row) for row in section_candidates
+            ],
+            "support_edges": [
+                interpretation_support_edge_leaf(row) for row in support_edges
+            ],
+            "residual_witnesses": [
+                interpretation_residual_witness_leaf(row)
+                for row in residual_witnesses
+            ],
+            "declared_disposition_count": declared_disposition_count,
+            "positive_carrier_count": positive_carrier_count,
+            "positive_section_count": positive_section_count,
+            "residual_count": residual_count,
+            "genesis_policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
+            "default_interpretation_policy": (
+                FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0
+            ),
         },
     )
 
@@ -464,6 +837,7 @@ def elaboration_account_root_for(
     source_occurrence_rows: tuple[SourceOccurrenceRow, ...],
     structural_occurrence_rows: tuple[StructuralSourceOccurrenceRow, ...],
     legal_content_rows: tuple[LegalContentContributionRow, ...],
+    interpretation_observation: InterpretationObservationFacet,
     frontier_terminal: EnactmentGenesisFrontierTerminal,
     declared_occurrence_count: int,
     declared_structural_count: int,
@@ -499,6 +873,9 @@ def elaboration_account_root_for(
             "legal_content_rows": [
                 legal_content_row_leaf(row) for row in legal_content_rows
             ],
+            "interpretation_observation_root": (
+                interpretation_observation.observation_root
+            ),
             "frontier_terminal": str(frontier_terminal),
             "declared_occurrence_count": declared_occurrence_count,
             "declared_structural_count": declared_structural_count,
@@ -600,6 +977,7 @@ def programme_root_for(
     member_roots: tuple[str, ...],
     bss_source_set_root: str | None,
     bss_claim_root: str,
+    interpretation_observation_root: str,
 ) -> str:
     members_root = set_root(
         "fi.enactment_genesis.programme.members",
@@ -614,6 +992,7 @@ def programme_root_for(
             "members_root": members_root,
             "bss_source_set_root": bss_source_set_root,
             "bss_claim_root": bss_claim_root,
+            "interpretation_observation_root": interpretation_observation_root,
             "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
         },
     )

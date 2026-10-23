@@ -225,6 +225,9 @@ def compute_finland_enactment_genesis(
             ),
             bss_source_set_root=request.bound_bss_source_set_root,
             bss_claim_root=request.bound_bss_claim_root,
+            interpretation_observation_root=(
+                elaboration.account.interpretation_observation.observation_root
+            ),
         )
     else:
         programme_root = None

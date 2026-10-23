@@ -1,0 +1,666 @@
+"""Bounded interpretation-candidate observation over exact source topology.
+
+Owned by the maintained Finland base elaborator. Proposes transparent
+provisions-wrapper carriers and direct section-node candidates as observation
+only — never LegalLocus, genesis members, attachment/legal-body rulings, or
+split/collapse/proved-absence positives.
+"""
+
+from lawvm.finland.enactment_genesis.account import (
+    FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0,
+    InterpretationCandidateKind,
+    InterpretationDispositionKind,
+    InterpretationDispositionRow,
+    InterpretationObservationFacet,
+    InterpretationResidualRuleId,
+    InterpretationResidualWitnessRow,
+    InterpretationSupportEdgeRow,
+    SectionNodeCandidateRow,
+    TransparentCarrierProposalRow,
+    interpretation_disposition_root_for,
+    interpretation_observation_root_for,
+    interpretation_residual_root_for,
+    interpretation_support_edge_root_for,
+    section_node_candidate_root_for,
+    transparent_carrier_proposal_root_for,
+)
+from lawvm.finland.enactment_genesis.request import (
+    FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0,
+    FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
+    FinlandEnactmentGenesisRequest,
+    SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID,
+    SUPPORTED_PARSER_FREEZE_POLICY_ID,
+    SUPPORTED_TOPOLOGY_PROFILE_ID,
+)
+from lawvm.finland.exact_source_topology.population import (
+    AKN_NS,
+    EMPTY_NS,
+    FinlandSourceStructuralOccurrence,
+    SourceCarrierMarker,
+    SourcePopulationChannel,
+    SourceRegionKind,
+    occurrence_leaf,
+)
+from lawvm.finland.exact_source_topology.syntax import (
+    FinlandFrozenSourceSyntax,
+    FinlandFrozenSyntaxUnit,
+    FrozenSyntaxUnitKind,
+)
+from lawvm.substrate.roots import leaf_hash, seq_root
+
+# Declarative first-family constants (shared with the independent checker).
+PROVISIONS_WRAPPER_LOCAL_NAME = "hcontainer"
+PROVISIONS_WRAPPER_NAME_ATTR = "statuteProvisionsWrapper"
+SECTION_LOCAL_NAME = "section"
+# Retained exact-source outline attrs are evidence, not legal identity.
+ALLOWED_WRAPPER_ATTR_LOCAL_NAMES: frozenset[str] = frozenset(
+    {"name", "eId", "outline"}
+)
+WRAPPER_ELEMENT_NAMESPACES: frozenset[str] = frozenset({AKN_NS, EMPTY_NS})
+ATTACHMENTS_NAME_ATTR = "attachments"
+
+
+def interpretation_policy_compatible(request: FinlandEnactmentGenesisRequest) -> bool:
+    """True when the bound interpretation policy matches supported consumers."""
+    if (
+        request.interpretation_observation_policy_id
+        != SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID
+    ):
+        return False
+    if request.profile_id != FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0:
+        return False
+    topology_request = request.exact_source_topology.request
+    return (
+        topology_request.profile_id == SUPPORTED_TOPOLOGY_PROFILE_ID
+        and topology_request.parser_freeze_policy_id
+        == SUPPORTED_PARSER_FREEZE_POLICY_ID
+    )
+
+
+def syntax_subtree_evidence_root(unit: FinlandFrozenSyntaxUnit) -> str:
+    """Frozen syntax subtree evidence for a section-node candidate."""
+    return leaf_hash(
+        "fi.enactment_genesis.interpretation.syntax_subtree_evidence",
+        {
+            "unit_id": unit.unit_id,
+            "kind": str(unit.kind),
+            "namespace_uri": unit.namespace_uri,
+            "local_name": unit.local_name,
+            "attributes": [list(pair) for pair in unit.attributes],
+            "text": unit.text,
+            "tail": unit.tail,
+            "children_root": seq_root(
+                "fi.enactment_genesis.interpretation.syntax_subtree_children",
+                [syntax_subtree_evidence_root(child) for child in unit.children],
+            ),
+            "source_path": unit.source_path,
+            "document_order_index": unit.document_order_index,
+        },
+    )
+
+
+def index_syntax_units(
+    syntax: FinlandFrozenSourceSyntax,
+) -> dict[str, FinlandFrozenSyntaxUnit]:
+    index: dict[str, FinlandFrozenSyntaxUnit] = {}
+
+    def walk(unit: FinlandFrozenSyntaxUnit) -> None:
+        index[unit.unit_id] = unit
+        for child in unit.children:
+            walk(child)
+
+    if syntax.document_element is not None:
+        walk(syntax.document_element)
+    for unit in syntax.leading_units:
+        walk(unit)
+    for unit in syntax.trailing_units:
+        walk(unit)
+    return index
+
+
+def _attr_local_name(key: str) -> str:
+    if key.startswith("{") and "}" in key:
+        return key.split("}", 1)[1]
+    return key
+
+
+def _attr_value(unit: FinlandFrozenSyntaxUnit, local_name: str) -> str | None:
+    for key, value in unit.attributes:
+        if _attr_local_name(key) == local_name:
+            return value
+    return None
+
+
+def _insignificant_text(value: str | None) -> bool:
+    return value is None or value.strip() == ""
+
+
+def _is_section_element(occurrence: FinlandSourceStructuralOccurrence) -> bool:
+    return (
+        occurrence.local_name == SECTION_LOCAL_NAME
+        and occurrence.namespace_uri in WRAPPER_ELEMENT_NAMESPACES
+    )
+
+
+def _is_provisions_wrapper_unit(unit: FinlandFrozenSyntaxUnit) -> bool:
+    return (
+        unit.kind is FrozenSyntaxUnitKind.ELEMENT
+        and unit.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
+        and unit.namespace_uri in WRAPPER_ELEMENT_NAMESPACES
+        and _attr_value(unit, "name") == PROVISIONS_WRAPPER_NAME_ATTR
+    )
+
+
+def _wrapper_attrs_allowed(unit: FinlandFrozenSyntaxUnit) -> bool:
+    for key, _value in unit.attributes:
+        if _attr_local_name(key) not in ALLOWED_WRAPPER_ATTR_LOCAL_NAMES:
+            return False
+    return _attr_value(unit, "name") == PROVISIONS_WRAPPER_NAME_ATTR
+
+
+def _candidate_id(
+    kind: InterpretationCandidateKind, occurrence_id: str
+) -> str:
+    return f"interp:{kind.value}:{occurrence_id}"
+
+
+def _edge_id(parent_candidate_id: str, ordinal: int, child_occurrence_id: str) -> str:
+    return f"edge:{parent_candidate_id}:{ordinal}:{child_occurrence_id}"
+
+
+def _snippet_for(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
+    if unit is None:
+        return None
+    parts = [
+        f"<{unit.local_name}",
+        *(f' {_attr_local_name(k)}="{v}"' for k, v in unit.attributes[:6]),
+        ">",
+    ]
+    text = (unit.text or "")[:120]
+    if text:
+        parts.append(text)
+    return "".join(parts)[:400]
+
+
+def propose_interpretation_observation(
+    request: FinlandEnactmentGenesisRequest,
+) -> InterpretationObservationFacet:
+    """Build the total interpretation-candidate facet for ``request``."""
+    policy_id = request.interpretation_observation_policy_id
+    dispositions: list[InterpretationDispositionRow] = []
+    carriers: list[TransparentCarrierProposalRow] = []
+    sections: list[SectionNodeCandidateRow] = []
+    edges: list[InterpretationSupportEdgeRow] = []
+    residuals: list[InterpretationResidualWitnessRow] = []
+
+    if not interpretation_policy_compatible(request):
+        return _all_residual_facet(
+            request=request,
+            policy_id=policy_id,
+            residual_rule=InterpretationResidualRuleId.UNSUPPORTED_POLICY,
+            snippet="unsupported interpretation observation policy or consumer binding",
+        )
+
+    bindings_by_revision = {
+        binding.revision_id: binding for binding in request.revision_syntax_bindings
+    }
+
+    for attempt in request.exact_source_topology.account.attempts:
+        by_id = {occ.occurrence_id: occ for occ in attempt.occurrences}
+        binding = bindings_by_revision.get(attempt.revision_id)
+        syntax = None if binding is None else binding.syntax
+        units = index_syntax_units(syntax) if syntax is not None else {}
+
+        primary_bodies = [
+            occ
+            for occ in attempt.occurrences
+            if occ.carrier_marker is SourceCarrierMarker.PRIMARY_BODY
+        ]
+        primary_body = primary_bodies[0] if len(primary_bodies) == 1 else None
+
+        positive_occurrence_ids: set[str] = set()
+        if primary_body is not None and syntax is not None:
+            for child_id in primary_body.ordered_child_ids:
+                child = by_id.get(child_id)
+                if child is None:
+                    continue
+                unit = units.get(child.syntax_unit_id)
+                if unit is None or not _is_provisions_wrapper_unit(unit):
+                    continue
+                if child.parent_occurrence_id != primary_body.occurrence_id:
+                    continue
+                if child.channel is not SourcePopulationChannel.IN_POPULATION:
+                    continue
+                qualified, reason = _qualify_direct_section_wrapper(
+                    wrapper=child,
+                    wrapper_unit=unit,
+                    by_id=by_id,
+                    units=units,
+                )
+                if not qualified:
+                    # Retain wrapper + population as residuals; do not emit positives.
+                    continue
+                carrier_id = _candidate_id(
+                    InterpretationCandidateKind.TRANSPARENT_PROVISIONS_CARRIER,
+                    child.occurrence_id,
+                )
+                child_candidate_ids: list[str] = []
+                source_leaf = occurrence_leaf(child)
+                section_children = [
+                    by_id[cid]
+                    for cid in child.ordered_child_ids
+                    if cid in by_id and _is_section_element(by_id[cid])
+                ]
+                for ordinal, section_occ in enumerate(section_children):
+                    section_unit = units[section_occ.syntax_unit_id]
+                    section_id = _candidate_id(
+                        InterpretationCandidateKind.SECTION_NODE,
+                        section_occ.occurrence_id,
+                    )
+                    child_candidate_ids.append(section_id)
+                    section_leaf = occurrence_leaf(section_occ)
+                    subtree = syntax_subtree_evidence_root(section_unit)
+                    section_root = section_node_candidate_root_for(
+                        candidate_id=section_id,
+                        revision_id=section_occ.revision_id,
+                        source_occurrence_id=section_occ.occurrence_id,
+                        rule_id=(
+                            FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0
+                        ),
+                        source_occurrence_leaf=section_leaf,
+                        subtree_evidence_root=subtree,
+                        policy_id=policy_id,
+                    )
+                    sections.append(
+                        SectionNodeCandidateRow(
+                            candidate_id=section_id,
+                            revision_id=section_occ.revision_id,
+                            source_occurrence_id=section_occ.occurrence_id,
+                            rule_id=(
+                                FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0
+                            ),
+                            source_occurrence_leaf=section_leaf,
+                            subtree_evidence_root=subtree,
+                            candidate_root=section_root,
+                        )
+                    )
+                    edge_id = _edge_id(carrier_id, ordinal, section_occ.occurrence_id)
+                    edge_root = interpretation_support_edge_root_for(
+                        edge_id=edge_id,
+                        revision_id=section_occ.revision_id,
+                        parent_candidate_id=carrier_id,
+                        child_candidate_id=section_id,
+                        child_source_occurrence_id=section_occ.occurrence_id,
+                        ordinal=ordinal,
+                        policy_id=policy_id,
+                    )
+                    edges.append(
+                        InterpretationSupportEdgeRow(
+                            edge_id=edge_id,
+                            revision_id=section_occ.revision_id,
+                            parent_candidate_id=carrier_id,
+                            child_candidate_id=section_id,
+                            child_source_occurrence_id=section_occ.occurrence_id,
+                            ordinal=ordinal,
+                            edge_root=edge_root,
+                        )
+                    )
+                    positive_occurrence_ids.add(section_occ.occurrence_id)
+                    _ = reason  # qualification succeeded
+                ordered = tuple(child_candidate_ids)
+                proposal_root = transparent_carrier_proposal_root_for(
+                    candidate_id=carrier_id,
+                    revision_id=child.revision_id,
+                    source_occurrence_id=child.occurrence_id,
+                    rule_id=(
+                        FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0
+                    ),
+                    ordered_child_candidate_ids=ordered,
+                    source_occurrence_leaf=source_leaf,
+                    policy_id=policy_id,
+                )
+                carriers.append(
+                    TransparentCarrierProposalRow(
+                        candidate_id=carrier_id,
+                        revision_id=child.revision_id,
+                        source_occurrence_id=child.occurrence_id,
+                        rule_id=(
+                            FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0
+                        ),
+                        ordered_child_candidate_ids=ordered,
+                        source_occurrence_leaf=source_leaf,
+                        proposal_root=proposal_root,
+                    )
+                )
+                positive_occurrence_ids.add(child.occurrence_id)
+
+        for occurrence in attempt.occurrences:
+            unit = units.get(occurrence.syntax_unit_id)
+            if occurrence.occurrence_id in positive_occurrence_ids:
+                kind = (
+                    InterpretationDispositionKind.POSITIVE_CANDIDATE
+                )
+                if occurrence.local_name == PROVISIONS_WRAPPER_LOCAL_NAME:
+                    candidate_id = _candidate_id(
+                        InterpretationCandidateKind.TRANSPARENT_PROVISIONS_CARRIER,
+                        occurrence.occurrence_id,
+                    )
+                else:
+                    candidate_id = _candidate_id(
+                        InterpretationCandidateKind.SECTION_NODE,
+                        occurrence.occurrence_id,
+                    )
+                residual_rule_id = None
+                disposition = _disposition_row(
+                    occurrence=occurrence,
+                    disposition_kind=kind,
+                    residual_rule_id=residual_rule_id,
+                    candidate_id=candidate_id,
+                    policy_id=policy_id,
+                )
+                dispositions.append(disposition)
+                continue
+
+            disposition_kind, residual_rule, snippet = _residual_for_occurrence(
+                occurrence=occurrence,
+                unit=unit,
+                primary_body=primary_body,
+                by_id=by_id,
+                units=units,
+                syntax_available=syntax is not None,
+            )
+            dispositions.append(
+                _disposition_row(
+                    occurrence=occurrence,
+                    disposition_kind=disposition_kind,
+                    residual_rule_id=residual_rule.value,
+                    candidate_id=None,
+                    policy_id=policy_id,
+                )
+            )
+            residuals.append(
+                _residual_row(
+                    occurrence=occurrence,
+                    residual_rule=residual_rule,
+                    snippet=snippet,
+                    policy_id=policy_id,
+                )
+            )
+
+    return _seal_facet(
+        policy_id=policy_id,
+        dispositions=tuple(dispositions),
+        transparent_carriers=tuple(carriers),
+        section_candidates=tuple(sections),
+        support_edges=tuple(edges),
+        residual_witnesses=tuple(residuals),
+    )
+
+
+def _qualify_direct_section_wrapper(
+    *,
+    wrapper: FinlandSourceStructuralOccurrence,
+    wrapper_unit: FinlandFrozenSyntaxUnit,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> tuple[bool, InterpretationResidualRuleId | None]:
+    if not _wrapper_attrs_allowed(wrapper_unit):
+        return False, InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+    if not (
+        _insignificant_text(wrapper_unit.text)
+        and _insignificant_text(wrapper_unit.tail)
+    ):
+        return False, InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+
+    element_children: list[FinlandSourceStructuralOccurrence] = []
+    for child_id in wrapper.ordered_child_ids:
+        child = by_id.get(child_id)
+        if child is None:
+            return False, InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY
+        child_unit = units.get(child.syntax_unit_id)
+        if child_unit is None:
+            return False, InterpretationResidualRuleId.SYNTAX_UNAVAILABLE
+        if child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
+            # Comments / PIs under the wrapper withhold transparency.
+            return False, InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY
+        if not _insignificant_text(child_unit.tail):
+            # Significant inter-element tails break the transparent carrier shape.
+            return False, InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+        element_children.append(child)
+
+    if not element_children:
+        return False, InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY
+    if not all(_is_section_element(child) for child in element_children):
+        return False, InterpretationResidualRuleId.MIXED_OR_NONSECTION_WRAPPER_CHILDREN
+    return True, None
+
+
+def _residual_for_occurrence(
+    *,
+    occurrence: FinlandSourceStructuralOccurrence,
+    unit: FinlandFrozenSyntaxUnit | None,
+    primary_body: FinlandSourceStructuralOccurrence | None,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    syntax_available: bool,
+) -> tuple[
+    InterpretationDispositionKind,
+    InterpretationResidualRuleId,
+    str | None,
+]:
+    snippet = _snippet_for(unit)
+    if not syntax_available or unit is None:
+        return (
+            InterpretationDispositionKind.SCOPED_RESIDUAL,
+            InterpretationResidualRuleId.SYNTAX_UNAVAILABLE,
+            snippet,
+        )
+    if occurrence.channel is SourcePopulationChannel.OUT_OF_POPULATION:
+        return (
+            InterpretationDispositionKind.OUT_OF_OBSERVATION_SCOPE,
+            InterpretationResidualRuleId.OUT_OF_POPULATION_RETAINED,
+            snippet,
+        )
+    if occurrence.region is SourceRegionKind.ATTACHMENTS:
+        return (
+            InterpretationDispositionKind.SCOPED_RESIDUAL,
+            InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED,
+            snippet,
+        )
+    if (
+        occurrence.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
+        and _attr_value(unit, "name") == ATTACHMENTS_NAME_ATTR
+    ):
+        return (
+            InterpretationDispositionKind.SCOPED_RESIDUAL,
+            InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED,
+            snippet,
+        )
+    if (
+        occurrence.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
+        and _attr_value(unit, "name") == PROVISIONS_WRAPPER_NAME_ATTR
+    ):
+        if (
+            primary_body is None
+            or occurrence.parent_occurrence_id != primary_body.occurrence_id
+        ):
+            return (
+                InterpretationDispositionKind.SCOPED_RESIDUAL,
+                InterpretationResidualRuleId.NESTED_OR_FOREIGN_WRAPPER,
+                snippet,
+            )
+        _ok, reason = _qualify_direct_section_wrapper(
+            wrapper=occurrence,
+            wrapper_unit=unit,
+            by_id=by_id,
+            units=units,
+        )
+        return (
+            InterpretationDispositionKind.SCOPED_RESIDUAL,
+            reason or InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY,
+            snippet,
+        )
+    # Nested descendants of a positive section remain uninterpreted content.
+    ancestor = occurrence.parent_occurrence_id
+    while ancestor is not None:
+        parent = by_id.get(ancestor)
+        if parent is None:
+            break
+        if _is_section_element(parent) and (
+            primary_body is not None
+            and parent.parent_occurrence_id is not None
+        ):
+            grand = by_id.get(parent.parent_occurrence_id)
+            if (
+                grand is not None
+                and grand.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
+                and units.get(grand.syntax_unit_id) is not None
+                and _is_provisions_wrapper_unit(units[grand.syntax_unit_id])
+                and grand.parent_occurrence_id == (
+                    None if primary_body is None else primary_body.occurrence_id
+                )
+            ):
+                return (
+                    InterpretationDispositionKind.SCOPED_RESIDUAL,
+                    InterpretationResidualRuleId.NESTED_CONTENT_UNINTERPRETED,
+                    snippet,
+                )
+        ancestor = parent.parent_occurrence_id
+    return (
+        InterpretationDispositionKind.SCOPED_RESIDUAL,
+        InterpretationResidualRuleId.UNRESOLVED_INTERPRETATION,
+        snippet,
+    )
+
+
+def _disposition_row(
+    *,
+    occurrence: FinlandSourceStructuralOccurrence,
+    disposition_kind: InterpretationDispositionKind,
+    residual_rule_id: str | None,
+    candidate_id: str | None,
+    policy_id: str,
+) -> InterpretationDispositionRow:
+    root = interpretation_disposition_root_for(
+        revision_id=occurrence.revision_id,
+        occurrence_id=occurrence.occurrence_id,
+        disposition_kind=disposition_kind,
+        residual_rule_id=residual_rule_id,
+        candidate_id=candidate_id,
+        policy_id=policy_id,
+    )
+    return InterpretationDispositionRow(
+        revision_id=occurrence.revision_id,
+        occurrence_id=occurrence.occurrence_id,
+        disposition_kind=disposition_kind,
+        residual_rule_id=residual_rule_id,
+        candidate_id=candidate_id,
+        disposition_root=root,
+    )
+
+
+def _residual_row(
+    *,
+    occurrence: FinlandSourceStructuralOccurrence,
+    residual_rule: InterpretationResidualRuleId,
+    snippet: str | None,
+    policy_id: str,
+) -> InterpretationResidualWitnessRow:
+    root = interpretation_residual_root_for(
+        revision_id=occurrence.revision_id,
+        occurrence_id=occurrence.occurrence_id,
+        residual_rule_id=residual_rule.value,
+        witness_snippet=snippet,
+        policy_id=policy_id,
+    )
+    return InterpretationResidualWitnessRow(
+        revision_id=occurrence.revision_id,
+        occurrence_id=occurrence.occurrence_id,
+        residual_rule_id=residual_rule.value,
+        witness_snippet=snippet,
+        residual_root=root,
+    )
+
+
+def _all_residual_facet(
+    *,
+    request: FinlandEnactmentGenesisRequest,
+    policy_id: str,
+    residual_rule: InterpretationResidualRuleId,
+    snippet: str | None,
+) -> InterpretationObservationFacet:
+    dispositions: list[InterpretationDispositionRow] = []
+    residuals: list[InterpretationResidualWitnessRow] = []
+    for attempt in request.exact_source_topology.account.attempts:
+        for occurrence in attempt.occurrences:
+            dispositions.append(
+                _disposition_row(
+                    occurrence=occurrence,
+                    disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+                    residual_rule_id=residual_rule.value,
+                    candidate_id=None,
+                    policy_id=policy_id,
+                )
+            )
+            residuals.append(
+                _residual_row(
+                    occurrence=occurrence,
+                    residual_rule=residual_rule,
+                    snippet=snippet,
+                    policy_id=policy_id,
+                )
+            )
+    return _seal_facet(
+        policy_id=policy_id,
+        dispositions=tuple(dispositions),
+        transparent_carriers=(),
+        section_candidates=(),
+        support_edges=(),
+        residual_witnesses=tuple(residuals),
+    )
+
+
+def _seal_facet(
+    *,
+    policy_id: str,
+    dispositions: tuple[InterpretationDispositionRow, ...],
+    transparent_carriers: tuple[TransparentCarrierProposalRow, ...],
+    section_candidates: tuple[SectionNodeCandidateRow, ...],
+    support_edges: tuple[InterpretationSupportEdgeRow, ...],
+    residual_witnesses: tuple[InterpretationResidualWitnessRow, ...],
+) -> InterpretationObservationFacet:
+    residual_count = sum(
+        1
+        for row in dispositions
+        if row.disposition_kind
+        is not InterpretationDispositionKind.POSITIVE_CANDIDATE
+    )
+    observation_root = interpretation_observation_root_for(
+        policy_id=policy_id,
+        dispositions=dispositions,
+        transparent_carriers=transparent_carriers,
+        section_candidates=section_candidates,
+        support_edges=support_edges,
+        residual_witnesses=residual_witnesses,
+        declared_disposition_count=len(dispositions),
+        positive_carrier_count=len(transparent_carriers),
+        positive_section_count=len(section_candidates),
+        residual_count=residual_count,
+    )
+    return InterpretationObservationFacet(
+        policy_id=policy_id,
+        dispositions=dispositions,
+        transparent_carriers=transparent_carriers,
+        section_candidates=section_candidates,
+        support_edges=support_edges,
+        residual_witnesses=residual_witnesses,
+        declared_disposition_count=len(dispositions),
+        positive_carrier_count=len(transparent_carriers),
+        positive_section_count=len(section_candidates),
+        residual_count=residual_count,
+        observation_root=observation_root,
+    )
+
+
+# Re-export policy constant for consumers.
+INTERPRETATION_OBSERVATION_POLICY_V0 = FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0

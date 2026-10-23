@@ -43,6 +43,10 @@ from lawvm.finland.enactment_genesis.account import (
     structural_terminal_root_for,
 )
 from lawvm.finland.enactment_genesis.compare import classify_predecessor_deltas
+from lawvm.finland.enactment_genesis.interpretation_check import (
+    InterpretationObservationCheckViolation,
+    check_interpretation_observation,
+)
 from lawvm.finland.enactment_genesis.request import (
     SUPPORTED_PARSER_FREEZE_POLICY_ID,
     SUPPORTED_TOPOLOGY_PROFILE_ID,
@@ -110,11 +114,15 @@ class EnactmentGenesisCheckViolation(StrEnum):
     STRUCTURAL_ROOT_MISMATCH = "structural_root_mismatch"
     STRUCTURAL_COUNT_MISMATCH = "structural_count_mismatch"
     ROLE_PROVISION_MULTIPLICITY = "role_provision_multiplicity"
+    INTERPRETATION_OBSERVATION_VIOLATION = "interpretation_observation_violation"
+    INTERPRETATION_MEMBER_PLANE_CROSSING = "interpretation_member_plane_crossing"
 
 
 # Consumer evidence may retain nominal upstream topology violations.
 type EnactmentGenesisCheckFinding = (
-    EnactmentGenesisCheckViolation | ExactSourceTopologyCheckViolation
+    EnactmentGenesisCheckViolation
+    | ExactSourceTopologyCheckViolation
+    | InterpretationObservationCheckViolation
 )
 
 
@@ -156,6 +164,14 @@ def check_finland_base_elaboration(
             account=account,
         )
     )
+    interpretation_violations = check_interpretation_observation(
+        request, account.interpretation_observation
+    )
+    violations.extend(interpretation_violations)
+    if interpretation_violations:
+        violations.append(
+            EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION
+        )
 
     emitted = sum(
         1
@@ -293,6 +309,7 @@ def check_finland_base_elaboration(
         source_occurrence_rows=account.source_occurrence_rows,
         structural_occurrence_rows=account.structural_occurrence_rows,
         legal_content_rows=account.legal_content_rows,
+        interpretation_observation=account.interpretation_observation,
         frontier_terminal=account.frontier_terminal,
         declared_occurrence_count=account.declared_occurrence_count,
         declared_structural_count=account.declared_structural_count,
@@ -378,6 +395,23 @@ def check_finland_enactment_genesis(
     bss = request.base_source_set
 
     violations.extend(_check_request_binding(request, computation.request))
+
+    # Interpretation candidates must not cross into genesis members / LegalAddress.
+    interpretation = computation.elaboration.account.interpretation_observation
+    if any(member.member_id.startswith("interp:") for member in account.members):
+        violations.append(
+            EnactmentGenesisCheckViolation.INTERPRETATION_MEMBER_PLANE_CROSSING
+        )
+    if any(
+        member.occurrence_id == candidate.source_occurrence_id
+        for member in account.members
+        for candidate in interpretation.section_candidates
+    ):
+        # Role occurrence ids are role:use-root; structural section ids differ.
+        # Equality would mean a forged structural→member promotion.
+        violations.append(
+            EnactmentGenesisCheckViolation.INTERPRETATION_MEMBER_PLANE_CROSSING
+        )
 
     # §6.2: carriers must not manufacture empty predecessors / Insert / WriteReceipts.
     for field_name in (
@@ -595,6 +629,9 @@ def check_finland_enactment_genesis(
                 ),
                 bss_source_set_root=request.bound_bss_source_set_root,
                 bss_claim_root=request.bound_bss_claim_root,
+                interpretation_observation_root=(
+                    computation.elaboration.account.interpretation_observation.observation_root
+                ),
             )
             if computation.programme_root != expected:
                 violations.append(
@@ -653,6 +690,9 @@ def _check_request_binding(
         predecessor_observations=request.predecessor_observations,
         exact_negative_absence_rule_ids=request.exact_negative_absence_rule_ids,
         allow_collapse_rule_ids=request.allow_collapse_rule_ids,
+        interpretation_observation_policy_id=(
+            request.interpretation_observation_policy_id
+        ),
     )
     if request.request_root != recomputed:
         violations.append(EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH)
@@ -682,6 +722,9 @@ def _check_request_binding(
             bound_request.exact_negative_absence_rule_ids
         ),
         allow_collapse_rule_ids=bound_request.allow_collapse_rule_ids,
+        interpretation_observation_policy_id=(
+            bound_request.interpretation_observation_policy_id
+        ),
     )
     if bound_request.request_root != bound_recomputed:
         violations.append(EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH)

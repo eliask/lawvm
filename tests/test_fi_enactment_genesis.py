@@ -17,6 +17,8 @@ from lawvm.finland.enactment_genesis import (
     EnactmentGenesisFrontierTerminal,
     EnactmentGenesisFullWorkClaim,
     EnactmentGenesisOutcome,
+    InterpretationDispositionKind,
+    InterpretationResidualRuleId,
     PredecessorObservationKind,
     PredecessorObservationRow,
     SourceOccurrenceTerminal,
@@ -196,6 +198,9 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
             member_roots=tuple(row.member_root for row in account.members),
             bss_source_set_root=resolved_request.bound_bss_source_set_root,
             bss_claim_root=resolved_request.bound_bss_claim_root,
+            interpretation_observation_root=(
+                computation.elaboration.account.interpretation_observation.observation_root
+            ),
         )
     else:
         programme_root = None
@@ -479,13 +484,20 @@ def test_land_modules_do_not_call_seed_or_replay_or_checked_origin() -> None:
         "_partition_revision",
         "_checker_partition",
     }
+    checker_forbidden_names = {
+        "propose_interpretation_observation",
+    }
     for path in package.glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Name):
                 assert node.id not in forbidden_names, path.name
+                if path.name in {"check.py", "interpretation_check.py"}:
+                    assert node.id not in checker_forbidden_names, path.name
             elif isinstance(node, ast.Attribute):
                 assert node.attr not in forbidden_names, path.name
+                if path.name in {"check.py", "interpretation_check.py"}:
+                    assert node.attr not in checker_forbidden_names, path.name
             elif isinstance(node, ast.ImportFrom) and node.module:
                 assert "chapter_seed" not in node.module, path.name
                 assert "replay_pipeline" not in node.module, path.name
@@ -1228,3 +1240,289 @@ def test_heterogeneous_request_root_mismatch_neither_owner_suppresses_other() ->
         assert any(v is genesis for v in ordered)
         assert any(v is topology for v in ordered)
         assert len(ordered) == 2
+
+
+# --- Interpretation-candidate observation (transparent provisions wrapper) ---
+
+
+def _wrapper_payload(*section_inners: str, extra_body: str = "") -> bytes:
+    sections = "".join(
+        f'<section eId="s{i}"><num>{i}</num>{inner}</section>'
+        for i, inner in enumerate(section_inners, start=1)
+    )
+    return _akn_act(
+        f'<hcontainer name="statuteProvisionsWrapper">{sections}</hcontainer>'
+        f"{extra_body}"
+    )
+
+
+def test_transparent_provisions_wrapper_emits_section_candidates_not_members() -> None:
+    payload = _wrapper_payload("<p>alpha</p>", "<p>beta</p>")
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 1
+    assert facet.positive_section_count == 2
+    assert len(facet.support_edges) == 2
+    assert [edge.ordinal for edge in facet.support_edges] == [0, 1]
+    # Structural terminals stay unsupported — candidate facet is separate.
+    assert all(
+        row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+        for row in computation.elaboration.account.structural_occurrence_rows
+        if row.channel is SourcePopulationChannel.IN_POPULATION
+    )
+    # Role-member count unchanged by section candidates.
+    assert computation.account.compiled_member_count == 3
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_mixed_chapter_and_section_wrapper_is_residual_not_positive() -> None:
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<chapter eId="ch1"><num>1</num></chapter>'
+        '<section eId="s39"><num>39</num><p>x</p></section>'
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    assert facet.positive_section_count == 0
+    assert facet.residual_count == facet.declared_disposition_count
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_attachments_named_hcontainer_not_legal_body_candidate() -> None:
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="s1"><num>1</num><p>a</p></section>'
+        "</hcontainer>"
+        '<hcontainer name="attachments">'
+        '<section eId="att1"><num>A</num><p>annex</p></section>'
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 1
+    assert facet.positive_section_count == 1
+    positive_ids = {
+        row.source_occurrence_id for row in facet.transparent_carriers
+    } | {row.source_occurrence_id for row in facet.section_candidates}
+    # Attachments carrier and its children stay non-positive (not legal-body).
+    assert any(
+        row.residual_rule_id
+        == InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED.value
+        for row in facet.residual_witnesses
+    )
+    assert all(
+        row.disposition_kind is not InterpretationDispositionKind.POSITIVE_CANDIDATE
+        for row in facet.dispositions
+        if row.occurrence_id not in positive_ids
+    )
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_omit_interpretation_disposition_fails_totality() -> None:
+    from dataclasses import replace as dc_replace
+
+    from lawvm.finland.enactment_genesis.account import (
+        interpretation_observation_root_for,
+    )
+
+    payload = _wrapper_payload("<p>one</p>")
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    facet = honest.elaboration.account.interpretation_observation
+    omitted = facet.dispositions[1:]
+    forged_facet = dc_replace(
+        facet,
+        dispositions=omitted,
+        declared_disposition_count=len(omitted),
+        residual_count=sum(
+            1
+            for row in omitted
+            if row.disposition_kind.value != "positive_candidate"
+        ),
+        residual_witnesses=facet.residual_witnesses[1:]
+        if facet.residual_witnesses
+        else (),
+        observation_root=interpretation_observation_root_for(
+            policy_id=facet.policy_id,
+            dispositions=omitted,
+            transparent_carriers=facet.transparent_carriers,
+            section_candidates=facet.section_candidates,
+            support_edges=facet.support_edges,
+            residual_witnesses=facet.residual_witnesses[1:]
+            if facet.residual_witnesses
+            else (),
+            declared_disposition_count=len(omitted),
+            positive_carrier_count=facet.positive_carrier_count,
+            positive_section_count=facet.positive_section_count,
+            residual_count=sum(
+                1
+                for row in omitted
+                if row.disposition_kind.value != "positive_candidate"
+            ),
+        ),
+    )
+    forged = _rehash_elaboration(
+        honest, interpretation_observation=forged_facet
+    )
+    violations = check_finland_enactment_genesis(request, forged)
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        violations
+    )
+
+
+def test_duplicate_support_edge_fails_independent_check() -> None:
+    from dataclasses import replace as dc_replace
+
+    from lawvm.finland.enactment_genesis.account import (
+        interpretation_observation_root_for,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    payload = _wrapper_payload("<p>one</p>", "<p>two</p>")
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    facet = honest.elaboration.account.interpretation_observation
+    dup_edges = facet.support_edges + (facet.support_edges[0],)
+    forged_facet = dc_replace(
+        facet,
+        support_edges=dup_edges,
+        observation_root=interpretation_observation_root_for(
+            policy_id=facet.policy_id,
+            dispositions=facet.dispositions,
+            transparent_carriers=facet.transparent_carriers,
+            section_candidates=facet.section_candidates,
+            support_edges=dup_edges,
+            residual_witnesses=facet.residual_witnesses,
+            declared_disposition_count=facet.declared_disposition_count,
+            positive_carrier_count=facet.positive_carrier_count,
+            positive_section_count=facet.positive_section_count,
+            residual_count=facet.residual_count,
+        ),
+    )
+    violations = check_interpretation_observation(request, forged_facet)
+    assert InterpretationObservationCheckViolation.SUPPORT_BROKEN in violations
+
+
+def test_substitute_section_subtree_evidence_fails_check() -> None:
+    from dataclasses import replace as dc_replace
+
+    from lawvm.finland.enactment_genesis.account import (
+        interpretation_observation_root_for,
+        section_node_candidate_root_for,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    payload = _wrapper_payload("<p>one</p>", "<p>two</p>")
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    facet = honest.elaboration.account.interpretation_observation
+    left, right = facet.section_candidates
+    swapped = dc_replace(
+        left,
+        subtree_evidence_root=right.subtree_evidence_root,
+        candidate_root=section_node_candidate_root_for(
+            candidate_id=left.candidate_id,
+            revision_id=left.revision_id,
+            source_occurrence_id=left.source_occurrence_id,
+            rule_id=left.rule_id,
+            source_occurrence_leaf=left.source_occurrence_leaf,
+            subtree_evidence_root=right.subtree_evidence_root,
+            policy_id=facet.policy_id,
+        ),
+    )
+    new_sections = (swapped, right)
+    forged_facet = dc_replace(
+        facet,
+        section_candidates=new_sections,
+        observation_root=interpretation_observation_root_for(
+            policy_id=facet.policy_id,
+            dispositions=facet.dispositions,
+            transparent_carriers=facet.transparent_carriers,
+            section_candidates=new_sections,
+            support_edges=facet.support_edges,
+            residual_witnesses=facet.residual_witnesses,
+            declared_disposition_count=facet.declared_disposition_count,
+            positive_carrier_count=facet.positive_carrier_count,
+            positive_section_count=facet.positive_section_count,
+            residual_count=facet.residual_count,
+        ),
+    )
+    violations = check_interpretation_observation(request, forged_facet)
+    assert InterpretationObservationCheckViolation.EVIDENCE_MISMATCH in violations
+
+
+def test_nested_wrapper_does_not_inherit_transparency() -> None:
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="s1"><num>1</num><p>x</p></section>'
+        "</hcontainer>"
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    assert facet.positive_section_count == 0
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_meaningful_carrier_text_withholds_transparency() -> None:
+    payload = (
+        f'<akomaNtoso xmlns="{_AKN}"><act><body>'
+        '<hcontainer name="statuteProvisionsWrapper">carrier-text'
+        '<section eId="s1"><num>1</num><p>x</p></section>'
+        "</hcontainer></body></act></akomaNtoso>"
+    ).encode()
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_unsupported_interpretation_policy_yields_nonpositive_facet() -> None:
+    payload = _wrapper_payload("<p>one</p>")
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = make_enactment_genesis_request(
+        tip_pin=_TIP,
+        base_source_set=bss,
+        exact_source_topology=_topology_for(bss, raw, revision_id),
+        interpretation_observation_policy_id="fi_enactment_genesis_interpretation_foreign_v0",
+    )
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    assert facet.positive_section_count == 0
+    assert facet.policy_id == "fi_enactment_genesis_interpretation_foreign_v0"
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_lab_payload_without_wrapper_is_all_residual_interpretation() -> None:
+    bss, raw, revision_id = _closed_bss()
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    assert facet.positive_section_count == 0
+    assert facet.residual_count == facet.declared_disposition_count > 0
+    assert check_finland_enactment_genesis(request, computation) == ()

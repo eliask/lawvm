@@ -3,12 +3,12 @@
   "counts": {
     "dead": 122,
     "live": 1663,
-    "test_only_live": 109
+    "test_only_live": 111
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 356,
-    "in_scope": 597
+    "cold": 358,
+    "in_scope": 599
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -174,6 +174,8 @@
     "lawvm.finland.enactment_genesis.compare",
     "lawvm.finland.enactment_genesis.compute",
     "lawvm.finland.enactment_genesis.elaboration",
+    "lawvm.finland.enactment_genesis.interpretation",
+    "lawvm.finland.enactment_genesis.interpretation_check",
     "lawvm.finland.enactment_genesis.request",
     "lawvm.finland.exact_source_topology",
     "lawvm.finland.exact_source_topology.account",
@@ -842,6 +844,8 @@
     "lawvm.finland.enactment_genesis.compare": false,
     "lawvm.finland.enactment_genesis.compute": false,
     "lawvm.finland.enactment_genesis.elaboration": false,
+    "lawvm.finland.enactment_genesis.interpretation": false,
+    "lawvm.finland.enactment_genesis.interpretation_check": false,
     "lawvm.finland.enactment_genesis.request": false,
     "lawvm.finland.evidence_projector": true,
     "lawvm.finland.exact_node_replace_seal_adapter": false,

@@ -23,6 +23,8 @@ from lawvm.finland.enactment_genesis import (
     EnactmentGenesisFrontierTerminal,
     EnactmentGenesisFullWorkClaim,
     EnactmentGenesisOutcome,
+    InterpretationDispositionKind,
+    InterpretationResidualRuleId,
     PredecessorObservationKind,
     PredecessorObservationRow,
     SourceOccurrenceTerminal,
@@ -172,6 +174,16 @@ def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> No
         and row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
         for row in structural
     )
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 1
+    assert facet.positive_section_count == 9
+    assert len(facet.support_edges) == 9
+    # Structural terminals stay unsupported; candidates are a separate facet.
+    assert all(
+        row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+        for row in structural
+        if row.channel is SourcePopulationChannel.IN_POPULATION
+    )
     assert check_finland_enactment_genesis(request, computation) == ()
     # Full-work claim remains observation — never a CHECKED_ORIGIN mint.
     assert computation.account.full_work_claim is not (
@@ -204,6 +216,14 @@ def test_2024_716_replicates_observation_shape_with_distinct_roots() -> None:
     )
     assert replica.claim_root != primary.claim_root
     assert replica.programme_root != primary.programme_root
+    facet = replica.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 1
+    assert facet.positive_section_count == 6
+    assert any(
+        row.residual_rule_id
+        == InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED.value
+        for row in facet.residual_witnesses
+    )
     assert check_finland_enactment_genesis(request, replica) == ()
 
 
@@ -246,6 +266,11 @@ def test_1990_1295_withholds_full_work_genesis_and_refuses_1997_29_retrojection(
         row.terminal is not SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE
         for row in computation.elaboration.account.structural_occurrence_rows
     )
+    # Chapter-children provisions wrapper is outside the first positive family.
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    assert facet.positive_section_count == 0
+    assert facet.residual_count == facet.declared_disposition_count
     assert check_finland_enactment_genesis(request, computation) == ()
 
     # N1: later amendment bytes cannot fill genesis.
@@ -307,3 +332,16 @@ def test_1990_1295_withholds_full_work_genesis_and_refuses_1997_29_retrojection(
     assert poison_comp.outcome is EnactmentGenesisOutcome.CONTRADICTED
     assert poison_comp.programme_root is None
     assert check_finland_enactment_genesis(poison_req, poison_comp) == ()
+
+
+def test_2002_1248_mixed_wrapper_stays_nonpositive_first_family() -> None:
+    bss, payload, revision_id = _bss_and_bytes_for_work("2002/1248")
+    request, computation = _genesis_for_produced_bss(bss, payload, revision_id)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    assert facet.positive_section_count == 0
+    assert any(
+        row.disposition_kind is InterpretationDispositionKind.SCOPED_RESIDUAL
+        for row in facet.dispositions
+    )
+    assert check_finland_enactment_genesis(request, computation) == ()
