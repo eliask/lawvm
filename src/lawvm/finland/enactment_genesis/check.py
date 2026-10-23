@@ -118,6 +118,24 @@ type EnactmentGenesisCheckFinding = (
 )
 
 
+def _dedupe_check_findings(
+    findings: list[EnactmentGenesisCheckFinding],
+) -> tuple[EnactmentGenesisCheckFinding, ...]:
+    """Drop duplicate findings while preserving nominal enum owner identity.
+
+    Distinct ``StrEnum`` owners can share equal string values and hashes (for
+    example both expose ``REQUEST_ROOT_MISMATCH``). Ordinary
+    ``dict.fromkeys`` collapses those members by value equality and erases
+    one owner. Key by ``(type(member), member)`` so both survive.
+    """
+    deduped: dict[tuple[type, object], EnactmentGenesisCheckFinding] = {}
+    for finding in findings:
+        key = (type(finding), finding)
+        if key not in deduped:
+            deduped[key] = finding
+    return tuple(deduped.values())
+
+
 def check_finland_base_elaboration(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandBaseElaborationComputation,
@@ -344,7 +362,7 @@ def check_finland_base_elaboration(
             EnactmentGenesisCheckViolation.ELABORATION_CLAIM_ROOT_MISMATCH
         )
 
-    return tuple(dict.fromkeys(violations))
+    return _dedupe_check_findings(violations)
 
 
 def check_finland_enactment_genesis(
@@ -595,7 +613,7 @@ def check_finland_enactment_genesis(
     if computation.claim_root != expected_claim:
         violations.append(EnactmentGenesisCheckViolation.CLAIM_ROOT_MISMATCH)
 
-    return tuple(dict.fromkeys(violations))
+    return _dedupe_check_findings(violations)
 
 
 def _check_request_binding(

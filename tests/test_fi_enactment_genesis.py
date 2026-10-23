@@ -26,6 +26,7 @@ from lawvm.finland.enactment_genesis import (
     make_enactment_genesis_request,
     member_observation_fingerprint,
 )
+from lawvm.finland.enactment_genesis.check import _dedupe_check_findings
 from lawvm.finland.enactment_genesis.account import (
     LegalContentContributionRow,
     contribution_root_for,
@@ -945,7 +946,7 @@ def test_three_roles_one_revision_one_structural_population() -> None:
 
 
 def test_empty_carried_syntax_rejected_despite_preserved_root_labels() -> None:
-    """H1: emptied document_element must fail complete frozen-content equality."""
+    """Emptied document_element must fail complete frozen-content equality."""
     request, _ = _produced_observation_pair()
     binding = request.revision_syntax_bindings[0]
     assert binding.syntax is not None
@@ -967,7 +968,7 @@ def test_empty_carried_syntax_rejected_despite_preserved_root_labels() -> None:
 
 
 def test_emptied_admission_syntax_rejected_despite_preserved_root_labels() -> None:
-    """H1: admission.syntax emptied while binding.syntax retained must fail."""
+    """admission.syntax emptied while binding.syntax retained must fail."""
     request, _ = _produced_observation_pair()
     binding = request.revision_syntax_bindings[0]
     assert binding.syntax is not None
@@ -990,7 +991,7 @@ def test_emptied_admission_syntax_rejected_despite_preserved_root_labels() -> No
 
 
 def test_foreign_admission_digest_rejected_despite_preserved_root_labels() -> None:
-    """H1: foreign admission digest must fail complete admission equality."""
+    """Foreign admission digest must fail complete admission equality."""
     request, _ = _produced_observation_pair()
     binding = request.revision_syntax_bindings[0]
     bad_binding = replace(
@@ -1012,7 +1013,7 @@ def test_foreign_admission_digest_rejected_despite_preserved_root_labels() -> No
 
 
 def test_producer_only_frozen_subset_forgery_with_repaired_roots_rejected() -> None:
-    """READY: forged frozen subset with repaired local roots fails re-admission."""
+    """Forged frozen subset with repaired local roots fails re-admission."""
     request, _ = _produced_observation_pair()
     binding = request.revision_syntax_bindings[0]
     assert binding.syntax is not None
@@ -1081,7 +1082,7 @@ def test_producer_only_frozen_subset_forgery_with_repaired_roots_rejected() -> N
 
 
 def test_embedded_genesis_request_substitution_rejected() -> None:
-    """H2: computation.request with substituted evidence must not pass."""
+    """computation.request with substituted evidence must not pass."""
     request, honest = _produced_observation_pair()
     embedded = replace(
         request,
@@ -1098,7 +1099,7 @@ def test_embedded_genesis_request_substitution_rejected() -> None:
 
 
 def test_embedded_elaboration_request_substitution_rejected() -> None:
-    """H2: elaboration.request with substituted evidence must not pass."""
+    """elaboration.request with substituted evidence must not pass."""
     request, honest = _produced_observation_pair()
     embedded = replace(
         request,
@@ -1116,7 +1117,7 @@ def test_embedded_elaboration_request_substitution_rejected() -> None:
 
 
 def test_topology_computation_root_mismatch_preserved_in_consumer_evidence() -> None:
-    """M1: upstream computation_root_mismatch retained as typed evidence."""
+    """Upstream computation_root_mismatch retained as typed evidence."""
     request, _ = _produced_observation_pair()
     bad_topology = replace(
         request.exact_source_topology, computation_root="invalid"
@@ -1141,7 +1142,7 @@ def test_topology_computation_root_mismatch_preserved_in_consumer_evidence() -> 
 
 
 def test_topology_account_root_mismatch_preserved_in_consumer_evidence() -> None:
-    """M1: upstream account_root / topology_root mismatches retained."""
+    """Upstream account_root / topology_root mismatches retained."""
     request, _ = _produced_observation_pair()
     bad_topology = replace(
         request.exact_source_topology,
@@ -1169,3 +1170,61 @@ def test_topology_account_root_mismatch_preserved_in_consumer_evidence() -> None
         ExactSourceTopologyCheckViolation.COMPUTATION_ROOT_MISMATCH in violations
         or ExactSourceTopologyCheckViolation.TOPOLOGY_ROOT_MISMATCH in violations
     )
+
+
+def test_heterogeneous_request_root_mismatch_owners_both_survive() -> None:
+    """Upstream topology and consumer request_root mismatches both retain owners."""
+    request, _ = _produced_observation_pair()
+    bad_topology = replace(
+        request.exact_source_topology,
+        request=replace(
+            request.exact_source_topology.request, request_root="invalid"
+        ),
+    )
+    upstream = check_finland_exact_source_topology(
+        bad_topology.request, bad_topology
+    )
+    assert any(
+        v is ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH
+        for v in upstream
+    )
+    req = make_enactment_genesis_request(
+        tip_pin=request.tip_pin,
+        base_source_set=request.base_source_set,
+        exact_source_topology=bad_topology,
+        predecessor_observations=request.predecessor_observations,
+    )
+    candidate = compute_finland_enactment_genesis(req)
+    candidate = replace(
+        candidate,
+        elaboration=replace(
+            candidate.elaboration,
+            request=replace(req, revision_syntax_bindings=()),
+        ),
+    )
+    result = check_finland_enactment_genesis(req, candidate)
+    assert any(
+        v is EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH for v in result
+    )
+    assert any(
+        v is ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH for v in result
+    )
+    # String equality alone is not owner identity.
+    assert (
+        EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH
+        == ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH
+    )
+
+
+def test_heterogeneous_request_root_mismatch_neither_owner_suppresses_other() -> None:
+    """Either collection order keeps both nominal REQUEST_ROOT_MISMATCH owners."""
+    genesis = EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH
+    topology = ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH
+    assert genesis == topology
+    assert genesis is not topology
+    consumer_first = _dedupe_check_findings([genesis, topology])
+    topology_first = _dedupe_check_findings([topology, genesis])
+    for ordered in (consumer_first, topology_first):
+        assert any(v is genesis for v in ordered)
+        assert any(v is topology for v in ordered)
+        assert len(ordered) == 2
