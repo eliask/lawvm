@@ -3,12 +3,12 @@
   "counts": {
     "dead": 122,
     "live": 1663,
-    "test_only_live": 95
+    "test_only_live": 102
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 342,
-    "in_scope": 583
+    "cold": 349,
+    "in_scope": 590
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -168,6 +168,13 @@
     "lawvm.finland.base_source_set.request",
     "lawvm.finland.base_source_set.roles",
     "lawvm.finland.editorial_num_label",
+    "lawvm.finland.enactment_genesis",
+    "lawvm.finland.enactment_genesis.account",
+    "lawvm.finland.enactment_genesis.check",
+    "lawvm.finland.enactment_genesis.compare",
+    "lawvm.finland.enactment_genesis.compute",
+    "lawvm.finland.enactment_genesis.elaboration",
+    "lawvm.finland.enactment_genesis.request",
     "lawvm.finland.fi_fi_dossiers",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
@@ -822,6 +829,13 @@
     "lawvm.finland.elaboration_rule_dispatch": true,
     "lawvm.finland.elaboration_rule_registry": true,
     "lawvm.finland.empty_trailing_chapter_adoption": true,
+    "lawvm.finland.enactment_genesis": false,
+    "lawvm.finland.enactment_genesis.account": false,
+    "lawvm.finland.enactment_genesis.check": false,
+    "lawvm.finland.enactment_genesis.compare": false,
+    "lawvm.finland.enactment_genesis.compute": false,
+    "lawvm.finland.enactment_genesis.elaboration": false,
+    "lawvm.finland.enactment_genesis.request": false,
     "lawvm.finland.evidence_projector": true,
     "lawvm.finland.exact_node_replace_seal_adapter": false,
     "lawvm.finland.exact_prestate_binding": false,

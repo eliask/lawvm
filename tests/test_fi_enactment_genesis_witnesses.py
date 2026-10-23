@@ -1,0 +1,245 @@
+"""Real-corpus observation witnesses for Finland enactment-genesis shadow.
+
+``2023/127`` and ``2024/716`` close as Produced programme observations (not
+CHECKED_ORIGIN mints). ``1990/1295`` withholds full-work genesis; later
+amendment ``1997/29`` retrojection is refused. Gap ≠ proved legal absence.
+"""
+
+import hashlib
+
+from lawvm.finland.base_source_set import (
+    BaseSourceRole,
+    BaseSourceSetFullWorkClaim,
+    BaseSourceSetFrontierTerminal,
+    BaseSourceSetOutcome,
+    FinlandBaseSourceReadBinding,
+    compute_finland_base_source_set,
+    make_base_source_set_request,
+    make_selected_base_source_use,
+)
+from lawvm.finland.corpus import get_corpus
+from lawvm.finland.enactment_genesis import (
+    EnactmentGenesisFrontierTerminal,
+    EnactmentGenesisFullWorkClaim,
+    EnactmentGenesisOutcome,
+    PredecessorObservationKind,
+    PredecessorObservationRow,
+    SourceOccurrenceTerminal,
+    check_finland_enactment_genesis,
+    compute_finland_enactment_genesis,
+    make_enactment_genesis_request,
+    member_observation_fingerprint,
+)
+
+
+_TIP_PIN = "fi_enactment_genesis_observation_witness_v0"
+_ABRIDGED_GAP_MARKER = b"Puuttuu luvut"
+
+
+def _digest(payload: bytes) -> str:
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _bss_for_work(work_id: str, *, later_amendment_id: str | None = None):
+    corpus = get_corpus()
+    payload = corpus.read_source(work_id)
+    assert payload is not None, f"missing archive bytes for {work_id}"
+    digest = _digest(payload)
+    abridged = _ABRIDGED_GAP_MARKER in payload
+    revision_id = f"rev:farchive:{work_id}:{digest[:16]}"
+    roles = (
+        BaseSourceRole.METADATA_EXPRESSION,
+        BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+        BaseSourceRole.BODY_TEXT_EXPRESSION,
+    )
+    uses = tuple(
+        make_selected_base_source_use(
+            role=role,
+            work_id=work_id,
+            revision_id=revision_id,
+            content_digest=digest,
+        )
+        for role in roles
+    )
+    bindings = tuple(
+        FinlandBaseSourceReadBinding(
+            role=role,
+            expected_digest=digest,
+            observed_digest=digest,
+            abridged_gap_marker_present=abridged,
+            pairing_group="consolidated_akn",
+        )
+        for role in roles
+    )
+    later_digests: tuple[str, ...] = ()
+    if later_amendment_id is not None:
+        later_payload = corpus.read_source(later_amendment_id)
+        assert later_payload is not None
+        later_digests = (_digest(later_payload),)
+    request = make_base_source_set_request(
+        work_id=work_id,
+        tip_pin=_TIP_PIN,
+        selected_uses=uses,
+        read_bindings=bindings,
+        later_amendment_digests=later_digests,
+    )
+    return compute_finland_base_source_set(request)
+
+
+def _matching_predecessors(members):
+    rows: list[PredecessorObservationRow] = []
+    for member in members:
+        fp = member_observation_fingerprint(member)
+        rows.append(
+            PredecessorObservationRow(
+                observation_id=f"base_ir:{member.member_id}",
+                kind=PredecessorObservationKind.BASE_IR_LOCUS,
+                fingerprint=fp,
+                topology_marker=None,
+                normalization_marker=None,
+                frontier_marker=False,
+            )
+        )
+        rows.append(
+            PredecessorObservationRow(
+                observation_id=f"timeline_seed:{member.member_id}",
+                kind=PredecessorObservationKind.TIMELINE_BASE_SEED_ROW,
+                fingerprint=fp,
+                topology_marker=None,
+                normalization_marker=None,
+                frontier_marker=False,
+            )
+        )
+    return tuple(rows)
+
+
+def _genesis_for_produced_bss(bss):
+    draft = compute_finland_enactment_genesis(
+        make_enactment_genesis_request(tip_pin=_TIP_PIN, base_source_set=bss)
+    )
+    request = make_enactment_genesis_request(
+        tip_pin=_TIP_PIN,
+        base_source_set=bss,
+        predecessor_observations=_matching_predecessors(draft.account.members),
+    )
+    return request, compute_finland_enactment_genesis(request)
+
+
+def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> None:
+    bss = _bss_for_work("2023/127")
+    assert bss.outcome is BaseSourceSetOutcome.PRODUCED
+    assert bss.account.full_work_claim is BaseSourceSetFullWorkClaim.NOT_CLAIMED
+    request, computation = _genesis_for_produced_bss(bss)
+    assert computation.outcome is EnactmentGenesisOutcome.PRODUCED
+    assert computation.programme_root is not None
+    assert (
+        computation.account.full_work_claim
+        is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    )
+    assert computation.account.compiled_member_count >= 3
+    assert computation.account.unexplained_delta_count == 0
+    assert computation.elaboration.outcome is EnactmentGenesisOutcome.PRODUCED
+    assert check_finland_enactment_genesis(request, computation) == ()
+    # Full-work claim remains observation — never a CHECKED_ORIGIN mint.
+    assert computation.account.full_work_claim is not (
+        EnactmentGenesisFullWorkClaim.WITHHELD_FRONTIER
+    )
+
+
+def test_2024_716_replicates_observation_shape_with_distinct_roots() -> None:
+    primary_bss = _bss_for_work("2023/127")
+    replica_bss = _bss_for_work("2024/716")
+    _, primary = _genesis_for_produced_bss(primary_bss)
+    request, replica = _genesis_for_produced_bss(replica_bss)
+    assert replica.outcome is EnactmentGenesisOutcome.PRODUCED
+    assert replica.programme_root is not None
+    assert (
+        replica.account.full_work_claim
+        is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    )
+    assert (
+        replica.account.compiled_member_count == primary.account.compiled_member_count
+    )
+    assert (
+        replica.elaboration.account.declared_occurrence_count
+        == primary.elaboration.account.declared_occurrence_count
+    )
+    assert replica.claim_root != primary.claim_root
+    assert replica.programme_root != primary.programme_root
+    assert check_finland_enactment_genesis(request, replica) == ()
+
+
+def test_1990_1295_withholds_full_work_genesis_and_refuses_1997_29_retrojection() -> None:
+    bss = _bss_for_work("1990/1295", later_amendment_id="1997/29")
+    assert bss.outcome is BaseSourceSetOutcome.WITHHELD
+    assert (
+        bss.account.frontier_terminal
+        is BaseSourceSetFrontierTerminal.SOURCE_GAP_OCCURRENCE
+    )
+    request = make_enactment_genesis_request(tip_pin=_TIP_PIN, base_source_set=bss)
+    computation = compute_finland_enactment_genesis(request)
+    assert computation.outcome is EnactmentGenesisOutcome.WITHHELD
+    assert computation.programme_root is None
+    assert (
+        computation.account.frontier_terminal
+        is EnactmentGenesisFrontierTerminal.SOURCE_GAP_OCCURRENCE
+    )
+    assert (
+        computation.account.full_work_claim
+        is EnactmentGenesisFullWorkClaim.WITHHELD_FRONTIER
+    )
+    # N2: gap ≠ proved legal absence.
+    assert any(
+        row.terminal is SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
+        for row in computation.elaboration.account.source_occurrence_rows
+    )
+    assert all(
+        row.terminal is not SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE
+        for row in computation.elaboration.account.source_occurrence_rows
+    )
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+    # N1: later amendment bytes cannot fill genesis.
+    later = bss.request.later_amendment_digests[0]
+    poison_uses = tuple(
+        make_selected_base_source_use(
+            role=use.role,
+            work_id=use.work_id,
+            revision_id="rev:1997/29",
+            content_digest=later,
+        )
+        if use.role is BaseSourceRole.BODY_STRUCTURE_EXPRESSION
+        else use
+        for use in bss.request.selected_uses
+    )
+    poison_bindings = tuple(
+        FinlandBaseSourceReadBinding(
+            role=binding.role,
+            expected_digest=later
+            if binding.role is BaseSourceRole.BODY_STRUCTURE_EXPRESSION
+            else binding.expected_digest,
+            observed_digest=later
+            if binding.role is BaseSourceRole.BODY_STRUCTURE_EXPRESSION
+            else binding.observed_digest,
+            abridged_gap_marker_present=binding.abridged_gap_marker_present,
+            pairing_group=binding.pairing_group,
+        )
+        for binding in bss.request.read_bindings
+    )
+    poison_bss = compute_finland_base_source_set(
+        make_base_source_set_request(
+            work_id=bss.request.work_id,
+            tip_pin=bss.request.tip_pin,
+            selected_uses=poison_uses,
+            read_bindings=poison_bindings,
+            later_amendment_digests=bss.request.later_amendment_digests,
+        )
+    )
+    assert poison_bss.outcome is BaseSourceSetOutcome.CONTRADICTED
+    poison_req = make_enactment_genesis_request(
+        tip_pin=_TIP_PIN, base_source_set=poison_bss
+    )
+    poison_comp = compute_finland_enactment_genesis(poison_req)
+    assert poison_comp.outcome is EnactmentGenesisOutcome.CONTRADICTED
+    assert poison_comp.programme_root is None
+    assert check_finland_enactment_genesis(poison_req, poison_comp) == ()
