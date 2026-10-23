@@ -11,7 +11,10 @@ from lawvm.finland.base_source_set.account import (
     BaseSourceSetOutcome,
     FinlandBaseSourceSetComputation,
 )
-from lawvm.finland.base_source_set.request import FinlandBaseSourceReadBinding
+from lawvm.finland.base_source_set.request import (
+    FinlandBaseSourceReadBinding,
+    FinlandSelectedBaseSourceUse,
+)
 from lawvm.finland.exact_source_topology.syntax import (
     FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0,
 )
@@ -36,7 +39,11 @@ class FinlandOwnedSourceByteRow:
 
 @dataclass(frozen=True, slots=True)
 class FinlandExactSourceTopologyRequest:
-    """Sealed request for observation-only exact source topology."""
+    """Sealed request for observation-only exact source topology.
+
+    Retains the canonical selected-use records so revision/role/digest/work
+    correspondence can be proved without inventing surrogate revision ids.
+    """
 
     profile_id: str
     tip_pin: str
@@ -47,6 +54,7 @@ class FinlandExactSourceTopologyRequest:
     bss_claim_root: str
     bss_source_set_root: str | None
     bss_outcome: BaseSourceSetOutcome
+    selected_uses: tuple[FinlandSelectedBaseSourceUse, ...]
     selected_use_roots: tuple[str, ...]
     read_bindings: tuple[FinlandBaseSourceReadBinding, ...]
     owned_byte_rows: tuple[FinlandOwnedSourceByteRow, ...]
@@ -72,6 +80,20 @@ def owned_byte_row_leaf(row: FinlandOwnedSourceByteRow) -> str:
     )
 
 
+def selected_use_record_leaf(use: FinlandSelectedBaseSourceUse) -> str:
+    return leaf_hash(
+        "fi.exact_source_topology.selected_use_record",
+        {
+            "role": str(use.role),
+            "work_id": use.work_id,
+            "revision_id": use.revision_id,
+            "content_digest": use.content_digest,
+            "expression_language": use.expression_language,
+            "selected_use_root": use.selected_use_root,
+        },
+    )
+
+
 def exact_source_topology_request_root(
     *,
     profile_id: str,
@@ -83,6 +105,7 @@ def exact_source_topology_request_root(
     bss_claim_root: str,
     bss_source_set_root: str | None,
     bss_outcome: BaseSourceSetOutcome,
+    selected_uses: tuple[FinlandSelectedBaseSourceUse, ...],
     selected_use_roots: tuple[str, ...],
     read_bindings: tuple[FinlandBaseSourceReadBinding, ...],
     owned_byte_rows: tuple[FinlandOwnedSourceByteRow, ...],
@@ -113,6 +136,10 @@ def exact_source_topology_request_root(
             "bss_claim_root": bss_claim_root,
             "bss_source_set_root": bss_source_set_root,
             "bss_outcome": str(bss_outcome),
+            "selected_uses_root": set_root(
+                "fi.exact_source_topology.request.selected_uses",
+                (selected_use_record_leaf(use) for use in selected_uses),
+            ),
             "selected_use_roots_root": set_root(
                 "fi.exact_source_topology.request.uses",
                 selected_use_roots,
@@ -147,6 +174,23 @@ def make_owned_byte_row(
     )
 
 
+def selected_revisions_from_uses(
+    selected_uses: tuple[FinlandSelectedBaseSourceUse, ...],
+) -> tuple[str, ...]:
+    """Distinct selected revision ids in first-seen order (no surrogates)."""
+    seen: dict[str, None] = {}
+    for use in selected_uses:
+        seen.setdefault(use.revision_id, None)
+    return tuple(seen)
+
+
+def uses_for_revision(
+    selected_uses: tuple[FinlandSelectedBaseSourceUse, ...],
+    revision_id: str,
+) -> tuple[FinlandSelectedBaseSourceUse, ...]:
+    return tuple(use for use in selected_uses if use.revision_id == revision_id)
+
+
 def make_exact_source_topology_request(
     *,
     tip_pin: str,
@@ -157,32 +201,29 @@ def make_exact_source_topology_request(
 ) -> FinlandExactSourceTopologyRequest:
     """Seal a topology request from a fixed BSS computation + owned bytes.
 
-    Does not recompute BSS roles. Digests are observed via
-    ``content_digest_witness`` on supplied bytes.
+    Retains canonical selected-use records. Does not recompute BSS roles.
+    Digests are observed via ``content_digest_witness`` on supplied bytes.
     """
     bss_request = bss_computation.request
     owned_bytes_by_revision = owned_bytes_by_revision or {}
-    selected_use_roots = tuple(
-        use.selected_use_root for use in bss_request.selected_uses
-    )
+    selected_uses = bss_request.selected_uses
+    selected_use_roots = tuple(use.selected_use_root for use in selected_uses)
 
     rows: list[FinlandOwnedSourceByteRow] = []
-    # One population per distinct revision; roles stay as use edges.
-    by_revision: dict[str, list[str]] = {}
-    expected_by_revision: dict[str, str] = {}
-    for use in bss_request.selected_uses:
-        by_revision.setdefault(use.revision_id, []).append(use.selected_use_root)
-        expected_by_revision.setdefault(use.revision_id, use.content_digest)
-    for revision_id, use_roots in by_revision.items():
+    by_revision: dict[str, list[FinlandSelectedBaseSourceUse]] = {}
+    for use in selected_uses:
+        by_revision.setdefault(use.revision_id, []).append(use)
+    for revision_id, uses in by_revision.items():
         raw = owned_bytes_by_revision.get(revision_id)
         if raw is None:
             continue
+        expected = uses[0].content_digest
         rows.append(
             make_owned_byte_row(
                 revision_id=revision_id,
                 owned_bytes=raw,
-                expected_content_digest=expected_by_revision[revision_id],
-                selected_use_roots=tuple(use_roots),
+                expected_content_digest=expected,
+                selected_use_roots=tuple(use.selected_use_root for use in uses),
             )
         )
 
@@ -205,6 +246,7 @@ def make_exact_source_topology_request(
         bss_claim_root=bss_computation.claim_root,
         bss_source_set_root=bss_computation.source_set_root,
         bss_outcome=bss_computation.outcome,
+        selected_uses=selected_uses,
         selected_use_roots=selected_use_roots,
         read_bindings=bss_request.read_bindings,
         owned_byte_rows=tuple(rows),
@@ -220,6 +262,7 @@ def make_exact_source_topology_request(
         bss_claim_root=bss_computation.claim_root,
         bss_source_set_root=bss_computation.source_set_root,
         bss_outcome=bss_computation.outcome,
+        selected_uses=selected_uses,
         selected_use_roots=selected_use_roots,
         read_bindings=bss_request.read_bindings,
         owned_byte_rows=tuple(rows),

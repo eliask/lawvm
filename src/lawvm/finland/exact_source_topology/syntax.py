@@ -19,6 +19,11 @@ FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0 = (
     "fi_exact_source_syntax_freeze_original_enactment_v0"
 )
 
+_PARSER_CAPACITY_MARKERS = (
+    "Excessive depth",
+    "XML_PARSE_HUGE",
+)
+
 
 class FrozenSyntaxAdmissionKind(StrEnum):
     ADMITTED = "FrozenSyntaxAdmitted"
@@ -57,6 +62,8 @@ class FinlandFrozenSourceSyntax:
     owned_bytes_digest: str
     parser_freeze_policy_id: str
     document_element: FinlandFrozenSyntaxUnit | None
+    leading_units: tuple[FinlandFrozenSyntaxUnit, ...]
+    trailing_units: tuple[FinlandFrozenSyntaxUnit, ...]
     doctype_string: str | None
     unit_count: int
     syntax_root: str
@@ -123,6 +130,8 @@ def syntax_root_for(
     owned_bytes_digest: str,
     parser_freeze_policy_id: str,
     document_element: FinlandFrozenSyntaxUnit | None,
+    leading_units: tuple[FinlandFrozenSyntaxUnit, ...] = (),
+    trailing_units: tuple[FinlandFrozenSyntaxUnit, ...] = (),
     doctype_string: str | None,
     unit_count: int,
 ) -> str:
@@ -135,6 +144,14 @@ def syntax_root_for(
             "owned_bytes_digest": owned_bytes_digest,
             "parser_freeze_policy_id": parser_freeze_policy_id,
             "document_element_leaf": document_leaf,
+            "leading_units_root": seq_root(
+                "fi.exact_source_topology.syntax.leading",
+                [_unit_leaf(unit) for unit in leading_units],
+            ),
+            "trailing_units_root": seq_root(
+                "fi.exact_source_topology.syntax.trailing",
+                [_unit_leaf(unit) for unit in trailing_units],
+            ),
             "doctype_string": doctype_string,
             "unit_count": unit_count,
         },
@@ -258,6 +275,77 @@ def _detach_non_element(
     )
 
 
+def _detach_sibling_node(
+    node: etree._Element,
+    *,
+    path: str,
+    order_counter: list[int],
+) -> FinlandFrozenSyntaxUnit:
+    if isinstance(node, etree._Comment):
+        return _detach_non_element(
+            kind=FrozenSyntaxUnitKind.COMMENT,
+            text=str(node.text) if node.text is not None else "",
+            tail=str(node.tail) if node.tail is not None else None,
+            path=path,
+            order_counter=order_counter,
+            local_name="#comment",
+        )
+    if isinstance(node, etree._ProcessingInstruction):
+        target = node.target if isinstance(node.target, str) else ""
+        return _detach_non_element(
+            kind=FrozenSyntaxUnitKind.PROCESSING_INSTRUCTION,
+            text=str(node.text) if node.text is not None else "",
+            tail=str(node.tail) if node.tail is not None else None,
+            path=path,
+            order_counter=order_counter,
+            local_name=target or "#pi",
+        )
+    if isinstance(node, etree._Entity):
+        return _detach_non_element(
+            kind=FrozenSyntaxUnitKind.ENTITY_REFERENCE,
+            text=str(node.name) if node.name is not None else "",
+            tail=str(node.tail) if node.tail is not None else None,
+            path=path,
+            order_counter=order_counter,
+            local_name=str(node.name) if node.name is not None else "#entity",
+        )
+    return _detach_element(node, path=path, order_counter=order_counter)
+
+
+def _document_level_siblings(
+    root: etree._Element,
+    *,
+    order_counter: list[int],
+) -> tuple[tuple[FinlandFrozenSyntaxUnit, ...], tuple[FinlandFrozenSyntaxUnit, ...]]:
+    """Retain comments/PIs (and any non-root siblings) before/after the root."""
+    preceding: list[etree._Element] = []
+    cursor = root.getprevious()
+    while cursor is not None:
+        preceding.append(cursor)
+        cursor = cursor.getprevious()
+    preceding.reverse()
+
+    following: list[etree._Element] = []
+    cursor = root.getnext()
+    while cursor is not None:
+        following.append(cursor)
+        cursor = cursor.getnext()
+
+    leading = tuple(
+        _detach_sibling_node(
+            node, path=f"/leading/{index}", order_counter=order_counter
+        )
+        for index, node in enumerate(preceding)
+    )
+    trailing = tuple(
+        _detach_sibling_node(
+            node, path=f"/trailing/{index}", order_counter=order_counter
+        )
+        for index, node in enumerate(following)
+    )
+    return leading, trailing
+
+
 def _count_units(unit: FinlandFrozenSyntaxUnit) -> int:
     return 1 + sum(_count_units(child) for child in unit.children)
 
@@ -288,6 +376,11 @@ def _refusal(
     )
 
 
+def _is_parser_capacity_failure(exc: etree.XMLSyntaxError) -> bool:
+    message = str(exc)
+    return any(marker in message for marker in _PARSER_CAPACITY_MARKERS)
+
+
 def admit_finland_frozen_source_syntax(
     owned_bytes: bytes,
     *,
@@ -297,6 +390,7 @@ def admit_finland_frozen_source_syntax(
 
     C2: any parser-attached DOCTYPE → Withheld (no population).
     Malformed XML → Withheld. Explicit resource/capacity failure → Unavailable.
+    Document-level comments/PIs before and after the root are retained.
     """
     if not isinstance(owned_bytes, bytes | bytearray):
         raise TypeError(
@@ -310,6 +404,14 @@ def admit_finland_frozen_source_syntax(
         root = parse_corpus_xml(raw, recover=False)
     except etree.XMLSyntaxError as exc:
         snippet = raw[:400].decode("utf-8", errors="replace")
+        if _is_parser_capacity_failure(exc):
+            return _refusal(
+                kind=FrozenSyntaxAdmissionKind.UNAVAILABLE_RESOURCE,
+                owned_bytes_digest=digest,
+                parser_freeze_policy_id=parser_freeze_policy_id,
+                doctype_witness=None,
+                diagnostic=f"parser_capacity:{exc};snippet={snippet}",
+            )
         return _refusal(
             kind=FrozenSyntaxAdmissionKind.WITHHELD_MALFORMED,
             owned_bytes_digest=digest,
@@ -340,6 +442,9 @@ def admit_finland_frozen_source_syntax(
 
     try:
         order_counter = [0]
+        leading_units, trailing_units = _document_level_siblings(
+            root, order_counter=order_counter
+        )
         document_element = _detach_element(
             root, path="/", order_counter=order_counter
         )
@@ -352,17 +457,25 @@ def admit_finland_frozen_source_syntax(
             diagnostic=f"freeze_refusal:{type(exc).__name__}:{exc}",
         )
 
-    unit_count = _count_units(document_element)
+    unit_count = (
+        sum(_count_units(unit) for unit in leading_units)
+        + _count_units(document_element)
+        + sum(_count_units(unit) for unit in trailing_units)
+    )
     syntax = FinlandFrozenSourceSyntax(
         owned_bytes_digest=digest,
         parser_freeze_policy_id=parser_freeze_policy_id,
         document_element=document_element,
+        leading_units=leading_units,
+        trailing_units=trailing_units,
         doctype_string=doctype_string,
         unit_count=unit_count,
         syntax_root=syntax_root_for(
             owned_bytes_digest=digest,
             parser_freeze_policy_id=parser_freeze_policy_id,
             document_element=document_element,
+            leading_units=leading_units,
+            trailing_units=trailing_units,
             doctype_string=doctype_string,
             unit_count=unit_count,
         ),

@@ -18,6 +18,7 @@ from lawvm.finland.base_source_set import (
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.exact_source_topology import (
     SourcePopulationChannel,
+    SourceRegionKind,
     SourceTopologyOutcome,
     check_finland_exact_source_topology,
     compute_finland_exact_source_topology,
@@ -28,6 +29,16 @@ from lawvm.finland.source_model import content_digest_witness
 
 _TIP_PIN = "fi_exact_source_topology_observation_witness_v0"
 _ABRIDGED_GAP_MARKER = b"Puuttuu luvut"
+
+
+def _poison_body_to_attachments(namespace_uri: str, local_name: str):
+    """Module-level poison (0 free vars) for checker __code__ substitution."""
+    del namespace_uri
+    if local_name == "body":
+        return SourceRegionKind.ATTACHMENTS
+    if local_name in ("attachments", "schedules"):
+        return SourceRegionKind.BODY
+    return None
 
 
 def _bss_for_work(work_id: str, *, later_amendment_id: str | None = None):
@@ -199,3 +210,72 @@ def test_1990_1295_withholds_with_retained_structure_no_1997_29() -> None:
     poison_comp = compute_finland_exact_source_topology(poison_topo)
     # BSS contradicted + mixed bytes must not yield Produced topology.
     assert poison_comp.outcome is not SourceTopologyOutcome.PRODUCED
+
+
+def test_hostile_missing_revision_denominator_and_shared_dispatch_independence() -> None:
+    """Witness-level hostiles for selected-revision totality and region independence."""
+    import lawvm.finland.exact_source_topology.check as checker
+    import lawvm.finland.exact_source_topology.compute as producer
+    import lawvm.finland.exact_source_topology.population as population
+    from lawvm.finland.exact_source_topology import (
+        ExactSourceTopologyCheckViolation,
+        SourceRegionKind,
+        admit_finland_frozen_source_syntax,
+        check_finland_exact_source_topology,
+    )
+    from lawvm.finland.exact_source_topology.syntax import FrozenSyntaxAdmissionKind
+
+    # Shared executable region dispatch must not exist.
+    assert not hasattr(population, "carrier_region_kind")
+    assert (
+        producer._producer_carrier_region_kind
+        is not checker._checker_carrier_region_kind
+    )
+
+    # Real Produced witness still closes under the repaired checker.
+    bss, payload, revision_id = _bss_for_work("2023/127")
+    request = make_exact_source_topology_request(
+        tip_pin=_TIP_PIN,
+        bss_computation=bss,
+        owned_bytes_by_revision={revision_id: payload},
+    )
+    computation = compute_finland_exact_source_topology(request)
+    assert computation.outcome is SourceTopologyOutcome.PRODUCED
+    assert check_finland_exact_source_topology(request, computation) == ()
+
+    # Capacity vs malformed classification stays distinct on the freezer.
+    deep = b"<act><body>" + b"<x>" * 300 + b"</x>" * 300 + b"</body></act>"
+    assert (
+        admit_finland_frozen_source_syntax(deep).kind
+        is FrozenSyntaxAdmissionKind.UNAVAILABLE_RESOURCE
+    )
+    assert (
+        admit_finland_frozen_source_syntax(b"<act><body>").kind
+        is FrozenSyntaxAdmissionKind.WITHHELD_MALFORMED
+    )
+
+    # Poisoning checker region dispatch must reject the honest Produced account.
+    section = next(
+        row
+        for attempt in computation.account.attempts
+        for row in attempt.occurrences
+        if row.local_name == "section"
+    )
+    assert section.region in {
+        SourceRegionKind.BODY,
+        SourceRegionKind.ATTACHMENTS,
+    }
+    old_code = checker._checker_carrier_region_kind.__code__
+    try:
+        checker._checker_carrier_region_kind.__code__ = (
+            _poison_body_to_attachments.__code__
+        )
+        violations = check_finland_exact_source_topology(request, computation)
+        assert violations
+        assert (
+            ExactSourceTopologyCheckViolation.REGION_MISMATCH in violations
+            or ExactSourceTopologyCheckViolation.OCCURRENCE_MISMATCH in violations
+            or ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH in violations
+        )
+    finally:
+        checker._checker_carrier_region_kind.__code__ = old_code

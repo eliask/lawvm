@@ -35,6 +35,14 @@ _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _TIP = "synthetic_exact_source_topology_lab_v0"
 
 
+def _poison_carriers_to_body(namespace_uri: str, local_name: str):
+    """Module-level poison (0 free vars) for checker __code__ substitution."""
+    del namespace_uri
+    if local_name in ("body", "attachments", "schedules"):
+        return SourceRegionKind.BODY
+    return None
+
+
 def _akn_act(body_inner: str, *, extra_act_children: str = "") -> bytes:
     return (
         f'<akomaNtoso xmlns="{_AKN}">'
@@ -453,3 +461,450 @@ def test_aggregate_priority_contradicted_over_withheld() -> None:
     computation = compute_finland_exact_source_topology(request)
     assert computation.outcome is SourceTopologyOutcome.CONTRADICTED
     assert check_finland_exact_source_topology(request, computation) == ()
+
+
+def _reseal_attempt(attempt):
+    from lawvm.finland.exact_source_topology.account import attempt_root_for
+    from lawvm.finland.exact_source_topology.population import population_root_for
+
+    population_root = attempt.population_root
+    if attempt.syntax_root is not None and attempt.occurrences:
+        population_root = population_root_for(
+            revision_id=attempt.revision_id,
+            syntax_root=attempt.syntax_root,
+            occurrences=attempt.occurrences,
+        )
+    return replace(
+        attempt,
+        population_root=population_root,
+        attempt_root=attempt_root_for(
+            revision_id=attempt.revision_id,
+            disposition=attempt.disposition,
+            owned_bytes_digest=attempt.owned_bytes_digest,
+            syntax_root=attempt.syntax_root,
+            population_root=population_root,
+            occurrences=attempt.occurrences,
+            role_use_roots=attempt.role_use_roots,
+            residual_codes=attempt.residual_codes,
+        ),
+    )
+
+
+def _reseal_computation(computation, attempts, *, outcome=None, **account_changes):
+    from lawvm.finland.exact_source_topology.account import (
+        SourceAttemptDisposition,
+        topology_root_for,
+    )
+
+    attempts = tuple(_reseal_attempt(a) for a in attempts)
+    account = replace(
+        computation.account,
+        attempts=attempts,
+        attempt_count=len(attempts),
+        in_population_count=sum(
+            1
+            for a in attempts
+            for row in a.occurrences
+            if row.channel is SourcePopulationChannel.IN_POPULATION
+        ),
+        out_of_population_count=sum(
+            1
+            for a in attempts
+            for row in a.occurrences
+            if row.channel is SourcePopulationChannel.OUT_OF_POPULATION
+        ),
+        produced_attempt_count=sum(
+            1 for a in attempts if a.disposition is SourceAttemptDisposition.PRODUCED
+        ),
+        withheld_attempt_count=sum(
+            1 for a in attempts if a.disposition is SourceAttemptDisposition.WITHHELD
+        ),
+        unavailable_attempt_count=sum(
+            1
+            for a in attempts
+            if a.disposition is SourceAttemptDisposition.UNAVAILABLE
+        ),
+        contradicted_attempt_count=sum(
+            1
+            for a in attempts
+            if a.disposition is SourceAttemptDisposition.CONTRADICTED
+        ),
+        **account_changes,
+    )
+    account = replace(
+        account,
+        account_root=account_root_for(
+            **{
+                f.name: getattr(account, f.name)
+                for f in fields(account)
+                if f.name != "account_root"
+            }
+        ),
+    )
+    resolved_outcome = computation.outcome if outcome is None else outcome
+    topology_root = None
+    if resolved_outcome is SourceTopologyOutcome.PRODUCED:
+        topology_root = topology_root_for(
+            request_root=computation.request.request_root,
+            account_root=account.account_root,
+            outcome=resolved_outcome,
+            attempt_roots=tuple(a.attempt_root for a in attempts),
+        )
+    return replace(
+        computation,
+        account=account,
+        outcome=resolved_outcome,
+        topology_root=topology_root,
+        computation_root=computation_root_for(
+            request_root=computation.request.request_root,
+            outcome=resolved_outcome,
+            account_root=account.account_root,
+            topology_root=topology_root,
+        ),
+    )
+
+
+def test_missing_selected_revision_one_unavailable_attempt_no_surrogate() -> None:
+    """HIGH1: one attempt per actual selected revision; no missing-revision:N."""
+    from lawvm.finland.exact_source_topology.account import SourceAttemptDisposition
+
+    raw = b"<act><body/></act>"
+    digest = content_digest_witness(raw).digest
+    roles = (
+        BaseSourceRole.METADATA_EXPRESSION,
+        BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+        BaseSourceRole.BODY_TEXT_EXPRESSION,
+    )
+    uses = tuple(
+        make_selected_base_source_use(
+            role=role,
+            work_id="lab/missing",
+            revision_id="selected-present" if i == 0 else "selected-missing",
+            content_digest=digest,
+        )
+        for i, role in enumerate(roles)
+    )
+    bindings = tuple(
+        FinlandBaseSourceReadBinding(
+            role=role,
+            expected_digest=digest,
+            observed_digest=digest,
+            abridged_gap_marker_present=False,
+            pairing_group="consolidated_akn",
+        )
+        for role in roles
+    )
+    bss = compute_finland_base_source_set(
+        make_base_source_set_request(
+            work_id="lab/missing",
+            tip_pin=_TIP,
+            selected_uses=uses,
+            read_bindings=bindings,
+        )
+    )
+    assert check_finland_base_source_set(bss.request, bss) == ()
+    request = make_exact_source_topology_request(
+        tip_pin=_TIP,
+        bss_computation=bss,
+        owned_bytes_by_revision={"selected-present": raw},
+    )
+    assert len(request.selected_uses) == 3
+    computation = compute_finland_exact_source_topology(request)
+    attempt_ids = tuple(a.revision_id for a in computation.account.attempts)
+    assert attempt_ids == ("selected-present", "selected-missing")
+    assert all(not rid.startswith("missing-revision:") for rid in attempt_ids)
+    missing = next(
+        a for a in computation.account.attempts if a.revision_id == "selected-missing"
+    )
+    assert missing.disposition is SourceAttemptDisposition.UNAVAILABLE
+    assert computation.outcome is SourceTopologyOutcome.UNAVAILABLE
+    # Dropping the missing revision and promoting to Produced must be rejected.
+    present = next(
+        a for a in computation.account.attempts if a.revision_id == "selected-present"
+    )
+    hostile = _reseal_computation(
+        computation, (present,), outcome=SourceTopologyOutcome.PRODUCED
+    )
+    violations = check_finland_exact_source_topology(request, hostile)
+    assert violations
+    assert ExactSourceTopologyCheckViolation.ATTEMPT_SET_MISMATCH in violations or (
+        ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT in violations
+    )
+
+
+def test_owned_row_revision_splice_rejected_while_bss_roots_kept() -> None:
+    """HIGH1: splice owned revision under fixed BSS selected uses → reject."""
+    from lawvm.finland.exact_source_topology.request import (
+        exact_source_topology_request_root,
+    )
+
+    request, _honest = _bss_and_topology(b"<act><body/></act>")
+    spliced_raw = b"<act><body><unselected/></body></act>"
+    spliced_digest = content_digest_witness(spliced_raw).digest
+    spliced_row = replace(
+        request.owned_byte_rows[0],
+        revision_id="unselected-revision",
+        owned_bytes=spliced_raw,
+        expected_content_digest=spliced_digest,
+        observed_content_digest=spliced_digest,
+    )
+    spliced_request = replace(request, owned_byte_rows=(spliced_row,))
+    spliced_request = replace(
+        spliced_request,
+        request_root=exact_source_topology_request_root(
+            **{
+                f.name: getattr(spliced_request, f.name)
+                for f in fields(spliced_request)
+                if f.name != "request_root"
+            }
+        ),
+    )
+    assert spliced_request.bss_request_root == request.bss_request_root
+    assert spliced_request.selected_uses == request.selected_uses
+    computation = compute_finland_exact_source_topology(spliced_request)
+    # Selected revision lacks matching owned bytes → Unavailable, not Produced.
+    assert computation.outcome is not SourceTopologyOutcome.PRODUCED
+    violations = check_finland_exact_source_topology(spliced_request, computation)
+    assert ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE in violations
+
+
+def test_checker_rejects_promoted_unsupported_envelope_and_doctored_refusal() -> None:
+    """HIGH2: checker derives disposition/residuals; ignores resealed terminals."""
+    from lawvm.finland.exact_source_topology.account import SourceAttemptDisposition
+
+    bad_request, bad = _bss_and_topology(b"<akomaNtoso><act/><doc/></akomaNtoso>")
+    assert bad.outcome is SourceTopologyOutcome.WITHHELD
+    assert check_finland_exact_source_topology(bad_request, bad) == ()
+    promoted = _reseal_computation(
+        bad,
+        (
+            replace(
+                bad.account.attempts[0],
+                disposition=SourceAttemptDisposition.PRODUCED,
+                residual_codes=(),
+            ),
+        ),
+        outcome=SourceTopologyOutcome.PRODUCED,
+    )
+    violations = check_finland_exact_source_topology(bad_request, promoted)
+    assert violations
+    assert ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH in violations or (
+        ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT in violations
+    )
+
+    request, honest = _bss_and_topology(
+        b'<act><body><section eId="a"/><section eId="b"/></body></act>'
+    )
+    a = honest.account.attempts[0]
+    doctored = _reseal_computation(
+        honest,
+        (
+            replace(
+                a,
+                owned_bytes_digest="unrelated-digest",
+                role_use_roots=("unselected-use",),
+            ),
+        ),
+    )
+    assert check_finland_exact_source_topology(request, doctored)
+
+    from lawvm.finland.exact_source_topology.account import (
+        attempt_root_for,
+        topology_root_for,
+    )
+
+    forced = replace(
+        a,
+        population_root=None,
+        attempt_root=attempt_root_for(
+            revision_id=a.revision_id,
+            disposition=a.disposition,
+            owned_bytes_digest=a.owned_bytes_digest,
+            syntax_root=a.syntax_root,
+            population_root=None,
+            occurrences=a.occurrences,
+            role_use_roots=a.role_use_roots,
+            residual_codes=a.residual_codes,
+        ),
+    )
+    account = replace(honest.account, attempts=(forced,))
+    account = replace(
+        account,
+        account_root=account_root_for(
+            **{
+                f.name: getattr(account, f.name)
+                for f in fields(account)
+                if f.name != "account_root"
+            }
+        ),
+    )
+    topology_root = topology_root_for(
+        request_root=request.request_root,
+        account_root=account.account_root,
+        outcome=SourceTopologyOutcome.PRODUCED,
+        attempt_roots=(forced.attempt_root,),
+    )
+    no_pop = replace(
+        honest,
+        account=account,
+        topology_root=topology_root,
+        outcome=SourceTopologyOutcome.PRODUCED,
+        computation_root=computation_root_for(
+            request_root=request.request_root,
+            outcome=SourceTopologyOutcome.PRODUCED,
+            account_root=account.account_root,
+            topology_root=topology_root,
+        ),
+    )
+    assert (
+        ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH
+        in check_finland_exact_source_topology(request, no_pop)
+    )
+
+    duplicate = _reseal_computation(
+        honest, (replace(a, residual_codes=("invented-residual",)), a)
+    )
+    assert (
+        ExactSourceTopologyCheckViolation.DUPLICATE_ATTEMPT_REVISION
+        in check_finland_exact_source_topology(request, duplicate)
+    )
+
+    doctype_request, doctype = _bss_and_topology(b"<!DOCTYPE act><act><body/></act>")
+    invented = _reseal_computation(
+        doctype,
+        (
+            replace(
+                doctype.account.attempts[0],
+                occurrences=a.occurrences,
+                residual_codes=(),
+                owned_bytes_digest="unrelated-digest",
+                role_use_roots=(),
+            ),
+        ),
+    )
+    assert check_finland_exact_source_topology(doctype_request, invented)
+
+
+def test_document_level_comments_and_pis_retained_out_of_population() -> None:
+    """HIGH3: comments/PIs before and after the document element are retained."""
+    payload = (
+        b"<?before proof?><!--before--><act><body/></act><!--after--><?after proof?>"
+    )
+    request, computation = _bss_and_topology(payload)
+    attempt = computation.account.attempts[0]
+    assert attempt.syntax_root is not None
+    admission = admit_finland_frozen_source_syntax(payload)
+    assert admission.syntax is not None
+    assert len(admission.syntax.leading_units) == 2
+    assert len(admission.syntax.trailing_units) == 2
+    peripheral = [
+        row
+        for row in attempt.occurrences
+        if row.region is SourceRegionKind.RETAINED_NON_ELEMENT
+        and row.parent_occurrence_id is None
+        and row.source_path.startswith(("/leading/", "/trailing/"))
+    ]
+    assert len(peripheral) == 4
+    assert all(
+        row.channel is SourcePopulationChannel.OUT_OF_POPULATION for row in peripheral
+    )
+    assert computation.outcome is SourceTopologyOutcome.PRODUCED
+    assert check_finland_exact_source_topology(request, computation) == ()
+
+
+def test_duplicate_source_identifier_withheld_with_conflict_residual() -> None:
+    """HIGH4: duplicate eId keeps both rows, withholds, conflict residual."""
+    payload = b'<act><body><section eId="same"/><section eId="same"/></body></act>'
+    request, computation = _bss_and_topology(payload)
+    attempt = computation.account.attempts[0]
+    sections = [row for row in attempt.occurrences if row.local_name == "section"]
+    assert len(sections) == 2
+    assert "source_identifier_conflict" in attempt.residual_codes
+    assert computation.outcome is SourceTopologyOutcome.WITHHELD
+    assert computation.topology_root is None
+    assert check_finland_exact_source_topology(request, computation) == ()
+
+    # Distinct-id control remains Produced.
+    ok_request, ok = _bss_and_topology(
+        b'<act><body><section eId="a"/><section eId="b"/></body></act>'
+    )
+    assert ok.outcome is SourceTopologyOutcome.PRODUCED
+    assert check_finland_exact_source_topology(ok_request, ok) == ()
+
+    # Deleting conflict evidence / promoting terminal is rejected.
+    from lawvm.finland.exact_source_topology.account import SourceAttemptDisposition
+
+    promoted = _reseal_computation(
+        computation,
+        (
+            replace(
+                attempt,
+                disposition=SourceAttemptDisposition.PRODUCED,
+                residual_codes=(),
+            ),
+        ),
+        outcome=SourceTopologyOutcome.PRODUCED,
+    )
+    assert check_finland_exact_source_topology(request, promoted)
+
+
+def test_producer_and_checker_do_not_share_region_dispatch() -> None:
+    """HIGH5: region classification callables are independent objects."""
+    import lawvm.finland.exact_source_topology.check as checker
+    import lawvm.finland.exact_source_topology.compute as producer
+    import lawvm.finland.exact_source_topology.population as population
+
+    assert not hasattr(population, "carrier_region_kind")
+    assert (
+        producer._producer_carrier_region_kind
+        is not checker._checker_carrier_region_kind
+    )
+    request, honest = _bss_and_topology(
+        b"<act><body/><attachments><section/></attachments></act>"
+    )
+    assert check_finland_exact_source_topology(request, honest) == ()
+    section = next(
+        row
+        for row in honest.account.attempts[0].occurrences
+        if row.local_name == "section"
+    )
+    assert section.region is SourceRegionKind.ATTACHMENTS
+
+    # Poisoning the checker's local dispatch flips acceptance of an honest account.
+    # Replacement code resolves names via the checker's module globals.
+    old_code = checker._checker_carrier_region_kind.__code__
+    try:
+        checker._checker_carrier_region_kind.__code__ = (
+            _poison_carriers_to_body.__code__
+        )
+        violations = check_finland_exact_source_topology(request, honest)
+        assert ExactSourceTopologyCheckViolation.REGION_MISMATCH in violations or (
+            ExactSourceTopologyCheckViolation.OCCURRENCE_MISMATCH in violations
+        )
+    finally:
+        checker._checker_carrier_region_kind.__code__ = old_code
+
+
+def test_parser_capacity_refusal_is_unavailable_not_malformed() -> None:
+    """MEDIUM6: explicit parser depth refusal → Unavailable, not malformed Withheld."""
+    from lawvm.finland.exact_source_topology.account import SourceAttemptDisposition
+    from lawvm.finland.exact_source_topology.syntax import FrozenSyntaxAdmissionKind
+
+    raw = b"<act><body>" + b"<x>" * 300 + b"</x>" * 300 + b"</body></act>"
+    admission = admit_finland_frozen_source_syntax(raw)
+    assert admission.kind is FrozenSyntaxAdmissionKind.UNAVAILABLE_RESOURCE
+    assert admission.diagnostic is not None
+    assert "parser_capacity:" in admission.diagnostic
+    request, computation = _bss_and_topology(raw, work_id="lab/capacity")
+    assert computation.outcome is SourceTopologyOutcome.UNAVAILABLE
+    assert all(
+        a.disposition is SourceAttemptDisposition.UNAVAILABLE
+        for a in computation.account.attempts
+    )
+    assert check_finland_exact_source_topology(request, computation) == ()
+    # Ordinary malformed remains Withheld.
+    malformed_request, malformed = _bss_and_topology(
+        b"<act><body>", work_id="lab/malformed2"
+    )
+    assert malformed.outcome is SourceTopologyOutcome.WITHHELD
+    assert check_finland_exact_source_topology(malformed_request, malformed) == ()

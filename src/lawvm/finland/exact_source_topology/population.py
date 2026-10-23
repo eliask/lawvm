@@ -1,8 +1,8 @@
 """Source-structural occurrence carriers and profile name constants.
 
-Shared types and expanded-name constants only. Population enumeration and
-region dispatch live separately in the producer and the independent checker
-(base-origin §11 independence).
+Shared types, encoders, and expanded-name constants only. Population
+enumeration and region classification are derived independently in the
+producer and the checker from these declarative constants (base-origin §11).
 """
 
 from dataclasses import dataclass
@@ -23,6 +23,11 @@ REGION_CARRIER_NAMES: frozenset[tuple[str, str]] = frozenset(
         (AKN_NS, "schedules"),
         (EMPTY_NS, "schedules"),
     }
+)
+
+BODY_CARRIER_LOCAL_NAMES: frozenset[str] = frozenset({"body"})
+ATTACHMENTS_CARRIER_LOCAL_NAMES: frozenset[str] = frozenset(
+    {"attachments", "schedules"}
 )
 
 DOCUMENT_ROOT_NAMES: frozenset[tuple[str, str]] = frozenset(
@@ -92,6 +97,15 @@ class FinlandSourceStructuralOccurrence:
     syntax_unit_id: str
 
 
+@dataclass(frozen=True, slots=True)
+class SourcePopulationPartition:
+    """Named partition result: occurrences, residuals, and completeness."""
+
+    occurrences: tuple[FinlandSourceStructuralOccurrence, ...]
+    residual_codes: tuple[str, ...]
+    partition_complete: bool
+
+
 def occurrence_leaf(row: FinlandSourceStructuralOccurrence) -> str:
     return leaf_hash(
         "fi.exact_source_topology.occurrence",
@@ -133,13 +147,3 @@ def population_root_for(
             ),
         },
     )
-
-
-def carrier_region_kind(namespace_uri: str, local_name: str) -> SourceRegionKind | None:
-    """Map a carrier expanded name to body/attachments; schedules → attachments."""
-    key = (namespace_uri, local_name)
-    if key not in REGION_CARRIER_NAMES:
-        return None
-    if local_name in {"attachments", "schedules"}:
-        return SourceRegionKind.ATTACHMENTS
-    return SourceRegionKind.BODY

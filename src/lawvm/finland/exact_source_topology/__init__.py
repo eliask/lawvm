@@ -1,9 +1,9 @@
 """Observation-only Finland exact source topology from selected-read bytes.
 
-Implements ``notes/LAWVM_LEGAL_TOPOLOGY_PROGRAM.md`` §2.1 for Finland original-
-enactment AKN under a fixed BSS premise. Emission remains BANK; no genesis
-mint, no ``CheckedFinlandBaseOrigin``, no serving ``initial_state`` cutover,
-and no legal-topology §2.2–§2.6 absorption.
+Observation package for Finland original-enactment AKN under a fixed BSS
+premise (legal-topology program §2.1 relations). Emission remains BANK; no
+genesis mint, no ``CheckedFinlandBaseOrigin``, no serving ``initial_state``
+cutover, and no legal-topology §2.2–§2.6 absorption.
 """
 
 from lawvm.finland.exact_source_topology.account import (

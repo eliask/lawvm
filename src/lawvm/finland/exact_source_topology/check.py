@@ -1,16 +1,21 @@
 """Independent checker for Finland exact source-topology accounts.
 
 Re-freezes request-bound bytes via the trusted freezer and independently
-enumerates the expected population. Does **not** import or call the producer
-``compute`` module, BSS role recompute, CSS, archive lookup, elaboration,
-seed, replay, timeline, PIT, or oracle.
+enumerates the expected population and attempt shape. Does **not** import or
+call the producer ``compute`` module, BSS role recompute, CSS, archive lookup,
+elaboration, seed, replay, timeline, PIT, or oracle.
+
+Region classification is derived here from declarative profile constants only;
+it is not shared as an executable dispatch with the producer.
 """
 
 from enum import StrEnum
 
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
+from lawvm.finland.base_source_set.request import FinlandSelectedBaseSourceUse
 from lawvm.finland.exact_source_topology.account import (
     FinlandExactSourceTopologyComputation,
+    FinlandSourceTopologyAttempt,
     SourceAttemptDisposition,
     SourceTopologyOutcome,
     account_root_for,
@@ -19,20 +24,26 @@ from lawvm.finland.exact_source_topology.account import (
     topology_root_for,
 )
 from lawvm.finland.exact_source_topology.population import (
+    ATTACHMENTS_CARRIER_LOCAL_NAMES,
+    BODY_CARRIER_LOCAL_NAMES,
     DOCUMENT_ROOT_NAMES,
     ENVELOPE_NAMES,
+    REGION_CARRIER_NAMES,
     FinlandSourceStructuralOccurrence,
     SourceCarrierMarker,
     SourcePopulationChannel,
+    SourcePopulationPartition,
     SourceRegionKind,
     SourceWrapperKind,
-    carrier_region_kind,
     occurrence_leaf,
     population_root_for,
 )
 from lawvm.finland.exact_source_topology.request import (
     FinlandExactSourceTopologyRequest,
+    FinlandOwnedSourceByteRow,
     exact_source_topology_request_root,
+    selected_revisions_from_uses,
+    uses_for_revision,
 )
 from lawvm.finland.exact_source_topology.syntax import (
     FinlandFrozenSourceSyntax,
@@ -47,6 +58,8 @@ from lawvm.finland.source_model import content_digest_witness
 
 class ExactSourceTopologyCheckViolation(StrEnum):
     REQUEST_ROOT_MISMATCH = "request_root_mismatch"
+    REQUEST_CONTENT_MISMATCH = "request_content_mismatch"
+    SELECTED_USE_CORRESPONDENCE = "selected_use_correspondence"
     SYNTAX_ROOT_MISMATCH = "syntax_root_mismatch"
     REFREEZE_MISMATCH = "refreeze_mismatch"
     POPULATION_SUBSET = "population_subset"
@@ -57,6 +70,9 @@ class ExactSourceTopologyCheckViolation(StrEnum):
     REGION_MISMATCH = "region_mismatch"
     ACCOUNT_ROOT_MISMATCH = "account_root_mismatch"
     ATTEMPT_ROOT_MISMATCH = "attempt_root_mismatch"
+    ATTEMPT_SHAPE_MISMATCH = "attempt_shape_mismatch"
+    DUPLICATE_ATTEMPT_REVISION = "duplicate_attempt_revision"
+    ATTEMPT_SET_MISMATCH = "attempt_set_mismatch"
     TOPOLOGY_ROOT_MISMATCH = "topology_root_mismatch"
     TOPOLOGY_ROOT_UNEXPECTED = "topology_root_unexpected"
     TOPOLOGY_ROOT_ABSENT = "topology_root_absent"
@@ -66,10 +82,27 @@ class ExactSourceTopologyCheckViolation(StrEnum):
     DIGEST_MISMATCH_NOT_CONTRADICTED = "digest_mismatch_not_contradicted"
     DOCTYPE_NOT_WITHHELD = "doctype_not_withheld"
     MALFORMED_NOT_WITHHELD = "malformed_not_withheld"
+    CAPACITY_NOT_UNAVAILABLE = "capacity_not_unavailable"
     COUNT_FIELD_MISMATCH = "count_field_mismatch"
     BYTE_DIGEST_MISMATCH = "byte_digest_mismatch"
     PRODUCED_WITH_BSS_GAP = "produced_with_bss_gap"
     INVENTED_ATTEMPT_ON_EMPTY_SELECTION = "invented_attempt_on_empty_selection"
+    ACCOUNT_FLAG_MISMATCH = "account_flag_mismatch"
+    REFUSAL_POPULATION_PRESENT = "refusal_population_present"
+
+
+def _checker_carrier_region_kind(
+    namespace_uri: str, local_name: str
+) -> SourceRegionKind | None:
+    """Checker-local region classification from declarative name constants."""
+    key = (namespace_uri, local_name)
+    if key not in REGION_CARRIER_NAMES:
+        return None
+    if local_name in ATTACHMENTS_CARRIER_LOCAL_NAMES:
+        return SourceRegionKind.ATTACHMENTS
+    if local_name in BODY_CARRIER_LOCAL_NAMES:
+        return SourceRegionKind.BODY
+    return None
 
 
 def _eid(unit: FinlandFrozenSyntaxUnit) -> str | None:
@@ -108,7 +141,7 @@ def _collect_descendants(
 def _select_d(
     document_element: FinlandFrozenSyntaxUnit,
 ) -> tuple[FinlandFrozenSyntaxUnit | None, tuple[str, ...]]:
-    """Checker-local C1 (does not call producer helpers)."""
+    """Checker-local outer document selection (does not call producer helpers)."""
     key = (document_element.namespace_uri, document_element.local_name)
     if key in DOCUMENT_ROOT_NAMES:
         return document_element, ()
@@ -121,22 +154,70 @@ def _select_d(
         )
         if len(candidates) == 1:
             return candidates[0], ()
-        return None, ("c1_outer_document_root_count_not_one",)
-    return None, ("c1_unsupported_envelope",)
+        return None, ("outer_document_root_count_not_one",)
+    return None, ("unsupported_envelope",)
 
 
 def _innermost_region(
     unit: FinlandFrozenSyntaxUnit,
     carriers_in_order: tuple[FinlandFrozenSyntaxUnit, ...],
 ) -> SourceRegionKind | None:
-    own = carrier_region_kind(unit.namespace_uri, unit.local_name)
+    own = _checker_carrier_region_kind(unit.namespace_uri, unit.local_name)
     if own is not None and unit.kind is FrozenSyntaxUnitKind.ELEMENT:
         return own
     for carrier in reversed(carriers_in_order):
         if carrier.unit_id == unit.unit_id:
             continue
         if _is_descendant(unit, carrier):
-            return carrier_region_kind(carrier.namespace_uri, carrier.local_name)
+            return _checker_carrier_region_kind(
+                carrier.namespace_uri, carrier.local_name
+            )
+    return None
+
+
+def _peripheral_occurrence(
+    *,
+    revision_id: str,
+    unit: FinlandFrozenSyntaxUnit,
+) -> FinlandSourceStructuralOccurrence:
+    return FinlandSourceStructuralOccurrence(
+        revision_id=revision_id,
+        occurrence_id=f"{revision_id}:{unit.unit_id}",
+        parent_occurrence_id=None,
+        ordered_child_ids=(),
+        channel=SourcePopulationChannel.OUT_OF_POPULATION,
+        region=(
+            SourceRegionKind.RETAINED_NON_ELEMENT
+            if unit.kind is not FrozenSyntaxUnitKind.ELEMENT
+            else SourceRegionKind.OUTSIDE_DOCUMENT_ELEMENT
+        ),
+        carrier_marker=SourceCarrierMarker.NONE,
+        wrapper_kind=(
+            SourceWrapperKind.NON_ELEMENT
+            if unit.kind is not FrozenSyntaxUnitKind.ELEMENT
+            else SourceWrapperKind.OUT_OF_SCOPE
+        ),
+        namespace_uri=unit.namespace_uri,
+        local_name=unit.local_name,
+        source_eid=(
+            _eid(unit) if unit.kind is FrozenSyntaxUnitKind.ELEMENT else None
+        ),
+        source_path=unit.source_path,
+        syntax_unit_id=unit.unit_id,
+    )
+
+
+def _identifier_conflict_residual(
+    occurrences: tuple[FinlandSourceStructuralOccurrence, ...],
+) -> str | None:
+    seen: dict[str, str] = {}
+    for row in occurrences:
+        if row.source_eid is None:
+            continue
+        prior = seen.get(row.source_eid)
+        if prior is not None and prior != row.occurrence_id:
+            return "source_identifier_conflict"
+        seen[row.source_eid] = row.occurrence_id
     return None
 
 
@@ -144,26 +225,46 @@ def _checker_partition(
     *,
     revision_id: str,
     syntax: FinlandFrozenSourceSyntax,
-) -> tuple[tuple[FinlandSourceStructuralOccurrence, ...], tuple[str, ...], bool]:
+) -> SourcePopulationPartition:
     """Independent population enumeration over frozen syntax (checker-owned)."""
     document = syntax.document_element
+    peripheral = tuple(
+        _peripheral_occurrence(revision_id=revision_id, unit=unit)
+        for unit in (*syntax.leading_units, *syntax.trailing_units)
+    )
     if document is None:
-        return (), ("missing_document_element",), False
+        return SourcePopulationPartition(
+            occurrences=peripheral,
+            residual_codes=("missing_document_element",),
+            partition_complete=False,
+        )
     selected_root, residuals_t = _select_d(document)
     residuals = list(residuals_t)
     if selected_root is None:
-        return _checker_all_out(revision_id, document), tuple(residuals), False
+        rows = peripheral + _checker_all_out(revision_id, document)
+        conflict = _identifier_conflict_residual(rows)
+        if conflict is not None:
+            residuals.append(conflict)
+        ordered = tuple(
+            sorted(rows, key=lambda row: (row.source_path, row.occurrence_id))
+        )
+        return SourcePopulationPartition(
+            occurrences=ordered,
+            residual_codes=tuple(residuals),
+            partition_complete=False,
+        )
     document_root: FinlandFrozenSyntaxUnit = selected_root
 
     carriers_in_order = tuple(
         unit
         for unit in (document_root, *_collect_descendants(document_root))
         if unit.kind is FrozenSyntaxUnitKind.ELEMENT
-        and carrier_region_kind(unit.namespace_uri, unit.local_name) is not None
+        and _checker_carrier_region_kind(unit.namespace_uri, unit.local_name)
+        is not None
     )
     body_seen = 0
     attachments_seen = 0
-    rows: list[FinlandSourceStructuralOccurrence] = []
+    rows: list[FinlandSourceStructuralOccurrence] = list(peripheral)
 
     def walk(
         unit: FinlandFrozenSyntaxUnit,
@@ -199,7 +300,9 @@ def _checker_partition(
             marker = SourceCarrierMarker.NONE
             wrapper = SourceWrapperKind.OUT_OF_SCOPE
         else:
-            own_region = carrier_region_kind(unit.namespace_uri, unit.local_name)
+            own_region = _checker_carrier_region_kind(
+                unit.namespace_uri, unit.local_name
+            )
             if own_region is SourceRegionKind.BODY:
                 body_seen += 1
                 marker = (
@@ -269,11 +372,18 @@ def _checker_partition(
         under_d=document.unit_id == document_root.unit_id,
     )
     if body_seen == 0:
-        residuals.append("b1_zero_body_carriers")
+        residuals.append("zero_body_carriers")
     ordered = tuple(
         sorted(rows, key=lambda row: (row.source_path, row.occurrence_id))
     )
-    return ordered, tuple(residuals), not residuals
+    conflict = _identifier_conflict_residual(ordered)
+    if conflict is not None:
+        residuals.append(conflict)
+    return SourcePopulationPartition(
+        occurrences=ordered,
+        residual_codes=tuple(residuals),
+        partition_complete=not residuals,
+    )
 
 
 def _checker_all_out(
@@ -317,6 +427,347 @@ def _checker_all_out(
     return tuple(sorted(rows, key=lambda row: (row.source_path, row.occurrence_id)))
 
 
+def _seal_expected_attempt(
+    *,
+    revision_id: str,
+    disposition: SourceAttemptDisposition,
+    owned_bytes_digest: str | None,
+    syntax_root: str | None,
+    population_root: str | None,
+    occurrences: tuple[FinlandSourceStructuralOccurrence, ...],
+    role_use_roots: tuple[str, ...],
+    residual_codes: tuple[str, ...],
+) -> FinlandSourceTopologyAttempt:
+    return FinlandSourceTopologyAttempt(
+        revision_id=revision_id,
+        disposition=disposition,
+        owned_bytes_digest=owned_bytes_digest,
+        syntax_root=syntax_root,
+        population_root=population_root,
+        occurrences=occurrences,
+        role_use_roots=role_use_roots,
+        residual_codes=residual_codes,
+        attempt_root=attempt_root_for(
+            revision_id=revision_id,
+            disposition=disposition,
+            owned_bytes_digest=owned_bytes_digest,
+            syntax_root=syntax_root,
+            population_root=population_root,
+            occurrences=occurrences,
+            role_use_roots=role_use_roots,
+            residual_codes=residual_codes,
+        ),
+    )
+
+
+def _derive_expected_attempt(
+    request: FinlandExactSourceTopologyRequest,
+    *,
+    revision_id: str,
+    uses: tuple[FinlandSelectedBaseSourceUse, ...],
+    row: FinlandOwnedSourceByteRow | None,
+) -> FinlandSourceTopologyAttempt:
+    """Independently derive the complete permitted attempt shape."""
+    role_use_roots = tuple(use.selected_use_root for use in uses)
+    if row is None:
+        return _seal_expected_attempt(
+            revision_id=revision_id,
+            disposition=SourceAttemptDisposition.UNAVAILABLE,
+            owned_bytes_digest=None,
+            syntax_root=None,
+            population_root=None,
+            occurrences=(),
+            role_use_roots=role_use_roots,
+            residual_codes=("missing_owned_bytes",),
+        )
+
+    residuals: list[str] = []
+    observed = content_digest_witness(row.owned_bytes).digest
+    expected_digest = uses[0].content_digest
+    if observed != row.observed_content_digest:
+        residuals.append("owned_digest_field_mismatch")
+    if row.revision_id != revision_id:
+        residuals.append("owned_row_revision_mismatch")
+    if tuple(row.selected_use_roots) != role_use_roots:
+        residuals.append("owned_row_role_use_mismatch")
+    if any(use.work_id != request.work_id for use in uses):
+        residuals.append("selected_use_work_mismatch")
+    if observed != expected_digest or observed != row.expected_content_digest:
+        return _seal_expected_attempt(
+            revision_id=revision_id,
+            disposition=SourceAttemptDisposition.CONTRADICTED,
+            owned_bytes_digest=observed,
+            syntax_root=None,
+            population_root=None,
+            occurrences=(),
+            role_use_roots=role_use_roots,
+            residual_codes=tuple(["digest_mismatch", *residuals]),
+        )
+
+    admission = admit_finland_frozen_source_syntax(
+        row.owned_bytes,
+        parser_freeze_policy_id=request.parser_freeze_policy_id,
+    )
+    if admission.kind is FrozenSyntaxAdmissionKind.UNAVAILABLE_RESOURCE:
+        return _seal_expected_attempt(
+            revision_id=revision_id,
+            disposition=SourceAttemptDisposition.UNAVAILABLE,
+            owned_bytes_digest=admission.owned_bytes_digest,
+            syntax_root=None,
+            population_root=None,
+            occurrences=(),
+            role_use_roots=role_use_roots,
+            residual_codes=(
+                "resource_refusal",
+                *(
+                    (admission.diagnostic,)
+                    if admission.diagnostic is not None
+                    else ()
+                ),
+            ),
+        )
+    if admission.kind is FrozenSyntaxAdmissionKind.WITHHELD_DOCTYPE:
+        return _seal_expected_attempt(
+            revision_id=revision_id,
+            disposition=SourceAttemptDisposition.WITHHELD,
+            owned_bytes_digest=admission.owned_bytes_digest,
+            syntax_root=None,
+            population_root=None,
+            occurrences=(),
+            role_use_roots=role_use_roots,
+            residual_codes=(
+                "doctype_refusal",
+                *(
+                    (f"doctype:{admission.doctype_witness}",)
+                    if admission.doctype_witness
+                    else ()
+                ),
+            ),
+        )
+    if admission.kind is FrozenSyntaxAdmissionKind.WITHHELD_MALFORMED:
+        return _seal_expected_attempt(
+            revision_id=revision_id,
+            disposition=SourceAttemptDisposition.WITHHELD,
+            owned_bytes_digest=admission.owned_bytes_digest,
+            syntax_root=None,
+            population_root=None,
+            occurrences=(),
+            role_use_roots=role_use_roots,
+            residual_codes=(
+                "malformed_xml",
+                *(
+                    (admission.diagnostic,)
+                    if admission.diagnostic is not None
+                    else ()
+                ),
+            ),
+        )
+    if (
+        admission.kind is not FrozenSyntaxAdmissionKind.ADMITTED
+        or admission.syntax is None
+    ):
+        return _seal_expected_attempt(
+            revision_id=revision_id,
+            disposition=SourceAttemptDisposition.WITHHELD,
+            owned_bytes_digest=admission.owned_bytes_digest,
+            syntax_root=None,
+            population_root=None,
+            occurrences=(),
+            role_use_roots=role_use_roots,
+            residual_codes=("freeze_not_admitted",),
+        )
+
+    partition = _checker_partition(
+        revision_id=revision_id,
+        syntax=admission.syntax,
+    )
+    population_root = population_root_for(
+        revision_id=revision_id,
+        syntax_root=admission.syntax.syntax_root,
+        occurrences=partition.occurrences,
+    )
+    disposition = (
+        SourceAttemptDisposition.PRODUCED
+        if partition.partition_complete
+        else SourceAttemptDisposition.WITHHELD
+    )
+    return _seal_expected_attempt(
+        revision_id=revision_id,
+        disposition=disposition,
+        owned_bytes_digest=admission.owned_bytes_digest,
+        syntax_root=admission.syntax.syntax_root,
+        population_root=population_root,
+        occurrences=partition.occurrences,
+        role_use_roots=role_use_roots,
+        residual_codes=tuple([*residuals, *partition.residual_codes]),
+    )
+
+
+def _fold_expected_outcome(
+    dispositions: tuple[SourceAttemptDisposition, ...],
+    *,
+    empty_selection: bool,
+    inherited_bss_gap: bool,
+    bss_outcome: BaseSourceSetOutcome,
+) -> SourceTopologyOutcome:
+    if empty_selection:
+        return SourceTopologyOutcome.UNAVAILABLE
+    if not dispositions and bss_outcome is not BaseSourceSetOutcome.PRODUCED:
+        return SourceTopologyOutcome.UNAVAILABLE
+    if any(d is SourceAttemptDisposition.CONTRADICTED for d in dispositions):
+        return SourceTopologyOutcome.CONTRADICTED
+    if any(d is SourceAttemptDisposition.UNAVAILABLE for d in dispositions):
+        return SourceTopologyOutcome.UNAVAILABLE
+    if any(d is SourceAttemptDisposition.WITHHELD for d in dispositions):
+        return SourceTopologyOutcome.WITHHELD
+    if inherited_bss_gap:
+        return SourceTopologyOutcome.WITHHELD
+    if dispositions and all(d is SourceAttemptDisposition.PRODUCED for d in dispositions):
+        return SourceTopologyOutcome.PRODUCED
+    return SourceTopologyOutcome.WITHHELD
+
+
+def _residual_set(codes: tuple[str, ...]) -> frozenset[str]:
+    return frozenset(codes)
+
+
+def _compare_attempt_shape(
+    actual: FinlandSourceTopologyAttempt,
+    expected: FinlandSourceTopologyAttempt,
+    violations: list[ExactSourceTopologyCheckViolation],
+) -> None:
+    if actual.revision_id != expected.revision_id:
+        violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH)
+    if actual.disposition != expected.disposition:
+        violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH)
+        if expected.disposition is SourceAttemptDisposition.CONTRADICTED:
+            violations.append(
+                ExactSourceTopologyCheckViolation.DIGEST_MISMATCH_NOT_CONTRADICTED
+            )
+        if (
+            expected.disposition is SourceAttemptDisposition.WITHHELD
+            and "doctype_refusal" in expected.residual_codes
+        ):
+            violations.append(ExactSourceTopologyCheckViolation.DOCTYPE_NOT_WITHHELD)
+        if (
+            expected.disposition is SourceAttemptDisposition.WITHHELD
+            and "malformed_xml" in expected.residual_codes
+        ):
+            violations.append(ExactSourceTopologyCheckViolation.MALFORMED_NOT_WITHHELD)
+        if (
+            expected.disposition is SourceAttemptDisposition.UNAVAILABLE
+            and any(
+                code.startswith("parser_capacity:") or code == "resource_refusal"
+                for code in expected.residual_codes
+            )
+        ):
+            violations.append(ExactSourceTopologyCheckViolation.CAPACITY_NOT_UNAVAILABLE)
+    if actual.owned_bytes_digest != expected.owned_bytes_digest:
+        violations.append(ExactSourceTopologyCheckViolation.BYTE_DIGEST_MISMATCH)
+    if actual.syntax_root != expected.syntax_root:
+        violations.append(ExactSourceTopologyCheckViolation.SYNTAX_ROOT_MISMATCH)
+    if actual.population_root != expected.population_root:
+        violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH)
+    if tuple(actual.role_use_roots) != tuple(expected.role_use_roots):
+        violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH)
+    if _residual_set(actual.residual_codes) != _residual_set(expected.residual_codes):
+        violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH)
+
+    # Freeze/digest/missing-byte refusals carry no population. Partition-level
+    # Withheld (id conflict, unsupported envelope, …) retains structural rows.
+    if expected.syntax_root is None:
+        if actual.occurrences or actual.population_root is not None:
+            violations.append(
+                ExactSourceTopologyCheckViolation.REFUSAL_POPULATION_PRESENT
+            )
+    elif expected.disposition is SourceAttemptDisposition.PRODUCED:
+        if actual.population_root is None:
+            violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH)
+
+    expected_ids = {occ.occurrence_id for occ in expected.occurrences}
+    actual_ids = {occ.occurrence_id for occ in actual.occurrences}
+    if not expected_ids.issubset(actual_ids):
+        violations.append(ExactSourceTopologyCheckViolation.POPULATION_SUBSET)
+    if not actual_ids.issubset(expected_ids):
+        violations.append(ExactSourceTopologyCheckViolation.POPULATION_SURPLUS)
+
+    expected_by_id = {occ.occurrence_id: occ for occ in expected.occurrences}
+    for actual_occ in actual.occurrences:
+        expected_occ = expected_by_id.get(actual_occ.occurrence_id)
+        if expected_occ is None:
+            continue
+        if occurrence_leaf(actual_occ) != occurrence_leaf(expected_occ):
+            violations.append(ExactSourceTopologyCheckViolation.OCCURRENCE_MISMATCH)
+        if actual_occ.parent_occurrence_id != expected_occ.parent_occurrence_id:
+            violations.append(ExactSourceTopologyCheckViolation.PARENT_INTEGRITY)
+        if actual_occ.ordered_child_ids != expected_occ.ordered_child_ids:
+            violations.append(ExactSourceTopologyCheckViolation.ORDER_MISMATCH)
+        if actual_occ.region != expected_occ.region:
+            violations.append(ExactSourceTopologyCheckViolation.REGION_MISMATCH)
+
+    if actual.attempt_root != expected.attempt_root:
+        # Candidate may have resealed a false shape with a matching local hash.
+        if actual.attempt_root != attempt_root_for(
+            revision_id=actual.revision_id,
+            disposition=actual.disposition,
+            owned_bytes_digest=actual.owned_bytes_digest,
+            syntax_root=actual.syntax_root,
+            population_root=actual.population_root,
+            occurrences=actual.occurrences,
+            role_use_roots=actual.role_use_roots,
+            residual_codes=actual.residual_codes,
+        ):
+            violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_ROOT_MISMATCH)
+        else:
+            violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH)
+
+
+def _verify_selected_use_correspondence(
+    request: FinlandExactSourceTopologyRequest,
+    violations: list[ExactSourceTopologyCheckViolation],
+) -> None:
+    selected_revisions = set(selected_revisions_from_uses(request.selected_uses))
+    use_roots = {use.selected_use_root for use in request.selected_uses}
+    if tuple(use.selected_use_root for use in request.selected_uses) != (
+        request.selected_use_roots
+    ):
+        violations.append(ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE)
+    if use_roots != set(request.selected_use_roots):
+        violations.append(ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE)
+    for use in request.selected_uses:
+        if use.work_id != request.work_id:
+            violations.append(
+                ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
+            )
+    owned_revisions: set[str] = set()
+    for row in request.owned_byte_rows:
+        if row.revision_id in owned_revisions:
+            violations.append(
+                ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
+            )
+        owned_revisions.add(row.revision_id)
+        if row.revision_id not in selected_revisions:
+            violations.append(
+                ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
+            )
+            continue
+        uses = uses_for_revision(request.selected_uses, row.revision_id)
+        expected_roots = tuple(use.selected_use_root for use in uses)
+        expected_digest = uses[0].content_digest
+        if tuple(row.selected_use_roots) != expected_roots:
+            violations.append(
+                ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
+            )
+        if row.expected_content_digest != expected_digest:
+            violations.append(
+                ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
+            )
+        if any(use.content_digest != expected_digest for use in uses):
+            violations.append(
+                ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
+            )
+
+
 def check_finland_exact_source_topology(
     request: FinlandExactSourceTopologyRequest,
     computation: FinlandExactSourceTopologyComputation,
@@ -327,6 +778,16 @@ def check_finland_exact_source_topology(
 
     if computation.request.request_root != request.request_root:
         violations.append(ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH)
+    if computation.request is not request and (
+        computation.request.request_root != request.request_root
+        or computation.request.selected_uses != request.selected_uses
+        or computation.request.owned_byte_rows != request.owned_byte_rows
+        or computation.request.inherited_bss_gap != request.inherited_bss_gap
+        or computation.request.work_id != request.work_id
+        or computation.request.bss_outcome != request.bss_outcome
+        or computation.request.bss_request_root != request.bss_request_root
+    ):
+        violations.append(ExactSourceTopologyCheckViolation.REQUEST_CONTENT_MISMATCH)
 
     recomputed_request_root = exact_source_topology_request_root(
         profile_id=request.profile_id,
@@ -338,6 +799,7 @@ def check_finland_exact_source_topology(
         bss_claim_root=request.bss_claim_root,
         bss_source_set_root=request.bss_source_set_root,
         bss_outcome=request.bss_outcome,
+        selected_uses=request.selected_uses,
         selected_use_roots=request.selected_use_roots,
         read_bindings=request.read_bindings,
         owned_byte_rows=request.owned_byte_rows,
@@ -346,9 +808,19 @@ def check_finland_exact_source_topology(
     if request.request_root != recomputed_request_root:
         violations.append(ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH)
 
-    no_revision_to_attempt = len(request.selected_use_roots) == 0 or (
+    _verify_selected_use_correspondence(request, violations)
+
+    empty_selection = len(request.selected_uses) == 0
+    no_revision_to_attempt = empty_selection or (
         request.bss_source_set_root is None and len(request.owned_byte_rows) == 0
     )
+    if account.inherited_bss_gap != request.inherited_bss_gap:
+        violations.append(ExactSourceTopologyCheckViolation.ACCOUNT_FLAG_MISMATCH)
+    if account.empty_selection != (no_revision_to_attempt or empty_selection):
+        # empty_selection flag binds to the no-revision path used by compute.
+        if account.empty_selection != no_revision_to_attempt:
+            violations.append(ExactSourceTopologyCheckViolation.ACCOUNT_FLAG_MISMATCH)
+
     if no_revision_to_attempt:
         if computation.outcome is not SourceTopologyOutcome.UNAVAILABLE:
             violations.append(
@@ -367,115 +839,82 @@ def check_finland_exact_source_topology(
     ):
         violations.append(ExactSourceTopologyCheckViolation.PRODUCED_WITH_BSS_GAP)
 
-    # Re-freeze each owned byte row and compare syntax / population independently.
-    attempts_by_revision = {attempt.revision_id: attempt for attempt in account.attempts}
-    for row in request.owned_byte_rows:
-        observed = content_digest_witness(row.owned_bytes).digest
-        if observed != row.observed_content_digest:
-            violations.append(ExactSourceTopologyCheckViolation.BYTE_DIGEST_MISMATCH)
-        attempt = attempts_by_revision.get(row.revision_id)
-        if observed != row.expected_content_digest:
-            if (
-                attempt is None
-                or attempt.disposition is not SourceAttemptDisposition.CONTRADICTED
-            ):
-                violations.append(
-                    ExactSourceTopologyCheckViolation.DIGEST_MISMATCH_NOT_CONTRADICTED
-                )
-            continue
+    # Detect duplicate attempt subjects before any dict collapse.
+    attempt_revision_ids = [attempt.revision_id for attempt in account.attempts]
+    if len(attempt_revision_ids) != len(set(attempt_revision_ids)):
+        violations.append(ExactSourceTopologyCheckViolation.DUPLICATE_ATTEMPT_REVISION)
 
-        admission = admit_finland_frozen_source_syntax(
-            row.owned_bytes,
-            parser_freeze_policy_id=request.parser_freeze_policy_id,
-        )
-        if admission.kind is FrozenSyntaxAdmissionKind.WITHHELD_DOCTYPE:
-            if (
-                attempt is None
-                or attempt.disposition is not SourceAttemptDisposition.WITHHELD
-            ):
-                violations.append(ExactSourceTopologyCheckViolation.DOCTYPE_NOT_WITHHELD)
-            continue
-        if admission.kind is FrozenSyntaxAdmissionKind.WITHHELD_MALFORMED:
-            if (
-                attempt is None
-                or attempt.disposition is not SourceAttemptDisposition.WITHHELD
-            ):
-                violations.append(
-                    ExactSourceTopologyCheckViolation.MALFORMED_NOT_WITHHELD
-                )
-            continue
-        if admission.kind is FrozenSyntaxAdmissionKind.UNAVAILABLE_RESOURCE:
-            if (
-                attempt is None
-                or attempt.disposition is not SourceAttemptDisposition.UNAVAILABLE
-            ):
-                violations.append(ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT)
-            continue
-        if admission.syntax is None or attempt is None:
-            violations.append(ExactSourceTopologyCheckViolation.REFREEZE_MISMATCH)
-            continue
+    expected_revisions = selected_revisions_from_uses(request.selected_uses)
+    if not no_revision_to_attempt:
+        if tuple(sorted(attempt_revision_ids)) != tuple(sorted(expected_revisions)):
+            violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SET_MISMATCH)
+        if set(attempt_revision_ids) != set(expected_revisions):
+            violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SET_MISMATCH)
 
-        recomputed_syntax_root = syntax_root_for(
-            owned_bytes_digest=admission.syntax.owned_bytes_digest,
-            parser_freeze_policy_id=admission.syntax.parser_freeze_policy_id,
-            document_element=admission.syntax.document_element,
-            doctype_string=admission.syntax.doctype_string,
-            unit_count=admission.syntax.unit_count,
-        )
-        if (
-            admission.syntax.syntax_root != recomputed_syntax_root
-            or attempt.syntax_root != admission.syntax.syntax_root
-        ):
-            violations.append(ExactSourceTopologyCheckViolation.SYNTAX_ROOT_MISMATCH)
-            violations.append(ExactSourceTopologyCheckViolation.REFREEZE_MISMATCH)
-
-        expected_rows, _residuals, _ok = _checker_partition(
-            revision_id=row.revision_id,
-            syntax=admission.syntax,
-        )
-        expected_ids = {occ.occurrence_id for occ in expected_rows}
-        actual_ids = {occ.occurrence_id for occ in attempt.occurrences}
-        if not expected_ids.issubset(actual_ids):
-            violations.append(ExactSourceTopologyCheckViolation.POPULATION_SUBSET)
-        if not actual_ids.issubset(expected_ids):
-            violations.append(ExactSourceTopologyCheckViolation.POPULATION_SURPLUS)
-
-        expected_by_id = {occ.occurrence_id: occ for occ in expected_rows}
-        for actual in attempt.occurrences:
-            expected = expected_by_id.get(actual.occurrence_id)
-            if expected is None:
-                continue
-            if occurrence_leaf(actual) != occurrence_leaf(expected):
-                violations.append(ExactSourceTopologyCheckViolation.OCCURRENCE_MISMATCH)
-            if actual.parent_occurrence_id != expected.parent_occurrence_id:
-                violations.append(ExactSourceTopologyCheckViolation.PARENT_INTEGRITY)
-            if actual.ordered_child_ids != expected.ordered_child_ids:
-                violations.append(ExactSourceTopologyCheckViolation.ORDER_MISMATCH)
-            if actual.region != expected.region:
-                violations.append(ExactSourceTopologyCheckViolation.REGION_MISMATCH)
-
-        if attempt.syntax_root is not None and attempt.population_root is not None:
-            expected_pop_root = population_root_for(
-                revision_id=row.revision_id,
-                syntax_root=attempt.syntax_root,
-                occurrences=attempt.occurrences,
+    owned_by_revision = {row.revision_id: row for row in request.owned_byte_rows}
+    expected_attempts: list[FinlandSourceTopologyAttempt] = []
+    if not no_revision_to_attempt:
+        for revision_id in expected_revisions:
+            expected = _derive_expected_attempt(
+                request,
+                revision_id=revision_id,
+                uses=uses_for_revision(request.selected_uses, revision_id),
+                row=owned_by_revision.get(revision_id),
             )
-            if attempt.population_root != expected_pop_root:
-                # Subset/surplus already covered; still flag mismatch if roots drift.
-                violations.append(ExactSourceTopologyCheckViolation.OCCURRENCE_MISMATCH)
+            expected_attempts.append(expected)
 
-        expected_attempt_root = attempt_root_for(
-            revision_id=attempt.revision_id,
-            disposition=attempt.disposition,
-            owned_bytes_digest=attempt.owned_bytes_digest,
-            syntax_root=attempt.syntax_root,
-            population_root=attempt.population_root,
-            occurrences=attempt.occurrences,
-            role_use_roots=attempt.role_use_roots,
-            residual_codes=attempt.residual_codes,
+        # Compare each candidate attempt against the independently derived shape
+        # without collapsing duplicates into a dict first.
+        expected_by_revision: dict[str, FinlandSourceTopologyAttempt] = {
+            attempt.revision_id: attempt for attempt in expected_attempts
+        }
+        seen_revisions: set[str] = set()
+        for actual in account.attempts:
+            if actual.revision_id in seen_revisions:
+                continue
+            seen_revisions.add(actual.revision_id)
+            expected = expected_by_revision.get(actual.revision_id)
+            if expected is None:
+                violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SET_MISMATCH)
+                continue
+            # Re-freeze syntax root integrity when admitted.
+            if (
+                expected.syntax_root is not None
+                and owned_by_revision.get(actual.revision_id) is not None
+            ):
+                admission = admit_finland_frozen_source_syntax(
+                    owned_by_revision[actual.revision_id].owned_bytes,
+                    parser_freeze_policy_id=request.parser_freeze_policy_id,
+                )
+                if admission.syntax is not None:
+                    recomputed_syntax_root = syntax_root_for(
+                        owned_bytes_digest=admission.syntax.owned_bytes_digest,
+                        parser_freeze_policy_id=admission.syntax.parser_freeze_policy_id,
+                        document_element=admission.syntax.document_element,
+                        leading_units=admission.syntax.leading_units,
+                        trailing_units=admission.syntax.trailing_units,
+                        doctype_string=admission.syntax.doctype_string,
+                        unit_count=admission.syntax.unit_count,
+                    )
+                    if admission.syntax.syntax_root != recomputed_syntax_root:
+                        violations.append(
+                            ExactSourceTopologyCheckViolation.SYNTAX_ROOT_MISMATCH
+                        )
+                        violations.append(
+                            ExactSourceTopologyCheckViolation.REFREEZE_MISMATCH
+                        )
+            _compare_attempt_shape(actual, expected, violations)
+
+        # Independently fold verified expected dispositions — do not trust
+        # candidate attempt terminals for the aggregate outcome.
+        expected_outcome = _fold_expected_outcome(
+            tuple(attempt.disposition for attempt in expected_attempts),
+            empty_selection=False,
+            inherited_bss_gap=request.inherited_bss_gap,
+            bss_outcome=request.bss_outcome,
         )
-        if attempt.attempt_root != expected_attempt_root:
-            violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_ROOT_MISMATCH)
+        if computation.outcome != expected_outcome:
+            violations.append(ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT)
 
     in_count = sum(
         1
@@ -560,39 +999,5 @@ def check_finland_exact_source_topology(
     )
     if computation.computation_root != expected_computation_root:
         violations.append(ExactSourceTopologyCheckViolation.COMPUTATION_ROOT_MISMATCH)
-
-    # Aggregate priority sanity vs attempt dispositions (nonempty).
-    if account.attempts and not no_revision_to_attempt:
-        if any(
-            a.disposition is SourceAttemptDisposition.CONTRADICTED
-            for a in account.attempts
-        ):
-            if computation.outcome is not SourceTopologyOutcome.CONTRADICTED:
-                violations.append(ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT)
-        elif any(
-            a.disposition is SourceAttemptDisposition.UNAVAILABLE
-            for a in account.attempts
-        ):
-            if computation.outcome is not SourceTopologyOutcome.UNAVAILABLE:
-                violations.append(ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT)
-        elif (
-            any(
-                a.disposition is SourceAttemptDisposition.WITHHELD
-                for a in account.attempts
-            )
-            or request.inherited_bss_gap
-        ):
-            if computation.outcome is not SourceTopologyOutcome.WITHHELD:
-                violations.append(ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT)
-        elif all(
-            a.disposition is SourceAttemptDisposition.PRODUCED for a in account.attempts
-        ):
-            if request.bss_outcome is BaseSourceSetOutcome.PRODUCED and (
-                not request.inherited_bss_gap
-            ):
-                if computation.outcome is not SourceTopologyOutcome.PRODUCED:
-                    violations.append(
-                        ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT
-                    )
 
     return tuple(dict.fromkeys(violations))
