@@ -5,8 +5,10 @@ from dataclasses import replace
 
 from lawvm.finland.compiler_source_selection import (
     FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+    FI_AMENDMENT_INSTRUCTION_W3A_REPLICATION_V0,
     PinnedUniverseMember,
     SelectedSourceAttemptOutcome,
+    SelectedSourceReadAccount,
     SelectedSourceReadAttempt,
     SelectedSourceReadOutcome,
     SelectionSetOutcome,
@@ -16,8 +18,13 @@ from lawvm.finland.compiler_source_selection import (
     check_selected_source_read_binding,
     make_selected_source_read_request,
     primary_selected_use,
+    reviewed_farchive_revision_id,
     select_compiler_sources,
 )
+from lawvm.finland.compiler_source_selection.check_selected_read import (
+    SelectedReadCheckViolation,
+)
+from lawvm.finland.compiler_source_selection.selected_read import _account_root
 
 _LAB_REQ = replace(
     FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
@@ -316,6 +323,99 @@ def test_fi_sv_same_digest_does_not_select_sv_for_fi_requirement() -> None:
     use = primary_selected_use(computation.selected_set)
     assert use.expression_language == "fi"
     assert check_compiler_source_selection(universe, computation) == ()
+
+
+def test_checker_rejects_mutated_binder_that_ignores_contradicted_attempt() -> None:
+    """Producer-only mutation: exact digest despite CONTRADICTED attempt.
+
+    A binder that treats matching observed digest as PRODUCED even when the
+    attempt status is CONTRADICTED must not pass the independent checker.
+    Honest primary and replication accounts still accept.
+    """
+    universe = _primary_universe()
+    computation = select_compiler_sources(universe)
+    assert computation.selected_set is not None
+    use = primary_selected_use(computation.selected_set)
+    request = make_selected_source_read_request(use)
+    contradicted_exact = SelectedSourceReadAttempt(
+        replica_id="replica-a",
+        selected_amendment_id=use.selected_amendment_id,
+        expected_digest=use.content_digest,
+        observed_digest=use.content_digest,
+        outcome=SelectedSourceAttemptOutcome.CONTRADICTED,
+    )
+    honest = bind_selected_source_read(request, (contradicted_exact,))
+    assert honest.outcome is SelectedSourceReadOutcome.CONTRADICTED
+    assert check_selected_source_read_binding(honest) == ()
+
+    # Mutated binder shape: ignore attempt CONTRADICTED when digest matches.
+    forged = SelectedSourceReadAccount(
+        request=request,
+        attempts=(contradicted_exact,),
+        outcome=SelectedSourceReadOutcome.PRODUCED,
+        semantic_digest=use.content_digest,
+        account_root=_account_root(
+            request,
+            (contradicted_exact,),
+            SelectedSourceReadOutcome.PRODUCED,
+            use.content_digest,
+        ),
+    )
+    violations = check_selected_source_read_binding(forged)
+    assert SelectedReadCheckViolation.OUTCOME_MISMATCH in violations
+    assert SelectedReadCheckViolation.ACCOUNT_ROOT_MISMATCH in violations
+
+    # Honest primary exact-produced still accepts.
+    primary_ok = bind_selected_source_read(
+        request,
+        (
+            SelectedSourceReadAttempt(
+                replica_id="replica-a",
+                selected_amendment_id=use.selected_amendment_id,
+                expected_digest=use.content_digest,
+                observed_digest=use.content_digest,
+                outcome=SelectedSourceAttemptOutcome.PRODUCED,
+            ),
+        ),
+    )
+    assert primary_ok.outcome is SelectedSourceReadOutcome.PRODUCED
+    assert check_selected_source_read_binding(primary_ok) == ()
+
+    # Honest replication closed tip still accepts through the same checker.
+    replication_digest = "5d3740a6cf311a05064ad4da902404502dcaac89193eded76de23ac3cd41de48"
+    tip = FI_AMENDMENT_INSTRUCTION_W3A_REPLICATION_V0.claim.tip_pin
+    replication_member = PinnedUniverseMember(
+        amendment_id="2026/100",
+        edge_kind="amends",
+        archive_present=True,
+        revision_id=reviewed_farchive_revision_id(replication_digest),
+        content_digest=replication_digest,
+        expression_language="fi",
+    )
+    replication_u = build_pinned_candidate_universe(
+        FI_AMENDMENT_INSTRUCTION_W3A_REPLICATION_V0,
+        members=(replication_member,),
+        tip_pin=tip,
+    )
+    replication_sel = select_compiler_sources(replication_u)
+    assert replication_sel.outcome is SelectionSetOutcome.PRODUCED
+    assert replication_sel.selected_set is not None
+    replication_use = primary_selected_use(replication_sel.selected_set)
+    replication_req = make_selected_source_read_request(replication_use)
+    replication_ok = bind_selected_source_read(
+        replication_req,
+        (
+            SelectedSourceReadAttempt(
+                replica_id="replica-a",
+                selected_amendment_id=replication_use.selected_amendment_id,
+                expected_digest=replication_use.content_digest,
+                observed_digest=replication_use.content_digest,
+                outcome=SelectedSourceAttemptOutcome.PRODUCED,
+            ),
+        ),
+    )
+    assert replication_ok.outcome is SelectedSourceReadOutcome.PRODUCED
+    assert check_selected_source_read_binding(replication_ok) == ()
 
 
 def test_arbitrary_request_root_is_checker_violation() -> None:

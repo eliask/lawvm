@@ -1,4 +1,9 @@
-"""Independent checker for selected-source read binding accounts."""
+"""Independent checker for selected-source read binding accounts.
+
+Derives the current bounded read aggregation law from carried attempt
+evidence. Does not call ``bind_selected_source_read`` as an oracle.
+Preserves diagnostic vocabulary and commitment domains.
+"""
 
 from enum import StrEnum
 
@@ -6,7 +11,6 @@ from lawvm.finland.compiler_source_selection.selected_read import (
     SelectedSourceAttemptOutcome,
     SelectedSourceReadAccount,
     SelectedSourceReadOutcome,
-    bind_selected_source_read,
     make_selected_source_read_request,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -66,10 +70,67 @@ def check_selected_source_read_binding(
         # Free digest override or field drift vs the selected use.
         violations.append(SelectedReadCheckViolation.REQUEST_ROOT_REWRITE)
 
-    expected = bind_selected_source_read(account.request, account.attempts)
-    if expected.outcome is not account.outcome:
+    # Independently restate the existing bounded aggregation law. Do not call
+    # the producer's bind_selected_source_read for the expected account.
+    binding_contradiction = any(
+        attempt.selected_amendment_id != use.selected_amendment_id
+        or attempt.expected_digest != account.request.expected_content_digest
+        or (
+            attempt.observed_digest is not None
+            and attempt.observed_digest != account.request.expected_content_digest
+        )
+        for attempt in account.attempts
+    )
+    exact_produced_present = any(
+        attempt.outcome is SelectedSourceAttemptOutcome.PRODUCED
+        and attempt.observed_digest == account.request.expected_content_digest
+        for attempt in account.attempts
+    )
+    all_attempts_unavailable = all(
+        attempt.outcome is SelectedSourceAttemptOutcome.UNAVAILABLE
+        for attempt in account.attempts
+    )
+    if not account.attempts:
+        expected_outcome = SelectedSourceReadOutcome.UNAVAILABLE
+    elif binding_contradiction:
+        expected_outcome = SelectedSourceReadOutcome.CONTRADICTED
+    elif exact_produced_present:
+        expected_outcome = SelectedSourceReadOutcome.PRODUCED
+    elif all_attempts_unavailable:
+        expected_outcome = SelectedSourceReadOutcome.UNAVAILABLE
+    else:
+        expected_outcome = SelectedSourceReadOutcome.CONTRADICTED
+
+    expected_semantic_digest = (
+        account.request.expected_content_digest
+        if expected_outcome is SelectedSourceReadOutcome.PRODUCED
+        else None
+    )
+    attempt_leaves = [
+        leaf_hash(
+            "fi.w3a.selected_read_attempt",
+            {
+                "replica_id": attempt.replica_id,
+                "selected_amendment_id": attempt.selected_amendment_id,
+                "expected_digest": attempt.expected_digest,
+                "observed_digest": attempt.observed_digest,
+                "outcome": str(attempt.outcome),
+            },
+        )
+        for attempt in account.attempts
+    ]
+    expected_account_root = leaf_hash(
+        "fi.w3a.selected_read_account",
+        {
+            "request_root": account.request.request_root,
+            "outcome": str(expected_outcome),
+            "semantic_digest": expected_semantic_digest,
+            "attempts": attempt_leaves,
+        },
+    )
+    if expected_outcome is not account.outcome:
         violations.append(SelectedReadCheckViolation.OUTCOME_MISMATCH)
-    if expected.account_root != account.account_root:
+    if expected_account_root != account.account_root:
         violations.append(SelectedReadCheckViolation.ACCOUNT_ROOT_MISMATCH)
 
     selected_id = use.selected_amendment_id
@@ -111,7 +172,7 @@ def check_selected_source_read_binding(
         and account.semantic_digest is not None
     ):
         violations.append(SelectedReadCheckViolation.SEMANTIC_DIGEST_DRIFT)
-    if expected.semantic_digest != account.semantic_digest:
+    if expected_semantic_digest != account.semantic_digest:
         violations.append(SelectedReadCheckViolation.SEMANTIC_DIGEST_DRIFT)
 
     return tuple(dict.fromkeys(violations))
