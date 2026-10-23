@@ -313,12 +313,18 @@ def check_finland_base_source_set(
                 or row.revision_id != use.revision_id
             ):
                 violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
-            # Every binding for the role must agree with the selected use —
-            # order-independent; a laundered "good last" binding is not enough.
+            # Every binding must agree with every supplied use — order-
+            # independent; conflicting duplicate uses must not change the
+            # violation set by presentation order.
             for binding in bindings:
-                if (
-                    binding.expected_digest != use.content_digest
-                    or binding.observed_digest != use.content_digest
+                if binding.expected_digest != binding.observed_digest:
+                    violations.append(
+                        BaseSourceSetCheckViolation.BOUND_READ_MISMATCH
+                    )
+                if any(
+                    binding.expected_digest != other.content_digest
+                    or binding.observed_digest != other.content_digest
+                    for other in uses
                 ):
                     violations.append(
                         BaseSourceSetCheckViolation.BOUND_READ_MISMATCH
@@ -335,6 +341,15 @@ def check_finland_base_source_set(
                 violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
             if row.selected_use_root is not None:
                 violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
+            # NotApplicable may close only with zero supplied uses and reads.
+            # Orphan / conflicting attachment (or evidence) bindings — and
+            # hide-conflict-behind-NA launders — must not check as Produced.
+            uses = uses_for_role.get(row.role, [])
+            bindings = bindings_for_role.get(row.role, [])
+            if uses or role_use_counts.get(row.role, 0) != 0:
+                violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
+            if bindings or role_binding_counts.get(row.role, 0) != 0:
+                violations.append(BaseSourceSetCheckViolation.BOUND_READ_MISMATCH)
         elif row.selected_use_root is not None:
             violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
 

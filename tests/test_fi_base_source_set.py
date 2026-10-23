@@ -618,3 +618,247 @@ def test_unrelated_pairing_groups_contradict_and_reject_produced_launder() -> No
     violations = check_finland_base_source_set(pair, laundered)
     assert BaseSourceSetCheckViolation.PAIRING_GROUP_MISMATCH in violations
 
+
+def test_orphan_optional_attachment_read_conflict_refuses_produced_order_independently() -> None:
+    """Optional role with no use + orphan/conflicting read must not Produced."""
+    request = _closed_consolidated_request(digest="55" * 32)
+    orphan_a = FinlandBaseSourceReadBinding(
+        role=BaseSourceRole.ATTACHMENT_SOURCE,
+        expected_digest="bb" * 32,
+        observed_digest="cc" * 32,
+        abridged_gap_marker_present=False,
+        pairing_group="orphan_attachment_a",
+    )
+    orphan_b = FinlandBaseSourceReadBinding(
+        role=BaseSourceRole.ATTACHMENT_SOURCE,
+        expected_digest="bb" * 32,
+        observed_digest="dd" * 32,
+        abridged_gap_marker_present=False,
+        pairing_group="orphan_attachment_b",
+    )
+    single = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=request.selected_uses,
+        read_bindings=request.read_bindings + (orphan_a,),
+    )
+    single_comp = compute_finland_base_source_set(single)
+    assert single_comp.outcome is BaseSourceSetOutcome.CONTRADICTED
+    attachment = next(
+        row
+        for row in single_comp.account.role_rows
+        if row.role is BaseSourceRole.ATTACHMENT_SOURCE
+    )
+    assert attachment.terminal is BaseSourceRoleTerminal.CONTRADICTED
+    assert check_finland_base_source_set(single, single_comp) == ()
+
+    dup = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=request.selected_uses,
+        read_bindings=request.read_bindings + (orphan_a, orphan_b),
+    )
+    dup_reverse = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=request.selected_uses,
+        read_bindings=(orphan_b, orphan_a) + request.read_bindings,
+    )
+    assert dup.request_root == dup_reverse.request_root
+    left_honest = compute_finland_base_source_set(dup)
+    right_honest = compute_finland_base_source_set(dup_reverse)
+    assert left_honest.outcome is BaseSourceSetOutcome.CONTRADICTED
+    assert right_honest.outcome is BaseSourceSetOutcome.CONTRADICTED
+    assert check_finland_base_source_set(dup, left_honest) == ()
+    assert check_finland_base_source_set(dup_reverse, right_honest) == ()
+
+    # Hostile: force NotApplicable + Produced over orphan reads — must fail
+    # identically for both presentation orders.
+    closed = compute_finland_base_source_set(request)
+    laundered = _rehash_computation(
+        closed,
+        outcome=BaseSourceSetOutcome.PRODUCED,
+        request=dup,
+    )
+    left = check_finland_base_source_set(dup, laundered)
+    right = check_finland_base_source_set(dup_reverse, laundered)
+    assert BaseSourceSetCheckViolation.BOUND_READ_MISMATCH in left
+    assert BaseSourceSetCheckViolation.BOUND_READ_MISMATCH in right
+    assert left == right
+
+
+def test_hide_bound_conflict_behind_not_applicable_refuses_produced() -> None:
+    """hide_conflict_behind_NA_silent: Bound conflict cannot launder via NA."""
+    request = _closed_consolidated_request(digest="55" * 32)
+    attachment_use = make_selected_base_source_use(
+        role=BaseSourceRole.ATTACHMENT_SOURCE,
+        work_id=request.work_id,
+        revision_id="rev:attachment",
+        content_digest="aa" * 32,
+    )
+    attachment_bad = FinlandBaseSourceReadBinding(
+        role=BaseSourceRole.ATTACHMENT_SOURCE,
+        expected_digest="aa" * 32,
+        observed_digest="ff" * 32,
+        abridged_gap_marker_present=False,
+        pairing_group="consolidated_akn",
+    )
+    contradicted_req = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=request.selected_uses + (attachment_use,),
+        read_bindings=request.read_bindings + (attachment_bad,),
+    )
+    honest = compute_finland_base_source_set(contradicted_req)
+    assert honest.outcome is BaseSourceSetOutcome.CONTRADICTED
+    assert check_finland_base_source_set(contradicted_req, honest) == ()
+
+    forced_rows = tuple(
+        BaseSourceRoleRow(
+            role=row.role,
+            terminal=BaseSourceRoleTerminal.NOT_APPLICABLE,
+            selected_use_root=None,
+            content_digest=None,
+            revision_id=None,
+        )
+        if row.role is BaseSourceRole.ATTACHMENT_SOURCE
+        else row
+        for row in honest.account.role_rows
+    )
+    forced_compartments = tuple(
+        replace(
+            row,
+            disposition=BaseCompartmentDisposition.OUTSIDE_EXPLICIT_SCOPED_PRODUCT,
+        )
+        if row.compartment is BaseCompartmentKind.ATTACHMENT
+        else row
+        for row in honest.account.compartment_rows
+    )
+    bound = sum(
+        1 for row in forced_rows if row.terminal is BaseSourceRoleTerminal.BOUND
+    )
+    not_applicable = sum(
+        1
+        for row in forced_rows
+        if row.terminal is BaseSourceRoleTerminal.NOT_APPLICABLE
+    )
+    unavailable = sum(
+        1
+        for row in forced_rows
+        if row.terminal is BaseSourceRoleTerminal.UNAVAILABLE
+    )
+    ambiguous = sum(
+        1
+        for row in forced_rows
+        if row.terminal is BaseSourceRoleTerminal.AMBIGUOUS
+    )
+    contradicted = sum(
+        1
+        for row in forced_rows
+        if row.terminal is BaseSourceRoleTerminal.CONTRADICTED
+    )
+    included = sum(
+        1
+        for row in forced_compartments
+        if row.disposition is BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT
+    )
+    evidence_only = sum(
+        1
+        for row in forced_compartments
+        if row.disposition is BaseCompartmentDisposition.EVIDENCE_ONLY
+    )
+    publication_only = sum(
+        1
+        for row in forced_compartments
+        if row.disposition is BaseCompartmentDisposition.PUBLICATION_ONLY
+    )
+    outside = sum(
+        1
+        for row in forced_compartments
+        if row.disposition
+        is BaseCompartmentDisposition.OUTSIDE_EXPLICIT_SCOPED_PRODUCT
+    )
+    compartment_unavailable = sum(
+        1
+        for row in forced_compartments
+        if row.disposition is BaseCompartmentDisposition.UNAVAILABLE
+    )
+    unclassified = sum(
+        1
+        for row in forced_compartments
+        if row.disposition is BaseCompartmentDisposition.UNCLASSIFIED
+    )
+    compartment_contradicted = sum(
+        1
+        for row in forced_compartments
+        if row.disposition is BaseCompartmentDisposition.CONTRADICTED
+    )
+    laundered = _rehash_computation(
+        honest,
+        outcome=BaseSourceSetOutcome.PRODUCED,
+        request=contradicted_req,
+        role_rows=forced_rows,
+        compartment_rows=forced_compartments,
+        frontier_terminal=BaseSourceSetFrontierTerminal.NONE,
+        full_work_claim=BaseSourceSetFullWorkClaim.NOT_CLAIMED,
+        bound_count=bound,
+        not_applicable_count=not_applicable,
+        unavailable_count=unavailable,
+        ambiguous_count=ambiguous,
+        contradicted_count=contradicted,
+        included_legal_count=included,
+        evidence_only_count=evidence_only,
+        publication_only_count=publication_only,
+        outside_scoped_count=outside,
+        compartment_unavailable_count=compartment_unavailable,
+        unclassified_count=unclassified,
+        compartment_contradicted_count=compartment_contradicted,
+    )
+    violations = check_finland_base_source_set(contradicted_req, laundered)
+    assert BaseSourceSetCheckViolation.BOUND_USE_MISMATCH in violations
+    assert BaseSourceSetCheckViolation.BOUND_READ_MISMATCH in violations
+
+
+def test_duplicate_conflicting_uses_refuse_produced_order_independently() -> None:
+    """Conflicting duplicate uses: same refusal set under equal request_root."""
+    request = _closed_consolidated_request(digest="55" * 32)
+    good = request.selected_uses[0]
+    bad = make_selected_base_source_use(
+        role=good.role,
+        work_id=good.work_id,
+        revision_id=good.revision_id,
+        content_digest="ff" * 32,
+    )
+    forward = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=(bad,) + request.selected_uses,
+        read_bindings=request.read_bindings,
+    )
+    reverse = make_base_source_set_request(
+        work_id=request.work_id,
+        tip_pin=request.tip_pin,
+        selected_uses=request.selected_uses + (bad,),
+        read_bindings=request.read_bindings,
+    )
+    assert forward.request_root == reverse.request_root
+    forward_honest = compute_finland_base_source_set(forward)
+    reverse_honest = compute_finland_base_source_set(reverse)
+    # Conflicting duplicate uses are Ambiguous → Withheld, never Produced.
+    assert forward_honest.outcome is BaseSourceSetOutcome.WITHHELD
+    assert reverse_honest.outcome is BaseSourceSetOutcome.WITHHELD
+    assert check_finland_base_source_set(forward, forward_honest) == ()
+    assert check_finland_base_source_set(reverse, reverse_honest) == ()
+
+    closed = compute_finland_base_source_set(request)
+    laundered = _rehash_computation(
+        closed,
+        outcome=BaseSourceSetOutcome.PRODUCED,
+        request=forward,
+    )
+    left = check_finland_base_source_set(forward, laundered)
+    right = check_finland_base_source_set(reverse, laundered)
+    assert BaseSourceSetCheckViolation.BOUND_USE_MISMATCH in left
+    assert BaseSourceSetCheckViolation.BOUND_USE_MISMATCH in right
+    assert left == right
+

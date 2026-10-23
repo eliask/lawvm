@@ -58,6 +58,16 @@ def _terminal_for_role(
     bindings = _bindings_for_role(request.read_bindings, role)
 
     if not uses:
+        # Orphan / conflicting reads for a declared role (including optional
+        # NotApplicable candidates) must not close as silent Produced.
+        if bindings:
+            return BaseSourceRoleRow(
+                role=role,
+                terminal=BaseSourceRoleTerminal.CONTRADICTED,
+                selected_use_root=None,
+                content_digest=None,
+                revision_id=None,
+            )
         if role in OPTIONAL_BASE_SOURCE_ROLES:
             return BaseSourceRoleRow(
                 role=role,
