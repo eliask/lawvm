@@ -29,11 +29,14 @@ from lawvm.finland.enactment_genesis import (
 from lawvm.finland.enactment_genesis.account import (
     LegalContentContributionRow,
     contribution_root_for,
+    crosswalk_root_for,
     elaboration_account_root_for,
     elaboration_claim_root_for,
     elaboration_root_for,
     genesis_account_root_for,
     genesis_claim_root_for,
+    member_root_for,
+    occurrence_root_for,
     programme_root_for,
 )
 
@@ -559,3 +562,92 @@ def test_later_amendment_retrojection_contradicts_genesis() -> None:
     assert computation.outcome is EnactmentGenesisOutcome.CONTRADICTED
     assert computation.programme_root is None
     assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_unselected_occurrence_payload_fails_checker() -> None:
+    """Occurrence digest/revision swapped; BSS uses/reads + members frozen."""
+    request, honest = _produced_observation_pair()
+    rows = list(honest.elaboration.account.source_occurrence_rows)
+    poisoned = replace(
+        rows[0], content_digest="bb" * 32, revision_id="rev:unselected"
+    )
+    rows[0] = replace(
+        poisoned,
+        occurrence_root=occurrence_root_for(
+            **{
+                field.name: getattr(poisoned, field.name)
+                for field in fields(poisoned)
+                if field.name != "occurrence_root"
+            }
+        ),
+    )
+    forged = _rehash_elaboration(honest, source_occurrence_rows=tuple(rows))
+    assert (
+        forged.elaboration.elaboration_root
+        != honest.elaboration.elaboration_root
+    )
+    assert forged.programme_root == honest.programme_root
+    assert forged.claim_root == honest.claim_root
+    violations = check_finland_enactment_genesis(request, forged)
+    assert (
+        EnactmentGenesisCheckViolation.SELECTED_READ_PAYLOAD_MISMATCH
+        in violations
+    )
+
+
+def test_dangling_crosswalk_target_fails_checker() -> None:
+    """Crosswalk edge to a nonexistent member must not reseal clean."""
+    request, honest = _produced_observation_pair()
+    crosswalk = list(honest.account.crosswalk)
+    dangling_row = replace(
+        crosswalk[0], genesis_member_id="nonexistent:member"
+    )
+    crosswalk[0] = replace(
+        dangling_row,
+        crosswalk_root=crosswalk_root_for(
+            source_occurrence_id=dangling_row.source_occurrence_id,
+            genesis_member_id=dangling_row.genesis_member_id,
+            terminal=dangling_row.terminal,
+        ),
+    )
+    forged = _rehash_genesis(honest, crosswalk=tuple(crosswalk))
+    assert not any(
+        member.member_id == "nonexistent:member"
+        for member in honest.account.members
+    )
+    violations = check_finland_enactment_genesis(request, forged)
+    assert EnactmentGenesisCheckViolation.CROSSWALK_DANGLING in violations
+
+
+def test_duplicate_occurrence_member_cardinality_fails_checker() -> None:
+    """Extra distinct member for an already-covered occurrence must fail."""
+    request, honest = _produced_observation_pair()
+    extra = replace(
+        honest.account.members[0], member_id="duplicate:distinct-member"
+    )
+    extra = replace(
+        extra,
+        member_root=member_root_for(
+            **{
+                field.name: getattr(extra, field.name)
+                for field in fields(extra)
+                if field.name != "member_root"
+            }
+        ),
+    )
+    forged = _rehash_genesis(
+        honest,
+        members=honest.account.members + (extra,),
+        declared_member_count=honest.account.declared_member_count + 1,
+        compiled_member_count=honest.account.compiled_member_count + 1,
+    )
+    assert len({m.member_root for m in forged.account.members}) == len(
+        forged.account.members
+    )
+    assert len({m.occurrence_id for m in forged.account.members}) < len(
+        forged.account.members
+    )
+    violations = check_finland_enactment_genesis(request, forged)
+    assert (
+        EnactmentGenesisCheckViolation.MEMBER_CARDINALITY_MISMATCH in violations
+    )

@@ -18,6 +18,7 @@ from lawvm.finland.enactment_genesis.account import (
     EnactmentGenesisOutcome,
     FinlandBaseElaborationComputation,
     FinlandEnactmentGenesisComputation,
+    GenesisMemberRow,
     GenesisMemberTerminal,
     LegalContentContributionRow,
     PredecessorDeltaClass,
@@ -49,6 +50,7 @@ class EnactmentGenesisCheckViolation(StrEnum):
     CONTRIBUTION_CONSERVATION_BROKEN = "contribution_conservation_broken"
     CONTRIBUTION_ROOT_MISMATCH = "contribution_root_mismatch"
     MEMBER_CONSERVATION_BROKEN = "member_conservation_broken"
+    MEMBER_CARDINALITY_MISMATCH = "member_cardinality_mismatch"
     COUNT_FIELD_MISMATCH = "count_field_mismatch"
     ELABORATION_ACCOUNT_ROOT_MISMATCH = "elaboration_account_root_mismatch"
     ELABORATION_ROOT_MISMATCH = "elaboration_root_mismatch"
@@ -62,6 +64,8 @@ class EnactmentGenesisCheckViolation(StrEnum):
     PROGRAMME_ROOT_ABSENT = "programme_root_absent"
     CLAIM_ROOT_MISMATCH = "claim_root_mismatch"
     CROSSWALK_MISMATCH = "crosswalk_mismatch"
+    CROSSWALK_DANGLING = "crosswalk_dangling"
+    SELECTED_READ_PAYLOAD_MISMATCH = "selected_read_payload_mismatch"
     MEMBER_ROOT_MISMATCH = "member_root_mismatch"
     OCCURRENCE_ROOT_MISMATCH = "occurrence_root_mismatch"
     LATER_AMENDMENT_RETROJECTION = "later_amendment_retrojection"
@@ -199,6 +203,15 @@ def check_finland_base_elaboration(
             violations.append(
                 EnactmentGenesisCheckViolation.DUPLICATE_COLLAPSE_WITHOUT_PROOF
             )
+
+    # Selected-read → occurrence payload: digest/revision/use-root must match
+    # frozen BSS uses/role rows (BSS itself is not re-selected here).
+    violations.extend(
+        _check_selected_read_payload_correspondence(
+            request=request,
+            source_occurrence_rows=account.source_occurrence_rows,
+        )
+    )
 
     # Exact correspondence: legal-content contribution rows ↔ emitted legal
     # occurrences grouped by compartment (source-to-contribution totality).
@@ -356,11 +369,12 @@ def check_finland_enactment_genesis(
         for row in computation.elaboration.account.source_occurrence_rows
         if row.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
     }
-    compiled_from_emitted = {
-        member.occurrence_id
+    compiled_members = tuple(
+        member
         for member in account.members
         if member.terminal is GenesisMemberTerminal.COMPILED_GENESIS_OCCURRENCE
-    }
+    )
+    compiled_from_emitted = {member.occurrence_id for member in compiled_members}
     if (
         emitted_occ_ids
         and not request.allow_collapse_rule_ids
@@ -386,9 +400,26 @@ def check_finland_enactment_genesis(
             EnactmentGenesisCheckViolation.ELABORATION_PROGRAMME_DEPENDENCY_BROKEN
         )
 
+    # Exact member population / cardinality under default one-to-one
+    # source→member relation — set equality alone does not reject duplicates.
+    violations.extend(
+        _check_member_population_cardinality(
+            request=request,
+            outcome=computation.outcome,
+            compiled_members=compiled_members,
+            contribution_occurrence_ids=contribution_occurrence_ids,
+        )
+    )
+
+    occurrences_by_id = {
+        row.occurrence_id: row
+        for row in computation.elaboration.account.source_occurrence_rows
+    }
+    members_by_id = {member.member_id: member for member in account.members}
     crosswalk_by_source = {
         row.source_occurrence_id: row for row in account.crosswalk
     }
+    targeted_member_ids: list[str] = []
     for occ in computation.elaboration.account.source_occurrence_rows:
         row = crosswalk_by_source.get(occ.occurrence_id)
         if row is None:
@@ -407,6 +438,39 @@ def check_finland_enactment_genesis(
             and computation.outcome is EnactmentGenesisOutcome.PRODUCED
         ):
             violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+        if row.genesis_member_id is None:
+            continue
+        member = members_by_id.get(row.genesis_member_id)
+        if member is None:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_DANGLING)
+            continue
+        targeted_member_ids.append(row.genesis_member_id)
+        if member.occurrence_id != row.source_occurrence_id:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+            continue
+        # Exact compatible member: payload must match the linked occurrence.
+        if (
+            member.role is not occ.role
+            or member.compartment is not occ.compartment
+            or member.content_digest != occ.content_digest
+            or member.revision_id != occ.revision_id
+            or member.selected_use_root != occ.selected_use_root
+        ):
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+
+    # Reverse direction + edge multiplicity: every compiled member is targeted
+    # by exactly one resolving crosswalk edge.
+    if len(targeted_member_ids) != len(set(targeted_member_ids)):
+        violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+    targeted_set = set(targeted_member_ids)
+    for member in compiled_members:
+        if member.member_id not in targeted_set:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+            break
+        source = occurrences_by_id.get(member.occurrence_id)
+        if source is None:
+            violations.append(EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH)
+            break
 
     # Independently reclassify from frozen request + members — do not trust
     # computation-supplied delta_class labels (hide-unexplained hostile).
@@ -554,6 +618,73 @@ def _check_request_binding(
         or request.work_id != bss.request.work_id
     ):
         violations.append(EnactmentGenesisCheckViolation.BSS_BINDING_MISMATCH)
+    return violations
+
+
+def _check_selected_read_payload_correspondence(
+    *,
+    request: FinlandEnactmentGenesisRequest,
+    source_occurrence_rows: tuple[SourceOccurrenceRow, ...],
+) -> list[EnactmentGenesisCheckViolation]:
+    """Reject occurrence digests/revisions that do not match frozen BSS uses."""
+    violations: list[EnactmentGenesisCheckViolation] = []
+    bss = request.base_source_set
+    role_by_use_root = {
+        row.selected_use_root: row
+        for row in bss.account.role_rows
+        if row.selected_use_root is not None
+    }
+    use_by_root = {
+        use.selected_use_root: use for use in bss.request.selected_uses
+    }
+    for row in source_occurrence_rows:
+        if row.selected_use_root is None:
+            continue
+        role_row = role_by_use_root.get(row.selected_use_root)
+        selected_use = use_by_root.get(row.selected_use_root)
+        if role_row is None or selected_use is None:
+            violations.append(
+                EnactmentGenesisCheckViolation.SELECTED_READ_PAYLOAD_MISMATCH
+            )
+            continue
+        if (
+            row.role is not role_row.role
+            or row.content_digest != role_row.content_digest
+            or row.revision_id != role_row.revision_id
+            or row.content_digest != selected_use.content_digest
+            or row.revision_id != selected_use.revision_id
+            or row.role is not selected_use.role
+        ):
+            violations.append(
+                EnactmentGenesisCheckViolation.SELECTED_READ_PAYLOAD_MISMATCH
+            )
+    return violations
+
+
+def _check_member_population_cardinality(
+    *,
+    request: FinlandEnactmentGenesisRequest,
+    outcome: EnactmentGenesisOutcome,
+    compiled_members: tuple[GenesisMemberRow, ...],
+    contribution_occurrence_ids: set[str],
+) -> list[EnactmentGenesisCheckViolation]:
+    """Reject duplicate/extra members under the default one-to-one relation."""
+    violations: list[EnactmentGenesisCheckViolation] = []
+    if outcome is not EnactmentGenesisOutcome.PRODUCED:
+        return violations
+    if request.allow_collapse_rule_ids:
+        # Named collapse witnesses may justify non-1:1 populations; exact
+        # collapse proofs remain a separate residual. Still reject a member
+        # multiset that exceeds a mere occurrence-ID-set equality hole only
+        # when no collapse rule is declared.
+        return violations
+    occurrence_ids = [member.occurrence_id for member in compiled_members]
+    if len(compiled_members) != len(contribution_occurrence_ids) or len(
+        occurrence_ids
+    ) != len(set(occurrence_ids)):
+        violations.append(
+            EnactmentGenesisCheckViolation.MEMBER_CARDINALITY_MISMATCH
+        )
     return violations
 
 
