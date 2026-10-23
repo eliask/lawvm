@@ -1,10 +1,11 @@
 """Observation-only Finland enactment-genesis shadow computation and checkers.
 
 Implements ``notes/LAWVM_BASE_ORIGIN_PROGRAM.md`` §14 step 3 shadow: consume a
-frozen Produced base-source-set, elaborate legal-content rows, build a genesis
-programme observation, and independently check it. Emission remains BANK; no
-``CheckedFinlandBaseOrigin`` mint, no serving ``initial_state`` cutover, no
-chapter-seed / replay / timeline / PIT / oracle wiring.
+frozen Produced base-source-set and a checked exact source-topology
+computation, elaborate role-level and structural observation terminals, build
+a genesis programme observation, and independently check it. Emission remains
+BANK; no ``CheckedFinlandBaseOrigin`` mint, no serving ``initial_state``
+cutover, no chapter-seed / replay / timeline / PIT / oracle wiring.
 """
 
 from lawvm.finland.enactment_genesis.account import (
@@ -23,6 +24,8 @@ from lawvm.finland.enactment_genesis.account import (
     SourceOccurrenceRow,
     SourceOccurrenceTerminal,
     SourceToGenesisCrosswalkRow,
+    StructuralDispositionRuleId,
+    StructuralSourceOccurrenceRow,
 )
 from lawvm.finland.enactment_genesis.check import (
     EnactmentGenesisCheckViolation,
@@ -40,6 +43,7 @@ from lawvm.finland.enactment_genesis.elaboration import (
 from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FinlandEnactmentGenesisRequest,
+    FinlandRevisionSyntaxBinding,
     PredecessorObservationKind,
     PredecessorObservationRow,
     make_enactment_genesis_request,
@@ -56,6 +60,7 @@ __all__ = (
     "FinlandEnactmentGenesisAccount",
     "FinlandEnactmentGenesisComputation",
     "FinlandEnactmentGenesisRequest",
+    "FinlandRevisionSyntaxBinding",
     "GenesisMemberRow",
     "GenesisMemberTerminal",
     "LegalContentContributionRow",
@@ -66,6 +71,8 @@ __all__ = (
     "SourceOccurrenceRow",
     "SourceOccurrenceTerminal",
     "SourceToGenesisCrosswalkRow",
+    "StructuralDispositionRuleId",
+    "StructuralSourceOccurrenceRow",
     "check_finland_base_elaboration",
     "check_finland_enactment_genesis",
     "classify_predecessor_deltas",

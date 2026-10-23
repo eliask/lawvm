@@ -3,6 +3,9 @@
 Root helpers are shared by producers and independent checkers so checkers can
 recompute programme/claim roots without calling producers. Observation plane
 only — see ``notes/LAWVM_BASE_ORIGIN_PROGRAM.md`` §6, §11.
+
+Role-level ``SourceOccurrenceRow`` ledger and structural terminal ledger are
+distinct denominators; Slice A does not collapse roles into provisions.
 """
 
 from dataclasses import dataclass
@@ -13,6 +16,10 @@ from lawvm.finland.base_source_set.roles import BaseSourceRole
 from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FinlandEnactmentGenesisRequest,
+)
+from lawvm.finland.exact_source_topology.population import (
+    SourcePopulationChannel,
+    SourceRegionKind,
 )
 from lawvm.substrate.roots import leaf_hash, set_root
 
@@ -28,6 +35,17 @@ class SourceOccurrenceTerminal(StrEnum):
     REJECTED_SOURCE_OCCURRENCE = "RejectedSourceOccurrence"
     UNAVAILABLE_SOURCE_OCCURRENCE = "UnavailableSourceOccurrence"
     CONTRADICTED_SOURCE_OCCURRENCE = "ContradictedSourceOccurrence"
+
+
+class StructuralDispositionRuleId(StrEnum):
+    """Named structural disposition reasons (observation / BANK only)."""
+
+    UNRESOLVED_LEGAL_INTERPRETATION = (
+        "fi.enactment_genesis.structural.unresolved_legal_interpretation"
+    )
+    RETAINED_OUT_OF_POPULATION_OBSERVATION = (
+        "fi.enactment_genesis.structural.retained_out_of_population_observation"
+    )
 
 
 class GenesisMemberTerminal(StrEnum):
@@ -56,6 +74,7 @@ class EnactmentGenesisFrontierTerminal(StrEnum):
     LATER_AMENDMENT_RETROJECTION = "LaterAmendmentRetrojection"
     PROVED_ABSENCE_WITHOUT_RULE = "ProvedAbsenceWithoutRule"
     DUPLICATE_COLLAPSE_WITHOUT_PROOF = "DuplicateCollapseWithoutProof"
+    TOPOLOGY_NOT_PRODUCED = "ExactSourceTopologyNotProduced"
 
 
 class EnactmentGenesisFullWorkClaim(StrEnum):
@@ -76,7 +95,11 @@ class PredecessorDeltaClass(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class SourceOccurrenceRow:
-    """One declared source structural occurrence disposition."""
+    """One declared role-level source occurrence disposition.
+
+    Role ledger only — not the structural source-occurrence population.
+    Identity is ``role:selected_use_root``; do not treat as a provision.
+    """
 
     occurrence_id: str
     role: BaseSourceRole
@@ -87,6 +110,26 @@ class SourceOccurrenceRow:
     terminal: SourceOccurrenceTerminal
     collapse_rule_id: str | None
     occurrence_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class StructuralSourceOccurrenceRow:
+    """One §4.3 structural terminal for a checked source structural occurrence.
+
+    Consumes ``FinlandSourceStructuralOccurrence`` identity from the exact
+    source-topology account. Slice A assigns observation terminals only —
+    unresolved in-population structure is ``UnsupportedSourceOccurrence``.
+    """
+
+    revision_id: str
+    occurrence_id: str
+    parent_occurrence_id: str | None
+    channel: SourcePopulationChannel
+    region: SourceRegionKind
+    source_occurrence_leaf: str
+    terminal: SourceOccurrenceTerminal
+    disposition_rule_id: str
+    terminal_root: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,9 +177,11 @@ class PredecessorDeltaRow:
 @dataclass(frozen=True, slots=True)
 class FinlandBaseElaborationAccount:
     source_occurrence_rows: tuple[SourceOccurrenceRow, ...]
+    structural_occurrence_rows: tuple[StructuralSourceOccurrenceRow, ...]
     legal_content_rows: tuple[LegalContentContributionRow, ...]
     frontier_terminal: EnactmentGenesisFrontierTerminal
     declared_occurrence_count: int
+    declared_structural_count: int
     emitted_legal_count: int
     collapsed_count: int
     evidence_only_count: int
@@ -147,6 +192,14 @@ class FinlandBaseElaborationAccount:
     rejected_count: int
     unavailable_count: int
     contradicted_count: int
+    structural_unsupported_count: int
+    structural_evidence_only_count: int
+    structural_unavailable_count: int
+    structural_source_gap_count: int
+    structural_other_count: int
+    topology_account_root: str
+    topology_computation_root: str
+    topology_root: str | None
     account_root: str
 
 
@@ -196,6 +249,23 @@ def source_occurrence_row_leaf(row: SourceOccurrenceRow) -> str:
             "terminal": str(row.terminal),
             "collapse_rule_id": row.collapse_rule_id,
             "occurrence_root": row.occurrence_root,
+        },
+    )
+
+
+def structural_occurrence_row_leaf(row: StructuralSourceOccurrenceRow) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.structural_occurrence",
+        {
+            "revision_id": row.revision_id,
+            "occurrence_id": row.occurrence_id,
+            "parent_occurrence_id": row.parent_occurrence_id,
+            "channel": str(row.channel),
+            "region": str(row.region),
+            "source_occurrence_leaf": row.source_occurrence_leaf,
+            "terminal": str(row.terminal),
+            "disposition_rule_id": row.disposition_rule_id,
+            "terminal_root": row.terminal_root,
         },
     )
 
@@ -276,6 +346,33 @@ def occurrence_root_for(
             "selected_use_root": selected_use_root,
             "terminal": str(terminal),
             "collapse_rule_id": collapse_rule_id,
+            "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
+        },
+    )
+
+
+def structural_terminal_root_for(
+    *,
+    revision_id: str,
+    occurrence_id: str,
+    parent_occurrence_id: str | None,
+    channel: SourcePopulationChannel,
+    region: SourceRegionKind,
+    source_occurrence_leaf: str,
+    terminal: SourceOccurrenceTerminal,
+    disposition_rule_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.structural_terminal_value",
+        {
+            "revision_id": revision_id,
+            "occurrence_id": occurrence_id,
+            "parent_occurrence_id": parent_occurrence_id,
+            "channel": str(channel),
+            "region": str(region),
+            "source_occurrence_leaf": source_occurrence_leaf,
+            "terminal": str(terminal),
+            "disposition_rule_id": disposition_rule_id,
             "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
         },
     )
@@ -364,9 +461,11 @@ def delta_root_for(
 def elaboration_account_root_for(
     *,
     source_occurrence_rows: tuple[SourceOccurrenceRow, ...],
+    structural_occurrence_rows: tuple[StructuralSourceOccurrenceRow, ...],
     legal_content_rows: tuple[LegalContentContributionRow, ...],
     frontier_terminal: EnactmentGenesisFrontierTerminal,
     declared_occurrence_count: int,
+    declared_structural_count: int,
     emitted_legal_count: int,
     collapsed_count: int,
     evidence_only_count: int,
@@ -377,6 +476,14 @@ def elaboration_account_root_for(
     rejected_count: int,
     unavailable_count: int,
     contradicted_count: int,
+    structural_unsupported_count: int,
+    structural_evidence_only_count: int,
+    structural_unavailable_count: int,
+    structural_source_gap_count: int,
+    structural_other_count: int,
+    topology_account_root: str,
+    topology_computation_root: str,
+    topology_root: str | None,
 ) -> str:
     return leaf_hash(
         "fi.enactment_genesis.elaboration_account",
@@ -384,11 +491,16 @@ def elaboration_account_root_for(
             "source_occurrence_rows": [
                 source_occurrence_row_leaf(row) for row in source_occurrence_rows
             ],
+            "structural_occurrence_rows": [
+                structural_occurrence_row_leaf(row)
+                for row in structural_occurrence_rows
+            ],
             "legal_content_rows": [
                 legal_content_row_leaf(row) for row in legal_content_rows
             ],
             "frontier_terminal": str(frontier_terminal),
             "declared_occurrence_count": declared_occurrence_count,
+            "declared_structural_count": declared_structural_count,
             "emitted_legal_count": emitted_legal_count,
             "collapsed_count": collapsed_count,
             "evidence_only_count": evidence_only_count,
@@ -399,6 +511,14 @@ def elaboration_account_root_for(
             "rejected_count": rejected_count,
             "unavailable_count": unavailable_count,
             "contradicted_count": contradicted_count,
+            "structural_unsupported_count": structural_unsupported_count,
+            "structural_evidence_only_count": structural_evidence_only_count,
+            "structural_unavailable_count": structural_unavailable_count,
+            "structural_source_gap_count": structural_source_gap_count,
+            "structural_other_count": structural_other_count,
+            "topology_account_root": topology_account_root,
+            "topology_computation_root": topology_computation_root,
+            "topology_root": topology_root,
             "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
         },
     )

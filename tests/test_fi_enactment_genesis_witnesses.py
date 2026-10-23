@@ -1,8 +1,9 @@
 """Real-corpus observation witnesses for Finland enactment-genesis shadow.
 
 ``2023/127`` and ``2024/716`` close as Produced programme observations (not
-CHECKED_ORIGIN mints). ``1990/1295`` withholds full-work genesis; later
-amendment ``1997/29`` retrojection is refused. Gap ≠ proved legal absence.
+CHECKED_ORIGIN mints) with structural terminal ledgers over exact source
+topology. ``1990/1295`` withholds full-work genesis; later amendment
+``1997/29`` retrojection is refused. Gap ≠ proved legal absence.
 """
 
 import hashlib
@@ -30,6 +31,12 @@ from lawvm.finland.enactment_genesis import (
     make_enactment_genesis_request,
     member_observation_fingerprint,
 )
+from lawvm.finland.exact_source_topology import (
+    SourcePopulationChannel,
+    SourceTopologyOutcome,
+    compute_finland_exact_source_topology,
+    make_exact_source_topology_request,
+)
 
 
 _TIP_PIN = "fi_enactment_genesis_observation_witness_v0"
@@ -40,7 +47,7 @@ def _digest(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _bss_for_work(work_id: str, *, later_amendment_id: str | None = None):
+def _bss_and_bytes_for_work(work_id: str, *, later_amendment_id: str | None = None):
     corpus = get_corpus()
     payload = corpus.read_source(work_id)
     assert payload is not None, f"missing archive bytes for {work_id}"
@@ -83,7 +90,18 @@ def _bss_for_work(work_id: str, *, later_amendment_id: str | None = None):
         read_bindings=bindings,
         later_amendment_digests=later_digests,
     )
-    return compute_finland_base_source_set(request)
+    bss = compute_finland_base_source_set(request)
+    return bss, payload, revision_id
+
+
+def _topology_for(bss, payload: bytes, revision_id: str):
+    return compute_finland_exact_source_topology(
+        make_exact_source_topology_request(
+            tip_pin=_TIP_PIN,
+            bss_computation=bss,
+            owned_bytes_by_revision={revision_id: payload},
+        )
+    )
 
 
 def _matching_predecessors(members):
@@ -113,23 +131,29 @@ def _matching_predecessors(members):
     return tuple(rows)
 
 
-def _genesis_for_produced_bss(bss):
+def _genesis_for_produced_bss(bss, payload: bytes, revision_id: str):
+    topology = _topology_for(bss, payload, revision_id)
     draft = compute_finland_enactment_genesis(
-        make_enactment_genesis_request(tip_pin=_TIP_PIN, base_source_set=bss)
+        make_enactment_genesis_request(
+            tip_pin=_TIP_PIN,
+            base_source_set=bss,
+            exact_source_topology=topology,
+        )
     )
     request = make_enactment_genesis_request(
         tip_pin=_TIP_PIN,
         base_source_set=bss,
+        exact_source_topology=topology,
         predecessor_observations=_matching_predecessors(draft.account.members),
     )
     return request, compute_finland_enactment_genesis(request)
 
 
 def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> None:
-    bss = _bss_for_work("2023/127")
+    bss, payload, revision_id = _bss_and_bytes_for_work("2023/127")
     assert bss.outcome is BaseSourceSetOutcome.PRODUCED
     assert bss.account.full_work_claim is BaseSourceSetFullWorkClaim.NOT_CLAIMED
-    request, computation = _genesis_for_produced_bss(bss)
+    request, computation = _genesis_for_produced_bss(bss, payload, revision_id)
     assert computation.outcome is EnactmentGenesisOutcome.PRODUCED
     assert computation.programme_root is not None
     assert (
@@ -139,6 +163,15 @@ def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> No
     assert computation.account.compiled_member_count >= 3
     assert computation.account.unexplained_delta_count == 0
     assert computation.elaboration.outcome is EnactmentGenesisOutcome.PRODUCED
+    assert request.exact_source_topology.outcome is SourceTopologyOutcome.PRODUCED
+    structural = computation.elaboration.account.structural_occurrence_rows
+    role_count = computation.elaboration.account.declared_occurrence_count
+    assert len(structural) > role_count
+    assert any(
+        row.channel is SourcePopulationChannel.IN_POPULATION
+        and row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+        for row in structural
+    )
     assert check_finland_enactment_genesis(request, computation) == ()
     # Full-work claim remains observation — never a CHECKED_ORIGIN mint.
     assert computation.account.full_work_claim is not (
@@ -147,10 +180,12 @@ def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> No
 
 
 def test_2024_716_replicates_observation_shape_with_distinct_roots() -> None:
-    primary_bss = _bss_for_work("2023/127")
-    replica_bss = _bss_for_work("2024/716")
-    _, primary = _genesis_for_produced_bss(primary_bss)
-    request, replica = _genesis_for_produced_bss(replica_bss)
+    primary_bss, primary_payload, primary_rev = _bss_and_bytes_for_work("2023/127")
+    replica_bss, replica_payload, replica_rev = _bss_and_bytes_for_work("2024/716")
+    _, primary = _genesis_for_produced_bss(primary_bss, primary_payload, primary_rev)
+    request, replica = _genesis_for_produced_bss(
+        replica_bss, replica_payload, replica_rev
+    )
     assert replica.outcome is EnactmentGenesisOutcome.PRODUCED
     assert replica.programme_root is not None
     assert (
@@ -164,19 +199,29 @@ def test_2024_716_replicates_observation_shape_with_distinct_roots() -> None:
         replica.elaboration.account.declared_occurrence_count
         == primary.elaboration.account.declared_occurrence_count
     )
+    assert replica.elaboration.account.declared_structural_count > (
+        replica.elaboration.account.declared_occurrence_count
+    )
     assert replica.claim_root != primary.claim_root
     assert replica.programme_root != primary.programme_root
     assert check_finland_enactment_genesis(request, replica) == ()
 
 
 def test_1990_1295_withholds_full_work_genesis_and_refuses_1997_29_retrojection() -> None:
-    bss = _bss_for_work("1990/1295", later_amendment_id="1997/29")
+    bss, payload, revision_id = _bss_and_bytes_for_work(
+        "1990/1295", later_amendment_id="1997/29"
+    )
     assert bss.outcome is BaseSourceSetOutcome.WITHHELD
     assert (
         bss.account.frontier_terminal
         is BaseSourceSetFrontierTerminal.SOURCE_GAP_OCCURRENCE
     )
-    request = make_enactment_genesis_request(tip_pin=_TIP_PIN, base_source_set=bss)
+    topology = _topology_for(bss, payload, revision_id)
+    request = make_enactment_genesis_request(
+        tip_pin=_TIP_PIN,
+        base_source_set=bss,
+        exact_source_topology=topology,
+    )
     computation = compute_finland_enactment_genesis(request)
     assert computation.outcome is EnactmentGenesisOutcome.WITHHELD
     assert computation.programme_root is None
@@ -196,6 +241,10 @@ def test_1990_1295_withholds_full_work_genesis_and_refuses_1997_29_retrojection(
     assert all(
         row.terminal is not SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE
         for row in computation.elaboration.account.source_occurrence_rows
+    )
+    assert all(
+        row.terminal is not SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE
+        for row in computation.elaboration.account.structural_occurrence_rows
     )
     assert check_finland_enactment_genesis(request, computation) == ()
 
@@ -236,8 +285,23 @@ def test_1990_1295_withholds_full_work_genesis_and_refuses_1997_29_retrojection(
         )
     )
     assert poison_bss.outcome is BaseSourceSetOutcome.CONTRADICTED
+    corpus = get_corpus()
+    later_payload = corpus.read_source("1997/29")
+    assert later_payload is not None
+    poison_topology = compute_finland_exact_source_topology(
+        make_exact_source_topology_request(
+            tip_pin=_TIP_PIN,
+            bss_computation=poison_bss,
+            owned_bytes_by_revision={
+                revision_id: payload,
+                "rev:1997/29": later_payload,
+            },
+        )
+    )
     poison_req = make_enactment_genesis_request(
-        tip_pin=_TIP_PIN, base_source_set=poison_bss
+        tip_pin=_TIP_PIN,
+        base_source_set=poison_bss,
+        exact_source_topology=poison_topology,
     )
     poison_comp = compute_finland_enactment_genesis(poison_req)
     assert poison_comp.outcome is EnactmentGenesisOutcome.CONTRADICTED

@@ -1,8 +1,11 @@
-"""Observation-only Finland base-elaboration over a frozen BSS computation.
+"""Observation-only Finland base-elaboration over BSS + exact source topology.
 
-Maps frozen BSS role/compartment rows into typed source-occurrence terminals
-and legal-content contribution rows. Does not call a producer normalizer as
-authority, chapter seed, replay, timeline, PIT, or oracle.
+Maps frozen BSS role/compartment rows into typed role-level source-occurrence
+terminals and legal-content contribution rows. Separately consumes the checked
+exact-source-topology population
+(``account.attempts[*].occurrences``) into a structural terminal ledger —
+without re-enumerating source structure, inventing a second parser, or
+promoting structural rows to genesis members.
 """
 
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
@@ -23,13 +26,24 @@ from lawvm.finland.enactment_genesis.account import (
     LegalContentContributionRow,
     SourceOccurrenceRow,
     SourceOccurrenceTerminal,
+    StructuralDispositionRuleId,
+    StructuralSourceOccurrenceRow,
     contribution_root_for,
     elaboration_account_root_for,
     elaboration_claim_root_for,
     elaboration_root_for,
     occurrence_root_for,
+    structural_terminal_root_for,
 )
 from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
+from lawvm.finland.exact_source_topology.account import (
+    FinlandExactSourceTopologyComputation,
+    SourceTopologyOutcome,
+)
+from lawvm.finland.exact_source_topology.population import (
+    SourcePopulationChannel,
+    occurrence_leaf,
+)
 
 # Role → compartment contribution map for original-enactment observation.
 _ROLE_COMPARTMENT: dict[BaseSourceRole, BaseCompartmentKind] = {
@@ -48,20 +62,79 @@ def _count_terminal(
     return sum(1 for row in rows if row.terminal is terminal)
 
 
+def _count_structural_terminal(
+    rows: tuple[StructuralSourceOccurrenceRow, ...],
+    terminal: SourceOccurrenceTerminal,
+) -> int:
+    return sum(1 for row in rows if row.terminal is terminal)
+
+
 def _occurrence_id(role: BaseSourceRole, selected_use_root: str | None) -> str:
     use_part = selected_use_root or "unbound"
     return f"{role.value}:{use_part}"
 
 
+def _structural_rows_from_topology(
+    request: FinlandEnactmentGenesisRequest,
+) -> tuple[StructuralSourceOccurrenceRow, ...]:
+    """Assign §4.3 observation terminals for each declared structural occurrence.
+
+    Consumes the topology account population only — does not partition XML.
+    In-population structure whose legal contribution is not yet qualified is
+    ``UnsupportedSourceOccurrence``. Out-of-population retained syntax is
+    evidence-only under a named observation-scope rule (not legal exclusion).
+    """
+    rows: list[StructuralSourceOccurrenceRow] = []
+    for attempt in request.exact_source_topology.account.attempts:
+        for occurrence in attempt.occurrences:
+            if occurrence.channel is SourcePopulationChannel.IN_POPULATION:
+                terminal = SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+                rule_id = (
+                    StructuralDispositionRuleId.UNRESOLVED_LEGAL_INTERPRETATION.value
+                )
+            else:
+                terminal = SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+                rule_id = (
+                    StructuralDispositionRuleId.RETAINED_OUT_OF_POPULATION_OBSERVATION.value
+                )
+            source_leaf = occurrence_leaf(occurrence)
+            terminal_root = structural_terminal_root_for(
+                revision_id=occurrence.revision_id,
+                occurrence_id=occurrence.occurrence_id,
+                parent_occurrence_id=occurrence.parent_occurrence_id,
+                channel=occurrence.channel,
+                region=occurrence.region,
+                source_occurrence_leaf=source_leaf,
+                terminal=terminal,
+                disposition_rule_id=rule_id,
+            )
+            rows.append(
+                StructuralSourceOccurrenceRow(
+                    revision_id=occurrence.revision_id,
+                    occurrence_id=occurrence.occurrence_id,
+                    parent_occurrence_id=occurrence.parent_occurrence_id,
+                    channel=occurrence.channel,
+                    region=occurrence.region,
+                    source_occurrence_leaf=source_leaf,
+                    terminal=terminal,
+                    disposition_rule_id=rule_id,
+                    terminal_root=terminal_root,
+                )
+            )
+    return tuple(rows)
+
+
 def compute_finland_base_elaboration(
     request: FinlandEnactmentGenesisRequest,
 ) -> FinlandBaseElaborationComputation:
-    """Elaborate frozen BSS uses/reads into typed source terminals."""
+    """Elaborate frozen BSS uses/reads + topology population into typed terminals."""
     bss = request.base_source_set
     bss_account = bss.account
     disposition_by_compartment = {
         row.compartment: row.disposition for row in bss_account.compartment_rows
     }
+    structural_rows = _structural_rows_from_topology(request)
+    topology = request.exact_source_topology
 
     # Non-Produced BSS: withhold elaboration; do not re-decide roles.
     if bss.outcome is not BaseSourceSetOutcome.PRODUCED:
@@ -121,8 +194,10 @@ def compute_finland_base_elaboration(
             outcome = EnactmentGenesisOutcome.WITHHELD
         account = _build_elaboration_account(
             source_rows=source_rows,
+            structural_rows=structural_rows,
             legal_content_rows=(),
             frontier_terminal=frontier,
+            topology=topology,
         )
         return FinlandBaseElaborationComputation(
             request=request,
@@ -272,14 +347,23 @@ def compute_finland_base_elaboration(
     ):
         outcome = EnactmentGenesisOutcome.WITHHELD
         frontier = EnactmentGenesisFrontierTerminal.SOURCE_GAP_OCCURRENCE
+    elif topology.outcome is not SourceTopologyOutcome.PRODUCED:
+        # Structural denominator incomplete — role ledger may still be
+        # observation-Produced; frontier records topology non-production.
+        # Keep role outcome Produced when roles closed; structural account
+        # remains distinguishable via topology_root / structural counts.
+        outcome = EnactmentGenesisOutcome.PRODUCED
+        frontier = EnactmentGenesisFrontierTerminal.NONE
     else:
         outcome = EnactmentGenesisOutcome.PRODUCED
         frontier = EnactmentGenesisFrontierTerminal.NONE
 
     account = _build_elaboration_account(
         source_rows=source_rows,
+        structural_rows=structural_rows,
         legal_content_rows=legal_content_rows,
         frontier_terminal=frontier,
+        topology=topology,
     )
     elaboration_root: str | None
     if outcome is EnactmentGenesisOutcome.PRODUCED:
@@ -307,14 +391,37 @@ def compute_finland_base_elaboration(
 def _build_elaboration_account(
     *,
     source_rows: tuple[SourceOccurrenceRow, ...],
+    structural_rows: tuple[StructuralSourceOccurrenceRow, ...],
     legal_content_rows: tuple[LegalContentContributionRow, ...],
     frontier_terminal: EnactmentGenesisFrontierTerminal,
+    topology: FinlandExactSourceTopologyComputation,
 ) -> FinlandBaseElaborationAccount:
+    structural_unsupported = _count_structural_terminal(
+        structural_rows, SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+    )
+    structural_evidence = _count_structural_terminal(
+        structural_rows, SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+    )
+    structural_unavailable = _count_structural_terminal(
+        structural_rows, SourceOccurrenceTerminal.UNAVAILABLE_SOURCE_OCCURRENCE
+    )
+    structural_gap = _count_structural_terminal(
+        structural_rows, SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
+    )
+    structural_other = (
+        len(structural_rows)
+        - structural_unsupported
+        - structural_evidence
+        - structural_unavailable
+        - structural_gap
+    )
     return FinlandBaseElaborationAccount(
         source_occurrence_rows=source_rows,
+        structural_occurrence_rows=structural_rows,
         legal_content_rows=legal_content_rows,
         frontier_terminal=frontier_terminal,
         declared_occurrence_count=len(source_rows),
+        declared_structural_count=len(structural_rows),
         emitted_legal_count=_count_terminal(
             source_rows, SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
         ),
@@ -345,11 +452,21 @@ def _build_elaboration_account(
         contradicted_count=_count_terminal(
             source_rows, SourceOccurrenceTerminal.CONTRADICTED_SOURCE_OCCURRENCE
         ),
+        structural_unsupported_count=structural_unsupported,
+        structural_evidence_only_count=structural_evidence,
+        structural_unavailable_count=structural_unavailable,
+        structural_source_gap_count=structural_gap,
+        structural_other_count=structural_other,
+        topology_account_root=topology.account.account_root,
+        topology_computation_root=topology.computation_root,
+        topology_root=topology.topology_root,
         account_root=elaboration_account_root_for(
             source_occurrence_rows=source_rows,
+            structural_occurrence_rows=structural_rows,
             legal_content_rows=legal_content_rows,
             frontier_terminal=frontier_terminal,
             declared_occurrence_count=len(source_rows),
+            declared_structural_count=len(structural_rows),
             emitted_legal_count=_count_terminal(
                 source_rows, SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
             ),
@@ -381,5 +498,13 @@ def _build_elaboration_account(
             contradicted_count=_count_terminal(
                 source_rows, SourceOccurrenceTerminal.CONTRADICTED_SOURCE_OCCURRENCE
             ),
+            structural_unsupported_count=structural_unsupported,
+            structural_evidence_only_count=structural_evidence,
+            structural_unavailable_count=structural_unavailable,
+            structural_source_gap_count=structural_gap,
+            structural_other_count=structural_other,
+            topology_account_root=topology.account.account_root,
+            topology_computation_root=topology.computation_root,
+            topology_root=topology.topology_root,
         ),
     )

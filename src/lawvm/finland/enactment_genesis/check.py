@@ -1,10 +1,13 @@
 """Independent checkers for Finland base-elaboration and enactment-genesis.
 
 Verifies occurrence/contribution conservation, elaboration→programme
-dependency, multiplicity, BSS binding, predecessor-delta totality, and roots
-from frozen request + computation fields. Does **not** import or call
-elaboration/genesis producers, BSS compute, chapter seed, replay, timeline,
-PIT, or oracle.
+dependency, multiplicity, BSS binding, exact BSS↔topology content
+correspondence, structural terminal totality, predecessor-delta totality, and
+roots from frozen request + computation fields. Invokes the independent
+``check_finland_exact_source_topology`` and re-admits bound syntax over
+request-owned bytes. Does **not** import or call elaboration/genesis
+producers, topology compute/partition helpers, BSS compute, chapter seed,
+replay, timeline, PIT, or oracle.
 """
 
 from enum import StrEnum
@@ -25,6 +28,8 @@ from lawvm.finland.enactment_genesis.account import (
     SourceOccurrenceRow,
     SourceOccurrenceTerminal,
     SourceToGenesisCrosswalkRow,
+    StructuralDispositionRuleId,
+    StructuralSourceOccurrenceRow,
     contribution_root_for,
     crosswalk_root_for,
     elaboration_account_root_for,
@@ -35,11 +40,23 @@ from lawvm.finland.enactment_genesis.account import (
     member_root_for,
     occurrence_root_for,
     programme_root_for,
+    structural_terminal_root_for,
 )
 from lawvm.finland.enactment_genesis.compare import classify_predecessor_deltas
 from lawvm.finland.enactment_genesis.request import (
+    SUPPORTED_PARSER_FREEZE_POLICY_ID,
+    SUPPORTED_TOPOLOGY_PROFILE_ID,
     FinlandEnactmentGenesisRequest,
+    admit_revision_syntax_bindings,
     enactment_genesis_request_root,
+)
+from lawvm.finland.exact_source_topology.check import (
+    check_finland_exact_source_topology,
+)
+from lawvm.finland.exact_source_topology.population import (
+    FinlandSourceStructuralOccurrence,
+    SourcePopulationChannel,
+    occurrence_leaf,
 )
 
 
@@ -78,6 +95,15 @@ class EnactmentGenesisCheckViolation(StrEnum):
     OUTCOME_INCONSISTENT = "outcome_inconsistent"
     EMPTY_PREDECESSOR_MANUFACTURED = "empty_predecessor_manufactured"
     INSERT_OR_WRITE_RECEIPT_MANUFACTURED = "insert_or_write_receipt_manufactured"
+    TOPOLOGY_BSS_CONTENT_MISMATCH = "topology_bss_content_mismatch"
+    TOPOLOGY_PROFILE_MISMATCH = "topology_profile_mismatch"
+    TOPOLOGY_CHECK_VIOLATION = "topology_check_violation"
+    SYNTAX_BINDING_MISMATCH = "syntax_binding_mismatch"
+    STRUCTURAL_TOTALITY_BROKEN = "structural_totality_broken"
+    STRUCTURAL_TERMINAL_FORBIDDEN = "structural_terminal_forbidden"
+    STRUCTURAL_ROOT_MISMATCH = "structural_root_mismatch"
+    STRUCTURAL_COUNT_MISMATCH = "structural_count_mismatch"
+    ROLE_PROVISION_MULTIPLICITY = "role_provision_multiplicity"
 
 
 def check_finland_base_elaboration(
@@ -90,6 +116,16 @@ def check_finland_base_elaboration(
     bss = request.base_source_set
 
     violations.extend(_check_request_binding(request, computation.request))
+    violations.extend(_check_topology_bss_content_correspondence(request))
+    violations.extend(_check_topology_independent(request))
+    violations.extend(_check_syntax_bindings(request))
+    violations.extend(
+        _check_structural_terminal_ledger(
+            request=request,
+            structural_rows=account.structural_occurrence_rows,
+            account=account,
+        )
+    )
 
     emitted = sum(
         1
@@ -225,9 +261,11 @@ def check_finland_base_elaboration(
 
     recomputed_account = elaboration_account_root_for(
         source_occurrence_rows=account.source_occurrence_rows,
+        structural_occurrence_rows=account.structural_occurrence_rows,
         legal_content_rows=account.legal_content_rows,
         frontier_terminal=account.frontier_terminal,
         declared_occurrence_count=account.declared_occurrence_count,
+        declared_structural_count=account.declared_structural_count,
         emitted_legal_count=account.emitted_legal_count,
         collapsed_count=account.collapsed_count,
         evidence_only_count=account.evidence_only_count,
@@ -238,6 +276,14 @@ def check_finland_base_elaboration(
         rejected_count=account.rejected_count,
         unavailable_count=account.unavailable_count,
         contradicted_count=account.contradicted_count,
+        structural_unsupported_count=account.structural_unsupported_count,
+        structural_evidence_only_count=account.structural_evidence_only_count,
+        structural_unavailable_count=account.structural_unavailable_count,
+        structural_source_gap_count=account.structural_source_gap_count,
+        structural_other_count=account.structural_other_count,
+        topology_account_root=account.topology_account_root,
+        topology_computation_root=account.topology_computation_root,
+        topology_root=account.topology_root,
     )
     if account.account_root != recomputed_account:
         violations.append(
@@ -549,6 +595,8 @@ def _check_request_binding(
         violations.append(EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH)
 
     bss = request.base_source_set
+    topology = request.exact_source_topology
+    topology_request = topology.request
     recomputed = enactment_genesis_request_root(
         profile_id=request.profile_id,
         tip_pin=request.tip_pin,
@@ -559,6 +607,14 @@ def _check_request_binding(
         bss_account_root=request.bound_bss_account_root,
         bss_source_set_root=request.bound_bss_source_set_root,
         bss_outcome=bss.outcome,
+        topology_request_root=request.bound_topology_request_root,
+        topology_account_root=request.bound_topology_account_root,
+        topology_computation_root=request.bound_topology_computation_root,
+        topology_root=request.bound_topology_root,
+        topology_outcome=str(topology.outcome),
+        topology_profile_id=topology_request.profile_id,
+        parser_freeze_policy_id=topology_request.parser_freeze_policy_id,
+        revision_syntax_bindings=request.revision_syntax_bindings,
         predecessor_observations=request.predecessor_observations,
         exact_negative_absence_rule_ids=request.exact_negative_absence_rule_ids,
         allow_collapse_rule_ids=request.allow_collapse_rule_ids,
@@ -571,8 +627,272 @@ def _check_request_binding(
         or request.bound_bss_claim_root != bss.claim_root
         or request.bound_bss_source_set_root != bss.source_set_root
         or request.work_id != bss.request.work_id
+        or request.bound_topology_request_root != topology_request.request_root
+        or request.bound_topology_account_root != topology.account.account_root
+        or request.bound_topology_computation_root != topology.computation_root
+        or request.bound_topology_root != topology.topology_root
     ):
         violations.append(EnactmentGenesisCheckViolation.BSS_BINDING_MISMATCH)
+    return violations
+
+
+def _check_topology_bss_content_correspondence(
+    request: FinlandEnactmentGenesisRequest,
+) -> list[EnactmentGenesisCheckViolation]:
+    """Reject topology whose BSS premise is not the genesis BSS content.
+
+    Opaque BSS root-label equality alone is insufficient: selected-use records,
+    selected-use-root membership/multiplicity, and read bindings must match.
+    """
+    violations: list[EnactmentGenesisCheckViolation] = []
+    bss = request.base_source_set
+    topology_request = request.exact_source_topology.request
+
+    if (
+        topology_request.profile_id != SUPPORTED_TOPOLOGY_PROFILE_ID
+        or topology_request.parser_freeze_policy_id
+        != SUPPORTED_PARSER_FREEZE_POLICY_ID
+        or topology_request.tip_pin != request.tip_pin
+    ):
+        violations.append(EnactmentGenesisCheckViolation.TOPOLOGY_PROFILE_MISMATCH)
+
+    if (
+        topology_request.work_id != request.work_id
+        or topology_request.work_id != bss.request.work_id
+        or topology_request.bss_request_root != bss.request.request_root
+        or topology_request.bss_account_root != bss.account.account_root
+        or topology_request.bss_claim_root != bss.claim_root
+        or topology_request.bss_source_set_root != bss.source_set_root
+        or topology_request.bss_outcome is not bss.outcome
+        or topology_request.selected_uses != bss.request.selected_uses
+        or topology_request.selected_use_roots
+        != tuple(use.selected_use_root for use in bss.request.selected_uses)
+        or topology_request.read_bindings != bss.request.read_bindings
+    ):
+        violations.append(
+            EnactmentGenesisCheckViolation.TOPOLOGY_BSS_CONTENT_MISMATCH
+        )
+    return violations
+
+
+def _check_topology_independent(
+    request: FinlandEnactmentGenesisRequest,
+) -> list[EnactmentGenesisCheckViolation]:
+    """Compose the independent source-topology checker; preserve violations."""
+    topology_violations = check_finland_exact_source_topology(
+        request.exact_source_topology.request,
+        request.exact_source_topology,
+    )
+    if topology_violations:
+        return [EnactmentGenesisCheckViolation.TOPOLOGY_CHECK_VIOLATION]
+    return []
+
+
+def _check_syntax_bindings(
+    request: FinlandEnactmentGenesisRequest,
+) -> list[EnactmentGenesisCheckViolation]:
+    """Re-admit owned bytes and require binding/admission/syntax correspondence."""
+    violations: list[EnactmentGenesisCheckViolation] = []
+    expected = admit_revision_syntax_bindings(request.exact_source_topology.request)
+    carried = request.revision_syntax_bindings
+    if len(carried) != len(expected):
+        violations.append(EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH)
+        return violations
+    expected_by_rev = {row.revision_id: row for row in expected}
+    for row in carried:
+        peer = expected_by_rev.get(row.revision_id)
+        if peer is None:
+            violations.append(EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH)
+            continue
+        if (
+            row.owned_bytes_digest != peer.owned_bytes_digest
+            or row.parser_freeze_policy_id != peer.parser_freeze_policy_id
+            or row.admission.admission_root != peer.admission.admission_root
+            or row.admission.kind is not peer.admission.kind
+            or row.binding_root != peer.binding_root
+        ):
+            violations.append(EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH)
+            continue
+        if row.syntax is None and peer.syntax is None:
+            continue
+        if row.syntax is None or peer.syntax is None:
+            violations.append(EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH)
+            continue
+        if (
+            row.syntax.syntax_root != peer.syntax.syntax_root
+            or row.syntax.owned_bytes_digest != peer.syntax.owned_bytes_digest
+            or row.syntax.parser_freeze_policy_id != peer.syntax.parser_freeze_policy_id
+        ):
+            violations.append(EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH)
+
+    # Bind syntax roots to matching produced attempts when both sides admit.
+    attempt_by_rev = {
+        attempt.revision_id: attempt
+        for attempt in request.exact_source_topology.account.attempts
+    }
+    for row in carried:
+        attempt = attempt_by_rev.get(row.revision_id)
+        if attempt is None:
+            continue
+        if row.syntax is not None and attempt.syntax_root is not None:
+            if row.syntax.syntax_root != attempt.syntax_root:
+                violations.append(
+                    EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH
+                )
+    return violations
+
+
+def _check_structural_terminal_ledger(
+    *,
+    request: FinlandEnactmentGenesisRequest,
+    structural_rows: tuple[StructuralSourceOccurrenceRow, ...],
+    account,
+) -> list[EnactmentGenesisCheckViolation]:
+    """Totality + allowed terminals against the topology population denominator."""
+    violations: list[EnactmentGenesisCheckViolation] = []
+    expected_keys: dict[tuple[str, str], FinlandSourceStructuralOccurrence] = {}
+    for attempt in request.exact_source_topology.account.attempts:
+        for occurrence in attempt.occurrences:
+            expected_keys[(occurrence.revision_id, occurrence.occurrence_id)] = (
+                occurrence
+            )
+
+    seen: set[tuple[str, str]] = set()
+    for row in structural_rows:
+        key = (row.revision_id, row.occurrence_id)
+        if key in seen:
+            violations.append(
+                EnactmentGenesisCheckViolation.STRUCTURAL_TOTALITY_BROKEN
+            )
+        seen.add(key)
+        occurrence = expected_keys.get(key)
+        if occurrence is None:
+            violations.append(
+                EnactmentGenesisCheckViolation.STRUCTURAL_TOTALITY_BROKEN
+            )
+            continue
+        matched: FinlandSourceStructuralOccurrence = occurrence
+        source_leaf = occurrence_leaf(matched)
+        if (
+            row.parent_occurrence_id != matched.parent_occurrence_id
+            or row.channel is not matched.channel
+            or row.region is not matched.region
+            or row.source_occurrence_leaf != source_leaf
+        ):
+            violations.append(
+                EnactmentGenesisCheckViolation.STRUCTURAL_TOTALITY_BROKEN
+            )
+
+        # Slice A: no structural Emitted / Collapsed / ProvedAbsence.
+        forbidden = {
+            SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE,
+            SourceOccurrenceTerminal.COLLAPSED_INTO_LEGAL_OCCURRENCE,
+            SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE,
+        }
+        if row.terminal in forbidden:
+            violations.append(
+                EnactmentGenesisCheckViolation.STRUCTURAL_TERMINAL_FORBIDDEN
+            )
+
+        if matched.channel is SourcePopulationChannel.IN_POPULATION:
+            if (
+                row.terminal
+                is not SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+                or row.disposition_rule_id
+                != StructuralDispositionRuleId.UNRESOLVED_LEGAL_INTERPRETATION.value
+            ):
+                violations.append(
+                    EnactmentGenesisCheckViolation.STRUCTURAL_TERMINAL_FORBIDDEN
+                )
+        elif matched.channel is SourcePopulationChannel.OUT_OF_POPULATION:
+            if (
+                row.terminal
+                is not SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+                or row.disposition_rule_id
+                != StructuralDispositionRuleId.RETAINED_OUT_OF_POPULATION_OBSERVATION.value
+            ):
+                violations.append(
+                    EnactmentGenesisCheckViolation.STRUCTURAL_TERMINAL_FORBIDDEN
+                )
+
+        recomputed = structural_terminal_root_for(
+            revision_id=row.revision_id,
+            occurrence_id=row.occurrence_id,
+            parent_occurrence_id=row.parent_occurrence_id,
+            channel=row.channel,
+            region=row.region,
+            source_occurrence_leaf=row.source_occurrence_leaf,
+            terminal=row.terminal,
+            disposition_rule_id=row.disposition_rule_id,
+        )
+        if row.terminal_root != recomputed:
+            violations.append(
+                EnactmentGenesisCheckViolation.STRUCTURAL_ROOT_MISMATCH
+            )
+
+    if seen != set(expected_keys):
+        violations.append(EnactmentGenesisCheckViolation.STRUCTURAL_TOTALITY_BROKEN)
+
+    structural_unsupported = sum(
+        1
+        for row in structural_rows
+        if row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+    )
+    structural_evidence = sum(
+        1
+        for row in structural_rows
+        if row.terminal is SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+    )
+    structural_unavailable = sum(
+        1
+        for row in structural_rows
+        if row.terminal is SourceOccurrenceTerminal.UNAVAILABLE_SOURCE_OCCURRENCE
+    )
+    structural_gap = sum(
+        1
+        for row in structural_rows
+        if row.terminal is SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
+    )
+    structural_other = (
+        len(structural_rows)
+        - structural_unsupported
+        - structural_evidence
+        - structural_unavailable
+        - structural_gap
+    )
+    if (
+        account.declared_structural_count != len(structural_rows)
+        or account.structural_unsupported_count != structural_unsupported
+        or account.structural_evidence_only_count != structural_evidence
+        or account.structural_unavailable_count != structural_unavailable
+        or account.structural_source_gap_count != structural_gap
+        or account.structural_other_count != structural_other
+        or account.topology_account_root
+        != request.exact_source_topology.account.account_root
+        or account.topology_computation_root
+        != request.exact_source_topology.computation_root
+        or account.topology_root != request.exact_source_topology.topology_root
+    ):
+        violations.append(EnactmentGenesisCheckViolation.STRUCTURAL_COUNT_MISMATCH)
+
+    # F4: role ledger count must not be treated as structural provision copies.
+    # One revision population with N role edges stays one structural population.
+    role_emitted = sum(
+        1
+        for row in account.source_occurrence_rows
+        if row.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
+    )
+    if (
+        role_emitted > 1
+        and len(structural_rows) > 0
+        and len(structural_rows) == role_emitted
+        and all(
+            row.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
+            for row in structural_rows
+        )
+    ):
+        violations.append(EnactmentGenesisCheckViolation.ROLE_PROVISION_MULTIPLICITY)
+
     return violations
 
 

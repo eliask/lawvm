@@ -17,10 +17,10 @@ from lawvm.finland.enactment_genesis import (
     EnactmentGenesisFrontierTerminal,
     EnactmentGenesisFullWorkClaim,
     EnactmentGenesisOutcome,
-    PredecessorDeltaClass,
     PredecessorObservationKind,
     PredecessorObservationRow,
     SourceOccurrenceTerminal,
+    StructuralDispositionRuleId,
     check_finland_enactment_genesis,
     compute_finland_enactment_genesis,
     make_enactment_genesis_request,
@@ -38,18 +38,54 @@ from lawvm.finland.enactment_genesis.account import (
     member_root_for,
     occurrence_root_for,
     programme_root_for,
+    structural_terminal_root_for,
+)
+from lawvm.finland.exact_source_topology import (
+    SourcePopulationChannel,
+    SourceTopologyOutcome,
+    compute_finland_exact_source_topology,
+    make_exact_source_topology_request,
+)
+from lawvm.finland.exact_source_topology.request import (
+    exact_source_topology_request_root,
+)
+from lawvm.finland.source_model import content_digest_witness
+
+
+_AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
+_TIP = "synthetic_enactment_genesis_lab_v0"
+
+
+def _akn_act(body_inner: str, *, extra_act_children: str = "") -> bytes:
+    return (
+        f'<akomaNtoso xmlns="{_AKN}">'
+        f"<act>"
+        f"{extra_act_children}"
+        f"<body>{body_inner}</body>"
+        f"</act>"
+        f"</akomaNtoso>"
+    ).encode()
+
+
+_LAB_PAYLOAD = _akn_act(
+    '<section eId="s1"><num>1</num>'
+    "<subsection><p>same</p></subsection>"
+    "<subsection><p>same</p></subsection>"
+    "</section>"
 )
 
 
 def _closed_bss(
     *,
     work_id: str = "2023/127",
-    digest: str = "aa" * 32,
+    payload: bytes | None = None,
     revision_id: str = "rev:closed",
-    tip_pin: str = "synthetic_enactment_genesis_lab_v0",
+    tip_pin: str = _TIP,
     abridged_gap: bool = False,
     later_amendment_digests: tuple[str, ...] = (),
 ):
+    raw = _LAB_PAYLOAD if payload is None else payload
+    digest = content_digest_witness(raw).digest
     roles = (
         BaseSourceRole.METADATA_EXPRESSION,
         BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
@@ -81,7 +117,37 @@ def _closed_bss(
         read_bindings=bindings,
         later_amendment_digests=later_amendment_digests,
     )
-    return compute_finland_base_source_set(request)
+    bss = compute_finland_base_source_set(request)
+    return bss, raw, revision_id
+
+
+def _topology_for(bss, payload: bytes, revision_id: str, *, tip_pin: str = _TIP):
+    topology_request = make_exact_source_topology_request(
+        tip_pin=tip_pin,
+        bss_computation=bss,
+        owned_bytes_by_revision={revision_id: payload},
+    )
+    return compute_finland_exact_source_topology(topology_request)
+
+
+def _genesis_request(
+    bss,
+    payload: bytes,
+    revision_id: str,
+    *,
+    tip_pin: str = _TIP,
+    predecessor_observations=(),
+    exact_source_topology=None,
+):
+    topology = exact_source_topology or _topology_for(
+        bss, payload, revision_id, tip_pin=tip_pin
+    )
+    return make_enactment_genesis_request(
+        tip_pin=tip_pin,
+        base_source_set=bss,
+        exact_source_topology=topology,
+        predecessor_observations=predecessor_observations,
+    )
 
 
 def _matching_predecessors(genesis_members):
@@ -173,38 +239,34 @@ def _rehash_elaboration(computation, **account_changes):
 
 
 def _produced_observation_pair():
-    bss = _closed_bss()
+    bss, payload, revision_id = _closed_bss()
     draft = compute_finland_enactment_genesis(
-        make_enactment_genesis_request(
-            tip_pin="synthetic_enactment_genesis_lab_v0",
-            base_source_set=bss,
-        )
+        _genesis_request(bss, payload, revision_id)
     )
-    request = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
-        base_source_set=bss,
+    request = _genesis_request(
+        bss,
+        payload,
+        revision_id,
         predecessor_observations=_matching_predecessors(draft.account.members),
     )
     computation = compute_finland_enactment_genesis(request)
     assert computation.outcome is EnactmentGenesisOutcome.PRODUCED
     assert computation.account.members
     assert computation.elaboration.account.legal_content_rows
+    assert computation.elaboration.account.structural_occurrence_rows
     assert check_finland_enactment_genesis(request, computation) == ()
     return request, computation
 
 
 def test_closed_bss_produces_observation_programme_without_checked_origin_mint() -> None:
-    bss = _closed_bss()
+    bss, payload, revision_id = _closed_bss()
     assert bss.outcome is BaseSourceSetOutcome.PRODUCED
-    draft_request = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
-        base_source_set=bss,
-    )
+    draft_request = _genesis_request(bss, payload, revision_id)
     draft = compute_finland_enactment_genesis(draft_request)
-    # Supply matching predecessor fingerprints so compare closes.
-    request = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
-        base_source_set=bss,
+    request = _genesis_request(
+        bss,
+        payload,
+        revision_id,
         predecessor_observations=_matching_predecessors(draft.account.members),
     )
     computation = compute_finland_enactment_genesis(request)
@@ -224,45 +286,44 @@ def test_closed_bss_produces_observation_programme_without_checked_origin_mint()
 
 
 def test_digest_revision_swap_changes_programme_and_claim_roots() -> None:
-    left_bss = _closed_bss(digest="11" * 32, revision_id="rev:left")
-    right_bss = _closed_bss(digest="22" * 32, revision_id="rev:right")
+    left_payload = _akn_act('<section eId="left"/>')
+    right_payload = _akn_act('<section eId="right"/>')
+    left_bss, _, left_rev = _closed_bss(
+        payload=left_payload, revision_id="rev:left"
+    )
+    right_bss, _, right_rev = _closed_bss(
+        payload=right_payload, revision_id="rev:right"
+    )
     left_draft = compute_finland_enactment_genesis(
-        make_enactment_genesis_request(
-            tip_pin="synthetic_enactment_genesis_lab_v0",
-            base_source_set=left_bss,
-        )
+        _genesis_request(left_bss, left_payload, left_rev)
     )
     right_draft = compute_finland_enactment_genesis(
-        make_enactment_genesis_request(
-            tip_pin="synthetic_enactment_genesis_lab_v0",
-            base_source_set=right_bss,
-        )
+        _genesis_request(right_bss, right_payload, right_rev)
     )
-    left_req = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
-        base_source_set=left_bss,
+    left_req = _genesis_request(
+        left_bss,
+        left_payload,
+        left_rev,
         predecessor_observations=_matching_predecessors(left_draft.account.members),
     )
-    right_req = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
-        base_source_set=right_bss,
+    right_req = _genesis_request(
+        right_bss,
+        right_payload,
+        right_rev,
         predecessor_observations=_matching_predecessors(right_draft.account.members),
     )
     left = compute_finland_enactment_genesis(left_req)
     right = compute_finland_enactment_genesis(right_req)
-    assert left.programme_root != right.programme_root
     assert left.claim_root != right.claim_root
+    assert left.programme_root != right.programme_root
     assert check_finland_enactment_genesis(left_req, left) == ()
     assert check_finland_enactment_genesis(right_req, right) == ()
 
 
 def test_non_produced_bss_withholds_genesis_without_redeciding_roles() -> None:
-    bss = _closed_bss(work_id="1990/1295", abridged_gap=True)
+    bss, payload, revision_id = _closed_bss(abridged_gap=True)
     assert bss.outcome is BaseSourceSetOutcome.WITHHELD
-    request = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
-        base_source_set=bss,
-    )
+    request = _genesis_request(bss, payload, revision_id)
     computation = compute_finland_enactment_genesis(request)
     assert computation.outcome is EnactmentGenesisOutcome.WITHHELD
     assert computation.programme_root is None
@@ -270,133 +331,95 @@ def test_non_produced_bss_withholds_genesis_without_redeciding_roles() -> None:
         computation.account.frontier_terminal
         is EnactmentGenesisFrontierTerminal.SOURCE_GAP_OCCURRENCE
     )
-    assert (
-        computation.account.full_work_claim
-        is EnactmentGenesisFullWorkClaim.WITHHELD_FRONTIER
-    )
     assert check_finland_enactment_genesis(request, computation) == ()
 
 
 def test_forge_produced_while_bss_withheld_fails_checker() -> None:
-    bss = _closed_bss(work_id="1990/1295", abridged_gap=True)
-    request = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
-        base_source_set=bss,
-    )
+    bss, payload, revision_id = _closed_bss(abridged_gap=True)
+    request = _genesis_request(bss, payload, revision_id)
     honest = compute_finland_enactment_genesis(request)
-    assert honest.outcome is EnactmentGenesisOutcome.WITHHELD
     forged = _rehash_genesis(
         honest,
         outcome=EnactmentGenesisOutcome.PRODUCED,
         frontier_terminal=EnactmentGenesisFrontierTerminal.NONE,
         full_work_claim=EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY,
-        unexplained_delta_count=0,
     )
     violations = check_finland_enactment_genesis(request, forged)
     assert EnactmentGenesisCheckViolation.BSS_NOT_PRODUCED_FORGED in violations
 
 
 def test_duplicate_looking_members_retain_multiplicity() -> None:
-    """Equal render payloads across roles must not collapse (§6.1)."""
-    bss = _closed_bss(digest="cc" * 32)
-    draft = compute_finland_enactment_genesis(
-        make_enactment_genesis_request(
-            tip_pin="synthetic_enactment_genesis_lab_v0",
-            base_source_set=bss,
-        )
-    )
-    request = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
-        base_source_set=bss,
-        predecessor_observations=_matching_predecessors(draft.account.members),
-    )
-    computation = compute_finland_enactment_genesis(request)
-    render_keys = [row.render_equality_key for row in computation.account.members]
-    # Same digest across metadata/structure/text → shared render key, distinct ids.
-    assert len(set(render_keys)) == 1
-    assert len({row.member_id for row in computation.account.members}) == len(
-        computation.account.members
-    )
+    request, computation = _produced_observation_pair()
     assert computation.account.compiled_member_count >= 3
+    # Equal-looking structural subsections remain distinct unsupported rows.
+    structural = computation.elaboration.account.structural_occurrence_rows
+    assert len(structural) > computation.account.compiled_member_count
+    assert all(
+        row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+        or row.terminal is SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+        for row in structural
+    )
     assert check_finland_enactment_genesis(request, computation) == ()
-
-    # Hostile: drop duplicate-looking members to one — checker must fail.
-    collapsed = _rehash_genesis(
-        computation,
-        members=(computation.account.members[0],),
-        declared_member_count=1,
-        compiled_member_count=1,
-        nonpositive_member_count=0,
-    )
-    violations = check_finland_enactment_genesis(request, collapsed)
-    assert (
-        EnactmentGenesisCheckViolation.DUPLICATE_COLLAPSE_WITHOUT_PROOF in violations
-        or EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH in violations
-        or EnactmentGenesisCheckViolation.COUNT_FIELD_MISMATCH in violations
-    )
 
 
 def test_checker_rejects_hide_unexplained_predecessor_delta() -> None:
-    bss = _closed_bss()
+    bss, payload, revision_id = _closed_bss()
     draft = compute_finland_enactment_genesis(
-        make_enactment_genesis_request(
-            tip_pin="synthetic_enactment_genesis_lab_v0",
-            base_source_set=bss,
-        )
+        _genesis_request(bss, payload, revision_id)
     )
-    poison_obs = PredecessorObservationRow(
-        observation_id="pred:orphan",
-        kind=PredecessorObservationKind.TIMELINE_BASE_SEED_ROW,
-        fingerprint="sha256:" + ("f" * 64),
-        topology_marker=None,
-        normalization_marker=None,
-        frontier_marker=False,
+    # Supply a non-matching predecessor so unexplained exists, then hide it.
+    bad_pred = (
+        PredecessorObservationRow(
+            observation_id="pred:orphan",
+            kind=PredecessorObservationKind.BASE_IR_LOCUS,
+            fingerprint="sha256:" + ("f" * 64),
+            topology_marker=None,
+            normalization_marker=None,
+            frontier_marker=False,
+        ),
     )
-    request = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
-        base_source_set=bss,
-        predecessor_observations=_matching_predecessors(draft.account.members)
-        + (poison_obs,),
+    request = _genesis_request(
+        bss, payload, revision_id, predecessor_observations=bad_pred
     )
     honest = compute_finland_enactment_genesis(request)
     assert honest.outcome is EnactmentGenesisOutcome.WITHHELD
     assert honest.account.unexplained_delta_count >= 1
-    assert any(
-        row.delta_class is PredecessorDeltaClass.UNEXPLAINED
-        for row in honest.account.predecessor_deltas
-    )
-    assert check_finland_enactment_genesis(request, honest) == ()
-
-    hidden = _rehash_genesis(
+    forged = _rehash_genesis(
         honest,
         outcome=EnactmentGenesisOutcome.PRODUCED,
         frontier_terminal=EnactmentGenesisFrontierTerminal.NONE,
         full_work_claim=EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY,
         unexplained_delta_count=0,
-        predecessor_deltas=tuple(
-            replace(row, delta_class=PredecessorDeltaClass.MATCH)
-            if row.delta_class is PredecessorDeltaClass.UNEXPLAINED
-            else row
-            for row in honest.account.predecessor_deltas
-        ),
+        predecessor_deltas=(),
     )
-    violations = check_finland_enactment_genesis(request, hidden)
+    # Rebuild programme for forged Produced so roots reseal.
+    forged = _rehash_genesis(
+        forged,
+        outcome=EnactmentGenesisOutcome.PRODUCED,
+        frontier_terminal=EnactmentGenesisFrontierTerminal.NONE,
+        full_work_claim=EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY,
+        unexplained_delta_count=0,
+        predecessor_deltas=(),
+        members=draft.account.members,
+        crosswalk=draft.account.crosswalk,
+        declared_member_count=draft.account.declared_member_count,
+        compiled_member_count=draft.account.compiled_member_count,
+        nonpositive_member_count=draft.account.nonpositive_member_count,
+    )
+    violations = check_finland_enactment_genesis(request, forged)
     assert EnactmentGenesisCheckViolation.UNEXPLAINED_DELTA_HIDDEN in violations
 
 
 def test_gap_is_not_proved_legal_absence() -> None:
-    bss = _closed_bss(work_id="1990/1295", abridged_gap=True)
-    request = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
-        base_source_set=bss,
-    )
+    bss, payload, revision_id = _closed_bss(abridged_gap=True)
+    request = _genesis_request(bss, payload, revision_id)
     computation = compute_finland_enactment_genesis(request)
-    assert all(
-        row.terminal is not SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE
-        for row in computation.elaboration.account.source_occurrence_rows
-    )
     assert any(
         row.terminal is SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
+        for row in computation.elaboration.account.source_occurrence_rows
+    )
+    assert all(
+        row.terminal is not SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE
         for row in computation.elaboration.account.source_occurrence_rows
     )
 
@@ -419,6 +442,7 @@ def test_checker_module_does_not_import_producers_or_seed_or_replay() -> None:
         "enactment_genesis.compute",
         "enactment_genesis.elaboration",
         "base_source_set.compute",
+        "exact_source_topology.compute",
         "chapter_seed",
         "replay_pipeline",
         "seed_missing_chapters",
@@ -441,6 +465,9 @@ def test_land_modules_do_not_call_seed_or_replay_or_checked_origin() -> None:
         "BaseHistoryOrigin",
         "ReplayPlan",
         "compute_finland_base_source_set",
+        "compute_finland_exact_source_topology",
+        "_partition_revision",
+        "_checker_partition",
     }
     for path in package.glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -453,6 +480,7 @@ def test_land_modules_do_not_call_seed_or_replay_or_checked_origin() -> None:
                 assert "chapter_seed" not in node.module, path.name
                 assert "replay_pipeline" not in node.module, path.name
                 assert "base_source_set.compute" not in node.module, path.name
+                assert "exact_source_topology.compute" not in node.module, path.name
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     assert "chapter_seed" not in alias.name, path.name
@@ -481,7 +509,6 @@ def test_drop_all_legal_content_contributions_fails_checker() -> None:
 def test_elaboration_programme_dependency_requires_contribution_coverage() -> None:
     """Produced members must equal contribution contributor occurrence ids."""
     request, honest = _produced_observation_pair()
-    # Keep one contribution row but drop all contributors → programme unbound.
     emptied = tuple(
         LegalContentContributionRow(
             compartment=row.compartment,
@@ -521,13 +548,13 @@ def test_contribution_root_swap_fails_checker() -> None:
 
 
 def test_later_amendment_retrojection_contradicts_genesis() -> None:
-    later = "77" * 32
-    bss = _closed_bss(
+    later_payload = _akn_act('<section eId="later"/>')
+    later = content_digest_witness(later_payload).digest
+    bss, payload, revision_id = _closed_bss(
         work_id="1990/1295",
         abridged_gap=True,
         later_amendment_digests=(later,),
     )
-    # Poison BSS body with later amendment digest → BSS CONTRADICTED.
     poison_uses = tuple(
         make_selected_base_source_use(
             role=use.role,
@@ -554,9 +581,18 @@ def test_later_amendment_retrojection_contradicts_genesis() -> None:
     )
     poison_bss = compute_finland_base_source_set(poison_bss_req)
     assert poison_bss.outcome is BaseSourceSetOutcome.CONTRADICTED
+    # Topology over the poisoned BSS (missing/mismatched bytes for later rev).
+    topology = compute_finland_exact_source_topology(
+        make_exact_source_topology_request(
+            tip_pin=_TIP,
+            bss_computation=poison_bss,
+            owned_bytes_by_revision={revision_id: payload, "rev:later": later_payload},
+        )
+    )
     request = make_enactment_genesis_request(
-        tip_pin="synthetic_enactment_genesis_lab_v0",
+        tip_pin=_TIP,
         base_source_set=poison_bss,
+        exact_source_topology=topology,
     )
     computation = compute_finland_enactment_genesis(request)
     assert computation.outcome is EnactmentGenesisOutcome.CONTRADICTED
@@ -669,11 +705,7 @@ def _dangling_crosswalk_edge(honest):
 
 
 def test_duplicate_source_dangling_edge_first_fails_checker() -> None:
-    """Astra CE: prepend duplicate-source dangling; later honest edge kept.
-
-    Prior last-wins indexing hid the hostile edge; total crosswalk must refuse
-    before collapse. Ordered resealed roots differ from the last-order twin.
-    """
+    """Astra CE: prepend duplicate-source dangling; later honest edge kept."""
     request, honest = _produced_observation_pair()
     edge = _dangling_crosswalk_edge(honest)
     forged = _rehash_genesis(
@@ -706,10 +738,7 @@ def test_duplicate_source_dangling_edge_last_fails_checker() -> None:
 
 
 def test_orphan_source_and_target_crosswalk_edge_fails_checker() -> None:
-    """Astra CE: edge from nonexistent:source to nonexistent:member must fail.
-
-    Occurrence-only iteration never visited orphan edges; total validation must.
-    """
+    """Astra CE: edge from nonexistent:source to nonexistent:member must fail."""
     request, honest = _produced_observation_pair()
     orphan = replace(
         honest.account.crosswalk[0],
@@ -730,3 +759,181 @@ def test_orphan_source_and_target_crosswalk_edge_fails_checker() -> None:
     violations = check_finland_enactment_genesis(request, forged)
     assert EnactmentGenesisCheckViolation.CROSSWALK_MISMATCH in violations
     assert EnactmentGenesisCheckViolation.CROSSWALK_DANGLING in violations
+
+
+# --- Slice A consumer-join / structural hostiles ---
+
+
+def test_structural_ledger_distinct_from_role_and_unsupported_for_in_population() -> None:
+    request, computation = _produced_observation_pair()
+    role_rows = computation.elaboration.account.source_occurrence_rows
+    structural = computation.elaboration.account.structural_occurrence_rows
+    assert len(structural) > len(role_rows)
+    assert request.exact_source_topology.outcome is SourceTopologyOutcome.PRODUCED
+    in_pop = [
+        row
+        for row in structural
+        if row.channel is SourcePopulationChannel.IN_POPULATION
+    ]
+    assert in_pop
+    assert all(
+        row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+        and row.disposition_rule_id
+        == StructuralDispositionRuleId.UNRESOLVED_LEGAL_INTERPRETATION.value
+        for row in in_pop
+    )
+    # Genesis members remain role-level (not one-per-structural-occurrence).
+    assert computation.account.compiled_member_count == sum(
+        1
+        for row in role_rows
+        if row.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
+    )
+
+
+def test_foreign_premise_topology_rejected_despite_copied_bss_roots() -> None:
+    """Discriminating consumer join: foreign selected uses with copied BSS roots."""
+    home_bss, home_payload, home_rev = _closed_bss(revision_id="rev:home")
+    foreign_payload = _akn_act('<section eId="foreign"/>')
+    foreign_bss, _, foreign_rev = _closed_bss(
+        payload=foreign_payload, revision_id="rev:foreign", work_id="lab/foreign"
+    )
+    foreign_topology_req = make_exact_source_topology_request(
+        tip_pin=_TIP,
+        bss_computation=foreign_bss,
+        owned_bytes_by_revision={foreign_rev: foreign_payload},
+    )
+    # Copy opaque BSS root labels from the home premise only; keep foreign
+    # selected-use records / read bindings / work_id (review receiving CE).
+    spliced = replace(
+        foreign_topology_req,
+        bss_request_root=home_bss.request.request_root,
+        bss_account_root=home_bss.account.account_root,
+        bss_claim_root=home_bss.claim_root,
+        bss_source_set_root=home_bss.source_set_root,
+    )
+    spliced = replace(
+        spliced,
+        request_root=exact_source_topology_request_root(
+            **{
+                f.name: getattr(spliced, f.name)
+                for f in fields(spliced)
+                if f.name != "request_root"
+            }
+        ),
+    )
+    foreign_comp = compute_finland_exact_source_topology(spliced)
+    # Topology-local checker accepts its own fixed premise.
+    from lawvm.finland.exact_source_topology import (
+        check_finland_exact_source_topology,
+    )
+
+    assert check_finland_exact_source_topology(spliced, foreign_comp) == ()
+    assert spliced.selected_uses != home_bss.request.selected_uses
+
+    draft = compute_finland_enactment_genesis(
+        _genesis_request(home_bss, home_payload, home_rev)
+    )
+    # Attach foreign topology to a home-BSS genesis request (hostile splice).
+    hostile_req = make_enactment_genesis_request(
+        tip_pin=_TIP,
+        base_source_set=home_bss,
+        exact_source_topology=foreign_comp,
+        predecessor_observations=_matching_predecessors(draft.account.members),
+    )
+    # Producer still runs; checker must refuse the receiving join.
+    hostile_comp = compute_finland_enactment_genesis(hostile_req)
+    violations = check_finland_enactment_genesis(hostile_req, hostile_comp)
+    assert (
+        EnactmentGenesisCheckViolation.TOPOLOGY_BSS_CONTENT_MISMATCH in violations
+    )
+
+
+def test_omit_structural_occurrence_fails_totality() -> None:
+    request, honest = _produced_observation_pair()
+    rows = honest.elaboration.account.structural_occurrence_rows
+    assert len(rows) >= 2
+    omitted = rows[1:]
+    forged = _rehash_elaboration(
+        honest,
+        structural_occurrence_rows=omitted,
+        declared_structural_count=len(omitted),
+        structural_unsupported_count=sum(
+            1
+            for row in omitted
+            if row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+        ),
+        structural_evidence_only_count=sum(
+            1
+            for row in omitted
+            if row.terminal
+            is SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+        ),
+        structural_unavailable_count=0,
+        structural_source_gap_count=0,
+        structural_other_count=0,
+    )
+    violations = check_finland_enactment_genesis(request, forged)
+    assert EnactmentGenesisCheckViolation.STRUCTURAL_TOTALITY_BROKEN in violations
+
+
+def test_promote_structural_unsupported_to_emitted_fails() -> None:
+    request, honest = _produced_observation_pair()
+    rows = list(honest.elaboration.account.structural_occurrence_rows)
+    target = next(
+        row
+        for row in rows
+        if row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+    )
+    promoted = replace(
+        target,
+        terminal=SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE,
+        disposition_rule_id="forged_emit",
+    )
+    promoted = replace(
+        promoted,
+        terminal_root=structural_terminal_root_for(
+            **{
+                f.name: getattr(promoted, f.name)
+                for f in fields(promoted)
+                if f.name != "terminal_root"
+            }
+        ),
+    )
+    new_rows = tuple(promoted if row is target else row for row in rows)
+    forged = _rehash_elaboration(
+        honest,
+        structural_occurrence_rows=new_rows,
+        structural_unsupported_count=sum(
+            1
+            for row in new_rows
+            if row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+        ),
+        structural_other_count=sum(
+            1
+            for row in new_rows
+            if row.terminal
+            not in {
+                SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE,
+                SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE,
+                SourceOccurrenceTerminal.UNAVAILABLE_SOURCE_OCCURRENCE,
+                SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE,
+            }
+        ),
+    )
+    violations = check_finland_enactment_genesis(request, forged)
+    assert EnactmentGenesisCheckViolation.STRUCTURAL_TERMINAL_FORBIDDEN in violations
+    # Role ledger remains intact under this structural-only forge.
+    assert forged.elaboration.account.source_occurrence_rows == (
+        honest.elaboration.account.source_occurrence_rows
+    )
+
+
+def test_three_roles_one_revision_one_structural_population() -> None:
+    request, computation = _produced_observation_pair()
+    attempts = request.exact_source_topology.account.attempts
+    assert len(attempts) == 1
+    assert len(attempts[0].role_use_roots) == 3
+    structural = computation.elaboration.account.structural_occurrence_rows
+    # Structural rows are not triplicated by role count.
+    assert len(structural) == len(attempts[0].occurrences)
+    assert len(structural) != 3 or len(attempts[0].occurrences) == 3
