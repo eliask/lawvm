@@ -2211,24 +2211,29 @@ def process_muutoslaki(
                 )
 
                 if type(upstream_error) is SelectedCompilerSourceCompilationFailure:
+                    if selected_binding.account is None:
+                        selected_binding.account = upstream_error.account
+                        selected_binding.unpublished_terminal = None
                     mirror_selected_account_to_sink(
-                        upstream_error.account, selected_accounts_sink
+                        selected_binding, selected_accounts_sink
                     )
                     raise
                 if (
                     type(upstream_error) is ValueError
                     and "FI_EXPRESSION_SOURCE_PAIR_GAP_CONFLICT" in str(upstream_error)
                 ):
+                    selected_binding.unpublished_terminal = None
                     account = selected_binding.complete(
                         outcome=SelectedSourceCompilationOutcome.COMPILATION_WITHHELD,
                         detail=str(upstream_error)[:400],
-                        replace_existing=True,
                     )
                 else:
                     account = complete_selected_binding_for_exception(
                         selected_binding, upstream_error
                     )
-                mirror_selected_account_to_sink(account, selected_accounts_sink)
+                mirror_selected_account_to_sink(
+                    selected_binding, selected_accounts_sink
+                )
                 raise SelectedCompilerSourceCompilationFailure(
                     account=account,
                     staged_result=selected_binding.staged_result,
@@ -2258,7 +2263,7 @@ def process_muutoslaki(
             )
 
             mirror_selected_account_to_sink(
-                selected_binding.account, selected_accounts_sink
+                selected_binding, selected_accounts_sink
             )
             if not result.selected_compiler_source_compilation_accounts:
                 result = FinlandProcessPhaseResult(
@@ -2366,14 +2371,17 @@ def process_muutoslaki_resolved(
         )
 
         if type(upstream_error) is SelectedCompilerSourceCompilationFailure:
+            if selected_binding.account is None:
+                selected_binding.account = upstream_error.account
+                selected_binding.unpublished_terminal = None
             mirror_selected_account_to_sink(
-                upstream_error.account, selected_accounts_sink
+                selected_binding, selected_accounts_sink
             )
             raise
         account = complete_selected_binding_for_exception(
             selected_binding, upstream_error
         )
-        mirror_selected_account_to_sink(account, selected_accounts_sink)
+        mirror_selected_account_to_sink(selected_binding, selected_accounts_sink)
         raise SelectedCompilerSourceCompilationFailure(
             account=account,
             staged_result=selected_binding.staged_result,
@@ -3156,27 +3164,39 @@ def _process_muutoslaki_resolved_body(
             expression_source_gap=process_call.expression_source_gap,
         )
         if type(gate) is SelectedHandoffGateRefusal:
-            account = selected_binding.complete(
+            from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+                complete_open_selected_compilation_account,
+            )
+
+            staged_refusal = complete_open_selected_compilation_account(
+                selected_binding.slot,
                 outcome=gate.outcome,
                 detail=gate.detail,
+                staged_result=selected_binding.staged_result,
+                read_account=selected_binding.read_account,
             )
-            result_builder.selected_compiler_source_compilation_accounts = (account,)
-            mirror_selected_account_to_sink(
-                account,
-                process_call.selected_compiler_source_compilation_accounts_out,
+            selected_binding.stage_terminal(staged_refusal)
+            result_builder.selected_compiler_source_compilation_accounts = (
+                staged_refusal,
             )
             if source_read_results_out is not None:
                 source_read_results_out.append(selected_binding.staged_result)
             _replay_print(
                 f"  [{amendment_id}] SELECTED handoff refused — {gate.detail[:120]}"
             )
-            return _finish_process_amendment(
+            finished = _finish_process_amendment(
                 state,
                 result_builder=result_builder,
                 process_findings=process_findings,
                 parent_id=parent_id,
                 amendment_id=amendment_id,
             )
+            selected_binding.publish_staged_terminal()
+            mirror_selected_account_to_sink(
+                selected_binding,
+                process_call.selected_compiler_source_compilation_accounts_out,
+            )
+            return finished
         if type(gate) is not SelectedHandoffReady:
             raise TypeError("selected handoff gate returned an unregistered carrier")
         xml_bytes = gate.xml_bytes
@@ -3189,22 +3209,32 @@ def _process_muutoslaki_resolved_body(
         _selected_handoff_ready = True
 
     # Filled after operative parse / formula route for §13.3 occurrence bind.
-    _selected_occurrence_bind: dict[str, object | None] = {
-        "source_expression_population": None,
-        "formula_account": None,
-    }
+    @dataclass(slots=True)
+    class _SelectedOccurrenceBindState:
+        source_expression_population: SourceExpressionPopulation | None = None
+        formula_account: (
+            FinlandSourceFormulaOccurrenceAccount | None
+        ) = None
+        parser_input_text: str | None = None
+        surface_profile_labels: tuple[str, ...] | None = None
 
-    def _publish_open_selected_terminal(*, outcome: object, detail: str) -> None:
+    _selected_occurrence_bind = _SelectedOccurrenceBindState()
+
+    def _stage_open_selected_terminal(
+        *,
+        outcome: "SelectedSourceCompilationOutcome",
+        detail: str,
+    ) -> None:
+        """Stage one terminal for result construction; publish only after finish."""
         if selected_binding is None:
             return
-        from lawvm.finland.compiler_source_selection.process_handoff import (
-            mirror_selected_account_to_sink,
-        )
         from lawvm.finland.compiler_source_selection.selected_compilation_account import (
             SelectedSourceCompilationOutcome as _SelectedOutcome,
+            SelectedSourceParseFooting,
             bind_occurrence_population_on_open_slot,
             complete_occurrence_population_from_formula_occurrence_account,
             complete_occurrence_population_from_source_expression_population,
+            complete_open_selected_compilation_account,
         )
         from lawvm.finland.source_revision_physical_occurrence import (
             FinlandPhysicalOccurrenceDisposition,
@@ -3212,55 +3242,105 @@ def _process_muutoslaki_resolved_body(
         )
 
         if type(outcome) is not _SelectedOutcome:
-            raise TypeError("selected terminal outcome must be SelectedSourceCompilationOutcome")
-        if selected_binding.account is None:
-            if outcome is _SelectedOutcome.CONSUMED:
-                formula_accounts = result_builder.source_formula_construction_accounts
-                formula_account = (
-                    formula_accounts[0]
-                    if formula_accounts
-                    else _selected_occurrence_bind["formula_account"]
+            raise TypeError(
+                "selected terminal outcome must be SelectedSourceCompilationOutcome"
+            )
+        if selected_binding.account is not None:
+            result_builder.selected_compiler_source_compilation_accounts = (
+                selected_binding.account,
+            )
+            return
+        if selected_binding.unpublished_terminal is not None:
+            result_builder.selected_compiler_source_compilation_accounts = (
+                selected_binding.unpublished_terminal,
+            )
+            return
+        slot = selected_binding.slot
+        if outcome is _SelectedOutcome.CONSUMED:
+            formula_accounts = result_builder.source_formula_construction_accounts
+            formula_account = (
+                formula_accounts[0]
+                if formula_accounts
+                else _selected_occurrence_bind.formula_account
+            )
+            source_population = (
+                _selected_occurrence_bind.source_expression_population
+            )
+            if (
+                type(formula_account) is FinlandSourceFormulaOccurrenceAccount
+                and formula_account.disposition
+                is FinlandPhysicalOccurrenceDisposition.VERIFIED
+            ):
+                commitment = (
+                    complete_occurrence_population_from_formula_occurrence_account(
+                        formula_account
+                    )
                 )
-                source_population = _selected_occurrence_bind[
-                    "source_expression_population"
-                ]
-                if (
-                    type(formula_account) is FinlandSourceFormulaOccurrenceAccount
-                    and formula_account.disposition
-                    is FinlandPhysicalOccurrenceDisposition.VERIFIED
-                ):
-                    pop_root, owner_root, pop_ids = (
-                        complete_occurrence_population_from_formula_occurrence_account(
-                            formula_account
-                        )
-                    )
-                elif type(source_population) is SourceExpressionPopulation:
-                    pop_root, owner_root, pop_ids = (
-                        complete_occurrence_population_from_source_expression_population(
-                            source_population
-                        )
-                    )
-                else:
+            elif type(source_population) is SourceExpressionPopulation:
+                parse_text = _selected_occurrence_bind.parser_input_text
+                profile_labels = _selected_occurrence_bind.surface_profile_labels
+                if parse_text is None or profile_labels is None:
                     raise ValueError(
-                        "consumed selected compilation requires a complete "
-                        "source-occurrence population from "
-                        "SourceExpressionPopulation or a verified "
-                        "FinlandSourceFormulaOccurrenceAccount"
+                        "consumed selected compilation requires selected "
+                        "parse footing beside SourceExpressionPopulation"
                     )
-                selected_binding.slot = bind_occurrence_population_on_open_slot(
-                    selected_binding.slot,
-                    occurrence_population_root=pop_root,
-                    occurrence_owner_commitment_root=owner_root,
-                    occurrence_ids=pop_ids,
+                commitment = (
+                    complete_occurrence_population_from_source_expression_population(
+                        source_population,
+                        parse_footing=SelectedSourceParseFooting(
+                            selected_amendment_id=amendment_id,
+                            parser_input_text=parse_text,
+                            surface_profile_labels=profile_labels,
+                        ),
+                    )
                 )
-            account = selected_binding.complete(outcome=outcome, detail=detail)
-        else:
-            account = selected_binding.account
-        result_builder.selected_compiler_source_compilation_accounts = (account,)
-        mirror_selected_account_to_sink(
-            account,
-            process_call.selected_compiler_source_compilation_accounts_out,
+            else:
+                raise ValueError(
+                    "consumed selected compilation requires a complete "
+                    "source-occurrence population from "
+                    "SourceExpressionPopulation or a verified "
+                    "FinlandSourceFormulaOccurrenceAccount"
+                )
+            slot = bind_occurrence_population_on_open_slot(
+                slot,
+                occurrence_population_root=commitment.population_root,
+                occurrence_owner_commitment_root=commitment.owner_commitment_root,
+                occurrence_ids=commitment.occurrence_ids,
+            )
+            selected_binding.slot = slot
+        staged = complete_open_selected_compilation_account(
+            slot,
+            outcome=outcome,
+            detail=detail,
+            staged_result=selected_binding.staged_result,
+            read_account=selected_binding.read_account,
         )
+        selected_binding.stage_terminal(staged)
+        result_builder.selected_compiler_source_compilation_accounts = (staged,)
+
+    def _finish_and_publish_selected(
+        finish_state: ReplayState,
+    ) -> PhaseResult[ReplayState]:
+        finished = _finish_process_amendment(
+            finish_state,
+            result_builder=result_builder,
+            process_findings=process_findings,
+            parent_id=parent_id,
+            amendment_id=amendment_id,
+        )
+        if selected_binding is not None:
+            from lawvm.finland.compiler_source_selection.process_handoff import (
+                mirror_selected_account_to_sink,
+            )
+
+            if selected_binding.unpublished_terminal is not None:
+                selected_binding.publish_staged_terminal()
+            if selected_binding.account is not None:
+                mirror_selected_account_to_sink(
+                    selected_binding,
+                    process_call.selected_compiler_source_compilation_accounts_out,
+                )
+        return finished
 
     if not _selected_handoff_ready:
         try:
@@ -3756,7 +3836,7 @@ def _process_muutoslaki_resolved_body(
     acquisition = acquired.acquisition
     used_preamble_body_fallback = acquired.used_preamble_body_fallback
     # Do not publish Consumed merely because PAC succeeded; retain an open
-    # attempt until the real compile/exit terminal is known (R2).
+    # attempt until fallible result construction succeeds, then publish once.
     if (
         source_formula_request_for_route is not None
         and source_formula_sink is not None
@@ -3835,17 +3915,11 @@ def _process_muutoslaki_resolved_body(
                 SelectedSourceCompilationOutcome,
             )
 
-            _publish_open_selected_terminal(
+            _stage_open_selected_terminal(
                 outcome=SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE,
                 detail="selected source acquired but route rejected before compilation",
             )
-            return _finish_process_amendment(
-                state,
-                result_builder=result_builder,
-                process_findings=process_findings,
-                parent_id=parent_id,
-                amendment_id=amendment_id,
-            )
+            return _finish_and_publish_selected(state)
         ops = list(route_rejection.ops)
         vts_ops_enrich_done = route_rejection.vts_ops_enrich_done
         skip_to_compile = route_rejection.skip_to_compile
@@ -3903,20 +3977,14 @@ def _process_muutoslaki_resolved_body(
                 SelectedSourceCompilationOutcome,
             )
 
-            _publish_open_selected_terminal(
+            _stage_open_selected_terminal(
                 outcome=SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE,
                 detail=(
                     "selected source acquired but citation route rejected "
                     "before compilation"
                 ),
             )
-            return _finish_process_amendment(
-                state,
-                result_builder=result_builder,
-                process_findings=process_findings,
-                parent_id=parent_id,
-                amendment_id=amendment_id,
-            )
+            return _finish_and_publish_selected(state)
         ops = list(route_rejection.ops)
         vts_ops_enrich_done = route_rejection.vts_ops_enrich_done
         skip_to_compile = route_rejection.skip_to_compile
@@ -3979,20 +4047,14 @@ def _process_muutoslaki_resolved_body(
             SelectedSourceCompilationOutcome,
         )
 
-        _publish_open_selected_terminal(
+        _stage_open_selected_terminal(
             outcome=SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE,
             detail=(
                 "selected source acquired but precompile selection rejected "
                 "before compilation"
             ),
         )
-        return _finish_process_amendment(
-            state,
-            result_builder=result_builder,
-            process_findings=process_findings,
-            parent_id=parent_id,
-            amendment_id=amendment_id,
-        )
+        return _finish_and_publish_selected(state)
     ops = list(precompile_selection.ops)
     vts_ops_enrich_done = precompile_selection.vts_ops_enrich_done
 
@@ -4030,9 +4092,50 @@ def _process_muutoslaki_resolved_body(
         parent_id=parent_id,
         amendment_id=amendment_id,
     )
-    _selected_occurrence_bind["source_expression_population"] = (
-        canonical_parse_result.source_expression_population
-    )
+    if selected_binding is not None:
+        parse_input_text = canonical_parse_result.parser_input_text
+        if type(parse_input_text) is not str or not parse_input_text:
+            raise ValueError(
+                "selected occurrence bind requires non-empty parser_input_text"
+            )
+        if parse_input_text != johto:
+            raise ValueError(
+                "parser_input_text disagrees with acquired selected "
+                "operative formula"
+            )
+        surface_clause = canonical_parse_result.surface_clause
+        if surface_clause is None:
+            raise ValueError(
+                "selected occurrence bind requires surface_clause parse footing"
+            )
+        if surface_clause.source_text != parse_input_text:
+            raise ValueError(
+                "surface_clause.source_text disagrees with parser_input_text"
+            )
+        if len(surface_clause.verb_groups) != 1:
+            raise ValueError(
+                "selected occurrence bind requires exactly one surface verb group"
+            )
+        from lawvm.finland.johtolause.surface_model import SurfaceTargetRef
+
+        surface_profile_labels_list: list[str] = []
+        for node in surface_clause.verb_groups[0].nodes:
+            if type(node) is not SurfaceTargetRef:
+                raise ValueError(
+                    "selected occurrence bind requires SurfaceTargetRef "
+                    "surface profile nodes"
+                )
+            surface_profile_labels_list.append(node.label)
+        surface_profile_labels = tuple(surface_profile_labels_list)
+        if not surface_profile_labels:
+            raise ValueError(
+                "selected occurrence bind requires non-empty surface profile labels"
+            )
+        _selected_occurrence_bind.source_expression_population = (
+            canonical_parse_result.source_expression_population
+        )
+        _selected_occurrence_bind.parser_input_text = parse_input_text
+        _selected_occurrence_bind.surface_profile_labels = surface_profile_labels
     received_denominator = (
         canonical_parse_result.source_expression_denominator
     )
@@ -6764,14 +6867,8 @@ def _process_muutoslaki_resolved_body(
         SelectedSourceCompilationOutcome,
     )
 
-    _publish_open_selected_terminal(
+    _stage_open_selected_terminal(
         outcome=SelectedSourceCompilationOutcome.CONSUMED,
         detail="selected compiler source consumed by process compilation",
     )
-    return _finish_process_amendment(
-        final_state,
-        result_builder=result_builder,
-        process_findings=process_findings,
-        parent_id=parent_id,
-        amendment_id=amendment_id,
-    )
+    return _finish_and_publish_selected(final_state)

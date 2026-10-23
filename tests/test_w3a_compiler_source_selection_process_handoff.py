@@ -838,6 +838,7 @@ def test_consumed_binds_source_expression_occurrence_population(
 ) -> None:
     from lawvm.finland import process_pipeline as pp
     from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        SelectedSourceParseFooting,
         complete_occurrence_population_from_source_expression_population,
         recompute_occurrence_population_root,
     )
@@ -846,12 +847,13 @@ def test_consumed_binds_source_expression_occurrence_population(
     )
 
     admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
     original_parse = pp.parse_clause
 
     def _capture_parse(*args: Any, **kwargs: Any) -> Any:
         parse_result = original_parse(*args, **kwargs)
         captured["population"] = parse_result.source_expression_population
+        captured["parse_result"] = parse_result
         return parse_result
 
     monkeypatch.setattr(pp, "parse_clause", _capture_parse)
@@ -862,22 +864,40 @@ def test_consumed_binds_source_expression_occurrence_population(
         monkeypatch=monkeypatch,
     )
     population = captured["population"]
+    parse_result = captured["parse_result"]
     assert type(population) is SourceExpressionPopulation
-    pop_root, owner_root, pop_ids = (
-        complete_occurrence_population_from_source_expression_population(population)
+    from lawvm.finland.johtolause.surface_model import SurfaceTargetRef
+
+    surface = parse_result.surface_clause
+    assert surface is not None
+    profile_labels = tuple(
+        node.label
+        for node in surface.verb_groups[0].nodes
+        if type(node) is SurfaceTargetRef
+    )
+    footing = SelectedSourceParseFooting(
+        selected_amendment_id="2026/87",
+        parser_input_text=parse_result.parser_input_text,
+        surface_profile_labels=profile_labels,
+    )
+    commitment = complete_occurrence_population_from_source_expression_population(
+        population,
+        parse_footing=footing,
     )
     account = result.selected_compiler_source_compilation_accounts[0]
     assert account.outcome is SelectedSourceCompilationOutcome.CONSUMED
     assert account.occurrence_population_kind == "complete"
     assert account.occurrence_owner_commitment_root == population.observation_root
-    assert account.occurrence_owner_commitment_root == owner_root
-    assert account.occurrence_ids == pop_ids
+    assert (
+        account.occurrence_owner_commitment_root == commitment.owner_commitment_root
+    )
+    assert account.occurrence_ids == commitment.occurrence_ids
     assert account.occurrence_count == population.coverage.owned
     assert account.occurrence_count == len(population.expressions)
-    assert account.occurrence_population_root == pop_root
+    assert account.occurrence_population_root == commitment.population_root
     assert account.occurrence_population_root == recompute_occurrence_population_root(
-        pop_ids,
-        owner_commitment_root=owner_root,
+        commitment.occurrence_ids,
+        owner_commitment_root=commitment.owner_commitment_root,
     )
     use = admission.input_computation.read_account.request.selected_use
     assert account.occurrence_ids != (use.selected_use_root,)
@@ -1000,3 +1020,223 @@ def test_pair_gap_failure_retains_original_read_account(
     assert failure.read_account is admission.input_computation.read_account
     assert failure.account.read_account is admission.input_computation.read_account
     assert counts["staged"] == 0
+
+
+def test_shared_sink_preserves_prior_attempts_across_work_and_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Attempt-identity mirror keeps unrelated rows; policy toggle does not truncate."""
+    from lawvm.finland import process_pipeline as pp
+
+    admission_a = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    admission_b = _admit("2026/100", FI_AMENDMENT_INSTRUCTION_W3A_REPLICATION_V0)
+    contexts = {
+        "2023/127": _parent_context("2023/127"),
+        "2024/716": _parent_context("2024/716"),
+    }
+    base_profile = default_finland_strict_profile()
+    toggled = replace(
+        base_profile,
+        allows_word_substitution=not base_profile.allows_word_substitution,
+    )
+    sink: list[Any] = []
+    sinks = ProcessAmendmentSinks(
+        selected_compiler_source_compilation_accounts_out=sink
+    )
+    snapshots: list[tuple[tuple[str, str], ...]] = []
+
+    def _request(admission: Any, parent_id: str, profile: Any) -> ProcessAmendmentRequest:
+        return ProcessAmendmentRequest(
+            amendment_id=(
+                admission.input_computation.read_account.request.selected_use.selected_amendment_id
+            ),
+            state=ReplayState(ir=copy.deepcopy(contexts[parent_id].base_ir)),
+            ctx=contexts[parent_id],
+            replay_mode="legal_pit",
+            parent_id=parent_id,
+            corpus=get_corpus(),
+            strict_profile=profile,
+            compiler_source_handoff=admission,
+        )
+
+    results: list[FinlandProcessPhaseResult] = []
+    for admission, parent_id, profile in (
+        (admission_a, "2023/127", base_profile),
+        (admission_b, "2024/716", base_profile),
+        (admission_a, "2023/127", toggled),
+    ):
+        result = pp.process_muutoslaki(_request(admission, parent_id, profile), sinks)
+        assert type(result) is FinlandProcessPhaseResult
+        results.append(result)
+        snapshots.append(
+            tuple(
+                (row.selected_amendment_id, row.outcome.value)
+                for row in sink
+            )
+        )
+
+    assert snapshots[0] == (("2026/87", "SelectedSourceConsumedByCompiler"),)
+    assert snapshots[1] == (
+        ("2026/87", "SelectedSourceConsumedByCompiler"),
+        ("2026/100", "SelectedSourceConsumedByCompiler"),
+    )
+    assert snapshots[2] == (
+        ("2026/87", "SelectedSourceConsumedByCompiler"),
+        ("2026/100", "SelectedSourceConsumedByCompiler"),
+        ("2026/87", "SelectedSourceConsumedByCompiler"),
+    )
+    assert len(sink) == 3
+    assert all(
+        len(result.selected_compiler_source_compilation_accounts) == 1
+        for result in results
+    )
+    assert (
+        results[0].selected_compiler_source_compilation_accounts[0].effective_policy_fingerprint
+        != results[2].selected_compiler_source_compilation_accounts[0].effective_policy_fingerprint
+    )
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_finalization_failure_does_not_publish_then_revise_consumed(
+    monkeypatch: pytest.MonkeyPatch,
+    direct: bool,
+) -> None:
+    """Finish raise completes the open attempt once; sink never saw Consumed."""
+    from lawvm.finland import process_pipeline as pp
+    from lawvm.finland.process_call import resolve_process_amendment_call
+
+    admission = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    context = _parent_context("2023/127")
+    sink: list[Any] = []
+    sinks = ProcessAmendmentSinks(
+        selected_compiler_source_compilation_accounts_out=sink
+    )
+    request = ProcessAmendmentRequest(
+        amendment_id="2026/87",
+        state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+        ctx=context,
+        replay_mode="legal_pit",
+        parent_id="2023/127",
+        corpus=get_corpus(),
+        strict_profile=default_finland_strict_profile(),
+        compiler_source_handoff=admission,
+    )
+    before_raise: list[Any] = []
+
+    def _fail_finish(*_args: Any, **_kwargs: Any) -> Any:
+        before_raise.extend(list(sink))
+        raise RuntimeError("final result build failure")
+
+    monkeypatch.setattr(pp, "_finish_process_amendment", _fail_finish)
+    with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
+        if direct:
+            pp.process_muutoslaki_resolved(
+                resolve_process_amendment_call(request, sinks)
+            )
+        else:
+            pp.process_muutoslaki(request, sinks)
+    failure = raised.value
+    assert before_raise == []
+    assert len(sink) == 1
+    assert sink[0] is failure.account
+    assert (
+        failure.account.outcome
+        is SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE
+    )
+    assert isinstance(failure.__cause__, RuntimeError)
+    assert failure.staged_result is admission.staged_result
+    assert failure.read_account is admission.input_computation.read_account
+
+
+def test_consumed_rejects_foreign_source_expression_population(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Coherent foreign SEP (same count / rewritten statute) must not consume."""
+    from lawvm.finland import process_pipeline as pp
+
+    admission_a = _admit("2026/87", FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0)
+    admission_b = _admit("2026/100", FI_AMENDMENT_INSTRUCTION_W3A_REPLICATION_V0)
+    contexts = {
+        "2023/127": _parent_context("2023/127"),
+        "2024/716": _parent_context("2024/716"),
+    }
+    pops: list[Any] = []
+    original_parse = pp.parse_clause
+    capture_patch = pytest.MonkeyPatch()
+
+    def _capture(*args: Any, **kwargs: Any) -> Any:
+        parse_result = original_parse(*args, **kwargs)
+        pops.append(parse_result.source_expression_population)
+        return parse_result
+
+    try:
+        capture_patch.setattr(pp, "parse_clause", _capture)
+        honest_a, _ = _run_bound(
+            amendment_id="2026/87",
+            parent_id="2023/127",
+            handoff=admission_a,
+            monkeypatch=monkeypatch,
+            ctx=contexts["2023/127"],
+        )
+        honest_b, _ = _run_bound(
+            amendment_id="2026/100",
+            parent_id="2024/716",
+            handoff=admission_b,
+            monkeypatch=monkeypatch,
+            ctx=contexts["2024/716"],
+        )
+    finally:
+        capture_patch.undo()
+    foreign = pops[1]
+    foreign_same_subject = replace(
+        foreign,
+        request=replace(foreign.request, statute_id="2026/87"),
+    )
+    honest_account = honest_a.selected_compiler_source_compilation_accounts[0]
+    assert honest_account.outcome is SelectedSourceCompilationOutcome.CONSUMED
+    assert (
+        honest_b.selected_compiler_source_compilation_accounts[0].outcome
+        is SelectedSourceCompilationOutcome.CONSUMED
+    )
+
+    for label, population in (
+        ("foreign", foreign),
+        ("same_subject_foreign", foreign_same_subject),
+        ("omitted", None),
+    ):
+        counts = _instrument_amendment_reads(monkeypatch, amendment_id="2026/87")
+
+        def _substitute(
+            *args: Any,
+            _population: Any = population,
+            **kwargs: Any,
+        ) -> Any:
+            return replace(
+                original_parse(*args, **kwargs),
+                source_expression_population=_population,
+            )
+
+        monkeypatch.setattr(pp, "parse_clause", _substitute)
+        with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
+            process_muutoslaki(
+                ProcessAmendmentRequest(
+                    amendment_id="2026/87",
+                    state=ReplayState(
+                        ir=copy.deepcopy(contexts["2023/127"].base_ir)
+                    ),
+                    ctx=contexts["2023/127"],
+                    replay_mode="legal_pit",
+                    parent_id="2023/127",
+                    corpus=get_corpus(),
+                    strict_profile=default_finland_strict_profile(),
+                    compiler_source_handoff=admission_a,
+                )
+            )
+        failure = raised.value
+        assert (
+            failure.account.outcome
+            is SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE
+        )
+        assert counts == {"staged": 0, "raw": 0}
+        assert label in {"foreign", "same_subject_foreign", "omitted"}
+        monkeypatch.setattr(pp, "parse_clause", original_parse)

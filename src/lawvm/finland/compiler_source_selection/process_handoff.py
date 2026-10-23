@@ -74,12 +74,19 @@ def _finland_work_canonical_id(value: str) -> str:
 
 @dataclass(slots=True)
 class SelectedCompilationAttemptBinding:
-    """Mutable selected-attempt owner for one bound process invocation."""
+    """Mutable selected-attempt owner for one bound process invocation.
+
+    Attempt identity is this binding object. Optional sinks mirror by that
+    identity (``mirror_sink_index``), never by work-pair equality and never by
+    truncating unrelated rows.
+    """
 
     handoff: StagedCompilerSourceAdmission
     slot: OpenSelectedCompilerSourceCompilationSlot
     account: SelectedCompilerSourceCompilationAccount | None = None
+    unpublished_terminal: SelectedCompilerSourceCompilationAccount | None = None
     effective_profile: StrictProfile | None = None
+    mirror_sink_index: int | None = None
 
     @property
     def staged_result(self) -> SourceReadResult:
@@ -90,24 +97,53 @@ class SelectedCompilationAttemptBinding:
         return self.handoff.input_computation.read_account
 
     def ensure_open(self) -> OpenSelectedCompilerSourceCompilationSlot:
-        if self.account is not None:
+        if self.account is not None or self.unpublished_terminal is not None:
             raise RuntimeError(
                 "selected compilation binding already completed; refusing second seed"
             )
         return self.slot
+
+    def stage_terminal(
+        self, account: SelectedCompilerSourceCompilationAccount
+    ) -> SelectedCompilerSourceCompilationAccount:
+        """Hold one terminal until fallible result construction succeeds."""
+        if self.account is not None:
+            raise RuntimeError(
+                "selected compilation terminal already published; refusing restage"
+            )
+        if type(account) is not SelectedCompilerSourceCompilationAccount:
+            raise TypeError(
+                "staged terminal must be SelectedCompilerSourceCompilationAccount"
+            )
+        self.unpublished_terminal = account
+        return account
+
+    def publish_staged_terminal(self) -> SelectedCompilerSourceCompilationAccount:
+        """Publish the staged terminal once after successful result construction."""
+        if self.account is not None:
+            return self.account
+        if self.unpublished_terminal is None:
+            raise RuntimeError("selected compilation has no staged terminal to publish")
+        self.account = self.unpublished_terminal
+        self.unpublished_terminal = None
+        return self.account
 
     def complete(
         self,
         *,
         outcome: SelectedSourceCompilationOutcome,
         detail: str | None = None,
-        replace_existing: bool = False,
         occurrence_population_root: str | None = None,
         occurrence_owner_commitment_root: str | None = None,
         occurrence_ids: tuple[str, ...] | None = None,
     ) -> SelectedCompilerSourceCompilationAccount:
-        if self.account is not None and not replace_existing:
+        if self.account is not None:
             return self.account
+        if self.unpublished_terminal is not None:
+            raise RuntimeError(
+                "selected compilation has an unpublished staged terminal; "
+                "publish or discard before completing"
+            )
         account = complete_open_selected_compilation_account(
             self.slot,
             outcome=outcome,
@@ -193,6 +229,15 @@ class SelectedHandoffReady:
     selected_input: SelectedCompilerSourceInput
 
 
+@dataclass(frozen=True, slots=True)
+class RetainedStagedValidationJoin:
+    """Bytes/witness/admission joined from the retained staged validation."""
+
+    xml_bytes: bytes
+    source_read_witness: SourceWitness
+    source_admission: SourceBundleAdmission | None
+
+
 def _envelope_outcome_consistency_error(
     handoff: StagedCompilerSourceAdmission,
 ) -> str | None:
@@ -217,7 +262,7 @@ def _envelope_outcome_consistency_error(
 
 def _join_retained_staged_validation(
     handoff: StagedCompilerSourceAdmission,
-) -> SelectedHandoffGateRefusal | tuple[bytes, SourceWitness, SourceBundleAdmission | None]:
+) -> SelectedHandoffGateRefusal | RetainedStagedValidationJoin:
     """Validate retained staged result; join its bytes/witness/admission."""
     request = handoff.input_computation.read_account.request
     validated = validate_selected_staged_source(request, handoff.staged_result)
@@ -290,7 +335,11 @@ def _join_retained_staged_validation(
                 outcome=SelectedSourceCompilationOutcome.READ_CONTRADICTED,
                 detail="staged SourceReadProduced bytes disagree with validated bytes",
             )
-    return produced, witness, admission
+    return RetainedStagedValidationJoin(
+        xml_bytes=produced,
+        source_read_witness=witness,
+        source_admission=admission,
+    )
 
 
 def evaluate_selected_process_handoff_gates(
@@ -336,7 +385,11 @@ def evaluate_selected_process_handoff_gates(
     joined = _join_retained_staged_validation(handoff)
     if isinstance(joined, SelectedHandoffGateRefusal):
         return joined
-    xml_bytes, joined_witness, joined_admission = joined
+    if type(joined) is not RetainedStagedValidationJoin:
+        raise TypeError("retained staged join returned an unregistered carrier")
+    xml_bytes = joined.xml_bytes
+    joined_witness = joined.source_read_witness
+    joined_admission = joined.source_admission
 
     if use.selected_amendment_id != amendment_id:
         return SelectedHandoffGateRefusal(
@@ -506,34 +559,41 @@ def complete_selected_binding_for_exception(
     binding: SelectedCompilationAttemptBinding,
     error: BaseException,
 ) -> SelectedCompilerSourceCompilationAccount:
-    """Complete or replace the selected slot after a post-seed raise."""
+    """Complete the still-open attempt once after a post-seed raise.
+
+    Never revises a published terminal. Discards an unpublished staged
+    terminal so the failure owns CompilationUnavailable.
+    """
+    if binding.account is not None:
+        return binding.account
+    binding.unpublished_terminal = None
     detail = f"{type(error).__name__}: {error}"
     return binding.complete(
         outcome=SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE,
         detail=detail[:400],
-        replace_existing=True,
     )
 
 
 def mirror_selected_account_to_sink(
-    account: SelectedCompilerSourceCompilationAccount,
+    binding: SelectedCompilationAttemptBinding,
     sink: list[SelectedCompilerSourceCompilationAccount] | None,
 ) -> None:
+    """Mirror this attempt's published terminal; preserve unrelated sink rows."""
     if sink is None:
         return
-    if account in sink:
+    account = binding.account
+    if account is None:
         return
-    # One attempt → one terminal. If a prior row for the same attempt exists
-    # (e.g. exception replacement), replace it rather than appending a second.
-    for index, existing in enumerate(sink):
-        if (
-            existing.selected_amendment_id == account.selected_amendment_id
-            and existing.parent_id == account.parent_id
-        ):
-            sink[index] = account
-            del sink[index + 1 :]
+    index = binding.mirror_sink_index
+    if index is not None and 0 <= index < len(sink):
+        sink[index] = account
+        return
+    for existing_index, existing in enumerate(sink):
+        if existing is account:
+            binding.mirror_sink_index = existing_index
             return
     sink.append(account)
+    binding.mirror_sink_index = len(sink) - 1
 
 
 def publish_selected_compilation_terminal(
@@ -552,5 +612,5 @@ def publish_selected_compilation_terminal(
     if binding is None:
         return result_builder_accounts
     account = binding.complete(outcome=outcome, detail=detail)
-    mirror_selected_account_to_sink(account, sink)
+    mirror_selected_account_to_sink(binding, sink)
     return (account,)

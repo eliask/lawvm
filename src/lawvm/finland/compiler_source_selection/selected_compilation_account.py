@@ -78,17 +78,57 @@ def recompute_occurrence_population_root(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class SelectedOccurrencePopulationCommitment:
+    """Typed complete occurrence-population bind for one selected attempt."""
+
+    population_root: str
+    owner_commitment_root: str
+    occurrence_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SelectedSourceParseFooting:
+    """Canonical parse footing for the selected input being consumed.
+
+    Joins a parser-owned ``SourceExpressionPopulation`` to *this* selected
+    amendment's operative-formula text and surface profile. A coherent foreign
+    population (even with a rewritten statute_id and matching cardinality) is
+    refused when its profile disagrees with this footing.
+    """
+
+    selected_amendment_id: str
+    parser_input_text: str
+    surface_profile_labels: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.selected_amendment_id) is not str or not self.selected_amendment_id:
+            raise ValueError("selected_amendment_id required")
+        if type(self.parser_input_text) is not str or not self.parser_input_text:
+            raise ValueError("parser_input_text required")
+        if type(self.surface_profile_labels) is not tuple:
+            raise TypeError("surface_profile_labels must be a tuple")
+        if not self.surface_profile_labels:
+            raise ValueError("surface_profile_labels required")
+        for index, label in enumerate(self.surface_profile_labels):
+            if type(label) is not str or not label:
+                raise ValueError(
+                    f"surface_profile_labels[{index}] must be non-empty text"
+                )
+
+
 def _expression_occurrence_id(
     *,
-    index: int,
+    owner_commitment_root: str,
     action: str,
     span: tuple[int, int],
     member_labels: tuple[str, ...],
 ) -> str:
+    """Owner-scoped intrinsic occurrence id (no positional enumeration)."""
     return leaf_hash(
         _EXPRESSION_OCCURRENCE_ID_DOMAIN,
         {
-            "index": index,
+            "owner_commitment_root": owner_commitment_root,
             "action": action,
             "span": [span[0], span[1]],
             "member_labels": list(member_labels),
@@ -98,21 +138,30 @@ def _expression_occurrence_id(
 
 def complete_occurrence_population_from_source_expression_population(
     population: SourceExpressionPopulation,
-) -> tuple[str, str, tuple[str, ...]]:
+    *,
+    parse_footing: SelectedSourceParseFooting,
+) -> SelectedOccurrencePopulationCommitment:
     """Bind complete occurrence population via the parser-owned SEP.
 
     Canonical owner:
     ``johtolause.source_expression_population.SourceExpressionPopulation``.
-    Commits ``observation_root`` and owned expression identities — not PAC
-    success and not selected-use roots.
-
-    Returns ``(population_root, owner_commitment_root, occurrence_ids)``.
+    Commits ``observation_root`` and owner-scoped expression identities — not
+    PAC success, selected-use roots, or a foreign coherent population.
     """
     if type(population) is not SourceExpressionPopulation:
         raise TypeError(
             "occurrence population requires SourceExpressionPopulation"
         )
+    if type(parse_footing) is not SelectedSourceParseFooting:
+        raise TypeError(
+            "occurrence population requires SelectedSourceParseFooting"
+        )
     validate_source_expression_population(population)
+    if population.request.statute_id != parse_footing.selected_amendment_id:
+        raise ValueError(
+            "source-expression population statute_id is foreign to "
+            "selected input parse footing"
+        )
     if (
         population.population_status
         is not SourceExpressionPopulationStatus.SHAPE_MATCHED
@@ -129,34 +178,54 @@ def complete_occurrence_population_from_source_expression_population(
         raise ValueError(
             "owned coverage must equal positive expression cardinality"
         )
+    if population.request.expected_labels != parse_footing.surface_profile_labels:
+        raise ValueError(
+            "source-expression population is foreign to selected parse footing"
+        )
+    text_len = len(parse_footing.parser_input_text)
+    for record in population.expressions:
+        start, end = record.span
+        if not (0 <= start < end <= text_len):
+            raise ValueError(
+                "source-expression span is outside selected parse footing text"
+            )
+    profile_labels = tuple(
+        member.label for member in population.expressions[0].members
+    )
+    if profile_labels != parse_footing.surface_profile_labels:
+        raise ValueError(
+            "source-expression members are foreign to selected parse footing"
+        )
+    owner_commitment_root = population.observation_root
     occurrence_ids = tuple(
         _expression_occurrence_id(
-            index=index,
+            owner_commitment_root=owner_commitment_root,
             action=record.action.value,
             span=record.span,
             member_labels=tuple(member.label for member in record.members),
         )
-        for index, record in enumerate(population.expressions)
+        for record in population.expressions
     )
     if len(set(occurrence_ids)) != len(occurrence_ids):
         raise ValueError("occurrence population ids must be unique")
-    owner_commitment_root = population.observation_root
     population_root = recompute_occurrence_population_root(
         occurrence_ids,
         owner_commitment_root=owner_commitment_root,
     )
-    return population_root, owner_commitment_root, occurrence_ids
+    return SelectedOccurrencePopulationCommitment(
+        population_root=population_root,
+        owner_commitment_root=owner_commitment_root,
+        occurrence_ids=occurrence_ids,
+    )
 
 
 def complete_occurrence_population_from_formula_occurrence_account(
     account: FinlandSourceFormulaOccurrenceAccount,
-) -> tuple[str, str, tuple[str, ...]]:
+) -> SelectedOccurrencePopulationCommitment:
     """Bind complete occurrence population via a verified formula account.
 
     Canonical owner:
     ``source_revision_physical_occurrence.FinlandSourceFormulaOccurrenceAccount``.
-
-    Returns ``(population_root, owner_commitment_root, occurrence_ids)``.
     """
     if type(account) is not FinlandSourceFormulaOccurrenceAccount:
         raise TypeError(
@@ -186,7 +255,11 @@ def complete_occurrence_population_from_formula_occurrence_account(
         occurrence_ids,
         owner_commitment_root=owner_commitment_root,
     )
-    return population_root, owner_commitment_root, occurrence_ids
+    return SelectedOccurrencePopulationCommitment(
+        population_root=population_root,
+        owner_commitment_root=owner_commitment_root,
+        occurrence_ids=occurrence_ids,
+    )
 
 
 def _account_root_payload(
