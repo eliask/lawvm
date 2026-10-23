@@ -155,7 +155,7 @@ def test_dual_body_both_retained_with_markers() -> None:
     assert check_finland_exact_source_topology(request, computation) == ()
 
 
-def test_c2_doctype_withheld_via_parser_docinfo() -> None:
+def test_doctype_withheld_via_parser_docinfo() -> None:
     payload = b"<!DOCTYPE act><act xmlns=''><body/></act>"
     admission = admit_finland_frozen_source_syntax(payload)
     assert admission.kind is FrozenSyntaxAdmissionKind.WITHHELD_DOCTYPE
@@ -168,7 +168,7 @@ def test_c2_doctype_withheld_via_parser_docinfo() -> None:
     assert check_finland_exact_source_topology(request, computation) == ()
 
 
-def test_c2_cdata_doctype_lookalike_does_not_refuse() -> None:
+def test_cdata_doctype_lookalike_does_not_refuse() -> None:
     payload = (
         f'<akomaNtoso xmlns="{_AKN}">'
         "<act><body>"
@@ -191,7 +191,7 @@ def test_malformed_xml_withheld_not_unavailable() -> None:
     assert check_finland_exact_source_topology(request, computation) == ()
 
 
-def test_c3_empty_selection_unavailable_zero_attempts() -> None:
+def test_empty_selection_unavailable_zero_attempts() -> None:
     bss_request = make_base_source_set_request(
         work_id="lab/empty",
         tip_pin=_TIP,

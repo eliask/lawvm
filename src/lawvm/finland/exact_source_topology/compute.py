@@ -205,8 +205,8 @@ def _partition_revision(
             partition_complete=False,
         )
 
-    document_root, c1_residuals = _select_document_root(document)
-    residuals = list(c1_residuals)
+    document_root, outer_document_selection_residuals = _select_document_root(document)
+    residuals = list(outer_document_selection_residuals)
     if document_root is None:
         rows = peripheral + _account_all_out(
             revision_id=revision_id,
