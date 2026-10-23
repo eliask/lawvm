@@ -48,6 +48,16 @@ _W3A_REVIEWED_REVISION_POPULATION: dict[tuple[str, str], tuple[str, str]] = {
 }
 
 
+def reviewed_farchive_content_commitment(
+    tip_pin: str, amendment_id: str
+) -> tuple[str, str] | None:
+    """Return ``(content_digest, revision_id)`` for a reviewed tip/amendment.
+
+    None when the tip pin has no reviewed commitment for that amendment work.
+    """
+    return _W3A_REVIEWED_REVISION_POPULATION.get((tip_pin, amendment_id))
+
+
 @dataclass(frozen=True, slots=True)
 class PinnedUniverseMember:
     """One exact revision candidate for an affected work."""

@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 122,
-    "live": 1662,
+    "live": 1663,
     "test_only_live": 88
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 334,
-    "in_scope": 575
+    "cold": 335,
+    "in_scope": 576
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -259,6 +259,7 @@
     "lawvm.finland.compiler_source_selection.check_selection",
     "lawvm.finland.compiler_source_selection.check_universe",
     "lawvm.finland.compiler_source_selection.compiler_source_input",
+    "lawvm.finland.compiler_source_selection.construct_process_handoff",
     "lawvm.finland.compiler_source_selection.consume_selected_input",
     "lawvm.finland.compiler_source_selection.process_handoff",
     "lawvm.finland.compiler_source_selection.requirement",
@@ -770,6 +771,7 @@
     "lawvm.finland.compiler_source_selection.check_selection": false,
     "lawvm.finland.compiler_source_selection.check_universe": false,
     "lawvm.finland.compiler_source_selection.compiler_source_input": false,
+    "lawvm.finland.compiler_source_selection.construct_process_handoff": false,
     "lawvm.finland.compiler_source_selection.consume_selected_input": false,
     "lawvm.finland.compiler_source_selection.process_handoff": false,
     "lawvm.finland.compiler_source_selection.requirement": false,

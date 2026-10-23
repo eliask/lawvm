@@ -15,6 +15,10 @@ from lawvm.finland.compiler_source_selection.admit_staged_input import (
     StagedCompilerSourceAdmission,
     admit_selected_compiler_source_from_staged_store,
 )
+from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+    construct_selected_compiler_source_process_handoff,
+    maintained_selected_family_requirement_set,
+)
 from lawvm.finland.compiler_source_selection.check_compiler_source_input import (
     CompilerSourceInputCheckViolation,
     check_selected_compiler_source_input,
@@ -102,6 +106,7 @@ from lawvm.finland.compiler_source_selection.universe import (
     PinnedUniverseMember,
     build_pinned_candidate_universe,
     population_root_for_members,
+    reviewed_farchive_content_commitment,
     reviewed_farchive_revision_id,
 )
 
@@ -155,6 +160,7 @@ __all__ = (
     "StagedCompilerSourceAdmission",
     "ValidatedStagedSourceAttempt",
     "admit_selected_compiler_source_from_staged_store",
+    "construct_selected_compiler_source_process_handoff",
     "isolate_raw_source_correction_disposition",
     "bind_selected_compiler_source_from_staged_result",
     "bind_selected_source_read",
@@ -164,10 +170,12 @@ __all__ = (
     "check_pinned_candidate_universe",
     "check_selected_compiler_source_input",
     "check_selected_source_read_binding",
+    "maintained_selected_family_requirement_set",
     "make_selected_source_read_request",
     "population_root_for_members",
     "primary_selected_use",
     "read_selected_compiler_source_staged",
+    "reviewed_farchive_content_commitment",
     "reviewed_farchive_revision_id",
     "select_compiler_sources",
     "validate_selected_staged_source",

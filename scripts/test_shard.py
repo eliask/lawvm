@@ -1267,6 +1267,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_w3a_compiler_source_selection_staged_input.py",
         "test_w3a_compiler_source_selection_pac_consume.py",
         "test_w3a_compiler_source_selection_process_handoff.py",
+        "test_w3a_compiler_source_selection_maintained_caller.py",
         "test_w3a_compiler_source_selection_checker_regressions.py",
         "test_w3a_isolate_raw_source_correction.py",
         "test_w3a_selected_compilation_account.py",

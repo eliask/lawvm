@@ -116,6 +116,9 @@ from lawvm.finland.future_repeal_prescan import (
 )
 from lawvm.finland.helpers import _fi_label_postprocessor, _parse_iso_date
 from lawvm.finland.language import FinlandExpressionLanguage
+from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+    construct_selected_compiler_source_process_handoff,
+)
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import (
     FinlandProcessPhaseResult,
@@ -2790,6 +2793,14 @@ def execute_replay_plan(
                         )
                     continue
         canonical_stage_start = len(signals.canonical_op_stages)
+        # Qualified W3A selected-family: pre-process admit once, then bind the
+        # handoff so in-process WAIST #1 does not re-choose/reread. Unmatched
+        # pairs keep compiler_source_handoff=None (incumbent unbound path).
+        compiler_source_handoff = construct_selected_compiler_source_process_handoff(
+            corpus,
+            amendment_id=mid,
+            parent_id=plan.parent_id,
+        )
         process_request = ProcessAmendmentRequest(
                 amendment_id=mid,
                 state=state,
@@ -2847,6 +2858,7 @@ def execute_replay_plan(
                     if draft_active
                     else None
                 ),
+                compiler_source_handoff=compiler_source_handoff,
             )
         process_sinks = signals.process_sinks(
                 compiled_ops_out=compiled_ops_out,
