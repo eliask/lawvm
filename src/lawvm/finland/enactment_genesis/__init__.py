@@ -28,6 +28,7 @@ from lawvm.finland.enactment_genesis.account import (
     StructuralSourceOccurrenceRow,
 )
 from lawvm.finland.enactment_genesis.check import (
+    EnactmentGenesisCheckFinding,
     EnactmentGenesisCheckViolation,
     check_finland_base_elaboration,
     check_finland_enactment_genesis,
@@ -50,6 +51,7 @@ from lawvm.finland.enactment_genesis.request import (
 )
 
 __all__ = (
+    "EnactmentGenesisCheckFinding",
     "EnactmentGenesisCheckViolation",
     "EnactmentGenesisFrontierTerminal",
     "EnactmentGenesisFullWorkClaim",

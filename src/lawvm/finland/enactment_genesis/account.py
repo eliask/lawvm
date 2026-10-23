@@ -5,7 +5,7 @@ recompute programme/claim roots without calling producers. Observation plane
 only — see ``notes/LAWVM_BASE_ORIGIN_PROGRAM.md`` §6, §11.
 
 Role-level ``SourceOccurrenceRow`` ledger and structural terminal ledger are
-distinct denominators; Slice A does not collapse roles into provisions.
+distinct denominators; roles are not collapsed into provisions.
 """
 
 from dataclasses import dataclass
@@ -117,8 +117,9 @@ class StructuralSourceOccurrenceRow:
     """One §4.3 structural terminal for a checked source structural occurrence.
 
     Consumes ``FinlandSourceStructuralOccurrence`` identity from the exact
-    source-topology account. Slice A assigns observation terminals only —
-    unresolved in-population structure is ``UnsupportedSourceOccurrence``.
+    source-topology account. Assigns observation structural dispositions
+    only — unresolved in-population structure is
+    ``UnsupportedSourceOccurrence``.
     """
 
     revision_id: str

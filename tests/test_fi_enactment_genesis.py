@@ -40,14 +40,23 @@ from lawvm.finland.enactment_genesis.account import (
     programme_root_for,
     structural_terminal_root_for,
 )
+from lawvm.finland.enactment_genesis.request import (
+    revision_syntax_binding_root_for,
+)
 from lawvm.finland.exact_source_topology import (
+    ExactSourceTopologyCheckViolation,
     SourcePopulationChannel,
     SourceTopologyOutcome,
+    check_finland_exact_source_topology,
     compute_finland_exact_source_topology,
     make_exact_source_topology_request,
 )
 from lawvm.finland.exact_source_topology.request import (
     exact_source_topology_request_root,
+)
+from lawvm.finland.exact_source_topology.syntax import (
+    admission_root_for,
+    syntax_root_for,
 )
 from lawvm.finland.source_model import content_digest_witness
 
@@ -761,7 +770,7 @@ def test_orphan_source_and_target_crosswalk_edge_fails_checker() -> None:
     assert EnactmentGenesisCheckViolation.CROSSWALK_DANGLING in violations
 
 
-# --- Slice A consumer-join / structural hostiles ---
+# --- Consumer-join / structural hostiles ---
 
 
 def test_structural_ledger_distinct_from_role_and_unsupported_for_in_population() -> None:
@@ -823,10 +832,6 @@ def test_foreign_premise_topology_rejected_despite_copied_bss_roots() -> None:
     )
     foreign_comp = compute_finland_exact_source_topology(spliced)
     # Topology-local checker accepts its own fixed premise.
-    from lawvm.finland.exact_source_topology import (
-        check_finland_exact_source_topology,
-    )
-
     assert check_finland_exact_source_topology(spliced, foreign_comp) == ()
     assert spliced.selected_uses != home_bss.request.selected_uses
 
@@ -937,3 +942,230 @@ def test_three_roles_one_revision_one_structural_population() -> None:
     # Structural rows are not triplicated by role count.
     assert len(structural) == len(attempts[0].occurrences)
     assert len(structural) != 3 or len(attempts[0].occurrences) == 3
+
+
+def test_empty_carried_syntax_rejected_despite_preserved_root_labels() -> None:
+    """H1: emptied document_element must fail complete frozen-content equality."""
+    request, _ = _produced_observation_pair()
+    binding = request.revision_syntax_bindings[0]
+    assert binding.syntax is not None
+    empty = replace(binding.syntax, document_element=None, unit_count=0)
+    bad_binding = replace(binding, syntax=empty)
+    hostile = make_enactment_genesis_request(
+        tip_pin=request.tip_pin,
+        base_source_set=request.base_source_set,
+        exact_source_topology=request.exact_source_topology,
+        revision_syntax_bindings=(bad_binding,),
+        predecessor_observations=request.predecessor_observations,
+    )
+    # Projected hash inputs (root labels) stay identical despite deleted tree.
+    assert hostile.request_root == request.request_root
+    violations = check_finland_enactment_genesis(
+        hostile, compute_finland_enactment_genesis(hostile)
+    )
+    assert EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH in violations
+
+
+def test_emptied_admission_syntax_rejected_despite_preserved_root_labels() -> None:
+    """H1: admission.syntax emptied while binding.syntax retained must fail."""
+    request, _ = _produced_observation_pair()
+    binding = request.revision_syntax_bindings[0]
+    assert binding.syntax is not None
+    empty = replace(binding.syntax, document_element=None, unit_count=0)
+    bad_binding = replace(
+        binding, admission=replace(binding.admission, syntax=empty)
+    )
+    hostile = make_enactment_genesis_request(
+        tip_pin=request.tip_pin,
+        base_source_set=request.base_source_set,
+        exact_source_topology=request.exact_source_topology,
+        revision_syntax_bindings=(bad_binding,),
+        predecessor_observations=request.predecessor_observations,
+    )
+    assert hostile.request_root == request.request_root
+    violations = check_finland_enactment_genesis(
+        hostile, compute_finland_enactment_genesis(hostile)
+    )
+    assert EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH in violations
+
+
+def test_foreign_admission_digest_rejected_despite_preserved_root_labels() -> None:
+    """H1: foreign admission digest must fail complete admission equality."""
+    request, _ = _produced_observation_pair()
+    binding = request.revision_syntax_bindings[0]
+    bad_binding = replace(
+        binding,
+        admission=replace(binding.admission, owned_bytes_digest="foreign-digest"),
+    )
+    hostile = make_enactment_genesis_request(
+        tip_pin=request.tip_pin,
+        base_source_set=request.base_source_set,
+        exact_source_topology=request.exact_source_topology,
+        revision_syntax_bindings=(bad_binding,),
+        predecessor_observations=request.predecessor_observations,
+    )
+    assert hostile.request_root == request.request_root
+    violations = check_finland_enactment_genesis(
+        hostile, compute_finland_enactment_genesis(hostile)
+    )
+    assert EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH in violations
+
+
+def test_producer_only_frozen_subset_forgery_with_repaired_roots_rejected() -> None:
+    """READY: forged frozen subset with repaired local roots fails re-admission."""
+    request, _ = _produced_observation_pair()
+    binding = request.revision_syntax_bindings[0]
+    assert binding.syntax is not None
+    document = binding.syntax.document_element
+    assert document is not None
+    # Drop one element child (and its descendants) from the carried tree.
+    assert document.children
+    dropped = document.children[-1]
+    pruned_document = replace(document, children=document.children[:-1])
+
+    def _count_units(unit) -> int:
+        return 1 + sum(_count_units(child) for child in unit.children)
+
+    dropped_count = _count_units(dropped)
+    spoof_syntax = replace(
+        binding.syntax,
+        document_element=pruned_document,
+        unit_count=binding.syntax.unit_count - dropped_count,
+    )
+    spoof_syntax = replace(
+        spoof_syntax,
+        syntax_root=syntax_root_for(
+            **{
+                f.name: getattr(spoof_syntax, f.name)
+                for f in fields(spoof_syntax)
+                if f.name != "syntax_root"
+            }
+        ),
+    )
+    spoof_admission = replace(binding.admission, syntax=spoof_syntax)
+    spoof_admission = replace(
+        spoof_admission,
+        admission_root=admission_root_for(
+            kind=spoof_admission.kind,
+            owned_bytes_digest=spoof_admission.owned_bytes_digest,
+            parser_freeze_policy_id=spoof_admission.parser_freeze_policy_id,
+            syntax_root=spoof_syntax.syntax_root,
+            doctype_witness=spoof_admission.doctype_witness,
+            diagnostic=spoof_admission.diagnostic,
+        ),
+    )
+    spoof_binding = replace(
+        binding,
+        admission=spoof_admission,
+        syntax=spoof_syntax,
+        binding_root=revision_syntax_binding_root_for(
+            revision_id=binding.revision_id,
+            owned_bytes_digest=binding.owned_bytes_digest,
+            parser_freeze_policy_id=binding.parser_freeze_policy_id,
+            admission_root=spoof_admission.admission_root,
+            syntax_root=spoof_syntax.syntax_root,
+        ),
+    )
+    hostile = make_enactment_genesis_request(
+        tip_pin=request.tip_pin,
+        base_source_set=request.base_source_set,
+        exact_source_topology=request.exact_source_topology,
+        revision_syntax_bindings=(spoof_binding,),
+        predecessor_observations=request.predecessor_observations,
+    )
+    assert spoof_binding.binding_root != binding.binding_root
+    violations = check_finland_enactment_genesis(
+        hostile, compute_finland_enactment_genesis(hostile)
+    )
+    assert EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH in violations
+
+
+def test_embedded_genesis_request_substitution_rejected() -> None:
+    """H2: computation.request with substituted evidence must not pass."""
+    request, honest = _produced_observation_pair()
+    embedded = replace(
+        request,
+        revision_syntax_bindings=(),
+        exact_source_topology=replace(
+            request.exact_source_topology, computation_root="foreign-topology"
+        ),
+    )
+    # Leave embedded.request_root at the original value.
+    assert embedded.request_root == request.request_root
+    forged = replace(honest, request=embedded)
+    violations = check_finland_enactment_genesis(request, forged)
+    assert EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH in violations
+
+
+def test_embedded_elaboration_request_substitution_rejected() -> None:
+    """H2: elaboration.request with substituted evidence must not pass."""
+    request, honest = _produced_observation_pair()
+    embedded = replace(
+        request,
+        revision_syntax_bindings=(),
+        exact_source_topology=replace(
+            request.exact_source_topology, computation_root="foreign-topology"
+        ),
+    )
+    assert embedded.request_root == request.request_root
+    forged = replace(
+        honest, elaboration=replace(honest.elaboration, request=embedded)
+    )
+    violations = check_finland_enactment_genesis(request, forged)
+    assert EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH in violations
+
+
+def test_topology_computation_root_mismatch_preserved_in_consumer_evidence() -> None:
+    """M1: upstream computation_root_mismatch retained as typed evidence."""
+    request, _ = _produced_observation_pair()
+    bad_topology = replace(
+        request.exact_source_topology, computation_root="invalid"
+    )
+    upstream = check_finland_exact_source_topology(
+        bad_topology.request, bad_topology
+    )
+    assert ExactSourceTopologyCheckViolation.COMPUTATION_ROOT_MISMATCH in upstream
+    hostile = make_enactment_genesis_request(
+        tip_pin=request.tip_pin,
+        base_source_set=request.base_source_set,
+        exact_source_topology=bad_topology,
+        predecessor_observations=request.predecessor_observations,
+    )
+    violations = check_finland_enactment_genesis(
+        hostile, compute_finland_enactment_genesis(hostile)
+    )
+    assert EnactmentGenesisCheckViolation.TOPOLOGY_CHECK_VIOLATION in violations
+    assert (
+        ExactSourceTopologyCheckViolation.COMPUTATION_ROOT_MISMATCH in violations
+    )
+
+
+def test_topology_account_root_mismatch_preserved_in_consumer_evidence() -> None:
+    """M1: upstream account_root / topology_root mismatches retained."""
+    request, _ = _produced_observation_pair()
+    bad_topology = replace(
+        request.exact_source_topology,
+        account=replace(
+            request.exact_source_topology.account, account_root="invalid"
+        ),
+    )
+    upstream = check_finland_exact_source_topology(
+        bad_topology.request, bad_topology
+    )
+    assert ExactSourceTopologyCheckViolation.ACCOUNT_ROOT_MISMATCH in upstream
+    hostile = make_enactment_genesis_request(
+        tip_pin=request.tip_pin,
+        base_source_set=request.base_source_set,
+        exact_source_topology=bad_topology,
+        predecessor_observations=request.predecessor_observations,
+    )
+    violations = check_finland_enactment_genesis(
+        hostile, compute_finland_enactment_genesis(hostile)
+    )
+    assert EnactmentGenesisCheckViolation.TOPOLOGY_CHECK_VIOLATION in violations
+    assert ExactSourceTopologyCheckViolation.ACCOUNT_ROOT_MISMATCH in violations
+    # Distinct from the computation-root-only failure family.
+    assert (
+        ExactSourceTopologyCheckViolation.COMPUTATION_ROOT_MISMATCH in violations
+        or ExactSourceTopologyCheckViolation.TOPOLOGY_ROOT_MISMATCH in violations
+    )

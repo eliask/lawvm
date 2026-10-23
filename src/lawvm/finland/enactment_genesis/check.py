@@ -49,14 +49,20 @@ from lawvm.finland.enactment_genesis.request import (
     FinlandEnactmentGenesisRequest,
     admit_revision_syntax_bindings,
     enactment_genesis_request_root,
+    revision_syntax_binding_root_for,
 )
 from lawvm.finland.exact_source_topology.check import (
+    ExactSourceTopologyCheckViolation,
     check_finland_exact_source_topology,
 )
 from lawvm.finland.exact_source_topology.population import (
     FinlandSourceStructuralOccurrence,
     SourcePopulationChannel,
     occurrence_leaf,
+)
+from lawvm.finland.exact_source_topology.syntax import (
+    admission_root_for,
+    syntax_root_for,
 )
 
 
@@ -106,12 +112,18 @@ class EnactmentGenesisCheckViolation(StrEnum):
     ROLE_PROVISION_MULTIPLICITY = "role_provision_multiplicity"
 
 
+# Consumer evidence may retain nominal upstream topology violations.
+type EnactmentGenesisCheckFinding = (
+    EnactmentGenesisCheckViolation | ExactSourceTopologyCheckViolation
+)
+
+
 def check_finland_base_elaboration(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandBaseElaborationComputation,
-) -> tuple[EnactmentGenesisCheckViolation, ...]:
+) -> tuple[EnactmentGenesisCheckFinding, ...]:
     """Return independent violations for elaboration against ``request``."""
-    violations: list[EnactmentGenesisCheckViolation] = []
+    violations: list[EnactmentGenesisCheckFinding] = []
     account = computation.account
     bss = request.base_source_set
 
@@ -338,9 +350,9 @@ def check_finland_base_elaboration(
 def check_finland_enactment_genesis(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandEnactmentGenesisComputation,
-) -> tuple[EnactmentGenesisCheckViolation, ...]:
+) -> tuple[EnactmentGenesisCheckFinding, ...]:
     """Return independent violations for genesis programme against ``request``."""
-    violations: list[EnactmentGenesisCheckViolation] = []
+    violations: list[EnactmentGenesisCheckFinding] = []
     violations.extend(
         check_finland_base_elaboration(request, computation.elaboration)
     )
@@ -589,9 +601,14 @@ def check_finland_enactment_genesis(
 def _check_request_binding(
     request: FinlandEnactmentGenesisRequest,
     bound_request: FinlandEnactmentGenesisRequest,
-) -> list[EnactmentGenesisCheckViolation]:
-    violations: list[EnactmentGenesisCheckViolation] = []
-    if bound_request.request_root != request.request_root:
+) -> list[EnactmentGenesisCheckFinding]:
+    """Require full embedded-request correspondence to the fixed external request.
+
+    Root-string equality alone is insufficient: topology computation/request and
+    complete revision syntax bindings must match the receiver-supplied request.
+    """
+    violations: list[EnactmentGenesisCheckFinding] = []
+    if bound_request != request:
         violations.append(EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH)
 
     bss = request.base_source_set
@@ -620,6 +637,35 @@ def _check_request_binding(
         allow_collapse_rule_ids=request.allow_collapse_rule_ids,
     )
     if request.request_root != recomputed:
+        violations.append(EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH)
+
+    # Independently recompute the embedded request root from its own fields.
+    bound_topology = bound_request.exact_source_topology
+    bound_recomputed = enactment_genesis_request_root(
+        profile_id=bound_request.profile_id,
+        tip_pin=bound_request.tip_pin,
+        work_id=bound_request.work_id,
+        claimed_scope=bound_request.claimed_scope,
+        source_horizon=bound_request.source_horizon,
+        bss_claim_root=bound_request.bound_bss_claim_root,
+        bss_account_root=bound_request.bound_bss_account_root,
+        bss_source_set_root=bound_request.bound_bss_source_set_root,
+        bss_outcome=bound_request.base_source_set.outcome,
+        topology_request_root=bound_request.bound_topology_request_root,
+        topology_account_root=bound_request.bound_topology_account_root,
+        topology_computation_root=bound_request.bound_topology_computation_root,
+        topology_root=bound_request.bound_topology_root,
+        topology_outcome=str(bound_topology.outcome),
+        topology_profile_id=bound_topology.request.profile_id,
+        parser_freeze_policy_id=bound_topology.request.parser_freeze_policy_id,
+        revision_syntax_bindings=bound_request.revision_syntax_bindings,
+        predecessor_observations=bound_request.predecessor_observations,
+        exact_negative_absence_rule_ids=(
+            bound_request.exact_negative_absence_rule_ids
+        ),
+        allow_collapse_rule_ids=bound_request.allow_collapse_rule_ids,
+    )
+    if bound_request.request_root != bound_recomputed:
         violations.append(EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH)
 
     if (
@@ -677,22 +723,36 @@ def _check_topology_bss_content_correspondence(
 
 def _check_topology_independent(
     request: FinlandEnactmentGenesisRequest,
-) -> list[EnactmentGenesisCheckViolation]:
-    """Compose the independent source-topology checker; preserve violations."""
+) -> list[EnactmentGenesisCheckFinding]:
+    """Compose the independent source-topology checker; preserve violations.
+
+    Retains the nominal ``ExactSourceTopologyCheckViolation`` tuple as typed
+    consumer evidence. A generic ``TOPOLOGY_CHECK_VIOLATION`` summary may
+    accompany it but must not replace it.
+    """
     topology_violations = check_finland_exact_source_topology(
         request.exact_source_topology.request,
         request.exact_source_topology,
     )
-    if topology_violations:
-        return [EnactmentGenesisCheckViolation.TOPOLOGY_CHECK_VIOLATION]
-    return []
+    if not topology_violations:
+        return []
+    return [
+        EnactmentGenesisCheckViolation.TOPOLOGY_CHECK_VIOLATION,
+        *topology_violations,
+    ]
 
 
 def _check_syntax_bindings(
     request: FinlandEnactmentGenesisRequest,
-) -> list[EnactmentGenesisCheckViolation]:
-    """Re-admit owned bytes and require binding/admission/syntax correspondence."""
-    violations: list[EnactmentGenesisCheckViolation] = []
+) -> list[EnactmentGenesisCheckFinding]:
+    """Re-admit owned bytes and require complete frozen syntax/admission equality.
+
+    Compares nominal admission and frozen syntax (document element, descendants,
+    leading/trailing units, unit count, full admission) against canonical
+    byte-bound re-admission products; enforces ``syntax`` vs ``admission.syntax``
+    consistency; validates commitments. Labels/roots alone are insufficient.
+    """
+    violations: list[EnactmentGenesisCheckFinding] = []
     expected = admit_revision_syntax_bindings(request.exact_source_topology.request)
     carried = request.revision_syntax_bindings
     if len(carried) != len(expected):
@@ -707,22 +767,54 @@ def _check_syntax_bindings(
         if (
             row.owned_bytes_digest != peer.owned_bytes_digest
             or row.parser_freeze_policy_id != peer.parser_freeze_policy_id
-            or row.admission.admission_root != peer.admission.admission_root
-            or row.admission.kind is not peer.admission.kind
+            or row.admission != peer.admission
+            or row.syntax != peer.syntax
             or row.binding_root != peer.binding_root
         ):
             violations.append(EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH)
             continue
-        if row.syntax is None and peer.syntax is None:
-            continue
-        if row.syntax is None or peer.syntax is None:
+        # Carried syntax and admission.syntax must agree with each other.
+        if row.syntax != row.admission.syntax:
             violations.append(EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH)
             continue
-        if (
-            row.syntax.syntax_root != peer.syntax.syntax_root
-            or row.syntax.owned_bytes_digest != peer.syntax.owned_bytes_digest
-            or row.syntax.parser_freeze_policy_id != peer.syntax.parser_freeze_policy_id
-        ):
+        # Validate commitments from carried frozen content (not labels alone).
+        admission_syntax_root = (
+            None if row.admission.syntax is None else row.admission.syntax.syntax_root
+        )
+        recomputed_admission_root = admission_root_for(
+            kind=row.admission.kind,
+            owned_bytes_digest=row.admission.owned_bytes_digest,
+            parser_freeze_policy_id=row.admission.parser_freeze_policy_id,
+            syntax_root=admission_syntax_root,
+            doctype_witness=row.admission.doctype_witness,
+            diagnostic=row.admission.diagnostic,
+        )
+        if row.admission.admission_root != recomputed_admission_root:
+            violations.append(EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH)
+            continue
+        if row.syntax is not None:
+            recomputed_syntax_root = syntax_root_for(
+                owned_bytes_digest=row.syntax.owned_bytes_digest,
+                parser_freeze_policy_id=row.syntax.parser_freeze_policy_id,
+                document_element=row.syntax.document_element,
+                leading_units=row.syntax.leading_units,
+                trailing_units=row.syntax.trailing_units,
+                doctype_string=row.syntax.doctype_string,
+                unit_count=row.syntax.unit_count,
+            )
+            if row.syntax.syntax_root != recomputed_syntax_root:
+                violations.append(
+                    EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH
+                )
+                continue
+        recomputed_binding_root = revision_syntax_binding_root_for(
+            revision_id=row.revision_id,
+            owned_bytes_digest=row.owned_bytes_digest,
+            parser_freeze_policy_id=row.parser_freeze_policy_id,
+            admission_root=row.admission.admission_root,
+            syntax_root=None if row.syntax is None else row.syntax.syntax_root,
+        )
+        if row.binding_root != recomputed_binding_root:
             violations.append(EnactmentGenesisCheckViolation.SYNTAX_BINDING_MISMATCH)
 
     # Bind syntax roots to matching produced attempts when both sides admit.
@@ -783,7 +875,8 @@ def _check_structural_terminal_ledger(
                 EnactmentGenesisCheckViolation.STRUCTURAL_TOTALITY_BROKEN
             )
 
-        # Slice A: no structural Emitted / Collapsed / ProvedAbsence.
+        # Observation structural dispositions forbid Emitted / Collapsed /
+        # ProvedAbsence terminals on the structural ledger.
         forbidden = {
             SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE,
             SourceOccurrenceTerminal.COLLAPSED_INTO_LEGAL_OCCURRENCE,
@@ -875,8 +968,8 @@ def _check_structural_terminal_ledger(
     ):
         violations.append(EnactmentGenesisCheckViolation.STRUCTURAL_COUNT_MISMATCH)
 
-    # F4: role ledger count must not be treated as structural provision copies.
-    # One revision population with N role edges stays one structural population.
+    # Role ledger count must not be treated as structural provision copies:
+    # one revision population with N role edges stays one structural population.
     role_emitted = sum(
         1
         for row in account.source_occurrence_rows
