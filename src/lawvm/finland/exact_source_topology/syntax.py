@@ -19,10 +19,8 @@ FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0 = (
     "fi_exact_source_syntax_freeze_original_enactment_v0"
 )
 
-_PARSER_CAPACITY_MARKERS = (
-    "Excessive depth",
-    "XML_PARSE_HUGE",
-)
+# Typed libxml2 parser code for resource/capacity refusal (not message text).
+_PARSER_CAPACITY_ERROR_CODE = etree.ErrorTypes.ERR_RESOURCE_LIMIT
 
 
 class FrozenSyntaxAdmissionKind(StrEnum):
@@ -312,12 +310,10 @@ def _detach_sibling_node(
     return _detach_element(node, path=path, order_counter=order_counter)
 
 
-def _document_level_siblings(
+def _document_level_sibling_nodes(
     root: etree._Element,
-    *,
-    order_counter: list[int],
-) -> tuple[tuple[FinlandFrozenSyntaxUnit, ...], tuple[FinlandFrozenSyntaxUnit, ...]]:
-    """Retain comments/PIs (and any non-root siblings) before/after the root."""
+) -> tuple[tuple[etree._Element, ...], tuple[etree._Element, ...]]:
+    """Collect comments/PIs (and any non-root siblings) before/after the root."""
     preceding: list[etree._Element] = []
     cursor = root.getprevious()
     while cursor is not None:
@@ -330,20 +326,21 @@ def _document_level_siblings(
     while cursor is not None:
         following.append(cursor)
         cursor = cursor.getnext()
+    return tuple(preceding), tuple(following)
 
-    leading = tuple(
+
+def _detach_document_level_siblings(
+    nodes: tuple[etree._Element, ...],
+    *,
+    path_prefix: str,
+    order_counter: list[int],
+) -> tuple[FinlandFrozenSyntaxUnit, ...]:
+    return tuple(
         _detach_sibling_node(
-            node, path=f"/leading/{index}", order_counter=order_counter
+            node, path=f"{path_prefix}/{index}", order_counter=order_counter
         )
-        for index, node in enumerate(preceding)
+        for index, node in enumerate(nodes)
     )
-    trailing = tuple(
-        _detach_sibling_node(
-            node, path=f"/trailing/{index}", order_counter=order_counter
-        )
-        for index, node in enumerate(following)
-    )
-    return leading, trailing
 
 
 def _count_units(unit: FinlandFrozenSyntaxUnit) -> int:
@@ -377,8 +374,11 @@ def _refusal(
 
 
 def _is_parser_capacity_failure(exc: etree.XMLSyntaxError) -> bool:
-    message = str(exc)
-    return any(marker in message for marker in _PARSER_CAPACITY_MARKERS)
+    """True only for typed resource-limit codes, not source text in messages."""
+    # ``XMLSyntaxError.code`` is present at runtime (libxml2 error code); stubs
+    # omit it, so read via getattr rather than a typed attribute access.
+    code = getattr(exc, "code", None)
+    return isinstance(code, int) and code == int(_PARSER_CAPACITY_ERROR_CODE)
 
 
 def admit_finland_frozen_source_syntax(
@@ -388,9 +388,9 @@ def admit_finland_frozen_source_syntax(
 ) -> FinlandFrozenSyntaxAdmission:
     """Parse and detach immutable syntax from request-bound owned bytes.
 
-    C2: any parser-attached DOCTYPE → Withheld (no population).
-    Malformed XML → Withheld. Explicit resource/capacity failure → Unavailable.
-    Document-level comments/PIs before and after the root are retained.
+    Any parser-attached DOCTYPE → Withheld (no population). Malformed XML →
+    Withheld. Explicit resource/capacity failure → Unavailable. Document-level
+    comments/PIs before and after the root are retained in document order.
     """
     if not isinstance(owned_bytes, bytes | bytearray):
         raise TypeError(
@@ -430,7 +430,7 @@ def admit_finland_frozen_source_syntax(
 
     doctype = root.getroottree().docinfo.doctype
     doctype_string = doctype if doctype else None
-    # Sole C2 detector: parser-recognized document declaration.
+    # Sole DOCTYPE detector: parser-recognized document declaration.
     if bool(doctype):
         return _refusal(
             kind=FrozenSyntaxAdmissionKind.WITHHELD_DOCTYPE,
@@ -441,12 +441,56 @@ def admit_finland_frozen_source_syntax(
         )
 
     try:
+        # Document order: leading siblings, then the root subtree, then trailing.
         order_counter = [0]
-        leading_units, trailing_units = _document_level_siblings(
-            root, order_counter=order_counter
+        preceding_nodes, following_nodes = _document_level_sibling_nodes(root)
+        leading_units = _detach_document_level_siblings(
+            preceding_nodes, path_prefix="/leading", order_counter=order_counter
         )
         document_element = _detach_element(
             root, path="/", order_counter=order_counter
+        )
+        trailing_units = _detach_document_level_siblings(
+            following_nodes, path_prefix="/trailing", order_counter=order_counter
+        )
+        unit_count = (
+            sum(_count_units(unit) for unit in leading_units)
+            + _count_units(document_element)
+            + sum(_count_units(unit) for unit in trailing_units)
+        )
+        syntax = FinlandFrozenSourceSyntax(
+            owned_bytes_digest=digest,
+            parser_freeze_policy_id=parser_freeze_policy_id,
+            document_element=document_element,
+            leading_units=leading_units,
+            trailing_units=trailing_units,
+            doctype_string=doctype_string,
+            unit_count=unit_count,
+            syntax_root=syntax_root_for(
+                owned_bytes_digest=digest,
+                parser_freeze_policy_id=parser_freeze_policy_id,
+                document_element=document_element,
+                leading_units=leading_units,
+                trailing_units=trailing_units,
+                doctype_string=doctype_string,
+                unit_count=unit_count,
+            ),
+        )
+        return FinlandFrozenSyntaxAdmission(
+            kind=FrozenSyntaxAdmissionKind.ADMITTED,
+            owned_bytes_digest=digest,
+            parser_freeze_policy_id=parser_freeze_policy_id,
+            syntax=syntax,
+            doctype_witness=None,
+            diagnostic=None,
+            admission_root=admission_root_for(
+                kind=FrozenSyntaxAdmissionKind.ADMITTED,
+                owned_bytes_digest=digest,
+                parser_freeze_policy_id=parser_freeze_policy_id,
+                syntax_root=syntax.syntax_root,
+                doctype_witness=None,
+                diagnostic=None,
+            ),
         )
     except (MemoryError, OSError, RecursionError) as exc:
         return _refusal(
@@ -456,43 +500,3 @@ def admit_finland_frozen_source_syntax(
             doctype_witness=doctype_string,
             diagnostic=f"freeze_refusal:{type(exc).__name__}:{exc}",
         )
-
-    unit_count = (
-        sum(_count_units(unit) for unit in leading_units)
-        + _count_units(document_element)
-        + sum(_count_units(unit) for unit in trailing_units)
-    )
-    syntax = FinlandFrozenSourceSyntax(
-        owned_bytes_digest=digest,
-        parser_freeze_policy_id=parser_freeze_policy_id,
-        document_element=document_element,
-        leading_units=leading_units,
-        trailing_units=trailing_units,
-        doctype_string=doctype_string,
-        unit_count=unit_count,
-        syntax_root=syntax_root_for(
-            owned_bytes_digest=digest,
-            parser_freeze_policy_id=parser_freeze_policy_id,
-            document_element=document_element,
-            leading_units=leading_units,
-            trailing_units=trailing_units,
-            doctype_string=doctype_string,
-            unit_count=unit_count,
-        ),
-    )
-    return FinlandFrozenSyntaxAdmission(
-        kind=FrozenSyntaxAdmissionKind.ADMITTED,
-        owned_bytes_digest=digest,
-        parser_freeze_policy_id=parser_freeze_policy_id,
-        syntax=syntax,
-        doctype_witness=None,
-        diagnostic=None,
-        admission_root=admission_root_for(
-            kind=FrozenSyntaxAdmissionKind.ADMITTED,
-            owned_bytes_digest=digest,
-            parser_freeze_policy_id=parser_freeze_policy_id,
-            syntax_root=syntax.syntax_root,
-            doctype_witness=None,
-            diagnostic=None,
-        ),
-    )

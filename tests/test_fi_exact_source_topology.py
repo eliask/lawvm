@@ -565,7 +565,7 @@ def _reseal_computation(computation, attempts, *, outcome=None, **account_change
 
 
 def test_missing_selected_revision_one_unavailable_attempt_no_surrogate() -> None:
-    """HIGH1: one attempt per actual selected revision; no missing-revision:N."""
+    """One attempt per actual selected revision; no missing-revision:N surrogate."""
     from lawvm.finland.exact_source_topology.account import SourceAttemptDisposition
 
     raw = b"<act><body/></act>"
@@ -633,7 +633,7 @@ def test_missing_selected_revision_one_unavailable_attempt_no_surrogate() -> Non
 
 
 def test_owned_row_revision_splice_rejected_while_bss_roots_kept() -> None:
-    """HIGH1: splice owned revision under fixed BSS selected uses → reject."""
+    """Splicing an owned revision under fixed BSS selected uses is rejected."""
     from lawvm.finland.exact_source_topology.request import (
         exact_source_topology_request_root,
     )
@@ -669,7 +669,7 @@ def test_owned_row_revision_splice_rejected_while_bss_roots_kept() -> None:
 
 
 def test_checker_rejects_promoted_unsupported_envelope_and_doctored_refusal() -> None:
-    """HIGH2: checker derives disposition/residuals; ignores resealed terminals."""
+    """Checker derives disposition/residuals; ignores resealed terminals."""
     from lawvm.finland.exact_source_topology.account import SourceAttemptDisposition
 
     bad_request, bad = _bss_and_topology(b"<akomaNtoso><act/><doc/></akomaNtoso>")
@@ -786,7 +786,7 @@ def test_checker_rejects_promoted_unsupported_envelope_and_doctored_refusal() ->
 
 
 def test_document_level_comments_and_pis_retained_out_of_population() -> None:
-    """HIGH3: comments/PIs before and after the document element are retained."""
+    """Comments/PIs before and after the document element are retained in order."""
     payload = (
         b"<?before proof?><!--before--><act><body/></act><!--after--><?after proof?>"
     )
@@ -797,6 +797,23 @@ def test_document_level_comments_and_pis_retained_out_of_population() -> None:
     assert admission.syntax is not None
     assert len(admission.syntax.leading_units) == 2
     assert len(admission.syntax.trailing_units) == 2
+    document = admission.syntax.document_element
+    assert document is not None
+    # True document order: before PI, before comment, act, body, after comment, after PI.
+    ordered_units = (
+        *admission.syntax.leading_units,
+        document,
+        *document.children,
+        *admission.syntax.trailing_units,
+    )
+    assert tuple(unit.document_order_index for unit in ordered_units) == (
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+    )
     peripheral = [
         row
         for row in attempt.occurrences
@@ -813,7 +830,7 @@ def test_document_level_comments_and_pis_retained_out_of_population() -> None:
 
 
 def test_duplicate_source_identifier_withheld_with_conflict_residual() -> None:
-    """HIGH4: duplicate eId keeps both rows, withholds, conflict residual."""
+    """Duplicate eId keeps both rows, withholds, and records a conflict residual."""
     payload = b'<act><body><section eId="same"/><section eId="same"/></body></act>'
     request, computation = _bss_and_topology(payload)
     attempt = computation.account.attempts[0]
@@ -849,7 +866,7 @@ def test_duplicate_source_identifier_withheld_with_conflict_residual() -> None:
 
 
 def test_producer_and_checker_do_not_share_region_dispatch() -> None:
-    """HIGH5: region classification callables are independent objects."""
+    """Region classification callables are independent objects."""
     import lawvm.finland.exact_source_topology.check as checker
     import lawvm.finland.exact_source_topology.compute as producer
     import lawvm.finland.exact_source_topology.population as population
@@ -886,7 +903,7 @@ def test_producer_and_checker_do_not_share_region_dispatch() -> None:
 
 
 def test_parser_capacity_refusal_is_unavailable_not_malformed() -> None:
-    """MEDIUM6: explicit parser depth refusal → Unavailable, not malformed Withheld."""
+    """Explicit parser depth refusal → Unavailable; ordinary malformed → Withheld."""
     from lawvm.finland.exact_source_topology.account import SourceAttemptDisposition
     from lawvm.finland.exact_source_topology.syntax import FrozenSyntaxAdmissionKind
 
@@ -908,6 +925,46 @@ def test_parser_capacity_refusal_is_unavailable_not_malformed() -> None:
     )
     assert malformed.outcome is SourceTopologyOutcome.WITHHELD
     assert check_finland_exact_source_topology(malformed_request, malformed) == ()
+    # Tag-name mismatch whose diagnostic embeds XML_PARSE_HUGE must not be
+    # treated as a capacity refusal.
+    spoof_request, spoof = _bss_and_topology(
+        b"<act><body><XML_PARSE_HUGE></body></act>", work_id="lab/capacity_spoof"
+    )
+    spoof_admission = admit_finland_frozen_source_syntax(
+        b"<act><body><XML_PARSE_HUGE></body></act>"
+    )
+    assert spoof_admission.kind is FrozenSyntaxAdmissionKind.WITHHELD_MALFORMED
+    assert spoof.outcome is SourceTopologyOutcome.WITHHELD
+    assert check_finland_exact_source_topology(spoof_request, spoof) == ()
+
+
+def test_syntax_root_memory_error_during_freeze_is_unavailable() -> None:
+    """MemoryError inside syntax-root construction classifies as Unavailable."""
+    import lawvm.finland.exact_source_topology.syntax as freezer
+    from lawvm.finland.exact_source_topology.account import SourceAttemptDisposition
+    from lawvm.finland.exact_source_topology.syntax import FrozenSyntaxAdmissionKind
+
+    request, _honest = _bss_and_topology(b"<act><body/></act>", work_id="lab/mem")
+    saved = freezer.syntax_root_for
+
+    def _raise_memory_error(**_kwargs: object) -> str:
+        raise MemoryError("bounded injected syntax-root allocation failure")
+
+    try:
+        vars(freezer)["syntax_root_for"] = _raise_memory_error
+        admission = admit_finland_frozen_source_syntax(b"<act><body/></act>")
+        assert admission.kind is FrozenSyntaxAdmissionKind.UNAVAILABLE_RESOURCE
+        assert admission.diagnostic is not None
+        assert "freeze_refusal:MemoryError:" in admission.diagnostic
+        computation = compute_finland_exact_source_topology(request)
+        assert computation.outcome is SourceTopologyOutcome.UNAVAILABLE
+        assert all(
+            a.disposition is SourceAttemptDisposition.UNAVAILABLE
+            for a in computation.account.attempts
+        )
+        assert check_finland_exact_source_topology(request, computation) == ()
+    finally:
+        vars(freezer)["syntax_root_for"] = saved
 
 
 def test_coordinated_selected_use_record_and_byte_splice_rejected() -> None:
