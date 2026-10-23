@@ -12,7 +12,11 @@ it is not shared as an executable dispatch with the producer.
 from enum import StrEnum
 
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
-from lawvm.finland.base_source_set.request import FinlandSelectedBaseSourceUse
+from lawvm.finland.base_source_set.request import (
+    FinlandBaseSourceReadBinding,
+    FinlandSelectedBaseSourceUse,
+    selected_base_source_use_root,
+)
 from lawvm.finland.exact_source_topology.account import (
     FinlandExactSourceTopologyComputation,
     FinlandSourceTopologyAttempt,
@@ -42,8 +46,6 @@ from lawvm.finland.exact_source_topology.request import (
     FinlandExactSourceTopologyRequest,
     FinlandOwnedSourceByteRow,
     exact_source_topology_request_root,
-    selected_revisions_from_uses,
-    uses_for_revision,
 )
 from lawvm.finland.exact_source_topology.syntax import (
     FinlandFrozenSourceSyntax,
@@ -103,6 +105,37 @@ def _checker_carrier_region_kind(
     if local_name in BODY_CARRIER_LOCAL_NAMES:
         return SourceRegionKind.BODY
     return None
+
+
+def _checker_selected_revisions(
+    selected_uses: tuple[FinlandSelectedBaseSourceUse, ...],
+) -> tuple[str, ...]:
+    """Checker-local revision denominator; not shared with the producer enumerator."""
+    seen: dict[str, None] = {}
+    for use in selected_uses:
+        seen.setdefault(use.revision_id, None)
+    return tuple(seen)
+
+
+def _checker_uses_for_revision(
+    selected_uses: tuple[FinlandSelectedBaseSourceUse, ...],
+    revision_id: str,
+) -> tuple[FinlandSelectedBaseSourceUse, ...]:
+    return tuple(use for use in selected_uses if use.revision_id == revision_id)
+
+
+def _retained_bss_blocks_produced(
+    *,
+    bss_outcome: BaseSourceSetOutcome,
+    bss_source_set_root: str | None,
+    read_bindings: tuple[FinlandBaseSourceReadBinding, ...],
+) -> bool:
+    """Produced is blocked by retained BSS/read facts, not by a caller flag alone."""
+    return (
+        bss_outcome is not BaseSourceSetOutcome.PRODUCED
+        or bss_source_set_root is None
+        or any(binding.abridged_gap_marker_present for binding in read_bindings)
+    )
 
 
 def _eid(unit: FinlandFrozenSyntaxUnit) -> str | None:
@@ -609,6 +642,8 @@ def _fold_expected_outcome(
     empty_selection: bool,
     inherited_bss_gap: bool,
     bss_outcome: BaseSourceSetOutcome,
+    bss_source_set_root: str | None,
+    read_bindings: tuple[FinlandBaseSourceReadBinding, ...],
 ) -> SourceTopologyOutcome:
     if empty_selection:
         return SourceTopologyOutcome.UNAVAILABLE
@@ -620,7 +655,11 @@ def _fold_expected_outcome(
         return SourceTopologyOutcome.UNAVAILABLE
     if any(d is SourceAttemptDisposition.WITHHELD for d in dispositions):
         return SourceTopologyOutcome.WITHHELD
-    if inherited_bss_gap:
+    if inherited_bss_gap or _retained_bss_blocks_produced(
+        bss_outcome=bss_outcome,
+        bss_source_set_root=bss_source_set_root,
+        read_bindings=read_bindings,
+    ):
         return SourceTopologyOutcome.WITHHELD
     if dispositions and all(d is SourceAttemptDisposition.PRODUCED for d in dispositions):
         return SourceTopologyOutcome.PRODUCED
@@ -726,15 +765,24 @@ def _verify_selected_use_correspondence(
     request: FinlandExactSourceTopologyRequest,
     violations: list[ExactSourceTopologyCheckViolation],
 ) -> None:
-    selected_revisions = set(selected_revisions_from_uses(request.selected_uses))
-    use_roots = {use.selected_use_root for use in request.selected_uses}
-    if tuple(use.selected_use_root for use in request.selected_uses) != (
-        request.selected_use_roots
-    ):
+    selected_revisions = set(_checker_selected_revisions(request.selected_uses))
+    carried_roots = tuple(use.selected_use_root for use in request.selected_uses)
+    if carried_roots != request.selected_use_roots:
         violations.append(ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE)
-    if use_roots != set(request.selected_use_roots):
+    if set(carried_roots) != set(request.selected_use_roots):
         violations.append(ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE)
     for use in request.selected_uses:
+        canonical_root = selected_base_source_use_root(
+            role=use.role,
+            work_id=use.work_id,
+            revision_id=use.revision_id,
+            content_digest=use.content_digest,
+            expression_language=use.expression_language,
+        )
+        if use.selected_use_root != canonical_root:
+            violations.append(
+                ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
+            )
         if use.work_id != request.work_id:
             violations.append(
                 ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
@@ -751,7 +799,7 @@ def _verify_selected_use_correspondence(
                 ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
             )
             continue
-        uses = uses_for_revision(request.selected_uses, row.revision_id)
+        uses = _checker_uses_for_revision(request.selected_uses, row.revision_id)
         expected_roots = tuple(use.selected_use_root for use in uses)
         expected_digest = uses[0].content_digest
         if tuple(row.selected_use_roots) != expected_roots:
@@ -775,18 +823,11 @@ def check_finland_exact_source_topology(
     """Return independent violations for ``computation`` against ``request``."""
     violations: list[ExactSourceTopologyCheckViolation] = []
     account = computation.account
+    embedded = computation.request
 
-    if computation.request.request_root != request.request_root:
+    if embedded.request_root != request.request_root:
         violations.append(ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH)
-    if computation.request is not request and (
-        computation.request.request_root != request.request_root
-        or computation.request.selected_uses != request.selected_uses
-        or computation.request.owned_byte_rows != request.owned_byte_rows
-        or computation.request.inherited_bss_gap != request.inherited_bss_gap
-        or computation.request.work_id != request.work_id
-        or computation.request.bss_outcome != request.bss_outcome
-        or computation.request.bss_request_root != request.bss_request_root
-    ):
+    if embedded != request:
         violations.append(ExactSourceTopologyCheckViolation.REQUEST_CONTENT_MISMATCH)
 
     recomputed_request_root = exact_source_topology_request_root(
@@ -808,12 +849,38 @@ def check_finland_exact_source_topology(
     if request.request_root != recomputed_request_root:
         violations.append(ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH)
 
+    embedded_recomputed_root = exact_source_topology_request_root(
+        profile_id=embedded.profile_id,
+        tip_pin=embedded.tip_pin,
+        work_id=embedded.work_id,
+        parser_freeze_policy_id=embedded.parser_freeze_policy_id,
+        bss_request_root=embedded.bss_request_root,
+        bss_account_root=embedded.bss_account_root,
+        bss_claim_root=embedded.bss_claim_root,
+        bss_source_set_root=embedded.bss_source_set_root,
+        bss_outcome=embedded.bss_outcome,
+        selected_uses=embedded.selected_uses,
+        selected_use_roots=embedded.selected_use_roots,
+        read_bindings=embedded.read_bindings,
+        owned_byte_rows=embedded.owned_byte_rows,
+        inherited_bss_gap=embedded.inherited_bss_gap,
+    )
+    if embedded.request_root != embedded_recomputed_root:
+        violations.append(ExactSourceTopologyCheckViolation.REQUEST_CONTENT_MISMATCH)
+
     _verify_selected_use_correspondence(request, violations)
 
     empty_selection = len(request.selected_uses) == 0
     no_revision_to_attempt = empty_selection or (
         request.bss_source_set_root is None and len(request.owned_byte_rows) == 0
     )
+    derived_bss_gap = _retained_bss_blocks_produced(
+        bss_outcome=request.bss_outcome,
+        bss_source_set_root=request.bss_source_set_root,
+        read_bindings=request.read_bindings,
+    )
+    if request.inherited_bss_gap != derived_bss_gap:
+        violations.append(ExactSourceTopologyCheckViolation.ACCOUNT_FLAG_MISMATCH)
     if account.inherited_bss_gap != request.inherited_bss_gap:
         violations.append(ExactSourceTopologyCheckViolation.ACCOUNT_FLAG_MISMATCH)
     if account.empty_selection != (no_revision_to_attempt or empty_selection):
@@ -833,10 +900,7 @@ def check_finland_exact_source_topology(
         if account.empty_selection is not True:
             violations.append(ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT)
 
-    if (
-        request.inherited_bss_gap
-        and computation.outcome is SourceTopologyOutcome.PRODUCED
-    ):
+    if derived_bss_gap and computation.outcome is SourceTopologyOutcome.PRODUCED:
         violations.append(ExactSourceTopologyCheckViolation.PRODUCED_WITH_BSS_GAP)
 
     # Detect duplicate attempt subjects before any dict collapse.
@@ -844,7 +908,7 @@ def check_finland_exact_source_topology(
     if len(attempt_revision_ids) != len(set(attempt_revision_ids)):
         violations.append(ExactSourceTopologyCheckViolation.DUPLICATE_ATTEMPT_REVISION)
 
-    expected_revisions = selected_revisions_from_uses(request.selected_uses)
+    expected_revisions = _checker_selected_revisions(request.selected_uses)
     if not no_revision_to_attempt:
         if tuple(sorted(attempt_revision_ids)) != tuple(sorted(expected_revisions)):
             violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SET_MISMATCH)
@@ -858,7 +922,7 @@ def check_finland_exact_source_topology(
             expected = _derive_expected_attempt(
                 request,
                 revision_id=revision_id,
-                uses=uses_for_revision(request.selected_uses, revision_id),
+                uses=_checker_uses_for_revision(request.selected_uses, revision_id),
                 row=owned_by_revision.get(revision_id),
             )
             expected_attempts.append(expected)
@@ -912,6 +976,8 @@ def check_finland_exact_source_topology(
             empty_selection=False,
             inherited_bss_gap=request.inherited_bss_gap,
             bss_outcome=request.bss_outcome,
+            bss_source_set_root=request.bss_source_set_root,
+            read_bindings=request.read_bindings,
         )
         if computation.outcome != expected_outcome:
             violations.append(ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT)

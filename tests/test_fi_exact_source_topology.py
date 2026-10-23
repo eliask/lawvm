@@ -908,3 +908,221 @@ def test_parser_capacity_refusal_is_unavailable_not_malformed() -> None:
     )
     assert malformed.outcome is SourceTopologyOutcome.WITHHELD
     assert check_finland_exact_source_topology(malformed_request, malformed) == ()
+
+
+def test_coordinated_selected_use_record_and_byte_splice_rejected() -> None:
+    """Carried selected-use roots must match canonical roots of record fields."""
+    from lawvm.finland.base_source_set.request import selected_base_source_use_root
+    from lawvm.finland.exact_source_topology.request import (
+        exact_source_topology_request_root,
+    )
+
+    request, _honest = _bss_and_topology(b"<act><body/></act>")
+    spliced_raw = b"<act><body><unselected/></body></act>"
+    spliced_digest = content_digest_witness(spliced_raw).digest
+    spliced_row = replace(
+        request.owned_byte_rows[0],
+        revision_id="unselected-revision",
+        owned_bytes=spliced_raw,
+        expected_content_digest=spliced_digest,
+        observed_content_digest=spliced_digest,
+    )
+    spliced_uses = tuple(
+        replace(use, revision_id="unselected-revision", content_digest=spliced_digest)
+        for use in request.selected_uses
+    )
+    coordinated = replace(
+        request, owned_byte_rows=(spliced_row,), selected_uses=spliced_uses
+    )
+    coordinated = replace(
+        coordinated,
+        request_root=exact_source_topology_request_root(
+            **{
+                f.name: getattr(coordinated, f.name)
+                for f in fields(coordinated)
+                if f.name != "request_root"
+            }
+        ),
+    )
+    assert coordinated.selected_use_roots == request.selected_use_roots
+    assert coordinated.bss_request_root == request.bss_request_root
+    assert coordinated.bss_account_root == request.bss_account_root
+    assert coordinated.bss_claim_root == request.bss_claim_root
+    assert coordinated.bss_source_set_root == request.bss_source_set_root
+    assert all(
+        use.selected_use_root
+        != selected_base_source_use_root(
+            **{
+                f.name: getattr(use, f.name)
+                for f in fields(use)
+                if f.name != "selected_use_root"
+            }
+        )
+        for use in coordinated.selected_uses
+    )
+    computation = compute_finland_exact_source_topology(coordinated)
+    violations = check_finland_exact_source_topology(coordinated, computation)
+    assert ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE in violations
+
+
+def test_checker_selected_revision_denominator_independent_of_producer() -> None:
+    """Missing selected revision must not vanish via a shared enumerator poison."""
+    import lawvm.finland.exact_source_topology.check as checker
+    import lawvm.finland.exact_source_topology.compute as producer
+    import lawvm.finland.exact_source_topology.request as request_module
+    from lawvm.finland.exact_source_topology.account import SourceAttemptDisposition
+
+    raw = b"<act><body/></act>"
+    digest = content_digest_witness(raw).digest
+    roles = (
+        BaseSourceRole.METADATA_EXPRESSION,
+        BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+        BaseSourceRole.BODY_TEXT_EXPRESSION,
+    )
+    uses = tuple(
+        make_selected_base_source_use(
+            role=role,
+            work_id="lab/missing-enum",
+            revision_id="selected-present" if i == 0 else "selected-missing",
+            content_digest=digest,
+        )
+        for i, role in enumerate(roles)
+    )
+    bindings = tuple(
+        FinlandBaseSourceReadBinding(
+            role=role,
+            expected_digest=digest,
+            observed_digest=digest,
+            abridged_gap_marker_present=False,
+            pairing_group="consolidated_akn",
+        )
+        for role in roles
+    )
+    bss = compute_finland_base_source_set(
+        make_base_source_set_request(
+            work_id="lab/missing-enum",
+            tip_pin=_TIP,
+            selected_uses=uses,
+            read_bindings=bindings,
+        )
+    )
+    assert check_finland_base_source_set(bss.request, bss) == ()
+    request = make_exact_source_topology_request(
+        tip_pin=_TIP,
+        bss_computation=bss,
+        owned_bytes_by_revision={"selected-present": raw},
+    )
+    honest = compute_finland_exact_source_topology(request)
+    assert honest.outcome is SourceTopologyOutcome.UNAVAILABLE
+    assert tuple(a.revision_id for a in honest.account.attempts) == (
+        "selected-present",
+        "selected-missing",
+    )
+    assert check_finland_exact_source_topology(request, honest) == ()
+
+    assert (
+        request_module.selected_revisions_from_uses
+        is producer.selected_revisions_from_uses
+    )
+    assert (
+        checker._checker_selected_revisions
+        is not request_module.selected_revisions_from_uses
+    )
+
+    def only_first_revision(selected_uses):
+        return (selected_uses[0].revision_id,) if selected_uses else ()
+
+    shared = request_module.selected_revisions_from_uses
+    old_code = shared.__code__
+    try:
+        shared.__code__ = only_first_revision.__code__
+        poisoned = compute_finland_exact_source_topology(request)
+        assert poisoned.outcome is SourceTopologyOutcome.PRODUCED
+        assert tuple(a.revision_id for a in poisoned.account.attempts) == (
+            "selected-present",
+        )
+        violations = check_finland_exact_source_topology(request, poisoned)
+        assert ExactSourceTopologyCheckViolation.ATTEMPT_SET_MISMATCH in violations or (
+            ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT in violations
+        )
+    finally:
+        shared.__code__ = old_code
+
+    # Restored enumerator still refuses the poisoned candidate.
+    restored = check_finland_exact_source_topology(request, poisoned)
+    assert restored
+    assert all(
+        a.disposition is SourceAttemptDisposition.UNAVAILABLE
+        or a.revision_id == "selected-present"
+        for a in honest.account.attempts
+    )
+
+
+def test_nonproduced_bss_gap_flag_erasure_rejected() -> None:
+    """Retained BSS facts block Produced even if inherited_bss_gap is erased."""
+    from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
+    from lawvm.finland.exact_source_topology.request import (
+        exact_source_topology_request_root,
+    )
+
+    request, honest = _bss_and_topology(b"<act><body/></act>", abridged_gap=True)
+    assert request.inherited_bss_gap
+    assert request.bss_outcome is not BaseSourceSetOutcome.PRODUCED
+    assert request.bss_source_set_root is None
+    assert honest.outcome is SourceTopologyOutcome.WITHHELD
+    assert check_finland_exact_source_topology(request, honest) == ()
+
+    changed = replace(request, inherited_bss_gap=False)
+    changed = replace(
+        changed,
+        request_root=exact_source_topology_request_root(
+            **{
+                f.name: getattr(changed, f.name)
+                for f in fields(changed)
+                if f.name != "request_root"
+            }
+        ),
+    )
+    assert changed.bss_request_root == request.bss_request_root
+    assert changed.bss_account_root == request.bss_account_root
+    assert changed.bss_claim_root == request.bss_claim_root
+    candidate = compute_finland_exact_source_topology(changed)
+    violations = check_finland_exact_source_topology(changed, candidate)
+    assert candidate.outcome is not SourceTopologyOutcome.PRODUCED
+    assert violations
+    assert (
+        ExactSourceTopologyCheckViolation.PRODUCED_WITH_BSS_GAP in violations
+        or ExactSourceTopologyCheckViolation.ACCOUNT_FLAG_MISMATCH in violations
+        or ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT in violations
+    )
+
+
+def test_embedded_request_content_splice_rejected() -> None:
+    """Embedded request must match the fixed request, including own root integrity."""
+    request, honest = _bss_and_topology(b"<act><body/></act>")
+    assert check_finland_exact_source_topology(request, honest) == ()
+    from lawvm.finland.exact_source_topology.request import (
+        exact_source_topology_request_root,
+    )
+
+    spliced_embedded = replace(
+        request,
+        parser_freeze_policy_id="unbound-policy",
+        bss_claim_root="unbound-claim",
+        bss_account_root="unbound-account",
+        read_bindings=(),
+    )
+    assert spliced_embedded.request_root == request.request_root
+    assert (
+        exact_source_topology_request_root(
+            **{
+                f.name: getattr(spliced_embedded, f.name)
+                for f in fields(spliced_embedded)
+                if f.name != "request_root"
+            }
+        )
+        != request.request_root
+    )
+    hostile = replace(honest, request=spliced_embedded)
+    violations = check_finland_exact_source_topology(request, hostile)
+    assert ExactSourceTopologyCheckViolation.REQUEST_CONTENT_MISMATCH in violations

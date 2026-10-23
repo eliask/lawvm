@@ -9,7 +9,10 @@ it is not shared as an executable dispatch with the checker.
 """
 
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
-from lawvm.finland.base_source_set.request import FinlandSelectedBaseSourceUse
+from lawvm.finland.base_source_set.request import (
+    FinlandBaseSourceReadBinding,
+    FinlandSelectedBaseSourceUse,
+)
 from lawvm.finland.exact_source_topology.account import (
     FinlandExactSourceTopologyAccount,
     FinlandExactSourceTopologyComputation,
@@ -589,12 +592,28 @@ def _seal_attempt(
     )
 
 
+def _retained_bss_blocks_produced(
+    *,
+    bss_outcome: BaseSourceSetOutcome,
+    bss_source_set_root: str | None,
+    read_bindings: tuple[FinlandBaseSourceReadBinding, ...],
+) -> bool:
+    """Produced is blocked by retained BSS/read facts, not by a caller flag alone."""
+    return (
+        bss_outcome is not BaseSourceSetOutcome.PRODUCED
+        or bss_source_set_root is None
+        or any(binding.abridged_gap_marker_present for binding in read_bindings)
+    )
+
+
 def _fold_outcome(
     attempts: tuple[FinlandSourceTopologyAttempt, ...],
     *,
     empty_selection: bool,
     inherited_bss_gap: bool,
     bss_outcome: BaseSourceSetOutcome,
+    bss_source_set_root: str | None,
+    read_bindings: tuple[FinlandBaseSourceReadBinding, ...],
 ) -> SourceTopologyOutcome:
     if empty_selection:
         return SourceTopologyOutcome.UNAVAILABLE
@@ -606,7 +625,11 @@ def _fold_outcome(
         return SourceTopologyOutcome.UNAVAILABLE
     if any(a.disposition is SourceAttemptDisposition.WITHHELD for a in attempts):
         return SourceTopologyOutcome.WITHHELD
-    if inherited_bss_gap:
+    if inherited_bss_gap or _retained_bss_blocks_produced(
+        bss_outcome=bss_outcome,
+        bss_source_set_root=bss_source_set_root,
+        read_bindings=read_bindings,
+    ):
         return SourceTopologyOutcome.WITHHELD
     if attempts and all(
         a.disposition is SourceAttemptDisposition.PRODUCED for a in attempts
@@ -669,6 +692,8 @@ def compute_finland_exact_source_topology(
         empty_selection=False,
         inherited_bss_gap=request.inherited_bss_gap,
         bss_outcome=request.bss_outcome,
+        bss_source_set_root=request.bss_source_set_root,
+        read_bindings=request.read_bindings,
     )
 
     in_count = sum(
