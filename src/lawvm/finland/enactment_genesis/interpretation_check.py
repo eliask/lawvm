@@ -3,9 +3,12 @@
 Validates frozen facet totality, exact source/candidate/disposition and
 support correspondence, closed residual reason/scope/witnesses, exact
 expanded attribute qualification, policy binding, and evidence without
-calling the interpretation proposer, elaboration producer, topology
-compute/partition helpers, BSS compute, seed, replay, timeline, PIT, or
-oracle.
+calling the interpretation proposer, residual decision helper, wrapper
+classifier, elaboration producer, topology compute/partition helpers,
+BSS compute, seed, replay, timeline, PIT, or oracle.
+
+Shared profile constants, typed carriers, and declarative evidence
+encoders may be reused; producer classification dispatch may not.
 """
 
 from enum import StrEnum
@@ -15,6 +18,7 @@ from lawvm.finland.enactment_genesis.account import (
     InterpretationCandidateKind,
     InterpretationDispositionKind,
     InterpretationObservationFacet,
+    InterpretationResidualDecision,
     InterpretationResidualRuleId,
     InterpretationSupportEdgeRow,
     interpretation_disposition_root_for,
@@ -26,6 +30,7 @@ from lawvm.finland.enactment_genesis.account import (
 )
 from lawvm.finland.enactment_genesis.interpretation import (
     ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES,
+    ATTACHMENTS_NAME_ATTR,
     POSITIVE_ELEMENT_NAMESPACES,
     PROVISIONS_WRAPPER_LOCAL_NAME,
     PROVISIONS_WRAPPER_NAME_ATTR,
@@ -35,7 +40,7 @@ from lawvm.finland.enactment_genesis.interpretation import (
     exact_attr_value,
     index_syntax_units,
     interpretation_policy_compatible,
-    residual_decision_for_occurrence,
+    snippet_for_syntax_unit,
     syntax_subtree_evidence_root,
 )
 from lawvm.finland.enactment_genesis.request import (
@@ -45,6 +50,7 @@ from lawvm.finland.exact_source_topology.population import (
     FinlandSourceStructuralOccurrence,
     SourceCarrierMarker,
     SourcePopulationChannel,
+    SourceRegionKind,
     occurrence_leaf,
 )
 from lawvm.finland.exact_source_topology.syntax import (
@@ -346,7 +352,7 @@ def check_interpretation_observation(
                 expected_snippet = UNSUPPORTED_POLICY_SNIPPET
             else:
                 unit = units.get(occurrence.syntax_unit_id)
-                decision = residual_decision_for_occurrence(
+                decision = _checker_residual_decision(
                     occurrence=occurrence,
                     unit=unit,
                     primary_body=primary_body,
@@ -581,38 +587,164 @@ def _checker_insignificant(value: str | None) -> bool:
     return value is None or value.strip() == ""
 
 
+def _checker_wrapper_attrs_allowed(unit: FinlandFrozenSyntaxUnit) -> bool:
+    for key, _value in unit.attributes:
+        if key not in ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES:
+            return False
+    return (
+        exact_attr_value(unit, WRAPPER_NAME_ATTR_EXPANDED)
+        == PROVISIONS_WRAPPER_NAME_ATTR
+    )
+
+
+def _checker_wrapper_reject_rule(
+    wrapper: FinlandSourceStructuralOccurrence,
+    wrapper_unit: FinlandFrozenSyntaxUnit,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> InterpretationResidualRuleId | None:
+    """Closed residual reason when a provisions wrapper is not positive.
+
+    Independent of the producer wrapper classifier; returns ``None`` only
+    when the wrapper would qualify as a positive carrier.
+    """
+    if not _checker_wrapper_attrs_allowed(wrapper_unit):
+        return InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+    if not (
+        _checker_insignificant(wrapper_unit.text)
+        and _checker_insignificant(wrapper_unit.tail)
+    ):
+        return InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+
+    element_children: list[FinlandSourceStructuralOccurrence] = []
+    for child_id in wrapper.ordered_child_ids:
+        child = by_id.get(child_id)
+        if child is None:
+            return InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY
+        child_unit = units.get(child.syntax_unit_id)
+        if child_unit is None:
+            return InterpretationResidualRuleId.SYNTAX_UNAVAILABLE
+        if child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
+            return InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY
+        if not _checker_insignificant(child_unit.tail):
+            return InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+        element_children.append(child)
+
+    if not element_children:
+        return InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY
+    if not all(_checker_is_section(child) for child in element_children):
+        return InterpretationResidualRuleId.MIXED_OR_NONSECTION_WRAPPER_CHILDREN
+    return None
+
+
 def _checker_wrapper_qualifies(
     wrapper: FinlandSourceStructuralOccurrence,
     wrapper_unit: FinlandFrozenSyntaxUnit,
     by_id: dict[str, FinlandSourceStructuralOccurrence],
     units: dict[str, FinlandFrozenSyntaxUnit],
 ) -> bool:
-    for key, _value in wrapper_unit.attributes:
-        if key not in ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES:
-            return False
+    return (
+        _checker_wrapper_reject_rule(wrapper, wrapper_unit, by_id, units) is None
+    )
+
+
+def _checker_residual_decision(
+    *,
+    occurrence: FinlandSourceStructuralOccurrence,
+    unit: FinlandFrozenSyntaxUnit | None,
+    primary_body: FinlandSourceStructuralOccurrence | None,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    syntax_available: bool,
+) -> InterpretationResidualDecision:
+    """Derive expected residual reason/scope/snippet from admitted syntax.
+
+    Closed declarative rules only — does not call producer residual
+    decision or wrapper classification dispatch.
+    """
+    snippet = snippet_for_syntax_unit(unit)
+    if not syntax_available or unit is None:
+        return InterpretationResidualDecision(
+            disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+            residual_rule=InterpretationResidualRuleId.SYNTAX_UNAVAILABLE,
+            witness_snippet=snippet,
+        )
+    if occurrence.channel is SourcePopulationChannel.OUT_OF_POPULATION:
+        return InterpretationResidualDecision(
+            disposition_kind=InterpretationDispositionKind.OUT_OF_OBSERVATION_SCOPE,
+            residual_rule=InterpretationResidualRuleId.OUT_OF_POPULATION_RETAINED,
+            witness_snippet=snippet,
+        )
+    if occurrence.region is SourceRegionKind.ATTACHMENTS:
+        return InterpretationResidualDecision(
+            disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+            residual_rule=InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED,
+            witness_snippet=snippet,
+        )
     if (
-        exact_attr_value(wrapper_unit, WRAPPER_NAME_ATTR_EXPANDED)
-        != PROVISIONS_WRAPPER_NAME_ATTR
+        occurrence.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
+        and exact_attr_value(unit, WRAPPER_NAME_ATTR_EXPANDED)
+        == ATTACHMENTS_NAME_ATTR
     ):
-        return False
-    if not (
-        _checker_insignificant(wrapper_unit.text)
-        and _checker_insignificant(wrapper_unit.tail)
+        return InterpretationResidualDecision(
+            disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+            residual_rule=InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED,
+            witness_snippet=snippet,
+        )
+    if (
+        occurrence.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
+        and exact_attr_value(unit, WRAPPER_NAME_ATTR_EXPANDED)
+        == PROVISIONS_WRAPPER_NAME_ATTR
     ):
-        return False
-    element_children: list[FinlandSourceStructuralOccurrence] = []
-    for child_id in wrapper.ordered_child_ids:
-        child = by_id.get(child_id)
-        if child is None:
-            return False
-        child_unit = units.get(child.syntax_unit_id)
-        if child_unit is None:
-            return False
-        if child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
-            return False
-        if not _checker_insignificant(child_unit.tail):
-            return False
-        element_children.append(child)
-    if not element_children:
-        return False
-    return all(_checker_is_section(child) for child in element_children)
+        if (
+            primary_body is None
+            or occurrence.parent_occurrence_id != primary_body.occurrence_id
+        ):
+            return InterpretationResidualDecision(
+                disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+                residual_rule=InterpretationResidualRuleId.NESTED_OR_FOREIGN_WRAPPER,
+                witness_snippet=snippet,
+            )
+        reason = _checker_wrapper_reject_rule(
+            occurrence, unit, by_id, units
+        )
+        return InterpretationResidualDecision(
+            disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+            residual_rule=reason
+            or InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY,
+            witness_snippet=snippet,
+        )
+    ancestor = occurrence.parent_occurrence_id
+    while ancestor is not None:
+        parent = by_id.get(ancestor)
+        if parent is None:
+            break
+        if _checker_is_section(parent) and (
+            primary_body is not None and parent.parent_occurrence_id is not None
+        ):
+            grand = by_id.get(parent.parent_occurrence_id)
+            if (
+                grand is not None
+                and grand.local_name == PROVISIONS_WRAPPER_LOCAL_NAME
+                and units.get(grand.syntax_unit_id) is not None
+                and _checker_is_provisions_wrapper(units[grand.syntax_unit_id])
+                and grand.parent_occurrence_id
+                == (
+                    None
+                    if primary_body is None
+                    else primary_body.occurrence_id
+                )
+            ):
+                return InterpretationResidualDecision(
+                    disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+                    residual_rule=(
+                        InterpretationResidualRuleId.NESTED_CONTENT_UNINTERPRETED
+                    ),
+                    witness_snippet=snippet,
+                )
+        ancestor = parent.parent_occurrence_id
+    return InterpretationResidualDecision(
+        disposition_kind=InterpretationDispositionKind.SCOPED_RESIDUAL,
+        residual_rule=InterpretationResidualRuleId.UNRESOLVED_INTERPRETATION,
+        witness_snippet=snippet,
+    )

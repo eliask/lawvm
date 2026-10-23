@@ -459,7 +459,12 @@ def residual_decision_for_occurrence(
     units: dict[str, FinlandFrozenSyntaxUnit],
     syntax_available: bool,
 ) -> InterpretationResidualDecision:
-    """Declarative residual decision for one source occurrence (shared encoding)."""
+    """Producer residual decision for one source occurrence.
+
+    Owned by the interpretation proposer. The independent checker derives
+    the same closed residual reason/scope/snippet from admitted syntax
+    without calling this helper or ``_qualify_direct_section_wrapper``.
+    """
     snippet = snippet_for_syntax_unit(unit)
     if not syntax_available or unit is None:
         return InterpretationResidualDecision(

@@ -488,6 +488,8 @@ def test_land_modules_do_not_call_seed_or_replay_or_checked_origin() -> None:
     }
     checker_forbidden_names = {
         "propose_interpretation_observation",
+        "residual_decision_for_occurrence",
+        "_qualify_direct_section_wrapper",
     }
     for path in package.glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -505,6 +507,9 @@ def test_land_modules_do_not_call_seed_or_replay_or_checked_origin() -> None:
                 assert "replay_pipeline" not in node.module, path.name
                 assert "base_source_set.compute" not in node.module, path.name
                 assert "exact_source_topology.compute" not in node.module, path.name
+                if path.name in {"check.py", "interpretation_check.py"}:
+                    for alias in node.names:
+                        assert alias.name not in checker_forbidden_names, path.name
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     assert "chapter_seed" not in alias.name, path.name
@@ -1913,3 +1918,135 @@ def test_nonproduced_observation_change_invalidates_unresealed_genesis_claim() -
     resealed = _rehash_genesis(forged)
     assert resealed.claim_root != honest.claim_root
     assert check_finland_enactment_genesis(request, resealed) == ()
+
+
+def _rejected_unknown_outline_wrapper_pair():
+    """Honest residual wrapper with foreign namespaced outline (non-positive)."""
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper"'
+        ' xmlns:x="urn:foreign" x:outline="invented">'
+        "<section><p>one</p></section>"
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    draft = compute_finland_enactment_genesis(request)
+    request = _genesis_request(
+        bss,
+        raw,
+        revision_id,
+        predecessor_observations=_matching_predecessors(draft.account.members),
+    )
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    assert facet.positive_section_count == 0
+    assert any(
+        row.residual_rule_id
+        is InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+        for row in facet.residual_witnesses
+    )
+    assert check_finland_enactment_genesis(request, computation) == ()
+    return request, computation
+
+
+def test_poisoned_producer_wrapper_classifier_does_not_reach_checkers() -> None:
+    """Honest check must not call / raise via producer wrapper classifier."""
+    from unittest.mock import patch
+
+    from lawvm.finland.enactment_genesis.check import (
+        check_finland_base_elaboration,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        check_interpretation_observation,
+    )
+
+    request, honest = _rejected_unknown_outline_wrapper_pair()
+    facet = honest.elaboration.account.interpretation_observation
+
+    def poison(**_kwargs):
+        raise AssertionError("producer wrapper classifier reached from checker")
+
+    classifier = (
+        "lawvm.finland.enactment_genesis.interpretation"
+        "._qualify_direct_section_wrapper"
+    )
+    with patch(classifier, poison):
+        assert check_interpretation_observation(request, facet) == ()
+        assert check_finland_base_elaboration(request, honest.elaboration) == ()
+        assert check_finland_enactment_genesis(request, honest) == ()
+
+
+def test_injected_wrong_residual_reason_fails_independent_checkers() -> None:
+    """Wrong closed residual from poisoned producer must fail all receivers."""
+    from unittest.mock import patch
+
+    from lawvm.finland.enactment_genesis.check import (
+        check_finland_base_elaboration,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    request, _honest = _rejected_unknown_outline_wrapper_pair()
+    classifier = (
+        "lawvm.finland.enactment_genesis.interpretation"
+        "._qualify_direct_section_wrapper"
+    )
+    with patch(
+        classifier,
+        return_value=(False, InterpretationResidualRuleId.SYNTAX_UNAVAILABLE),
+    ):
+        mutant = compute_finland_enactment_genesis(request)
+        facet = mutant.elaboration.account.interpretation_observation
+        assert any(
+            row.residual_rule_id is InterpretationResidualRuleId.SYNTAX_UNAVAILABLE
+            and row.witness_snippet is not None
+            for row in facet.residual_witnesses
+        )
+        relation = check_interpretation_observation(request, facet)
+        elaboration = check_finland_base_elaboration(request, mutant.elaboration)
+        genesis = check_finland_enactment_genesis(request, mutant)
+        assert InterpretationObservationCheckViolation.RESIDUAL_MISMATCH in relation
+        assert InterpretationObservationCheckViolation.RESIDUAL_MISMATCH in (
+            elaboration
+        )
+        assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+            genesis
+        )
+
+
+def test_restored_classifier_still_rejects_injected_wrong_residual() -> None:
+    """Discriminating control: same frozen wrong computation fails after restore."""
+    from unittest.mock import patch
+
+    from lawvm.finland.enactment_genesis.check import (
+        check_finland_base_elaboration,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    request, _honest = _rejected_unknown_outline_wrapper_pair()
+    classifier = (
+        "lawvm.finland.enactment_genesis.interpretation"
+        "._qualify_direct_section_wrapper"
+    )
+    with patch(
+        classifier,
+        return_value=(False, InterpretationResidualRuleId.SYNTAX_UNAVAILABLE),
+    ):
+        mutant = compute_finland_enactment_genesis(request)
+    # Classifier restored; frozen wrong residual must still fail checkers.
+    relation = check_interpretation_observation(
+        request, mutant.elaboration.account.interpretation_observation
+    )
+    elaboration = check_finland_base_elaboration(request, mutant.elaboration)
+    genesis = check_finland_enactment_genesis(request, mutant)
+    assert InterpretationObservationCheckViolation.RESIDUAL_MISMATCH in relation
+    assert InterpretationObservationCheckViolation.RESIDUAL_MISMATCH in elaboration
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        genesis
+    )
