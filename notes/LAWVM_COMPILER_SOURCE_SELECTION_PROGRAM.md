@@ -886,6 +886,14 @@ selected revision; a different revision is never a replica.
 
 ## 20. Cutover and predecessor deletion
 
+**Current tip (2026-10-23):** selected-family maintained-caller cutover
+landed Packet 6 (`83af01b4d`, CLEAR):
+`replay_pipeline::execute_replay_plan` constructs the selected compiler
+handoff for qualified W3A pairs; unbound invocations retain incumbent
+WAIST #1. Remaining deletion work is scope-preserving scaffold
+contraction (Packet 7) plus unbound/global choosers and emission/parent
+paths — out of the selected-family bound lane. Not SERVING.
+
 After the direct source-unit consumer is qualified, delete for the selected
 family in the same reviewed cutover:
 
@@ -909,6 +917,12 @@ projections with real consumers, current Finland parser/compiler, compatibility
 orchestration, and current B/B+ timelines and PIT.
 
 ## 21. Implementation order and stop gates
+
+**Current tip (2026-10-23):** steps through the selected-family maintained
+caller (item 5 below for the W3A witnesses) are landed through Packet 6
+CLEAR; Packet 7 is integrated acceptance + scaffold contraction only —
+emission BANK; parent OPEN; unbound WAIST #1 retained. Do not read the
+future-tense cutover sentences below as “handoff absent.”
 
 The initial shadow has one primary seam: exact Finland amendment-instruction
 selection -> exact selected-source read -> the existing source-unit compiler.
