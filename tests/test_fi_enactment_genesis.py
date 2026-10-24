@@ -3449,9 +3449,8 @@ def test_snippet_right_edge_truncation_marks_omission_through_receivers(
         and (units[residual.syntax_unit_id].text or "").endswith("Z")
     )
     assert row.witness_snippet is not None
-    # Text field window is after the open tag (before any |tail:). Assert the
-    # field's own right-edge marker — whole-snippet "…" presence is satisfied
-    # by a leading marker alone and does not pin the rework3 CE (Astra rework4).
+    # Extract the text field independently of any tail. A leading omission
+    # marker cannot witness omitted content at the field's right edge.
     after_open = row.witness_snippet.split(">", 1)[1]
     text_excerpt = after_open.split("|tail:", 1)[0]
     assert len(text_excerpt) <= 120
