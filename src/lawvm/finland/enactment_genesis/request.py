@@ -43,7 +43,10 @@ FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0 = (
 FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0 = (
     "fi_enactment_genesis_interpretation_observation_v0"
 )
-# v1: residual scope association + exact local frozen-syntax witnesses.
+# v1: residual scope association + exact local frozen-syntax witnesses;
+# newly emitted facet rows are canonicalized under revision_id order with
+# source occurrence/child order retained within each revision (not transport
+# attempt enumeration).
 FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1 = (
     "fi_enactment_genesis_interpretation_observation_v1"
 )

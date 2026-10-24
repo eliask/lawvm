@@ -1897,10 +1897,18 @@ def test_nonproduced_observation_change_invalidates_unresealed_genesis_claim() -
     assert honest.programme_root is None
     facet = honest.elaboration.account.interpretation_observation
     assert len(facet.residual_witnesses) >= 2
-    # Valid semantic permutation: reverse residual witness order (same rows).
-    reordered = facet.residual_witnesses[::-1]
+    # Semantic observation change (not a transport reorder): mutate one snippet.
+    target = facet.residual_witnesses[0]
+    mutated = _reseal_residual(
+        target,
+        policy_id=facet.policy_id,
+        witness_snippet=(target.witness_snippet or "") + "|mut",
+    )
     forged_facet = _seal_interpretation_facet(
-        facet, residual_witnesses=reordered
+        facet,
+        residual_witnesses=tuple(
+            mutated if row is target else row for row in facet.residual_witnesses
+        ),
     )
     assert forged_facet.observation_root != facet.observation_root
     # Reseal elaboration account/claim (non-produced keeps elaboration_root=None)
@@ -1925,9 +1933,12 @@ def test_nonproduced_observation_change_invalidates_unresealed_genesis_claim() -
         check_finland_enactment_genesis(request, forged)
     )
     # Proper reseal binds the changed observation into the outer claim.
+    # Mutated snippet fails the relation checker; claim root still moves.
     resealed = _rehash_genesis(forged)
     assert resealed.claim_root != honest.claim_root
-    assert check_finland_enactment_genesis(request, resealed) == ()
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        check_finland_enactment_genesis(request, resealed)
+    )
 
 
 def _rejected_unknown_outline_wrapper_pair():
@@ -2394,42 +2405,61 @@ def test_drop_sibling_descendant_fails_totality() -> None:
     )
 
 
-def test_local_syntax_witness_rejects_tail_only_mutation() -> None:
+def _section_scoped_residual_with_unit(request, facet):
     from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
+
+    bindings = {b.revision_id: b for b in request.revision_syntax_bindings}
+    for row in facet.residual_witnesses:
+        if row.scope_kind is not (
+            InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+        ):
+            continue
+        if row.syntax_unit_id is None or row.local_syntax_evidence_root is None:
+            continue
+        binding = bindings.get(row.revision_id)
+        if binding is None or binding.syntax is None:
+            continue
+        unit = index_syntax_units(binding.syntax).get(row.syntax_unit_id)
+        if unit is not None:
+            return row, unit
+    raise AssertionError("no section-scoped residual with syntax unit")
+
+
+def _forge_local_evidence(unit, **field_overrides) -> str:
+    from lawvm.substrate.roots import leaf_hash
+
+    payload = {
+        "unit_id": unit.unit_id,
+        "kind": str(unit.kind),
+        "namespace_uri": unit.namespace_uri,
+        "local_name": unit.local_name,
+        "attributes": [list(pair) for pair in unit.attributes],
+        "text": unit.text,
+        "tail": unit.tail,
+        "ordered_child_unit_ids": [child.unit_id for child in unit.children],
+    }
+    payload.update(field_overrides)
+    return leaf_hash(
+        "fi.enactment_genesis.interpretation.local_syntax_evidence",
+        payload,
+    )
+
+
+def test_local_syntax_witness_rejects_isolated_tail_only_mutation() -> None:
     from lawvm.finland.enactment_genesis.interpretation_check import (
         InterpretationObservationCheckViolation,
         check_interpretation_observation,
     )
-    from lawvm.finland.enactment_genesis.interpretation import (
-        local_syntax_evidence_root,
-    )
-    from lawvm.substrate.roots import leaf_hash
 
     request, honest = _nested_scope_pair()
     facet = honest.elaboration.account.interpretation_observation
-    target = next(
-        row
-        for row in facet.residual_witnesses
-        if row.scope_kind
-        is InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
-        and row.local_syntax_evidence_root is not None
-    )
-    # Preserve snippet while forging a different exact local witness.
-    forged_evidence = leaf_hash(
-        "fi.enactment_genesis.interpretation.local_syntax_evidence",
-        {
-            "unit_id": target.syntax_unit_id,
-            "kind": "element",
-            "namespace_uri": "mutated",
-            "local_name": "p",
-            "attributes": [],
-            "text": "same-snippet-prefix",
-            "tail": "mutated-tail-only-change",
-            "ordered_child_unit_ids": [],
-        },
+    target, unit = _section_scoped_residual_with_unit(request, facet)
+    forged_evidence = _forge_local_evidence(
+        unit, tail=(unit.tail or "") + "TAIL_ONLY_MUTATION"
     )
     assert forged_evidence != target.local_syntax_evidence_root
-    _ = local_syntax_evidence_root  # encoder remains importable for producers
+    # Snippet may stay identical; exact local evidence must still move.
     forged_row = _reseal_residual(
         target,
         policy_id=facet.policy_id,
@@ -2452,6 +2482,68 @@ def test_local_syntax_witness_rejects_tail_only_mutation() -> None:
     assert forged.claim_root != honest.claim_root
     assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
         check_finland_enactment_genesis(request, forged)
+    )
+
+
+def test_local_syntax_witness_rejects_isolated_seventh_attribute_mutation() -> None:
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    # Six snippet-visible attrs plus a seventh beyond the diagnostic attr count.
+    attrs = " ".join(f'a{i}="v{i}"' for i in range(7))
+    payload = _wrapper_payload(f"<p {attrs}>body</p>")
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    assert check_finland_enactment_genesis(request, honest) == ()
+    facet = honest.elaboration.account.interpretation_observation
+    bindings = {b.revision_id: b for b in request.revision_syntax_bindings}
+    target = None
+    unit = None
+    for row in facet.residual_witnesses:
+        if row.scope_kind is not (
+            InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+        ):
+            continue
+        binding = bindings.get(row.revision_id)
+        if binding is None or binding.syntax is None or row.syntax_unit_id is None:
+            continue
+        candidate = index_syntax_units(binding.syntax).get(row.syntax_unit_id)
+        if candidate is not None and len(candidate.attributes) >= 7:
+            target, unit = row, candidate
+            break
+    assert target is not None and unit is not None
+    mutated_attrs = [list(pair) for pair in unit.attributes]
+    mutated_attrs[6] = [mutated_attrs[6][0], mutated_attrs[6][1] + "-X"]
+    forged_evidence = _forge_local_evidence(unit, attributes=mutated_attrs)
+    assert forged_evidence != target.local_syntax_evidence_root
+    forged_row = _reseal_residual(
+        target,
+        policy_id=facet.policy_id,
+        local_syntax_evidence_root=forged_evidence,
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        residual_witnesses=tuple(
+            forged_row if row is target else row
+            for row in facet.residual_witnesses
+        ),
+    )
+    assert (
+        InterpretationObservationCheckViolation.SCOPE_MISMATCH
+        in check_interpretation_observation(request, forged_facet)
+    )
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        check_finland_enactment_genesis(
+            request,
+            _rehash_genesis(
+                _rehash_elaboration(honest, interpretation_observation=forged_facet)
+            ),
+        )
     )
 
 
@@ -2679,3 +2771,482 @@ def test_promote_section_residual_to_legal_component_fails() -> None:
         InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
         in check_interpretation_observation(request, forged_facet)
     )
+
+
+def _interpretation_check_triple(request, computation):
+    from lawvm.finland.enactment_genesis.check import (
+        check_finland_base_elaboration,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        check_interpretation_observation,
+    )
+
+    return (
+        check_interpretation_observation(
+            request, computation.elaboration.account.interpretation_observation
+        ),
+        check_finland_base_elaboration(request, computation.elaboration),
+        check_finland_enactment_genesis(request, computation),
+    )
+
+
+def test_transport_attempt_reorder_preserves_observation_root() -> None:
+    """Multi-revision transport reorder: same residual set, same observation root."""
+    from lawvm.finland.exact_source_topology import account as topo_account
+
+    payload = _deep_nested_section_payload()
+    digest = content_digest_witness(payload).digest
+    roles = (
+        BaseSourceRole.METADATA_EXPRESSION,
+        BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+        BaseSourceRole.BODY_TEXT_EXPRESSION,
+    )
+    uses = tuple(
+        make_selected_base_source_use(
+            role=role,
+            work_id="2023/127",
+            revision_id=("rev:a" if n == 0 else "rev:b"),
+            content_digest=digest,
+        )
+        for n, role in enumerate(roles)
+    )
+    bindings = tuple(
+        FinlandBaseSourceReadBinding(
+            role=role,
+            expected_digest=digest,
+            observed_digest=digest,
+            abridged_gap_marker_present=False,
+            pairing_group="consolidated_akn",
+        )
+        for role in roles
+    )
+    bss = compute_finland_base_source_set(
+        make_base_source_set_request(
+            work_id="2023/127",
+            tip_pin=_TIP,
+            selected_uses=uses,
+            read_bindings=bindings,
+        )
+    )
+    topo = compute_finland_exact_source_topology(
+        make_exact_source_topology_request(
+            tip_pin=_TIP,
+            bss_computation=bss,
+            owned_bytes_by_revision={"rev:a": payload, "rev:b": payload},
+        )
+    )
+    assert check_finland_exact_source_topology(topo.request, topo) == ()
+    assert len(topo.account.attempts) >= 2
+    permuted_attempts = topo.account.attempts[::-1]
+    assert tuple(a.revision_id for a in permuted_attempts) != tuple(
+        a.revision_id for a in topo.account.attempts
+    )
+    acc = replace(topo.account, attempts=permuted_attempts)
+    acc = replace(
+        acc,
+        account_root=topo_account.account_root_for(
+            **{
+                field.name: getattr(acc, field.name)
+                for field in fields(acc)
+                if field.name != "account_root"
+            }
+        ),
+    )
+    topology_root = topo_account.topology_root_for(
+        request_root=topo.request.request_root,
+        account_root=acc.account_root,
+        outcome=topo.outcome,
+        attempt_roots=tuple(a.attempt_root for a in acc.attempts),
+    )
+    revtopo = replace(
+        topo,
+        account=acc,
+        topology_root=topology_root,
+        computation_root=topo_account.computation_root_for(
+            request_root=topo.request.request_root,
+            outcome=topo.outcome,
+            account_root=acc.account_root,
+            topology_root=topology_root,
+        ),
+    )
+    assert check_finland_exact_source_topology(revtopo.request, revtopo) == ()
+    facets = []
+    for source in (topo, revtopo):
+        req = make_enactment_genesis_request(
+            tip_pin=_TIP,
+            base_source_set=bss,
+            exact_source_topology=source,
+        )
+        comp = compute_finland_enactment_genesis(req)
+        assert _interpretation_check_triple(req, comp) == ((), (), ())
+        facets.append(comp.elaboration.account.interpretation_observation)
+    assert facets[0].observation_root == facets[1].observation_root
+    assert set(facets[0].residual_witnesses) == set(facets[1].residual_witnesses)
+
+
+def test_field_budgeted_snippet_exposes_tail_behind_long_attribute() -> None:
+    """Otherwise-positive wrapper + significant tail: residual snippet keeps tail."""
+    long_eid = "A" * 450
+    control_payload = _akn_act(
+        f'<hcontainer eId="{long_eid}" name="statuteProvisionsWrapper">'
+        "<section><p>text</p></section>"
+        "</hcontainer>"
+    )
+    bss, raw, rev = _closed_bss(payload=control_payload)
+    control_req = _genesis_request(bss, raw, rev)
+    control = compute_finland_enactment_genesis(control_req)
+    control_facet = control.elaboration.account.interpretation_observation
+    assert control_facet.positive_carrier_count == 1
+    assert check_finland_enactment_genesis(control_req, control) == ()
+
+    tailed_payload = _akn_act(
+        f'<hcontainer eId="{long_eid}" name="statuteProvisionsWrapper">'
+        "<section><p>text</p></section>"
+        "</hcontainer>"
+        "TAIL_WITNESS"
+    )
+    bss, raw, rev = _closed_bss(payload=tailed_payload)
+    request = _genesis_request(bss, raw, rev)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    row = next(
+        residual
+        for residual in facet.residual_witnesses
+        if residual.residual_rule_id
+        is InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+    )
+    assert row.witness_snippet is not None
+    assert "TAIL_WITNESS" in row.witness_snippet
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+    nested = _wrapper_payload('<p x="' + "A" * 450 + '"/>TAIL_WITNESS')
+    bss, raw, rev = _closed_bss(payload=nested)
+    nested_req = _genesis_request(bss, raw, rev)
+    nested_comp = compute_finland_enactment_genesis(nested_req)
+    nested_facet = nested_comp.elaboration.account.interpretation_observation
+    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
+
+    units = index_syntax_units(nested_req.revision_syntax_bindings[0].syntax)
+    nested_row = next(
+        residual
+        for residual in nested_facet.residual_witnesses
+        if residual.syntax_unit_id
+        and units[residual.syntax_unit_id].tail == "TAIL_WITNESS"
+    )
+    assert nested_row.witness_snippet is not None
+    assert "TAIL_WITNESS" in nested_row.witness_snippet
+
+
+def test_two_qualified_wrappers_share_sibling_regions_once() -> None:
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        "<section><p>same</p></section>"
+        "</hcontainer>"
+        '<hcontainer name="statuteProvisionsWrapper">'
+        "<section><p>same</p></section>"
+        "</hcontainer>"
+        '<hcontainer name="attachments"><p>tail</p></hcontainer>'
+        '<hcontainer name="conclusions"><p>end</p></hcontainer>'
+    )
+    bss, raw, rev = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, rev)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 2
+    assert facet.positive_section_count == 2
+    sibling = [
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+    ]
+    assert sibling
+    keys = [(row.revision_id, row.occurrence_id) for row in sibling]
+    assert len(keys) == len(set(keys))
+    assert all(row.section_candidate_id is None for row in sibling)
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_cross_revision_section_anchor_swap_fails_scope() -> None:
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.account import (
+        InterpretationResidualWitnessRow,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    payload = _deep_nested_section_payload()
+    digest = content_digest_witness(payload).digest
+    roles = (
+        BaseSourceRole.METADATA_EXPRESSION,
+        BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+        BaseSourceRole.BODY_TEXT_EXPRESSION,
+    )
+    uses = tuple(
+        make_selected_base_source_use(
+            role=role,
+            work_id="2023/127",
+            revision_id=("rev:a" if n == 0 else "rev:b"),
+            content_digest=digest,
+        )
+        for n, role in enumerate(roles)
+    )
+    bindings = tuple(
+        FinlandBaseSourceReadBinding(
+            role=role,
+            expected_digest=digest,
+            observed_digest=digest,
+            abridged_gap_marker_present=False,
+            pairing_group="consolidated_akn",
+        )
+        for role in roles
+    )
+    bss = compute_finland_base_source_set(
+        make_base_source_set_request(
+            work_id="2023/127",
+            tip_pin=_TIP,
+            selected_uses=uses,
+            read_bindings=bindings,
+        )
+    )
+    topo = compute_finland_exact_source_topology(
+        make_exact_source_topology_request(
+            tip_pin=_TIP,
+            bss_computation=bss,
+            owned_bytes_by_revision={"rev:a": payload, "rev:b": payload},
+        )
+    )
+    request = make_enactment_genesis_request(
+        tip_pin=_TIP,
+        base_source_set=bss,
+        exact_source_topology=topo,
+    )
+    honest = compute_finland_enactment_genesis(request)
+    assert check_finland_enactment_genesis(request, honest) == ()
+    facet = honest.elaboration.account.interpretation_observation
+    by_rev: dict[str, InterpretationResidualWitnessRow] = {}
+    for row in facet.residual_witnesses:
+        if row.scope_kind is not (
+            InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+        ):
+            continue
+        by_rev.setdefault(row.revision_id, row)
+    assert len(by_rev) >= 2
+    rows = list(by_rev.values())
+    left = rows[0]
+    right = rows[1]
+    swapped = _reseal_residual(
+        left,
+        policy_id=facet.policy_id,
+        section_candidate_id=right.section_candidate_id,
+        section_source_occurrence_id=right.section_source_occurrence_id,
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        residual_witnesses=tuple(
+            swapped if row is left else row for row in facet.residual_witnesses
+        ),
+    )
+    assert (
+        InterpretationObservationCheckViolation.SCOPE_MISMATCH
+        in check_interpretation_observation(request, forged_facet)
+    )
+
+
+def test_observation_root_stable_across_hash_seeds() -> None:
+    import os
+    import subprocess
+    import sys
+
+    script = r"""
+import hashlib
+from lawvm.finland.base_source_set import (
+    BaseSourceRole,
+    FinlandBaseSourceReadBinding,
+    compute_finland_base_source_set,
+    make_base_source_set_request,
+    make_selected_base_source_use,
+)
+from lawvm.finland.enactment_genesis import (
+    compute_finland_enactment_genesis,
+    make_enactment_genesis_request,
+)
+from lawvm.finland.exact_source_topology import (
+    compute_finland_exact_source_topology,
+    make_exact_source_topology_request,
+)
+from lawvm.finland.source_model import content_digest_witness
+
+akn = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
+payload = (
+    f'<akomaNtoso xmlns="{akn}"><act><body>'
+    '<hcontainer name="statuteProvisionsWrapper">'
+    '<section eId="s1"><num>1</num><p>alpha</p></section>'
+    '</hcontainer>'
+    '<hcontainer name="attachments"><p>x</p></hcontainer>'
+    "</body></act></akomaNtoso>"
+).encode()
+digest = content_digest_witness(payload).digest
+revision_id = "rev:hashseed"
+roles = (
+    BaseSourceRole.METADATA_EXPRESSION,
+    BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+    BaseSourceRole.BODY_TEXT_EXPRESSION,
+)
+uses = tuple(
+    make_selected_base_source_use(
+        role=role, work_id="2023/127", revision_id=revision_id, content_digest=digest
+    )
+    for role in roles
+)
+bindings = tuple(
+    FinlandBaseSourceReadBinding(
+        role=role,
+        expected_digest=digest,
+        observed_digest=digest,
+        abridged_gap_marker_present=False,
+        pairing_group="consolidated_akn",
+    )
+    for role in roles
+)
+tip = "synthetic_enactment_genesis_lab_v0"
+bss = compute_finland_base_source_set(
+    make_base_source_set_request(
+        work_id="2023/127", tip_pin=tip, selected_uses=uses, read_bindings=bindings
+    )
+)
+topo = compute_finland_exact_source_topology(
+    make_exact_source_topology_request(
+        tip_pin=tip,
+        bss_computation=bss,
+        owned_bytes_by_revision={revision_id: payload},
+    )
+)
+req = make_enactment_genesis_request(
+    tip_pin=tip, base_source_set=bss, exact_source_topology=topo
+)
+comp = compute_finland_enactment_genesis(req)
+print(comp.elaboration.account.interpretation_observation.observation_root)
+"""
+    roots: list[str] = []
+    for seed in ("0", "1", "2"):
+        env = dict(os.environ)
+        env["PYTHONHASHSEED"] = seed
+        completed = subprocess.run(
+            [sys.executable, "-c", script],
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=str(Path(__file__).resolve().parents[1]),
+        )
+        roots.append(completed.stdout.strip())
+    assert roots[0] and roots[0] == roots[1] == roots[2]
+
+
+def test_scope_fault_rejected_while_producer_fault_active() -> None:
+    from unittest.mock import patch
+
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis import interpretation as producer
+
+    request, _honest = _nested_scope_pair()
+    original = producer._residual_scope_for_occurrence
+
+    def wrong_scope(**kwargs):
+        result = original(**kwargs)
+        if result.scope_kind is (
+            InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+        ):
+            return replace(
+                result,
+                scope_kind=InterpretationResidualScopeKind.OTHER_RETAINED_SOURCE_SCOPE,
+                section_candidate_id=None,
+                section_source_occurrence_id=None,
+            )
+        return result
+
+    with patch.object(producer, "_residual_scope_for_occurrence", wrong_scope):
+        mutant = compute_finland_enactment_genesis(request)
+        active = _interpretation_check_triple(request, mutant)
+    restored = _interpretation_check_triple(request, mutant)
+    assert all(findings for findings in active)
+    assert all(findings for findings in restored)
+
+
+def test_poisoned_topology_producer_and_all_scope_helpers_do_not_reach_checkers() -> None:
+    from unittest.mock import patch
+
+    from lawvm.finland.enactment_genesis.check import (
+        check_finland_base_elaboration,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        check_interpretation_observation,
+    )
+
+    request, honest = _nested_scope_pair()
+    facet = honest.elaboration.account.interpretation_observation
+
+    def poison(*_args, **_kwargs):
+        raise AssertionError("producer helper reached from checker")
+
+    with (
+        patch(
+            "lawvm.finland.enactment_genesis.interpretation"
+            "._residual_scope_for_occurrence",
+            poison,
+        ),
+        patch(
+            "lawvm.finland.enactment_genesis.interpretation"
+            ".residual_decision_for_occurrence",
+            poison,
+        ),
+        patch(
+            "lawvm.finland.enactment_genesis.interpretation"
+            "._qualify_direct_section_wrapper",
+            poison,
+        ),
+        patch(
+            "lawvm.finland.enactment_genesis.interpretation"
+            "._section_descendant_scope_map",
+            poison,
+        ),
+        patch(
+            "lawvm.finland.enactment_genesis.interpretation"
+            "._sibling_region_scope_map",
+            poison,
+        ),
+        patch(
+            "lawvm.finland.enactment_genesis.interpretation"
+            "._collect_descendant_occurrence_ids",
+            poison,
+        ),
+        patch(
+            "lawvm.finland.exact_source_topology.compute"
+            ".compute_finland_exact_source_topology",
+            poison,
+        ),
+    ):
+        assert check_interpretation_observation(request, facet) == ()
+        assert check_finland_base_elaboration(request, honest.elaboration) == ()
+        assert check_finland_enactment_genesis(request, honest) == ()
+
+
+def test_source_child_order_change_alters_bound_observation() -> None:
+    first = _wrapper_payload("<p>alpha</p>", "<p>beta</p>")
+    second = _wrapper_payload("<p>beta</p>", "<p>alpha</p>")
+    roots = []
+    for payload in (first, second):
+        bss, raw, rev = _closed_bss(payload=payload)
+        req = _genesis_request(bss, raw, rev)
+        comp = compute_finland_enactment_genesis(req)
+        assert check_finland_enactment_genesis(req, comp) == ()
+        roots.append(
+            comp.elaboration.account.interpretation_observation.observation_root
+        )
+    assert roots[0] != roots[1]

@@ -22,7 +22,10 @@ from lawvm.finland.enactment_genesis.account import (
     InterpretationResidualDecision,
     InterpretationResidualRuleId,
     InterpretationResidualScopeKind,
+    InterpretationResidualWitnessRow,
     InterpretationSupportEdgeRow,
+    SectionNodeCandidateRow,
+    TransparentCarrierProposalRow,
     interpretation_disposition_root_for,
     interpretation_observation_root_for,
     interpretation_residual_root_for,
@@ -104,12 +107,25 @@ def check_interpretation_observation(
             source_keys.append(key)
             occurrence_by_key[key] = occurrence
 
+    # v1 canonical emission: revision_id order, source occurrence order retained.
+    canonical_source_keys: list[tuple[str, str]] = []
+    for attempt in sorted(
+        request.exact_source_topology.account.attempts,
+        key=lambda row: row.revision_id,
+    ):
+        for occurrence in attempt.occurrences:
+            canonical_source_keys.append(
+                (occurrence.revision_id, occurrence.occurrence_id)
+            )
+
     disposition_keys = [
         (row.revision_id, row.occurrence_id) for row in facet.dispositions
     ]
     if len(disposition_keys) != len(set(disposition_keys)):
         violations.append(InterpretationObservationCheckViolation.TOTALITY_BROKEN)
     if sorted(disposition_keys) != sorted(source_keys):
+        violations.append(InterpretationObservationCheckViolation.TOTALITY_BROKEN)
+    if disposition_keys != canonical_source_keys:
         violations.append(InterpretationObservationCheckViolation.TOTALITY_BROKEN)
 
     residual_keys = [
@@ -120,7 +136,7 @@ def check_interpretation_observation(
         for row in facet.dispositions
         if row.disposition_kind is not InterpretationDispositionKind.POSITIVE_CANDIDATE
     ]
-    if sorted(residual_keys) != sorted(expected_residual_keys):
+    if residual_keys != expected_residual_keys:
         violations.append(InterpretationObservationCheckViolation.TOTALITY_BROKEN)
     if len(residual_keys) != len(set(residual_keys)):
         violations.append(InterpretationObservationCheckViolation.TOTALITY_BROKEN)
@@ -767,7 +783,7 @@ def _checker_section_descendant_scope_map(
     *,
     revision_id: str,
     expected_section_ids: set[str],
-    section_by_id: dict,
+    section_by_id: dict[str, SectionNodeCandidateRow],
     by_id: dict[str, FinlandSourceStructuralOccurrence],
 ) -> tuple[dict[str, tuple[str, str]], set[str]]:
     scope: dict[str, tuple[str, str]] = {}
@@ -795,7 +811,7 @@ def _checker_sibling_region_scope_map(
     *,
     revision_id: str,
     expected_carrier_ids: set[str],
-    carrier_by_id: dict,
+    carrier_by_id: dict[str, TransparentCarrierProposalRow],
     primary_body: FinlandSourceStructuralOccurrence | None,
     by_id: dict[str, FinlandSourceStructuralOccurrence],
 ) -> dict[str, tuple[str, str]]:
@@ -900,7 +916,9 @@ def _checker_expected_scope(
     )
 
 
-def _checker_scope_fields_well_formed(residual) -> bool:
+def _checker_scope_fields_well_formed(
+    residual: InterpretationResidualWitnessRow,
+) -> bool:
     kind = residual.scope_kind
     if kind is InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT:
         return (

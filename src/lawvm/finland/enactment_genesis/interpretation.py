@@ -36,6 +36,9 @@ from lawvm.finland.enactment_genesis.request import (
     SUPPORTED_PARSER_FREEZE_POLICY_ID,
     SUPPORTED_TOPOLOGY_PROFILE_ID,
 )
+from lawvm.finland.exact_source_topology.account import (
+    FinlandSourceTopologyAttempt,
+)
 from lawvm.finland.exact_source_topology.population import (
     AKN_NS,
     FINLEX_NS,
@@ -207,27 +210,65 @@ def _edge_id(parent_candidate_id: str, ordinal: int, child_occurrence_id: str) -
     return f"edge:{parent_candidate_id}:{ordinal}:{child_occurrence_id}"
 
 
+_SNIPPET_BUDGET = 400
+_SNIPPET_TEXT_BUDGET = 120
+_SNIPPET_TAIL_BUDGET = 120
+_SNIPPET_ATTR_COUNT = 6
+
+
 def snippet_for_syntax_unit(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
     """Source-derived residual witness snippet (declarative evidence encoding).
 
     Bounded diagnostic only — exact coverage is ``local_syntax_evidence_root``.
-    Significant tail text is exposed when present so residuals are not
-    diagnosed as empty start tags alone.
+    Budget is field-partitioned: significant text/tail (and the ``|tail:``
+    label) are reserved so long attributes cannot hide the local field that
+    motivates a residual.
     """
     if unit is None:
         return None
-    parts = [
-        f"<{unit.local_name}",
-        *(f' {k}="{v}"' for k, v in unit.attributes[:6]),
-        ">",
-    ]
-    text = (unit.text or "")[:120]
-    if text:
-        parts.append(text)
+    text = unit.text or ""
+    text_piece = text[:_SNIPPET_TEXT_BUDGET] if text else ""
     tail = unit.tail or ""
-    if not _insignificant_text(tail):
-        parts.append(f"|tail:{tail[:120]}")
-    return "".join(parts)[:400]
+    tail_piece = (
+        f"|tail:{tail[:_SNIPPET_TAIL_BUDGET]}"
+        if not _insignificant_text(tail)
+        else ""
+    )
+    reserved_suffix = f"{text_piece}{tail_piece}"
+    open_prefix = f"<{unit.local_name}"
+    # Remaining budget for attributes + closing ">" before the reserved suffix.
+    attr_budget = max(
+        0, _SNIPPET_BUDGET - len(open_prefix) - 1 - len(reserved_suffix)
+    )
+    attr_parts: list[str] = []
+    used = 0
+    for key, value in unit.attributes[:_SNIPPET_ATTR_COUNT]:
+        if used >= attr_budget:
+            break
+        piece = f' {key}="{value}"'
+        room = attr_budget - used
+        if len(piece) > room:
+            piece = piece[:room]
+            if piece:
+                attr_parts.append(piece)
+            break
+        attr_parts.append(piece)
+        used += len(piece)
+    return f"{open_prefix}{''.join(attr_parts)}>{reserved_suffix}"[
+        :_SNIPPET_BUDGET
+    ]
+
+
+def _canonical_topology_attempts(
+    request: FinlandEnactmentGenesisRequest,
+) -> tuple[FinlandSourceTopologyAttempt, ...]:
+    """v1 emission order: revisions by ``revision_id``, then source occurrence order."""
+    return tuple(
+        sorted(
+            request.exact_source_topology.account.attempts,
+            key=lambda attempt: attempt.revision_id,
+        )
+    )
 
 
 def propose_interpretation_observation(
@@ -253,7 +294,7 @@ def propose_interpretation_observation(
         binding.revision_id: binding for binding in request.revision_syntax_bindings
     }
 
-    for attempt in request.exact_source_topology.account.attempts:
+    for attempt in _canonical_topology_attempts(request):
         by_id = {occ.occurrence_id: occ for occ in attempt.occurrences}
         binding = bindings_by_revision.get(attempt.revision_id)
         syntax = None if binding is None else binding.syntax
@@ -859,7 +900,7 @@ def _all_residual_facet(
         source_region_root_occurrence_id=None,
         source_body_occurrence_id=None,
     )
-    for attempt in request.exact_source_topology.account.attempts:
+    for attempt in _canonical_topology_attempts(request):
         for occurrence in attempt.occurrences:
             dispositions.append(
                 _disposition_row(
@@ -899,6 +940,20 @@ def _seal_facet(
     support_edges: tuple[InterpretationSupportEdgeRow, ...],
     residual_witnesses: tuple[InterpretationResidualWitnessRow, ...],
 ) -> InterpretationObservationFacet:
+    # Explicit v1 revision ordering: stable-group by revision_id so transport
+    # attempt order cannot change the sealed observation root. Relative source
+    # child / occurrence order within a revision is preserved.
+    dispositions = tuple(sorted(dispositions, key=lambda row: row.revision_id))
+    transparent_carriers = tuple(
+        sorted(transparent_carriers, key=lambda row: row.revision_id)
+    )
+    section_candidates = tuple(
+        sorted(section_candidates, key=lambda row: row.revision_id)
+    )
+    support_edges = tuple(sorted(support_edges, key=lambda row: row.revision_id))
+    residual_witnesses = tuple(
+        sorted(residual_witnesses, key=lambda row: row.revision_id)
+    )
     residual_count = sum(
         1
         for row in dispositions

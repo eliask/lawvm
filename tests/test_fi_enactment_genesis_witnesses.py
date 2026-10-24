@@ -152,6 +152,67 @@ def _genesis_for_produced_bss(bss, payload: bytes, revision_id: str):
     return request, compute_finland_enactment_genesis(request)
 
 
+def _exact_scoped_occurrence_sets(request, facet):
+    """Independently derive expected section-descendant and sibling occurrence keys."""
+    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
+
+    section_keys = {
+        (row.revision_id, row.source_occurrence_id): row
+        for row in facet.section_candidates
+    }
+    carrier_keys = {
+        (row.revision_id, row.source_occurrence_id)
+        for row in facet.transparent_carriers
+    }
+    expected_section: set[tuple[str, str]] = set()
+    expected_sibling: set[tuple[str, str]] = set()
+    table_names: list[str] = []
+    sibling_root_names: set[str] = set()
+    syntax_by_rev = {
+        binding.revision_id: index_syntax_units(binding.syntax)
+        for binding in request.revision_syntax_bindings
+        if binding.syntax is not None
+    }
+    for attempt in request.exact_source_topology.account.attempts:
+        by_id = {occ.occurrence_id: occ for occ in attempt.occurrences}
+        carrier_bodies = {
+            by_id[src].parent_occurrence_id
+            for (rev, src) in carrier_keys
+            if rev == attempt.revision_id and src in by_id
+        }
+        units = syntax_by_rev.get(attempt.revision_id, {})
+        for occurrence in attempt.occurrences:
+            key = (attempt.revision_id, occurrence.occurrence_id)
+            if key in section_keys or key in carrier_keys:
+                continue
+            ancestor = occurrence
+            section = None
+            region = None
+            while ancestor is not None:
+                ancestor_key = (attempt.revision_id, ancestor.occurrence_id)
+                if ancestor is not occurrence and ancestor_key in section_keys:
+                    section = section_keys[ancestor_key]
+                if (
+                    ancestor.parent_occurrence_id in carrier_bodies
+                    and ancestor_key not in carrier_keys
+                ):
+                    region = ancestor
+                ancestor = by_id.get(ancestor.parent_occurrence_id)
+            if section is not None:
+                expected_section.add(key)
+                unit = units.get(occurrence.syntax_unit_id)
+                if unit is not None:
+                    table_names.append(unit.local_name)
+            elif region is not None:
+                expected_sibling.add(key)
+                root_unit = units.get(region.syntax_unit_id)
+                if root_unit is not None:
+                    sibling_root_names.add(
+                        dict(root_unit.attributes).get("name", root_unit.local_name)
+                    )
+    return expected_section, expected_sibling, table_names, sibling_root_names
+
+
 def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> None:
     bss, payload, revision_id = _bss_and_bytes_for_work("2023/127")
     assert bss.outcome is BaseSourceSetOutcome.PRODUCED
@@ -193,12 +254,6 @@ def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> No
         and row.syntax_unit_id is not None
         for row in section_scoped
     )
-    # Nested tables/content under positives keep exact local witnesses.
-    assert any(
-        row.witness_snippet is not None
-        and ("<table" in row.witness_snippet or "<td" in row.witness_snippet)
-        for row in section_scoped
-    )
     sibling_scoped = [
         row
         for row in facet.residual_witnesses
@@ -207,6 +262,26 @@ def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> No
     ]
     assert sibling_scoped
     assert all(row.section_candidate_id is None for row in sibling_scoped)
+    expected_section, expected_sibling, local_names, sibling_roots = (
+        _exact_scoped_occurrence_sets(request, facet)
+    )
+    observed_section = {
+        (row.revision_id, row.occurrence_id) for row in section_scoped
+    }
+    observed_sibling = {
+        (row.revision_id, row.occurrence_id) for row in sibling_scoped
+    }
+    assert observed_section == expected_section
+    assert observed_sibling == expected_sibling
+    assert local_names.count("table") >= 2
+    assert local_names.count("td") >= 20
+    assert "conclusions" in sibling_roots
+    # Nested tables/content under positives keep exact local witnesses.
+    assert any(
+        row.witness_snippet is not None
+        and ("<table" in row.witness_snippet or "<td" in row.witness_snippet)
+        for row in section_scoped
+    )
     # Structural terminals stay unsupported; candidates are a separate facet.
     assert all(
         row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
@@ -271,6 +346,16 @@ def test_2024_716_replicates_observation_shape_with_distinct_roots() -> None:
     assert all(
         row.local_syntax_evidence_root is not None for row in section_scoped
     )
+    expected_section, expected_sibling, _names, sibling_roots = (
+        _exact_scoped_occurrence_sets(request, facet)
+    )
+    assert {
+        (row.revision_id, row.occurrence_id) for row in section_scoped
+    } == expected_section
+    assert {
+        (row.revision_id, row.occurrence_id) for row in sibling_scoped
+    } == expected_sibling
+    assert {"attachments", "conclusions"} <= sibling_roots
     # Source BODY classification is not a legal-body ruling.
     assert all(
         row.disposition_kind is not InterpretationDispositionKind.POSITIVE_CANDIDATE
@@ -430,4 +515,16 @@ def test_2009_1182_direct_section_table_and_attachments_scopes() -> None:
     ]
     assert sibling_scoped
     assert all(row.section_candidate_id is None for row in sibling_scoped)
+    expected_section, expected_sibling, local_names, sibling_roots = (
+        _exact_scoped_occurrence_sets(request, facet)
+    )
+    assert {
+        (row.revision_id, row.occurrence_id) for row in section_scoped
+    } == expected_section
+    assert {
+        (row.revision_id, row.occurrence_id) for row in sibling_scoped
+    } == expected_sibling
+    assert {"attachments", "conclusions"} <= sibling_roots
+    # Census: no tables under candidate sections for this work; assert that witness.
+    assert local_names.count("table") == 0
     assert check_finland_enactment_genesis(request, computation) == ()
