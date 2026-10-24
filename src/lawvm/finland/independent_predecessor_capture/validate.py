@@ -18,7 +18,11 @@ from lawvm.core.source_read_result import (
     SourceReadProduced,
     SourceReadProducer,
 )
-from lawvm.core.source_witness import DigestWitness, SourceWitness
+from lawvm.core.source_witness import (
+    DigestWitness,
+    SourceWitness,
+    source_witness_from_mapping,
+)
 from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.core.stage_result import (
     AuthoritySurface,
@@ -843,42 +847,18 @@ _ADMISSION_PROJECTION_KEYS = frozenset(
         "detail",
     }
 )
-_SOURCE_WITNESS_PROJECTION_KEYS = frozenset(
-    {
-        "source_role",
-        "artifact_id",
-        "source_unit_id",
-        "locator",
-        "version_id",
-        "source_path",
-        "bounded_preview",
-        "source_lane",
-        "digest",
-        "digest_algorithm",
-        "digest_witness",
-        "preview_digest",
-        "preview_digest_algorithm",
-        "preview_digest_witness",
-    }
+# Recognized SourceWitness digest/preview aliases (canonical + legacy). Extra
+# keys are typed metadata under the SourceWitness owner, not a closed reject.
+_SOURCE_WITNESS_DIGEST_ALIASES = ("digest", "source_sha256")
+_SOURCE_WITNESS_PREVIEW_DIGEST_ALIASES = (
+    "preview_digest",
+    "text_preview_sha256",
 )
+_SOURCE_WITNESS_PREVIEW_ALIASES = ("bounded_preview", "text_preview")
 _DIGEST_WITNESS_PROJECTION_KEYS = frozenset(
     {"digest_algorithm", "digest", "digest_witness"}
 )
 _NESTED_DIGEST_KEYS = frozenset({"digest_algorithm", "digest"})
-
-
-def _optional_projection_str(
-    raw: Mapping[str, JsonValue],
-    key: str,
-    *,
-    path: str,
-) -> str:
-    if key not in raw or raw[key] is None:
-        return ""
-    value = raw[key]
-    if type(value) is not str:
-        raise TypeError(f"{path}.{key} must be str, got {type(value).__name__}")
-    return value
 
 
 def _consistent_digest_witness(
@@ -999,6 +979,32 @@ def _coverage_from_upstream_projection(
     )
 
 
+def _require_agreeing_string_aliases(
+    raw: Mapping[str, JsonValue],
+    aliases: tuple[str, ...],
+    *,
+    path: str,
+    field_label: str,
+) -> str | None:
+    """Refuse when recognized aliases for one semantic field disagree."""
+
+    values: list[str] = []
+    for key in aliases:
+        if key not in raw or raw[key] is None:
+            continue
+        value = raw[key]
+        if type(value) is not str:
+            raise TypeError(f"{path}.{key} must be str")
+        values.append(value)
+    if not values:
+        return None
+    if len(set(values)) != 1:
+        raise ValueError(
+            f"{path}: contradictory {field_label} fields {sorted(set(values))}"
+        )
+    return values[0]
+
+
 def _witness_from_upstream_projection(
     raw: Mapping[str, JsonValue],
     *,
@@ -1009,9 +1015,7 @@ def _witness_from_upstream_projection(
         raise TypeError(f"{path} must be a mapping")
     source_role = raw.get("source_role")
     if isinstance(source_role, str) and source_role.strip():
-        _reject_unknown_component_keys(
-            raw, _SOURCE_WITNESS_PROJECTION_KEYS, path=path
-        )
+        # Canonical flat/nested digest forms must agree (and nested stays closed).
         digest = _consistent_digest_witness(
             raw,
             flat_digest_key="digest",
@@ -1026,22 +1030,58 @@ def _witness_from_upstream_projection(
             nested_key="preview_digest_witness",
             path=path,
         )
-        witness = SourceWitness(
-            source_role=source_role,
-            artifact_id=_optional_projection_str(raw, "artifact_id", path=path),
-            source_unit_id=_optional_projection_str(
-                raw, "source_unit_id", path=path
-            ),
-            locator=_optional_projection_str(raw, "locator", path=path),
-            version_id=_optional_projection_str(raw, "version_id", path=path),
-            source_path=_optional_projection_str(raw, "source_path", path=path),
-            digest=digest,
-            bounded_preview=_optional_projection_str(
-                raw, "bounded_preview", path=path
-            ),
-            preview_digest=preview_digest,
-            source_lane=_optional_projection_str(raw, "source_lane", path=path),
+        alias_digest = _require_agreeing_string_aliases(
+            raw,
+            _SOURCE_WITNESS_DIGEST_ALIASES,
+            path=path,
+            field_label="digest",
         )
+        alias_preview_digest = _require_agreeing_string_aliases(
+            raw,
+            _SOURCE_WITNESS_PREVIEW_DIGEST_ALIASES,
+            path=path,
+            field_label="preview_digest",
+        )
+        _require_agreeing_string_aliases(
+            raw,
+            _SOURCE_WITNESS_PREVIEW_ALIASES,
+            path=path,
+            field_label="bounded_preview",
+        )
+        if (
+            digest is not None
+            and alias_digest is not None
+            and alias_digest != digest.digest
+        ):
+            raise ValueError(
+                f"{path}: contradictory digest fields "
+                f"{sorted({alias_digest, digest.digest})}"
+            )
+        if (
+            preview_digest is not None
+            and alias_preview_digest is not None
+            and alias_preview_digest != preview_digest.digest
+        ):
+            raise ValueError(
+                f"{path}: contradictory preview_digest fields "
+                f"{sorted({alias_preview_digest, preview_digest.digest})}"
+            )
+        # Preserve typed metadata through the SourceWitness owner; exact
+        # projection compare refuses lossy or contradictory reconstructions.
+        witness = source_witness_from_mapping(raw, default_role=source_role)
+        if digest is not None and (
+            witness.digest is None
+            or witness.digest.digest != digest.digest
+            or witness.digest.digest_algorithm != digest.digest_algorithm
+        ):
+            raise ValueError(f"{path}: contradictory digest fields")
+        if preview_digest is not None and (
+            witness.preview_digest is None
+            or witness.preview_digest.digest != preview_digest.digest
+            or witness.preview_digest.digest_algorithm
+            != preview_digest.digest_algorithm
+        ):
+            raise ValueError(f"{path}: contradictory preview_digest fields")
         _exact_projection_mapping(raw, witness.to_dict(), path=path)
         return witness
     _reject_unknown_component_keys(raw, _DIGEST_WITNESS_PROJECTION_KEYS, path=path)
@@ -1278,6 +1318,25 @@ def _validate_upstream_source_read(
                 "retained upstream account (including unavailable terminals); "
                 f"read disposition="
                 f"{read_phase.disposition.value if read_phase else None}"
+            ),
+        )
+        return
+    if upstream.kind == "retained" and not result_obtained:
+        # Reverse of the result→retained rule: an explicit pre-result failure
+        # (raised read, no custody phase, no observed digest) cannot carry a
+        # complete returned account by whole-variant substitution.
+        _fail(
+            violations,
+            "retained_upstream_without_returned_result",
+            "upstream_source_read",
+            (
+                "a retained upstream account requires a returned staged "
+                "SourceReadResult receipt (read COMPLETE/MISSING/MISMATCHED, "
+                "custody phase, or observed digest); explicit pre-result "
+                "failure cannot carry a returned account; "
+                f"read disposition="
+                f"{read_phase.disposition.value if read_phase else None} "
+                f"basis={capture.source_basis.read_disposition!r}"
             ),
         )
         return

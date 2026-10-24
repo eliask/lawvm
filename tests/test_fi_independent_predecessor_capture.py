@@ -2348,6 +2348,7 @@ def test_reader_rejects_terminal_digest_unlink_without_byte_custody(
         dependency_lockfile_identity=banked.dependency_lockfile_identity,
     )
     assert raised.upstream_source_read.kind == "unavailable"
+    assert raised.source_basis.read_disposition == "read_source_staged_raised"
     with _read_capture_from_wire(raised) as path:
         read_capture(path, validate=True)
     forged_unavailable = replace(
@@ -2362,6 +2363,37 @@ def test_reader_rejects_terminal_digest_unlink_without_byte_custody(
         with pytest.raises(AssertionError) as exc:
             read_capture(path, validate=True)
     assert "unavailable_upstream_retains_account" in str(exc.value)
+
+    # Whole-account substitution onto an explicit pre-result failure must refuse
+    # for both produced and returned-unavailable retained terminals.
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: real_store,
+    )
+    healthy = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert healthy.upstream_source_read.kind == "retained"
+    assert healthy.upstream_source_read.terminal_disposition == "produced"
+    forged_produced_account = replace(
+        raised,
+        upstream_source_read=healthy.upstream_source_read,
+    )
+    with _read_capture_from_wire(forged_produced_account) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "retained_upstream_without_returned_result" in str(exc.value)
+
+    forged_missing_account = replace(
+        raised,
+        upstream_source_read=missing_cap.upstream_source_read,
+    )
+    with _read_capture_from_wire(forged_missing_account) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "retained_upstream_without_returned_result" in str(exc.value)
 
 
 def test_reader_rejects_contradictory_witness_digest_fields() -> None:
@@ -2418,7 +2450,7 @@ def test_production_finding_and_admission_survive_accepting_reader(
                     kind="ELAB.SOURCE_PATHOLOGY",
                     role="observation",
                     stage="source_read",
-                    detail={"note": "rework7 typed finding control"},
+                    detail={"note": "typed finding control beside admission"},
                     blocking=False,
                 ),
             ),
@@ -2426,7 +2458,7 @@ def test_production_finding_and_admission_survive_accepting_reader(
             + (
                 Residual(
                     kind="typed_residual",
-                    reason="rework7 residual beside finding",
+                    reason="typed residual beside finding",
                     blocking=False,
                 ),
             ),
@@ -2451,7 +2483,8 @@ def test_production_finding_and_admission_survive_accepting_reader(
     )
     assert any(
         f.get("kind") == "ELAB.SOURCE_PATHOLOGY"
-        and f.get("detail", {}).get("note") == "rework7 typed finding control"
+        and f.get("detail", {}).get("note")
+        == "typed finding control beside admission"
         for f in capture.upstream_source_read.findings
     )
     assert capture.upstream_source_read.authority_source_admission is not None
@@ -2462,6 +2495,80 @@ def test_production_finding_and_admission_survive_accepting_reader(
         for f in loaded.upstream_source_read.findings
     )
     assert loaded.upstream_source_read.authority_source_admission is not None
+
+
+def test_production_source_witness_metadata_survives_accepting_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Honest SourceWitness metadata through the store seam must ACCEPT."""
+
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.source_read_result import SourceReadProduced, SourceReadProducer
+    from lawvm.core.source_witness import SourceWitness
+    from lawvm.core.stage_result import EvidenceBundle, Residual
+    from lawvm.corpus_store import get_corpus_store
+
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+    real_store = get_corpus_store(readonly=True)
+    original = real_store.read_source_staged(PRIMARY_WORK_ID)
+    assert isinstance(original.value, SourceReadProduced)
+    meta_witness = SourceWitness(
+        source_role="source_note",
+        metadata={"publisher_note": "retained source observation"},
+    )
+    mutated = dc_replace(
+        original,
+        producer=SourceReadProducer(
+            producer_id=original.producer.producer_id,
+            producer_revision=f"{original.producer.producer_revision}+meta",
+        ),
+        account=dc_replace(
+            original.account,
+            evidence=EvidenceBundle(
+                witnesses=original.account.evidence.witnesses + (meta_witness,),
+            ),
+            residuals=original.account.residuals
+            + (
+                Residual(
+                    kind="typed_residual",
+                    reason="blocking residual beside typed witness metadata",
+                    blocking=True,
+                ),
+            ),
+        ),
+    )
+
+    class _Store:
+        _archive = _store_archive(real_store)
+
+        def read_source_staged(self, sid: str) -> object:
+            assert sid == PRIMARY_WORK_ID
+            return mutated
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _Store(),
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert any(
+        w.get("source_role") == "source_note"
+        and w.get("publisher_note") == "retained source observation"
+        for w in capture.upstream_source_read.evidence_witnesses
+    )
+    with _read_capture_from_wire(capture) as path:
+        loaded = read_capture(path, validate=True)
+    assert any(
+        w.get("source_role") == "source_note"
+        and w.get("publisher_note") == "retained source observation"
+        for w in loaded.upstream_source_read.evidence_witnesses
+    )
 
 
 def test_inline_duplicate_source_eid_refuses_exact_anchor(
