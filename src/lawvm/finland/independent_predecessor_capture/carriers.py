@@ -156,6 +156,7 @@ class OldBaseProduct:
     normalization_facts: tuple[dict[str, JsonValue], ...]
     ingest_observations: tuple[dict[str, JsonValue], ...]
     ingest_coverage: dict[str, JsonValue] | None
+    base_observations: tuple[dict[str, JsonValue], ...]
     source_input_digest: str | None
     unavailable_reason: str = ""
 

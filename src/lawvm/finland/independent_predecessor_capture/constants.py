@@ -10,6 +10,15 @@ SCHEMA_ID: Final[str] = "fi.independent_predecessor_capture.internal.v1"
 CAPTURE_PROFILE_ID: Final[str] = "fi_native_xml_static_seed_capture_v1"
 CAPTURE_PROFILE_VERSION: Final[str] = "1"
 
+# Explicit scoped root recipe for this internal schema version: substrate
+# ``leaf_hash`` / ``seq_root`` over domain-tagged canonical JSON payloads
+# (``ensure_ascii=False`` UTF-8 compact form via ``canonical_json_bytes``).
+# Distinct from a raw UTF-8 JSON concatenation preimage; named so digests are
+# not silently reinterpreted under a different promise.
+ARTIFACT_DIGEST_RECIPE: Final[str] = (
+    "substrate.leaf_hash+seq_root.domain_tagged_canonical_json.v1"
+)
+
 DOMAIN_ENVELOPE: Final[str] = "fi.independent_predecessor_capture.envelope"
 DOMAIN_ARTIFACT: Final[str] = "fi.independent_predecessor_capture.artifact"
 DOMAIN_BASE_PAYLOAD: Final[str] = "fi.independent_predecessor_capture.base_payload"
@@ -20,6 +29,25 @@ DOMAIN_SOURCE_BASIS: Final[str] = "fi.independent_predecessor_capture.source_bas
 EMISSION_BANK: Final[str] = "BANK"
 CHECKED_ORIGIN_NOT_MINTED: Final[str] = "NOT_MINTED"
 FOUR_A_NOT_CLEARED: Final[str] = "NOT_CLEARED"
+
+EXPRESSION_ROLE_PREMISE: Final[str] = (
+    "supplied_exact_native_xml_bytes_not_maintained_base_selection"
+)
+REVISION_LABEL_ORIGIN: Final[str] = (
+    "witness_local_rev:farchive_alias_not_publisher_revision"
+)
+NORMALIZATION_PROFILE_VALUE: Final[str] = "native_finlex"
+
+# Phases required when overall disposition is complete_capture.
+REQUIRED_COMPLETE_PHASES: Final[tuple[str, ...]] = (
+    "open_corpus_store",
+    "read_source_staged",
+    "digest_precommit_bind",
+    "statute_context_from_xml",
+    "retain_base_ir_jsonable",
+    "enumerate_static_seed_rows",
+    "bind_seed_rows_to_nodes",
+)
 
 # Exact incumbent entrypoint symbols for this profile (src/lawvm/-relative).
 ENTRYPOINT_CORPUS_STORE: Final[str] = "corpus_store.py::get_corpus_store"

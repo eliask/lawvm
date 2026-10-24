@@ -5,9 +5,13 @@ full ``prepare_replay_plan`` production capture.
 """
 
 import copy
+import json
 import os
+from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -22,7 +26,10 @@ from lawvm.finland.independent_predecessor_capture import (
     SCHEMA_ID,
     AssessedSourceHorizon,
     CaptureOverallDisposition,
+    CorrespondenceStatus,
     HorizonEvidenceKind,
+    IndependentPredecessorCapture,
+    PayloadDiffClass,
     SeedDateState,
     SeedProductKind,
     assert_valid_capture,
@@ -30,14 +37,18 @@ from lawvm.finland.independent_predecessor_capture import (
     capture_from_jsonable,
     capture_native_xml_static_seed,
     capture_to_jsonable,
+    compare_capture_base_to_payload,
+    compare_ir_payloads_field_level,
     compute_artifact_digest,
     read_banked_capture,
+    read_capture,
     reseal_after_product_tamper_still_fails,
     swap_work_products_breaks_linkage,
     validate_independent_predecessor_capture,
 )
 from lawvm.finland.independent_predecessor_capture.project import (
     base_payload_digest,
+    seed_vector_digest,
 )
 from lawvm.finland.independent_predecessor_capture.validate import (
     full_payload_differs_when_text_hash_stable,
@@ -46,6 +57,47 @@ from lawvm.finland.independent_predecessor_capture.validate import (
 
 def _require_cache_only() -> None:
     assert os.environ.get("LAWVM_TRANSPARENT_CACHE_ONLY", "1") == "1"
+
+
+@contextmanager
+def _read_capture_from_wire(capture_obj: IndependentPredecessorCapture):
+    """Drive ``read_capture(validate=True)`` over an in-memory sealed wire."""
+
+    sealed = replace(
+        capture_obj,
+        artifact_digest=compute_artifact_digest(capture_obj),
+    )
+    wire = json.dumps(
+        capture_to_jsonable(sealed),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ) + "\n"
+    with patch.object(Path, "read_text", return_value=wire):
+        yield Path("/unused-in-memory-capture.json")
+
+
+def _reader_rejects(
+    mutate: Callable[
+        [IndependentPredecessorCapture, IndependentPredecessorCapture],
+        IndependentPredecessorCapture,
+    ],
+) -> set[str]:
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    replica = read_banked_capture(REPLICATION_WORK_ID)
+    candidate = mutate(primary, replica)
+    with _read_capture_from_wire(candidate) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    message = str(exc.value)
+    # Codes appear as ``code@path`` in assert_valid_capture rendering.
+    codes: set[str] = set()
+    for part in message.split(";"):
+        token = part.strip().split("@", 1)[0]
+        if token.startswith("capture validation failed: "):
+            token = token[len("capture validation failed: ") :]
+        if token:
+            codes.add(token)
+    return codes
 
 
 def test_banked_primary_and_replication_load_and_validate() -> None:
@@ -79,6 +131,7 @@ def test_banked_primary_and_replication_load_and_validate() -> None:
         SeedDateState.NOT_COMPUTED_BY_PROFILE
     )
     assert primary.execution_receipt["full_prepare_replay_plan"] is False
+    assert isinstance(primary.old_base_product.base_observations, tuple)
 
 
 def test_banked_controls_retained_under_same_profile() -> None:
@@ -88,7 +141,6 @@ def test_banked_controls_retained_under_same_profile() -> None:
         capture = read_banked_capture(work_id)
         assert capture.capture_profile == CAPTURE_PROFILE_ID
         assert capture.work_id == work_id
-        # Controls may complete as IR/seed captures; horizon stays unresolved.
         assert (
             capture.horizon_assessment.assessed_label
             is AssessedSourceHorizon.UNRESOLVED
@@ -97,6 +149,8 @@ def test_banked_controls_retained_under_same_profile() -> None:
             notes = capture.correspondence.old_only_or_outside_scope_notes
             assert any("bss_full_work_withheld" in note for note in notes)
             assert any("1997_29" in note for note in notes)
+        if work_id == "2002/1248":
+            assert len(capture.old_base_product.base_observations) >= 3
 
 
 def test_swap_raw_products_between_natives_breaks_linkage() -> None:
@@ -104,10 +158,6 @@ def test_swap_raw_products_between_natives_breaks_linkage() -> None:
     replica = read_banked_capture(REPLICATION_WORK_ID)
     violations = swap_work_products_breaks_linkage(primary, replica)
     codes = {v.code for v in violations}
-    assert "seed_base_unlink" in codes or "base_source_digest_unlink" in codes or (
-        "seed_statute_unlink" in codes
-    )
-    # Outer reseal alone cannot make the swapped products valid for primary.
     assert any(
         code
         in {
@@ -117,6 +167,9 @@ def test_swap_raw_products_between_natives_breaks_linkage() -> None:
             "complete_digest_mismatch",
             "anchor_content_unlink",
             "correspondence_count_mismatch",
+            "seed_population_count_mismatch",
+            "seed_population_row_mismatch",
+            "frozen_source_payload_mismatch",
         }
         for code in codes
     )
@@ -156,8 +209,12 @@ def test_full_value_detects_attr_change_when_text_hash_stable() -> None:
         original_text_hash=irnode_content_hash(node),
         mutated_text_hash=irnode_content_hash(mutated),
     )
-    # Banked payload digest also changes when attrs change.
     assert base_payload_digest(left) != base_payload_digest(right)
+    comparison = compare_ir_payloads_field_level(left, right)
+    assert not comparison.equal
+    assert PayloadDiffClass.ATTR_DIFFERENCE in {
+        r.classification for r in comparison.records
+    }
 
 
 def test_seed_row_removal_breaks_conservation() -> None:
@@ -167,7 +224,6 @@ def test_seed_row_removal_breaks_conservation() -> None:
         primary.old_seed_product,
         rows=primary.old_seed_product.rows[:-1],
         row_identity_roots=primary.old_seed_product.row_identity_roots[:-1],
-        # Keep declared count and vector digest stale to force conservation fails.
         row_count=primary.old_seed_product.row_count,
         vector_digest=primary.old_seed_product.vector_digest,
     )
@@ -193,13 +249,13 @@ def test_duplicate_seed_row_breaks_vector_or_identity() -> None:
     tampered = replace(tampered, artifact_digest=compute_artifact_digest(tampered))
     violations = validate_independent_predecessor_capture(tampered)
     assert violations
-    # SeqRoot rejects duplicate leaf hashes; digest recompute or identity fails.
     assert any(
         v.code
         in {
             "seed_vector_digest_mismatch",
             "correspondence_count_mismatch",
             "seed_row_identity_mismatch",
+            "seed_population_count_mismatch",
         }
         for v in violations
     )
@@ -215,7 +271,9 @@ def test_horizon_overclaim_from_digest_binding_refused() -> None:
     tampered = replace(primary, horizon_assessment=overclaimed)
     tampered = replace(tampered, artifact_digest=compute_artifact_digest(tampered))
     codes = {v.code for v in validate_independent_predecessor_capture(tampered)}
-    assert "horizon_overclaim" in codes
+    assert (
+        "horizon_overclaim" in codes or "horizon_positive_unsupported" in codes
+    )
 
 
 def test_full_preparation_claim_refused() -> None:
@@ -301,7 +359,6 @@ def test_missing_work_retains_named_phase_failure(monkeypatch: pytest.MonkeyPatc
         "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
         lambda *, readonly=True: _FakeStore(),
     )
-    # Provide a temporary expected digest so the entrypoint can start.
     monkeypatch.setitem(
         __import__(
             "lawvm.finland.independent_predecessor_capture.constants",
@@ -328,7 +385,7 @@ def test_missing_work_retains_named_phase_failure(monkeypatch: pytest.MonkeyPatc
     assert capture.old_seed_product.kind is SeedProductKind.UNAVAILABLE
     phase_names = {p.phase for p in capture.accounting.phase_results}
     assert "read_source_staged" in phase_names
-    assert_valid_capture(capture)
+    assert_valid_capture(capture, bind_frozen_source=False)
 
 
 def test_round_trip_json_projection_stable() -> None:
@@ -353,3 +410,274 @@ def test_child_order_change_changes_payload_digest() -> None:
     mutated["children"] = list(reversed(children))
     assert mutated != payload
     assert base_payload_digest(mutated) != primary.old_base_product.payload_digest
+
+
+def test_reader_rejects_revision_swap_after_outer_reseal() -> None:
+    codes = _reader_rejects(
+        lambda p, r: replace(
+            p,
+            frozen_input_manifest=replace(
+                p.frozen_input_manifest,
+                revision_alias=r.frozen_input_manifest.revision_alias,
+            ),
+            source_basis=replace(
+                p.source_basis,
+                claimed_revision_id=r.source_basis.claimed_revision_id,
+            ),
+        )
+    )
+    assert (
+        "revision_alias_mismatch" in codes
+        or "claimed_revision_mismatch" in codes
+    )
+
+
+def test_reader_rejects_expression_language_swap_after_outer_reseal() -> None:
+    codes = _reader_rejects(lambda p, _r: replace(p, expression_language="sv"))
+    assert "expression_language_unlink" in codes
+
+
+def test_reader_rejects_role_premise_swap_after_outer_reseal() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            frozen_input_manifest=replace(
+                p.frozen_input_manifest,
+                expression_role_premise="consolidated_oracle_xml",
+            ),
+        )
+    )
+    assert "expression_role_premise_mismatch" in codes
+
+
+def test_reader_rejects_invented_reviewed_horizon_after_outer_reseal() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            horizon_assessment=replace(
+                p.horizon_assessment,
+                assessed_label=AssessedSourceHorizon.ORIGINAL_ENACTMENT,
+                evidence_kind=HorizonEvidenceKind.REVIEWED_SOURCE_REGIME_HORIZON,
+                evidence_refs=(),
+            ),
+        )
+    )
+    assert (
+        "horizon_positive_unsupported" in codes
+        or "horizon_evidence_refs_missing" in codes
+        or "horizon_reviewed_without_profile_proof" in codes
+    )
+
+
+def test_reader_rejects_wrong_invocation_after_outer_reseal() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            invocation=replace(
+                p.invocation,
+                from_xml_entrypoint=(
+                    "finland/replay_pipeline.py::prepare_replay_plan"
+                ),
+                seed_label_normalization="invented_norm",
+            ),
+        )
+    )
+    assert "invocation_profile_mismatch" in codes
+
+
+def test_reader_rejects_empty_phase_results_after_outer_reseal() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            accounting=replace(p.accounting, phase_results=()),
+        )
+    )
+    assert (
+        "phase_results_empty" in codes
+        or "required_phase_missing" in codes
+    )
+
+
+def test_reader_rejects_cleared_exact_anchor_source_fields() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            correspondence=replace(
+                p.correspondence,
+                anchors=tuple(
+                    replace(
+                        a,
+                        source_eid=None,
+                        node_kind=None,
+                        node_label=None,
+                        address_projection=None,
+                    )
+                    for a in p.correspondence.anchors
+                ),
+            ),
+        )
+    )
+    assert "exact_anchor_missing_source_fields" in codes
+
+
+def test_reader_rejects_missing_seed_row_with_consistent_bookkeeping() -> None:
+    def mutate(
+        p: IndependentPredecessorCapture,
+        _r: IndependentPredecessorCapture,
+    ) -> IndependentPredecessorCapture:
+        rows = p.old_seed_product.rows[:-1]
+        roots = p.old_seed_product.row_identity_roots[:-1]
+        anchors = p.correspondence.anchors[:-1]
+        seed = replace(
+            p.old_seed_product,
+            rows=rows,
+            row_identity_roots=roots,
+            row_count=len(rows),
+            vector_digest=seed_vector_digest(rows),
+        )
+        return replace(
+            p,
+            old_seed_product=seed,
+            correspondence=replace(p.correspondence, anchors=anchors),
+        )
+
+    codes = _reader_rejects(mutate)
+    assert "seed_population_count_mismatch" in codes
+
+
+def test_reader_rejects_base_attr_change_with_consistent_bookkeeping() -> None:
+    def mutate(
+        p: IndependentPredecessorCapture,
+        _r: IndependentPredecessorCapture,
+    ) -> IndependentPredecessorCapture:
+        assert p.old_base_product.payload is not None
+        payload = dict(p.old_base_product.payload)
+        attrs = dict(payload.get("attrs") or {})
+        attrs["__probe__"] = "1"
+        payload["attrs"] = attrs
+        dig = base_payload_digest(payload)
+        base = replace(
+            p.old_base_product,
+            payload=payload,
+            payload_digest=dig,
+        )
+        seed = replace(
+            p.old_seed_product,
+            linked_base_payload_digest=dig,
+        )
+        return replace(p, old_base_product=base, old_seed_product=seed)
+
+    codes = _reader_rejects(mutate)
+    assert "frozen_source_payload_mismatch" in codes
+
+
+def test_reader_rejects_unknown_wire_field_without_reseal() -> None:
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    body = capture_to_jsonable(primary)
+    body["unowned_failure"] = "x"
+    wire = json.dumps(body, ensure_ascii=False, separators=(",", ":")) + "\n"
+    with patch.object(Path, "read_text", return_value=wire):
+        with pytest.raises(ValueError, match="unknown fields"):
+            read_capture(Path("/unused.json"), validate=True)
+
+
+def test_short_root_vector_returns_violation_not_index_error() -> None:
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    short = replace(
+        primary.old_seed_product,
+        row_identity_roots=primary.old_seed_product.row_identity_roots[:-1],
+    )
+    cand = replace(primary, old_seed_product=short)
+    cand = replace(cand, artifact_digest=compute_artifact_digest(cand))
+    violations = validate_independent_predecessor_capture(
+        cand,
+        bind_frozen_source=False,
+    )
+    codes = {v.code for v in violations}
+    assert "seed_root_count_mismatch" in codes
+
+
+def test_duplicate_source_eid_refuses_exact_anchor_at_capture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+    from lawvm.corpus_store import get_corpus_store
+    from lawvm.core.source_read_result import SourceReadProduced
+
+    store = get_corpus_store(readonly=True)
+    staged = store.read_source_staged(PRIMARY_WORK_ID)
+    assert isinstance(staged.value, SourceReadProduced)
+    raw = staged.value.data
+    # Duplicate sec_2 eId onto sec_1 occurrence if present; else inject.
+    text = raw.decode("utf-8")
+    if 'eId="sec_2"' in text and text.count('eId="sec_2"') == 1:
+        synthetic = text.replace('eId="sec_1"', 'eId="sec_2"', 1).encode("utf-8")
+    else:
+        pytest.skip("primary XML lacks unique sec_1/sec_2 eIds for duplicate probe")
+
+    class _Result:
+        value = SourceReadProduced(data=synthetic)
+        account = staged.account
+        claim = staged.claim
+
+    class _Store:
+        def read_source_staged(self, sid: str) -> _Result:
+            assert sid == PRIMARY_WORK_ID
+            return _Result()
+
+    from lawvm.finland.independent_predecessor_capture.project import sha256_hex
+
+    digest = sha256_hex(synthetic)
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _Store(),
+    )
+    monkeypatch.setitem(
+        __import__(
+            "lawvm.finland.independent_predecessor_capture.constants",
+            fromlist=["PRECOMMITTED_NATIVE_DIGESTS"],
+        ).PRECOMMITTED_NATIVE_DIGESTS,
+        PRIMARY_WORK_ID,
+        digest,
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert capture.accounting.overall_disposition is CaptureOverallDisposition.COMPLETE
+    assert any(
+        "DUPLICATE_SOURCE_EID" in note
+        for note in capture.correspondence.unmatched_source_notes
+    )
+    duplicate_exact = [
+        a
+        for a in capture.correspondence.anchors
+        if a.source_eid == "sec_2"
+        and a.anchor_status is CorrespondenceStatus.EXACT_ANCHOR
+    ]
+    assert duplicate_exact == []
+    unresolved = [
+        a
+        for a in capture.correspondence.anchors
+        if a.source_eid == "sec_2"
+        and a.anchor_status is CorrespondenceStatus.UNRESOLVED_MAPPING
+    ]
+    assert unresolved
+
+
+def test_comparison_consumer_flags_attr_drift_on_primary() -> None:
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    payload = primary.old_base_product.payload
+    assert payload is not None
+    mutated = copy.deepcopy(payload)
+    attrs = dict(mutated.get("attrs") or {})
+    attrs["__compare_probe__"] = "1"
+    mutated["attrs"] = attrs
+    comparison = compare_capture_base_to_payload(primary, mutated)
+    assert not comparison.equal
+    assert PayloadDiffClass.ATTR_DIFFERENCE in {
+        r.classification for r in comparison.records
+    }

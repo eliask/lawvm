@@ -1,4 +1,8 @@
-"""Canonical JSON projection and domain-separated digests for captures."""
+"""Canonical JSON projection and domain-separated digests for captures.
+
+Wire decoding is closed: unknown fields at each evidence-record shape fail
+before hashing/validation rather than silently dropping evidence.
+"""
 
 import hashlib
 from collections.abc import Mapping, Sequence
@@ -53,6 +57,176 @@ def seed_vector_digest(rows: Sequence[JsonValue]) -> str:
         for row in rows
     )
     return seq_root(DOMAIN_SEED_VECTOR, row_roots)
+
+
+def _reject_unknown_keys(
+    data: Mapping[str, JsonValue],
+    allowed: frozenset[str],
+    path: str,
+) -> None:
+    unknown = sorted(set(data) - allowed)
+    if unknown:
+        raise ValueError(f"{path}: unknown fields {unknown}")
+
+
+_PHASE_KEYS = frozenset(
+    {"phase", "disposition", "detail", "diagnostic_snippet"}
+)
+_MANIFEST_KEYS = frozenset(
+    {
+        "purpose",
+        "work_id",
+        "expected_content_digest",
+        "expression_language",
+        "expression_role_premise",
+        "revision_alias",
+        "precommit_record_reference",
+        "digest_provenance",
+        "transparent_cache_only",
+        "corpus_readonly",
+    }
+)
+_BASIS_KEYS = frozenset(
+    {
+        "basis_kind",
+        "work_id",
+        "claimed_revision_id",
+        "revision_label_origin",
+        "expected_content_digest",
+        "observed_content_digest",
+        "read_owner",
+        "read_disposition",
+        "provider_profile_id",
+        "source_role_observed",
+        "locator",
+        "source_lane",
+        "bytes_retained",
+        "missing_selection_obligations",
+    }
+)
+_HORIZON_KEYS = frozenset(
+    {
+        "original_request_horizon",
+        "assessed_label",
+        "evidence_kind",
+        "evidence_refs",
+        "subject_scope",
+        "assessor_rule",
+        "unresolved_or_contradicted_reasons",
+    }
+)
+_INVOCATION_KEYS = frozenset(
+    {
+        "corpus_store_entrypoint",
+        "read_entrypoint",
+        "from_xml_entrypoint",
+        "ir_projection_entrypoint",
+        "ir_statute_entrypoint",
+        "seed_rows_entrypoint",
+        "seed_nodes_entrypoint",
+        "seed_identity_entrypoint",
+        "normalization_profile",
+        "label_postprocessor",
+        "seed_label_normalization",
+        "ir_statute_id",
+        "ir_statute_title",
+        "supplements",
+        "metadata",
+        "declared_exclusions",
+        "not_invoked_stages",
+    }
+)
+_BASE_KEYS = frozenset(
+    {
+        "kind",
+        "payload",
+        "payload_digest",
+        "irnode_content_hash",
+        "statute_context_id",
+        "title",
+        "issue_date_observation",
+        "work_id_requested",
+        "work_identity_discrepancy",
+        "normalization_facts",
+        "ingest_observations",
+        "ingest_coverage",
+        "base_observations",
+        "source_input_digest",
+        "unavailable_reason",
+    }
+)
+_SEED_KEYS = frozenset(
+    {
+        "kind",
+        "rows",
+        "row_identity_roots",
+        "vector_digest",
+        "row_count",
+        "linked_ir_statute_id",
+        "linked_base_payload_digest",
+        "timeline_account",
+        "effective_seed_date",
+        "enacted_seed_date",
+        "seed_status",
+        "unavailable_reason",
+    }
+)
+_ANCHOR_KEYS = frozenset(
+    {
+        "seed_row_index",
+        "address_projection",
+        "content_root",
+        "identity_root",
+        "node_kind",
+        "node_label",
+        "source_eid",
+        "anchor_status",
+        "detail",
+    }
+)
+_CORR_KEYS = frozenset(
+    {
+        "scope",
+        "anchors",
+        "unmatched_source_notes",
+        "old_only_or_outside_scope_notes",
+    }
+)
+_ACCT_KEYS = frozenset(
+    {
+        "requested_work_id",
+        "capture_profile",
+        "overall_disposition",
+        "phase_results",
+    }
+)
+_ENVELOPE_KEYS = frozenset(
+    {
+        "schema",
+        "capture_profile",
+        "capture_profile_version",
+        "code_commit",
+        "dependency_lockfile_identity",
+        "work_id",
+        "expression_language",
+        "capture_request_identity",
+        "execution_receipt",
+        "emission",
+        "serving",
+        "replay_authorized",
+        "checked_origin",
+        "four_a",
+        "frozen_input_manifest",
+        "source_basis",
+        "horizon_assessment",
+        "invocation",
+        "old_base_product",
+        "old_seed_product",
+        "correspondence",
+        "accounting",
+        "artifact_digest",
+    }
+)
 
 
 def _phase_to_json(phase: CapturePhaseResult) -> dict[str, JsonValue]:
@@ -148,6 +322,7 @@ def _base_to_json(base: OldBaseProduct) -> dict[str, JsonValue]:
         "normalization_facts": list(base.normalization_facts),
         "ingest_observations": list(base.ingest_observations),
         "ingest_coverage": base.ingest_coverage,
+        "base_observations": list(base.base_observations),
         "source_input_digest": base.source_input_digest,
         "unavailable_reason": base.unavailable_reason,
     }
@@ -300,14 +475,23 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
     """Reconstruct a typed capture from its JSON projection."""
 
     data = dict(payload)
+    _reject_unknown_keys(data, _ENVELOPE_KEYS, "envelope")
     manifest_raw = _require_mapping(data["frozen_input_manifest"], "frozen_input_manifest")
+    _reject_unknown_keys(manifest_raw, _MANIFEST_KEYS, "frozen_input_manifest")
     basis_raw = _require_mapping(data["source_basis"], "source_basis")
+    _reject_unknown_keys(basis_raw, _BASIS_KEYS, "source_basis")
     horizon_raw = _require_mapping(data["horizon_assessment"], "horizon_assessment")
+    _reject_unknown_keys(horizon_raw, _HORIZON_KEYS, "horizon_assessment")
     invocation_raw = _require_mapping(data["invocation"], "invocation")
+    _reject_unknown_keys(invocation_raw, _INVOCATION_KEYS, "invocation")
     base_raw = _require_mapping(data["old_base_product"], "old_base_product")
+    _reject_unknown_keys(base_raw, _BASE_KEYS, "old_base_product")
     seed_raw = _require_mapping(data["old_seed_product"], "old_seed_product")
+    _reject_unknown_keys(seed_raw, _SEED_KEYS, "old_seed_product")
     corr_raw = _require_mapping(data["correspondence"], "correspondence")
+    _reject_unknown_keys(corr_raw, _CORR_KEYS, "correspondence")
     acct_raw = _require_mapping(data["accounting"], "accounting")
+    _reject_unknown_keys(acct_raw, _ACCT_KEYS, "accounting")
 
     digest_provenance = _require_str(
         manifest_raw["digest_provenance"], "digest_provenance"
@@ -324,6 +508,7 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
         raise ValueError("accounting.phase_results must be an array")
     for i, phase_item in enumerate(phases_raw):
         phase_map = _require_mapping(phase_item, f"phase_results[{i}]")
+        _reject_unknown_keys(phase_map, _PHASE_KEYS, f"phase_results[{i}]")
         phase_results.append(
             CapturePhaseResult(
                 phase=_require_str(phase_map["phase"], "phase"),
@@ -344,6 +529,7 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
         raise ValueError("correspondence.anchors must be an array")
     for i, anchor_item in enumerate(anchors_raw):
         anchor_map = _require_mapping(anchor_item, f"anchors[{i}]")
+        _reject_unknown_keys(anchor_map, _ANCHOR_KEYS, f"anchors[{i}]")
         index = anchor_map["seed_row_index"]
         if type(index) is not int:
             raise ValueError(f"anchors[{i}].seed_row_index must be int")
@@ -385,6 +571,13 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
     ingest_obs = tuple(
         _require_mapping(item, f"ingest_observations[{i}]")
         for i, item in enumerate(ingest_obs_raw)
+    )
+    base_obs_raw = base_raw["base_observations"]
+    if not isinstance(base_obs_raw, list):
+        raise ValueError("base_observations must be an array")
+    base_obs = tuple(
+        _require_mapping(item, f"base_observations[{i}]")
+        for i, item in enumerate(base_obs_raw)
     )
     coverage_raw = base_raw["ingest_coverage"]
     coverage: dict[str, JsonValue] | None
@@ -613,6 +806,7 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
             normalization_facts=norm_facts,
             ingest_observations=ingest_obs,
             ingest_coverage=coverage,
+            base_observations=base_obs,
             source_input_digest=_optional_str(
                 base_raw.get("source_input_digest"), "source_input_digest"
             ),

@@ -6,6 +6,7 @@ producers, or timeline compilation. Emission remains BANK.
 """
 
 import os
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -42,6 +43,7 @@ from lawvm.finland.independent_predecessor_capture.carriers import (
     SourceToOldAnchor,
 )
 from lawvm.finland.independent_predecessor_capture.constants import (
+    ARTIFACT_DIGEST_RECIPE,
     CAPTURE_PROFILE_ID,
     CAPTURE_PROFILE_VERSION,
     CHECKED_ORIGIN_NOT_MINTED,
@@ -55,8 +57,10 @@ from lawvm.finland.independent_predecessor_capture.constants import (
     ENTRYPOINT_SEED_IDENTITY,
     ENTRYPOINT_SEED_NODES,
     ENTRYPOINT_SEED_ROWS,
+    EXPRESSION_ROLE_PREMISE,
     FOUR_A_NOT_CLEARED,
     PRECOMMITTED_NATIVE_DIGESTS,
+    REVISION_LABEL_ORIGIN,
     SCHEMA_ID,
     SUPPLIED_PREMISE_NATIVE_DIGESTS,
 )
@@ -104,8 +108,14 @@ def _revision_alias(work_id: str, digest: str) -> str:
 def _norm_fact_projection(fact: object) -> dict[str, JsonValue]:
     kind = getattr(fact, "kind_value", None)
     if kind is None:
-        kind = str(getattr(fact, "kind", ""))
+        kind = getattr(fact, "kind", None)
+        if kind is None:
+            raise TypeError(
+                "SourceNormalizationFact missing kind; refuse silent drop"
+            )
+        kind = getattr(kind, "value", kind)
     basis = getattr(fact, "basis", None)
+    confidence = getattr(fact, "confidence", None)
     return {
         "statute_id": str(getattr(fact, "statute_id", "")),
         "kind": str(kind),
@@ -114,6 +124,9 @@ def _norm_fact_projection(fact: object) -> dict[str, JsonValue]:
         "after": str(getattr(fact, "after", "")),
         "explanation": str(getattr(fact, "explanation", "")),
         "path": list(getattr(fact, "path", ()) or ()),
+        "confidence": (
+            None if confidence is None else str(confidence)
+        ),
     }
 
 
@@ -125,7 +138,10 @@ def _ingest_observations(ctx: StatuteContext) -> tuple[dict[str, JsonValue], ...
         return tuple(dict(item) for item in raw if isinstance(item, Mapping))
     if isinstance(raw, list):
         return tuple(dict(item) for item in raw if isinstance(item, Mapping))
-    return ()
+    raise TypeError(
+        "xml_ingest_observations has unsupported shape "
+        f"{type(raw).__name__}; refuse silent drop"
+    )
 
 
 def _ingest_coverage(ctx: StatuteContext) -> dict[str, JsonValue] | None:
@@ -134,7 +150,39 @@ def _ingest_coverage(ctx: StatuteContext) -> dict[str, JsonValue] | None:
         return None
     if isinstance(raw, Mapping):
         return dict(raw)
-    return None
+    raise TypeError(
+        "xml_ingest_coverage has unsupported shape "
+        f"{type(raw).__name__}; refuse silent drop"
+    )
+
+
+def _base_observation_projection(obs: object) -> dict[str, JsonValue]:
+    detail = getattr(obs, "detail", None)
+    detail_map: dict[str, JsonValue]
+    if detail is None:
+        detail_map = {}
+    elif isinstance(detail, Mapping):
+        detail_map = {str(k): _jsonable_detail(v) for k, v in detail.items()}
+    else:
+        raise TypeError(
+            "base_observation.detail must be a mapping; "
+            f"got {type(detail).__name__}"
+        )
+    return {
+        "kind": str(getattr(obs, "kind", "")),
+        "stage": str(getattr(obs, "stage", "")),
+        "detail": detail_map,
+    }
+
+
+def _jsonable_detail(value: object) -> JsonValue:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value  # type: ignore[return-value]
+    if isinstance(value, Mapping):
+        return {str(k): _jsonable_detail(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable_detail(v) for v in value]
+    return str(value)
 
 
 def _node_eid(attrs: Mapping[str, object] | None) -> str | None:
@@ -145,6 +193,22 @@ def _node_eid(attrs: Mapping[str, object] | None) -> str | None:
         if isinstance(value, str) and value:
             return value
     return None
+
+
+def _collect_tree_eids(node: object) -> tuple[str, ...]:
+    found: list[str] = []
+
+    def walk(current: object) -> None:
+        attrs = getattr(current, "attrs", None)
+        eid = _node_eid(attrs if isinstance(attrs, Mapping) else None)
+        if eid is not None:
+            found.append(eid)
+        children = getattr(current, "children", ()) or ()
+        for child in children:
+            walk(child)
+
+    walk(node)
+    return tuple(found)
 
 
 def resolve_code_commit(*, explicit: str | None = None) -> str:
@@ -213,6 +277,17 @@ def capture_native_xml_static_seed(
         "checked_finland_base_origin": False,
         "original_enactment_proved": False,
         "lawvm_transparent_cache_only_env": cache_only,
+        "artifact_digest_recipe": ARTIFACT_DIGEST_RECIPE,
+        "incumbent_implementation_pin_note": (
+            "code_commit may name an incumbent implementation pin; "
+            "capture_run_identity separately records this adapter execution"
+        ),
+        "capture_run_identity": request_identity,
+        "precommit_record_reference": precommit_ref,
+        "retained_source_bytes_binding": (
+            "observed_content_digest binds the bytes read for this capture; "
+            "archive member bytes are not separately re-emitted in the envelope"
+        ),
     }
 
     manifest = FrozenInputManifest(
@@ -222,9 +297,7 @@ def capture_native_xml_static_seed(
         work_id=work_id,
         expected_content_digest=expected_digest,
         expression_language=expression_language,
-        expression_role_premise=(
-            "supplied_exact_native_xml_bytes_not_maintained_base_selection"
-        ),
+        expression_role_premise=EXPRESSION_ROLE_PREMISE,
         revision_alias=revision_alias,
         precommit_record_reference=precommit_ref,
         digest_provenance=digest_provenance,
@@ -252,7 +325,50 @@ def capture_native_xml_static_seed(
         ),
     )
 
-    store = get_corpus_store(readonly=True)
+    try:
+        store = get_corpus_store(readonly=True)
+    except Exception as exc:  # noqa: BLE001 — named phase failure
+        snippet = f"{type(exc).__name__}: {exc}"[:400]
+        phases.append(
+            CapturePhaseResult(
+                phase="open_corpus_store",
+                disposition=CapturePhaseDisposition.FAILED,
+                detail=type(exc).__name__,
+                diagnostic_snippet=snippet,
+            )
+        )
+        return _finalize_failure(
+            work_id=work_id,
+            expression_language=expression_language,
+            commit=commit,
+            lock_id=lock_id,
+            request_identity=request_identity,
+            execution_receipt=execution_receipt,
+            manifest=manifest,
+            horizon=horizon,
+            phases=phases,
+            overall=CaptureOverallDisposition.FAILED,
+            basis=SourceBasisRecord(
+                basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
+                work_id=work_id,
+                claimed_revision_id=revision_alias,
+                revision_label_origin=REVISION_LABEL_ORIGIN,
+                expected_content_digest=expected_digest,
+                observed_content_digest=None,
+                read_owner=ENTRYPOINT_READ_STAGED,
+                read_disposition="corpus_store_open_failed",
+                provider_profile_id=None,
+                source_role_observed=None,
+                locator=None,
+                source_lane=None,
+                bytes_retained=False,
+                missing_selection_obligations=(
+                    "no_maintained_base_use_binding_for_this_work",
+                    "capture_uses_supplied_exact_source_request_only",
+                ),
+            ),
+            unavailable_reason=snippet,
+        )
     phases.append(
         CapturePhaseResult(
             phase="open_corpus_store",
@@ -261,7 +377,50 @@ def capture_native_xml_static_seed(
         )
     )
 
-    staged = store.read_source_staged(work_id)
+    try:
+        staged = store.read_source_staged(work_id)
+    except Exception as exc:  # noqa: BLE001 — named phase failure
+        snippet = f"{type(exc).__name__}: {exc}"[:400]
+        phases.append(
+            CapturePhaseResult(
+                phase="read_source_staged",
+                disposition=CapturePhaseDisposition.FAILED,
+                detail=type(exc).__name__,
+                diagnostic_snippet=snippet,
+            )
+        )
+        return _finalize_failure(
+            work_id=work_id,
+            expression_language=expression_language,
+            commit=commit,
+            lock_id=lock_id,
+            request_identity=request_identity,
+            execution_receipt=execution_receipt,
+            manifest=manifest,
+            horizon=horizon,
+            phases=phases,
+            overall=CaptureOverallDisposition.FAILED,
+            basis=SourceBasisRecord(
+                basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
+                work_id=work_id,
+                claimed_revision_id=revision_alias,
+                revision_label_origin=REVISION_LABEL_ORIGIN,
+                expected_content_digest=expected_digest,
+                observed_content_digest=None,
+                read_owner=ENTRYPOINT_READ_STAGED,
+                read_disposition="read_source_staged_raised",
+                provider_profile_id=None,
+                source_role_observed=None,
+                locator=None,
+                source_lane=None,
+                bytes_retained=False,
+                missing_selection_obligations=(
+                    "no_maintained_base_use_binding_for_this_work",
+                    "capture_uses_supplied_exact_source_request_only",
+                ),
+            ),
+            unavailable_reason=snippet,
+        )
     claim = staged.claim
     disposition = str(staged.account.terminal_disposition)
     provider_profile_id = claim.provider_profile_id
@@ -295,9 +454,7 @@ def capture_native_xml_static_seed(
                 basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
                 work_id=work_id,
                 claimed_revision_id=revision_alias,
-                revision_label_origin=(
-                    "witness_local_rev:farchive_alias_not_publisher_revision"
-                ),
+                revision_label_origin=REVISION_LABEL_ORIGIN,
                 expected_content_digest=expected_digest,
                 observed_content_digest=None,
                 read_owner=ENTRYPOINT_READ_STAGED,
@@ -329,9 +486,7 @@ def capture_native_xml_static_seed(
         basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
         work_id=work_id,
         claimed_revision_id=revision_alias,
-        revision_label_origin=(
-            "witness_local_rev:farchive_alias_not_publisher_revision"
-        ),
+        revision_label_origin=REVISION_LABEL_ORIGIN,
         expected_content_digest=expected_digest,
         observed_content_digest=observed_digest,
         read_owner=ENTRYPOINT_READ_STAGED,
@@ -447,6 +602,9 @@ def capture_native_xml_static_seed(
         ),
         ingest_observations=_ingest_observations(ctx),
         ingest_coverage=_ingest_coverage(ctx),
+        base_observations=tuple(
+            _base_observation_projection(obs) for obs in ctx.base_observations
+        ),
         source_input_digest=observed_digest,
     )
     phases.append(
@@ -492,6 +650,15 @@ def capture_native_xml_static_seed(
             unavailable_reason="seed row/node multiplicity mismatch",
             base_product=base_product,
         )
+
+    eid_counts = Counter(_collect_tree_eids(ctx.base_ir))
+    unmatched_notes: list[str] = []
+    for eid, count in sorted(eid_counts.items()):
+        if count > 1:
+            unmatched_notes.append(
+                f"DUPLICATE_SOURCE_EID {count} {eid!r} "
+                "withheld_from_exact_anchor"
+            )
 
     seed_rows: list[JsonValue] = []
     row_roots: list[str] = []
@@ -557,6 +724,29 @@ def capture_native_xml_static_seed(
         kind_value = (
             node.kind.value if hasattr(node.kind, "value") else str(node.kind)
         )
+        source_eid = _node_eid(node.attrs)
+        # Old-walk address/node evidence is always retained. Exact source
+        # correspondence requires a unique source eId in the full IR census.
+        if source_eid is None:
+            status = CorrespondenceStatus.UNRESOLVED_MAPPING
+            detail = (
+                "old_walk_address_node_retained;"
+                "source_eid_missing_exact_correspondence_withheld"
+            )
+        elif eid_counts.get(source_eid, 0) != 1:
+            status = CorrespondenceStatus.UNRESOLVED_MAPPING
+            detail = (
+                "old_walk_address_node_retained;"
+                f"duplicate_source_eid={source_eid!r} "
+                f"count={eid_counts.get(source_eid, 0)};"
+                "exact_anchor_refused"
+            )
+        else:
+            status = CorrespondenceStatus.EXACT_ANCHOR
+            detail = (
+                "checked_unique_source_eid_to_old_walk_node;"
+                "not_label_or_text_selector"
+            )
         anchors.append(
             SourceToOldAnchor(
                 seed_row_index=index,
@@ -565,9 +755,9 @@ def capture_native_xml_static_seed(
                 identity_root=identity_root,
                 node_kind=kind_value,
                 node_label=node.label,
-                source_eid=_node_eid(node.attrs),
-                anchor_status=CorrespondenceStatus.EXACT_ANCHOR,
-                detail="incumbent_seed_walk_address_node_pair",
+                source_eid=source_eid,
+                anchor_status=status,
+                detail=detail,
             )
         )
 
@@ -641,7 +831,7 @@ def capture_native_xml_static_seed(
     correspondence = CorrespondenceRecord(
         scope="incumbent_static_seed_walk_full_base",
         anchors=tuple(anchors),
-        unmatched_source_notes=(),
+        unmatched_source_notes=tuple(unmatched_notes),
         old_only_or_outside_scope_notes=tuple(outside_notes),
     )
     accounting = CaptureAccounting(
@@ -730,6 +920,7 @@ def _finalize_failure(
             normalization_facts=(),
             ingest_observations=(),
             ingest_coverage=None,
+            base_observations=(),
             source_input_digest=basis.observed_content_digest,
             unavailable_reason=unavailable_reason,
         )
