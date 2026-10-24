@@ -101,8 +101,10 @@ class UpstreamSourceReadProjection:
     """Checked projection of the upstream ``SourceReadResult`` account.
 
     Conserves producer/claim/account evidence without granting replay authority.
-    Unavailable means no staged result was obtained; it must not invent an empty
-    successful account.
+    ``kind="retained"`` means a staged ``SourceReadResult`` was returned
+    (including an unavailable *terminal value* that still carries its account).
+    ``kind="unavailable"`` means no staged result was obtained at all; it must
+    not erase a returned account or invent an empty successful one.
     """
 
     kind: Literal["retained", "unavailable"]

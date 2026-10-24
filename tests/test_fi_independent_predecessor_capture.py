@@ -332,7 +332,9 @@ def test_live_capture_matches_banked_primary_under_cache_only() -> None:
     assert live.artifact_digest == banked.artifact_digest
 
 
-def test_missing_work_retains_named_phase_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_work_retains_named_phase_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _require_cache_only()
     os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
 
@@ -340,6 +342,17 @@ def test_missing_work_retains_named_phase_failure(monkeypatch: pytest.MonkeyPatc
         SourceReadDisposition,
         SourceReadResult,
     )
+    from lawvm.finland.independent_predecessor_capture.project import sha256_hex
+
+    # Recoverable synthetic precommit record (digest distinct from native pin).
+    precommit_rel = 'tests/data/synthetic_capture_precommit_rework5.md'
+    precommit_path = Path.cwd() / precommit_rel
+    precommit_path.parent.mkdir(parents=True, exist_ok=True)
+    precommit_path.write_text(
+        "synthetic precommit record for missing-work capture falsifier\n",
+        encoding="utf-8",
+    )
+    precommit_digest = sha256_hex(precommit_path.read_bytes())
 
     class _FakeStore:
         def read_source_staged(self, sid: str) -> SourceReadResult:
@@ -371,7 +384,15 @@ def test_missing_work_retains_named_phase_failure(monkeypatch: pytest.MonkeyPatc
             fromlist=["DIGEST_PRECOMMIT_REF"],
         ).DIGEST_PRECOMMIT_REF,
         "2099/1",
-        "synthetic_test_precommit",
+        precommit_rel,
+    )
+    monkeypatch.setitem(
+        __import__(
+            "lawvm.finland.independent_predecessor_capture.constants",
+            fromlist=["PRECOMMIT_RECORD_DIGESTS"],
+        ).PRECOMMIT_RECORD_DIGESTS,
+        precommit_rel,
+        precommit_digest,
     )
     capture = capture_native_xml_static_seed(
         "2099/1",
@@ -383,6 +404,7 @@ def test_missing_work_retains_named_phase_failure(monkeypatch: pytest.MonkeyPatc
     assert capture.old_seed_product.kind is SeedProductKind.UNAVAILABLE
     phase_names = {p.phase for p in capture.accounting.phase_results}
     assert "read_source_staged" in phase_names
+    assert capture.frozen_input_manifest.precommit_digest == precommit_digest
     assert_valid_capture(capture, bind_frozen_source=False)
 
 
@@ -1536,22 +1558,231 @@ def test_reader_rejects_erased_upstream_account() -> None:
 
 def test_banked_captures_retain_custody_and_source_uses() -> None:
     primary = read_banked_capture(PRIMARY_WORK_ID)
-    assert primary.frozen_input_manifest.precommit_digest == (
+    # precommit_digest binds the recoverable precommit *record*, not native XML.
+    assert primary.frozen_input_manifest.precommit_digest != (
         primary.frozen_input_manifest.expected_content_digest
+    )
+    assert primary.frozen_input_manifest.precommit_digest == (
+        "01a867558e79309aa7524d5cc4955b102ba3a7bff1f53d6c080661bc8d1ba914"
     )
     custody = primary.source_basis.retained_byte_custody
     assert custody is not None
     assert custody.retained_byte_digest == (
         primary.source_basis.observed_content_digest
     )
+    assert custody.archive_entry_name
+    assert Path(custody.archive_path).is_file()
     assert {b.use_kind for b in primary.source_basis.source_use_bindings} == {
         "metadata",
         "body_structure",
         "body_text",
     }
+    assert all(
+        b.locator == primary.source_basis.locator
+        for b in primary.source_basis.source_use_bindings
+    )
     assert primary.upstream_source_read.kind == "retained"
     assert primary.upstream_source_read.producer_id
     assert primary.upstream_source_read.evidence_witnesses
+    assert primary.upstream_source_read.coverage is not None
+    assert primary.upstream_source_read.claim is not None
+    assert primary.upstream_source_read.claim.get("request_id") == PRIMARY_WORK_ID
+
+
+def test_reader_rejects_nonexistent_custody_archive_member() -> None:
+    """Astra REWORK5: nonexistent archive/member must not ACCEPT."""
+
+    from lawvm.finland.independent_predecessor_capture.carriers import (
+        RetainedByteCustody,
+    )
+
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            source_basis=replace(
+                p.source_basis,
+                retained_byte_custody=RetainedByteCustody(
+                    archive_path="/nonexistent/capture-source.farchive",
+                    member_locator=p.source_basis.locator or "",
+                    member_content_digest=p.source_basis.observed_content_digest
+                    or "",
+                    archive_entry_name="nonexistent-member.xml",
+                    retained_byte_digest=p.source_basis.observed_content_digest
+                    or "",
+                ),
+            ),
+        )
+    )
+    assert "custody_archive_unrecoverable" in codes
+
+
+def test_reader_rejects_wrong_source_use_locators() -> None:
+    """Astra REWORK5: source-use locators must bind the retained source record."""
+
+    from lawvm.finland.independent_predecessor_capture.carriers import (
+        SourceUseBinding,
+    )
+
+    wrong = "finlex://sd/1997/29/fin/main.xml"
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            source_basis=replace(
+                p.source_basis,
+                source_use_bindings=tuple(
+                    SourceUseBinding(
+                        use_kind=b.use_kind,
+                        content_digest=b.content_digest,
+                        locator=wrong,
+                        binding_note=b.binding_note,
+                    )
+                    for b in p.source_basis.source_use_bindings
+                ),
+            ),
+        )
+    )
+    assert "source_use_locator_unlink" in codes or (
+        "source_use_custody_locator_unlink" in codes
+    )
+
+
+def test_reader_rejects_nonexistent_precommit_reference() -> None:
+    """Astra REWORK5: nonexistent precommit reference must not ACCEPT."""
+
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            frozen_input_manifest=replace(
+                p.frozen_input_manifest,
+                precommit_record_reference=(
+                    'tests/data/nonexistent-review.md#native-byte-digests'
+                ),
+            ),
+        )
+    )
+    assert "precommit_record_reference_unknown" in codes
+
+
+def test_reader_rejects_erased_upstream_witnesses_and_coverage() -> None:
+    """Astra REWORK5: erased witnesses + null coverage must not ACCEPT."""
+
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            upstream_source_read=replace(
+                p.upstream_source_read,
+                evidence_witnesses=(),
+                coverage=None,
+            ),
+        )
+    )
+    assert "upstream_coverage_missing" in codes
+
+
+def test_reader_rejects_wrong_upstream_request_id() -> None:
+    """Astra REWORK5: upstream claim request_id must bind the capture subject."""
+
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            upstream_source_read=replace(
+                p.upstream_source_read,
+                claim={
+                    **dict(p.upstream_source_read.claim or {}),
+                    "request_id": "1997/29",
+                },
+            ),
+        )
+    )
+    assert "upstream_claim_request_unlink" in codes
+
+
+def test_reader_rejects_invented_upstream_witness() -> None:
+    """Astra REWORK5: invented evidence witness must not ACCEPT."""
+
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            upstream_source_read=replace(
+                p.upstream_source_read,
+                evidence_witnesses=({"invented": True},),
+            ),
+        )
+    )
+    assert "upstream_evidence_witness_malformed" in codes
+
+
+def test_reader_rejects_unavailable_erasure_of_returned_missing_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Astra REWORK5: returned unavailable terminal must not become kind=unavailable."""
+
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.source_read_result import (
+        SourceReadDisposition,
+        SourceReadProduced,
+    )
+    from lawvm.core.stage_result import Residual
+    from lawvm.corpus_store import get_corpus_store
+    from lawvm.finland.independent_predecessor_capture.native_xml_static_seed import (
+        unavailable_upstream_source_read,
+    )
+
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+    real_store = get_corpus_store(readonly=True)
+    original = real_store.read_source_staged(PRIMARY_WORK_ID)
+    assert isinstance(original.value, SourceReadProduced)
+    missing = original.unavailable(
+        disposition=SourceReadDisposition.SOURCE_NOT_PRESENT,
+        reason="synthetic returned unavailable terminal",
+    )
+    missing = dc_replace(
+        missing,
+        account=dc_replace(
+            missing.account,
+            residuals=(
+                Residual(
+                    kind="typed_residual",
+                    reason="blocking residual on returned unavailable",
+                    blocking=True,
+                ),
+            ),
+        ),
+    )
+
+    class _Store:
+        _archive = getattr(real_store, "_archive", None)
+
+        def read_source_staged(self, sid: str) -> object:
+            assert sid == PRIMARY_WORK_ID
+            return missing
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _Store(),
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert capture.accounting.overall_disposition is CaptureOverallDisposition.MISSING
+    assert capture.upstream_source_read.kind == "retained"
+    assert any(
+        r.get("reason") == "blocking residual on returned unavailable"
+        for r in capture.upstream_source_read.residuals
+    )
+    erased = replace(
+        capture,
+        upstream_source_read=unavailable_upstream_source_read("erased"),
+    )
+    with _read_capture_from_wire(erased) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "upstream_source_read_missing" in str(exc.value)
 
 
 def test_inline_duplicate_source_eid_refuses_exact_anchor(

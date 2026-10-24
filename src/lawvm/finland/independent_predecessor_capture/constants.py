@@ -8,10 +8,12 @@ from typing import Final
 
 SCHEMA_ID: Final[str] = "fi.independent_predecessor_capture.internal.v1"
 CAPTURE_PROFILE_ID: Final[str] = "fi_native_xml_static_seed_capture_v1"
-# v1.2: conserve upstream SourceReadResult account + archive/member custody and
-# separate metadata/body-structure/body-text source-use bindings. Continues the
-# v1.1 substrate leaf_hash/seq_root artifact recipe.
-CAPTURE_PROFILE_VERSION: Final[str] = "1.2"
+# v1.3: bind precommit_digest to the recoverable precommit *record* (not the
+# native XML digest); validate archive/member custody and source-use locators
+# against the archive owner; validate upstream projection via SourceReadClaim /
+# SourceReadAccount / witness / coverage owners. Continues the v1.1 substrate
+# leaf_hash/seq_root artifact recipe.
+CAPTURE_PROFILE_VERSION: Final[str] = "1.3"
 
 # Explicit scoped root recipe for this internal schema version: substrate
 # ``leaf_hash`` / ``seq_root`` over domain-tagged canonical JSON payloads
@@ -152,5 +154,18 @@ DIGEST_PRECOMMIT_REF: Final[dict[str, str]] = {
     ),
     "1990/1295": (
         'evidence/native-control-precommit.md#native-byte-digests'
+    ),
+}
+
+# SHA-256 of the recoverable precommit *record* file (fragment stripped).
+# Distinct from PRECOMMITTED_NATIVE_DIGESTS / expected_content_digest.
+PRECOMMIT_RECORD_DIGESTS: Final[dict[str, str]] = {
+    'evidence/native-seed-precommit.md': (
+        "01a867558e79309aa7524d5cc4955b102ba3a7bff1f53d6c080661bc8d1ba914"
+    ),
+    (
+        'evidence/native-control-precommit.md'
+    ): (
+        "376d3091d45fe60653d5bac57d34c1724ca5c827943339c3b1f95fae5f37d562"
     ),
 }

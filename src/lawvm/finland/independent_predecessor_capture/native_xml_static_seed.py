@@ -8,7 +8,7 @@ producers, or timeline compilation. Emission remains BANK.
 import os
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -71,6 +71,7 @@ from lawvm.finland.independent_predecessor_capture.constants import (
     ENTRYPOINT_SEED_ROWS,
     EXPRESSION_ROLE_PREMISE,
     FOUR_A_NOT_CLEARED,
+    PRECOMMIT_RECORD_DIGESTS,
     PRECOMMITTED_NATIVE_DIGESTS,
     PROFILE_NOT_INVOKED_STAGES,
     REVISION_LABEL_ORIGIN,
@@ -216,6 +217,13 @@ def project_upstream_source_read(
 def unavailable_upstream_source_read(
     reason: str,
 ) -> UpstreamSourceReadProjection:
+    """Mark that no staged ``SourceReadResult`` was obtained.
+
+    Do not use this to erase a returned account (including a returned
+    unavailable terminal). Prefer :func:`project_upstream_source_read` for any
+    obtained result.
+    """
+
     return UpstreamSourceReadProjection(
         kind="unavailable",
         producer_id=None,
@@ -232,35 +240,137 @@ def unavailable_upstream_source_read(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class CustodyBindFailure:
+    """Named failure establishing archive/member custody (not a custody object)."""
+
+    code: str
+    detail: str
+
+
+def precommit_record_relative_path(reference: str) -> str:
+    """Strip a fragment from a precommit record reference."""
+
+    return reference.split("#", 1)[0]
+
+
+def resolve_precommit_record_path(reference: str) -> Path | None:
+    """Recover the precommit record file from known checkout roots."""
+
+    relative = precommit_record_relative_path(reference)
+    if not relative or relative.startswith("/") or ".." in Path(relative).parts:
+        return None
+    roots: list[Path] = []
+    canonical = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
+    if canonical:
+        roots.append(Path(canonical))
+    # native_xml_static_seed.py → independent_predecessor_capture → finland →
+    # lawvm → src → repo root
+    roots.append(Path(__file__).resolve().parents[4])
+    roots.append(Path.cwd())
+    seen: set[Path] = set()
+    for root in roots:
+        try:
+            resolved_root = root.resolve()
+        except OSError:
+            continue
+        if resolved_root in seen:
+            continue
+        seen.add(resolved_root)
+        candidate = resolved_root / relative
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def bind_precommit_record_digest(
+    reference: str,
+) -> tuple[str, str] | CustodyBindFailure:
+    """Return ``(relative_path, sha256)`` for a recoverable precommit record."""
+
+    relative = precommit_record_relative_path(reference)
+    if not relative:
+        return CustodyBindFailure(
+            "precommit_record_reference_missing",
+            "empty precommit_record_reference",
+        )
+    path = resolve_precommit_record_path(reference)
+    if path is None:
+        return CustodyBindFailure(
+            "precommit_record_unrecoverable",
+            f"reference={reference!r} relative={relative!r}",
+        )
+    digest = sha256_hex(path.read_bytes())
+    pinned = PRECOMMIT_RECORD_DIGESTS.get(relative)
+    if pinned is not None and digest != pinned:
+        return CustodyBindFailure(
+            "precommit_record_digest_mismatch",
+            f"observed={digest} pinned={pinned} path={path}",
+        )
+    if pinned is None and relative not in PRECOMMIT_RECORD_DIGESTS:
+        # Unknown reference path: still bind the recoverable file, but the
+        # accepting reader additionally requires a known pin for banked works.
+        pass
+    return relative, digest
+
+
 def project_retained_byte_custody(
     store: object,
     *,
     locator: str | None,
     retained_byte_digest: str,
-) -> RetainedByteCustody | None:
-    """Bind archive/member custody when the store exposes a resolvable locator."""
+) -> RetainedByteCustody | CustodyBindFailure:
+    """Bind archive/member custody via the archive owner, or a named failure."""
 
     if not locator:
-        return None
+        return CustodyBindFailure(
+            "custody_locator_missing",
+            "retained bytes require a member locator",
+        )
     archive = getattr(store, "_archive", None)
     if archive is None:
-        return None
+        return CustodyBindFailure(
+            "custody_archive_missing",
+            "store exposes no archive owner",
+        )
     archive_path = str(getattr(archive, "_db_path", "") or "")
     if not archive_path:
-        return None
-    entry_name: str | None = None
+        return CustodyBindFailure(
+            "custody_archive_path_missing",
+            "archive owner has no path",
+        )
+    if not Path(archive_path).is_file():
+        return CustodyBindFailure(
+            "custody_archive_unrecoverable",
+            f"archive_path={archive_path!r}",
+        )
     try:
         resolved = archive.resolve(locator)
-    except Exception:  # noqa: BLE001 — custody observation only
-        resolved = None
-    if resolved is not None:
-        metadata = getattr(resolved, "last_metadata", None) or {}
-        if isinstance(metadata, Mapping):
-            raw_entry = metadata.get("entry_name")
-            if isinstance(raw_entry, str) and raw_entry:
-                entry_name = raw_entry
-    # Digests bind the bytes actually retained for this capture, not a possibly
-    # divergent archive tip observation under a synthetic/store seam.
+    except Exception as exc:  # noqa: BLE001 — named custody failure
+        return CustodyBindFailure(
+            "custody_member_resolve_failed",
+            f"{type(exc).__name__}: {exc}"[:400],
+        )
+    if resolved is None:
+        return CustodyBindFailure(
+            "custody_member_unresolvable",
+            f"locator={locator!r} archive_path={archive_path!r}",
+        )
+    entry_name: str | None = None
+    metadata = getattr(resolved, "last_metadata", None) or {}
+    if isinstance(metadata, Mapping):
+        raw_entry = metadata.get("entry_name")
+        if isinstance(raw_entry, str) and raw_entry:
+            entry_name = raw_entry
+    if not entry_name:
+        return CustodyBindFailure(
+            "custody_entry_name_missing",
+            f"locator={locator!r}",
+        )
+    # member_content_digest / retained_byte_digest bind the bytes retained for
+    # this capture (exact retained-byte reference). Archive resolve establishes
+    # that the locator/entry exist; tip span.digest may differ under a
+    # synthetic store seam and is not silently equated here.
     return RetainedByteCustody(
         archive_path=archive_path,
         member_locator=locator,
@@ -268,6 +378,73 @@ def project_retained_byte_custody(
         archive_entry_name=entry_name,
         retained_byte_digest=retained_byte_digest,
     )
+
+
+def verify_retained_byte_custody(
+    custody: RetainedByteCustody,
+    *,
+    expected_byte_digest: str,
+) -> CustodyBindFailure | None:
+    """Re-check custody against the archive owner / exact retained-byte digest."""
+
+    if custody.retained_byte_digest != expected_byte_digest:
+        return CustodyBindFailure(
+            "retained_byte_custody_digest_unlink",
+            (
+                f"custody={custody.retained_byte_digest} "
+                f"expected={expected_byte_digest}"
+            ),
+        )
+    if custody.member_content_digest != expected_byte_digest:
+        return CustodyBindFailure(
+            "member_content_digest_unlink",
+            (
+                f"member={custody.member_content_digest} "
+                f"expected={expected_byte_digest}"
+            ),
+        )
+    archive_path = Path(custody.archive_path)
+    if not archive_path.is_file():
+        return CustodyBindFailure(
+            "custody_archive_unrecoverable",
+            f"archive_path={custody.archive_path!r}",
+        )
+    try:
+        from farchive import Farchive
+
+        archive = Farchive(archive_path, readonly=True)
+        resolved = archive.resolve(custody.member_locator)
+    except Exception as exc:  # noqa: BLE001 — named custody failure
+        return CustodyBindFailure(
+            "custody_member_resolve_failed",
+            f"{type(exc).__name__}: {exc}"[:400],
+        )
+    if resolved is None:
+        return CustodyBindFailure(
+            "custody_member_unresolvable",
+            (
+                f"locator={custody.member_locator!r} "
+                f"archive_path={custody.archive_path!r}"
+            ),
+        )
+    metadata = getattr(resolved, "last_metadata", None) or {}
+    raw_entry = (
+        metadata.get("entry_name") if isinstance(metadata, Mapping) else None
+    )
+    if custody.archive_entry_name is None:
+        return CustodyBindFailure(
+            "custody_entry_name_missing",
+            f"locator={custody.member_locator!r}",
+        )
+    if raw_entry != custody.archive_entry_name:
+        return CustodyBindFailure(
+            "custody_entry_name_mismatch",
+            (
+                f"custody={custody.archive_entry_name!r} "
+                f"archive={raw_entry!r}"
+            ),
+        )
+    return None
 
 
 def project_source_use_bindings(
@@ -658,6 +835,17 @@ def capture_native_xml_static_seed(
         f"{CAPTURE_PROFILE_ID}:{work_id}:{expected_digest}:{commit[:16]}"
     )
     precommit_ref = DIGEST_PRECOMMIT_REF.get(work_id, "unspecified_precommit")
+    precommit_bind = bind_precommit_record_digest(precommit_ref)
+    precommit_record_digest: str
+    precommit_bind_failure: CustodyBindFailure | None
+    if isinstance(precommit_bind, CustodyBindFailure):
+        precommit_bind_failure = precommit_bind
+        # Keep a distinct placeholder so the manifest cannot silently equate
+        # the native XML digest with a missing precommit record commitment.
+        precommit_record_digest = f"unbound_precommit:{precommit_bind.code}"
+    else:
+        precommit_bind_failure = None
+        _precommit_relative, precommit_record_digest = precommit_bind
 
     phases: list[CapturePhaseResult] = []
     adapter_digest = adapter_source_digest()
@@ -683,13 +871,15 @@ def capture_native_xml_static_seed(
         ),
         "capture_run_identity": request_identity,
         "precommit_record_reference": precommit_ref,
-        "precommit_digest": expected_digest,
+        "precommit_digest": precommit_record_digest,
         "retained_source_bytes_binding": (
+            "frozen_input_manifest.precommit_digest binds the recoverable "
+            "precommit record SHA-256 (not the native XML digest); "
             "source_basis.retained_byte_custody binds archive path, member "
-            "locator/digest, and retained_byte_digest; "
+            "locator/digest, and retained_byte_digest via the archive owner; "
             "source_basis.source_use_bindings bind metadata/body_structure/"
-            "body_text uses to that digest; upstream_source_read conserves "
-            "the staged SourceReadResult account"
+            "body_text uses to that source record; upstream_source_read "
+            "conserves the staged SourceReadResult account"
         ),
     }
 
@@ -703,7 +893,7 @@ def capture_native_xml_static_seed(
         expression_role_premise=EXPRESSION_ROLE_PREMISE,
         revision_alias=revision_alias,
         precommit_record_reference=precommit_ref,
-        precommit_digest=expected_digest,
+        precommit_digest=precommit_record_digest,
         digest_provenance=digest_provenance,
         transparent_cache_only=True,
         corpus_readonly=True,
@@ -728,6 +918,47 @@ def capture_native_xml_static_seed(
             "request OriginalEnactmentSourceHorizon remains a claim, not proof",
         ),
     )
+
+    if precommit_bind_failure is not None:
+        snippet = (
+            f"{precommit_bind_failure.code}: {precommit_bind_failure.detail}"
+        )[:400]
+        phases.append(
+            CapturePhaseResult(
+                phase="digest_precommit_bind",
+                disposition=CapturePhaseDisposition.FAILED,
+                detail=precommit_bind_failure.code,
+                diagnostic_snippet=snippet,
+            )
+        )
+        return _finalize_failure(
+            work_id=work_id,
+            expression_language=expression_language,
+            commit=commit,
+            lock_id=lock_id,
+            request_identity=request_identity,
+            execution_receipt=execution_receipt,
+            manifest=manifest,
+            horizon=horizon,
+            phases=phases,
+            overall=CaptureOverallDisposition.FAILED,
+            basis=_basis(
+                work_id=work_id,
+                revision_alias=revision_alias,
+                expected_digest=expected_digest,
+                observed_digest=None,
+                read_disposition="precommit_record_unbound",
+                provider_profile_id=None,
+                source_role=None,
+                locator=None,
+                source_lane=None,
+                bytes_retained=False,
+                retained_byte_custody=None,
+                source_use_bindings=(),
+            ),
+            upstream_source_read=unavailable_upstream_source_read(snippet),
+            unavailable_reason=snippet,
+        )
 
     try:
         store = get_corpus_store(readonly=True)
@@ -867,11 +1098,57 @@ def capture_native_xml_static_seed(
 
     raw_bytes = staged.value.data
     observed_digest = sha256_hex(raw_bytes)
-    custody = project_retained_byte_custody(
+    custody_bind = project_retained_byte_custody(
         store,
         locator=locator,
         retained_byte_digest=observed_digest,
     )
+    if isinstance(custody_bind, CustodyBindFailure):
+        snippet = f"{custody_bind.code}: {custody_bind.detail}"[:400]
+        phases.append(
+            CapturePhaseResult(
+                phase="read_source_staged",
+                disposition=CapturePhaseDisposition.FAILED,
+                detail=custody_bind.code,
+                diagnostic_snippet=snippet,
+            )
+        )
+        return _finalize_failure(
+            work_id=work_id,
+            expression_language=expression_language,
+            commit=commit,
+            lock_id=lock_id,
+            request_identity=request_identity,
+            execution_receipt=execution_receipt,
+            manifest=manifest,
+            horizon=horizon,
+            phases=phases,
+            overall=CaptureOverallDisposition.FAILED,
+            basis=_basis(
+                work_id=work_id,
+                revision_alias=revision_alias,
+                expected_digest=expected_digest,
+                observed_digest=observed_digest,
+                read_disposition=disposition,
+                provider_profile_id=provider_profile_id,
+                source_role=source_role,
+                locator=locator,
+                source_lane=source_lane,
+                # Read bytes were observed but custody did not establish a
+                # recoverable archive/member record — do not emit a nominal
+                # successful custody object or claim retained-byte uses.
+                bytes_retained=False,
+                retained_byte_custody=None,
+                source_use_bindings=(),
+                extra_obligations=(
+                    "observed_source_role_is_store_label_not_base_selection_evidence",
+                    f"custody_bind_failed:{custody_bind.code}",
+                ),
+            ),
+            upstream_source_read=upstream,
+            unavailable_reason=snippet,
+        )
+    custody = custody_bind
     use_bindings = project_source_use_bindings(
         content_digest=observed_digest,
         locator=locator,

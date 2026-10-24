@@ -4,10 +4,26 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import cast
 
 from lawvm.core.ir import IRStatute
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_from_dict
-from lawvm.core.source_read_result import SourceReadProduced
+from lawvm.core.source_read_result import (
+    SourceReadClaim,
+    SourceReadDisposition,
+    SourceReadProduced,
+)
+from lawvm.core.source_witness import (
+    DigestWitness,
+    SourceWitness,
+    source_witness_from_mapping,
+)
+from lawvm.core.stage_result import (
+    CoverageAssertionState,
+    CoverageCertificate,
+    EvidenceBundle,
+    Residual,
+)
 from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.core.timeline_occurrence import (
     _iter_timeline_base_seed_nodes,
@@ -47,6 +63,7 @@ from lawvm.finland.independent_predecessor_capture.constants import (
     FOUR_A_NOT_CLEARED,
     NORMALIZATION_PROFILE_VALUE,
     PERMITTED_CAPTURE_PHASES,
+    PRECOMMIT_RECORD_DIGESTS,
     PROFILE_NOT_INVOKED_STAGES,
     REQUIRED_COMPLETE_PHASES,
     REVISION_LABEL_ORIGIN,
@@ -54,14 +71,18 @@ from lawvm.finland.independent_predecessor_capture.constants import (
     SEED_ROW_SCHEMA,
 )
 from lawvm.finland.independent_predecessor_capture.native_xml_static_seed import (
+    CustodyBindFailure,
     adapter_source_digest,
     bind_expression_language_to_source,
+    bind_precommit_record_digest,
     classify_source_eid_population,
     collect_source_xml_eids,
+    precommit_record_relative_path,
     project_base_observations,
     project_ingest_coverage,
     project_ingest_observations,
     project_normalization_facts,
+    verify_retained_byte_custody,
 )
 from lawvm.finland.independent_predecessor_capture.project import (
     base_payload_digest,
@@ -505,18 +526,74 @@ def _validate_source_custody_and_uses(
 ) -> None:
     manifest = capture.frozen_input_manifest
     basis = capture.source_basis
-    if manifest.precommit_digest != manifest.expected_content_digest:
+    relative = precommit_record_relative_path(manifest.precommit_record_reference)
+    pinned = PRECOMMIT_RECORD_DIGESTS.get(relative)
+    if pinned is None:
         _fail(
             violations,
-            "precommit_digest_mismatch",
+            "precommit_record_reference_unknown",
+            "frozen_input_manifest.precommit_record_reference",
+            f"reference={manifest.precommit_record_reference!r}",
+        )
+    else:
+        precommit_bind = bind_precommit_record_digest(
+            manifest.precommit_record_reference
+        )
+        if isinstance(precommit_bind, CustodyBindFailure):
+            _fail(
+                violations,
+                precommit_bind.code,
+                "frozen_input_manifest.precommit_record_reference",
+                precommit_bind.detail,
+            )
+        else:
+            _rel, observed_precommit = precommit_bind
+            if manifest.precommit_digest != observed_precommit:
+                _fail(
+                    violations,
+                    "precommit_record_digest_mismatch",
+                    "frozen_input_manifest.precommit_digest",
+                    (
+                        f"manifest={manifest.precommit_digest} "
+                        f"record={observed_precommit}"
+                    ),
+                )
+            if manifest.precommit_digest != pinned:
+                _fail(
+                    violations,
+                    "precommit_record_digest_unpin",
+                    "frozen_input_manifest.precommit_digest",
+                    f"manifest={manifest.precommit_digest} pinned={pinned}",
+                )
+    if manifest.precommit_digest == manifest.expected_content_digest:
+        # The precommit *record* digest must not be silently equated to the
+        # native XML expected digest (REWORK5 Astra witness class).
+        _fail(
+            violations,
+            "precommit_digest_equals_native_digest",
             "frozen_input_manifest.precommit_digest",
             (
-                f"precommit={manifest.precommit_digest} "
-                f"expected={manifest.expected_content_digest}"
+                "precommit_digest must bind the precommit record, not the "
+                f"native XML digest {manifest.expected_content_digest}"
+            ),
+        )
+    receipt_precommit = capture.execution_receipt.get("precommit_digest")
+    if (
+        isinstance(receipt_precommit, str)
+        and receipt_precommit != manifest.precommit_digest
+    ):
+        _fail(
+            violations,
+            "precommit_digest_receipt_unlink",
+            "execution_receipt.precommit_digest",
+            (
+                f"receipt={receipt_precommit!r} "
+                f"manifest={manifest.precommit_digest!r}"
             ),
         )
     if basis.bytes_retained:
-        if basis.observed_content_digest is None:
+        observed = basis.observed_content_digest
+        if observed is None:
             _fail(
                 violations,
                 "bytes_retained_without_observed_digest",
@@ -530,26 +607,26 @@ def _validate_source_custody_and_uses(
                 "source_basis.retained_byte_custody",
                 "bytes_retained requires archive/member custody",
             )
-        else:
+        elif observed is not None:
             custody = basis.retained_byte_custody
-            if custody.retained_byte_digest != basis.observed_content_digest:
+            if custody.retained_byte_digest != observed:
                 _fail(
                     violations,
                     "retained_byte_custody_digest_unlink",
                     "source_basis.retained_byte_custody.retained_byte_digest",
                     (
                         f"custody={custody.retained_byte_digest} "
-                        f"observed={basis.observed_content_digest}"
+                        f"observed={observed}"
                     ),
                 )
-            if custody.member_content_digest != basis.observed_content_digest:
+            if custody.member_content_digest != observed:
                 _fail(
                     violations,
                     "member_content_digest_unlink",
                     "source_basis.retained_byte_custody.member_content_digest",
                     (
                         f"member={custody.member_content_digest} "
-                        f"observed={basis.observed_content_digest}"
+                        f"observed={observed}"
                     ),
                 )
             if basis.locator and custody.member_locator != basis.locator:
@@ -562,6 +639,17 @@ def _validate_source_custody_and_uses(
                         f"basis={basis.locator!r}"
                     ),
                 )
+            custody_failure = verify_retained_byte_custody(
+                custody,
+                expected_byte_digest=observed,
+            )
+            if custody_failure is not None:
+                _fail(
+                    violations,
+                    custody_failure.code,
+                    "source_basis.retained_byte_custody",
+                    custody_failure.detail,
+                )
         required_uses = {"metadata", "body_structure", "body_text"}
         got_uses = {binding.use_kind for binding in basis.source_use_bindings}
         if got_uses != required_uses:
@@ -572,14 +660,38 @@ def _validate_source_custody_and_uses(
                 f"got={sorted(got_uses)} want={sorted(required_uses)}",
             )
         for binding in basis.source_use_bindings:
-            if binding.content_digest != basis.observed_content_digest:
+            if observed is not None and binding.content_digest != observed:
                 _fail(
                     violations,
                     "source_use_digest_unlink",
                     f"source_basis.source_use_bindings.{binding.use_kind}",
                     (
                         f"use={binding.content_digest} "
-                        f"observed={basis.observed_content_digest}"
+                        f"observed={observed}"
+                    ),
+                )
+            if basis.locator and binding.locator != basis.locator:
+                _fail(
+                    violations,
+                    "source_use_locator_unlink",
+                    f"source_basis.source_use_bindings.{binding.use_kind}",
+                    (
+                        f"use={binding.locator!r} "
+                        f"basis={basis.locator!r}"
+                    ),
+                )
+            custody = basis.retained_byte_custody
+            if (
+                custody is not None
+                and binding.locator != custody.member_locator
+            ):
+                _fail(
+                    violations,
+                    "source_use_custody_locator_unlink",
+                    f"source_basis.source_use_bindings.{binding.use_kind}",
+                    (
+                        f"use={binding.locator!r} "
+                        f"custody={custody.member_locator!r}"
                     ),
                 )
     elif basis.retained_byte_custody is not None:
@@ -591,22 +703,118 @@ def _validate_source_custody_and_uses(
         )
 
 
+def _coverage_from_upstream_projection(
+    coverage: dict[str, JsonValue],
+) -> CoverageCertificate:
+    assertion_raw = coverage.get("assertion_state", "not_asserted")
+    if not isinstance(assertion_raw, str):
+        raise TypeError("coverage.assertion_state must be a string")
+    return CoverageCertificate(
+        unit=str(coverage.get("unit") or ""),
+        total=int(coverage["total"]),  # type: ignore[arg-type]
+        owned=int(coverage["owned"]),  # type: ignore[arg-type]
+        benign=int(coverage["benign"]),  # type: ignore[arg-type]
+        residual=int(coverage["residual"]),  # type: ignore[arg-type]
+        violation=int(coverage["violation"]),  # type: ignore[arg-type]
+        totality_claimed=bool(coverage["totality_claimed"]),
+        assertion_state=CoverageAssertionState(assertion_raw),
+        universe_identity=str(coverage.get("universe_identity") or ""),
+        universe_enumeration_root=str(
+            coverage.get("universe_enumeration_root") or ""
+        ),
+    )
+
+
+def _witness_from_upstream_projection(
+    raw: Mapping[str, JsonValue],
+    *,
+    index: int,
+) -> SourceWitness | DigestWitness:
+    if not isinstance(raw, Mapping):
+        raise TypeError(f"evidence_witnesses[{index}] must be a mapping")
+    source_role = raw.get("source_role")
+    if isinstance(source_role, str) and source_role.strip():
+        return source_witness_from_mapping(
+            dict(raw),
+            default_role=source_role,
+        )
+    digest_algorithm = raw.get("digest_algorithm")
+    digest = raw.get("digest")
+    if (
+        isinstance(digest_algorithm, str)
+        and digest_algorithm
+        and isinstance(digest, str)
+        and digest
+        and set(raw.keys()) <= {"digest_algorithm", "digest", "digest_witness"}
+    ):
+        return DigestWitness(
+            digest_algorithm=digest_algorithm,
+            digest=digest,
+        )
+    raise ValueError(
+        f"evidence_witnesses[{index}] is not a SourceWitness/DigestWitness projection"
+    )
+
+
+def _residual_from_upstream_projection(
+    raw: Mapping[str, JsonValue],
+    *,
+    index: int,
+) -> Residual:
+    try:
+        char_start = raw.get("char_start")
+        char_end = raw.get("char_end")
+        if char_start is not None and type(char_start) is not int:
+            raise TypeError(f"residuals[{index}].char_start must be int|None")
+        if char_end is not None and type(char_end) is not int:
+            raise TypeError(f"residuals[{index}].char_end must be int|None")
+        return Residual(
+            kind=str(raw["kind"]),
+            reason=str(raw["reason"]),
+            scope=str(raw.get("scope") or ""),
+            source_unit_id=str(raw.get("source_unit_id") or ""),
+            char_start=cast(int | None, char_start),
+            char_end=cast(int | None, char_end),
+            text=str(raw.get("text") or ""),
+            blocking=bool(raw.get("blocking", True)),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            f"residuals[{index}] is not a Residual projection: {exc}"
+        ) from exc
+
+
 def _validate_upstream_source_read(
     violations: list[CaptureValidationViolation],
     capture: IndependentPredecessorCapture,
 ) -> None:
     upstream = capture.upstream_source_read
-    read_complete = any(
-        phase.phase == "read_source_staged"
-        and phase.disposition is CapturePhaseDisposition.COMPLETE
-        for phase in capture.accounting.phase_results
+    read_phase = next(
+        (
+            phase
+            for phase in capture.accounting.phase_results
+            if phase.phase == "read_source_staged"
+        ),
+        None,
     )
-    if read_complete and upstream.kind != "retained":
+    # COMPLETE / MISSING / MISMATCHED mean a SourceReadResult was returned
+    # (including an unavailable terminal). FAILED means the read raised and no
+    # result was obtained — only then may kind be "unavailable".
+    result_obtained = read_phase is not None and read_phase.disposition in {
+        CapturePhaseDisposition.COMPLETE,
+        CapturePhaseDisposition.MISSING,
+        CapturePhaseDisposition.MISMATCHED,
+    }
+    if result_obtained and upstream.kind != "retained":
         _fail(
             violations,
             "upstream_source_read_missing",
             "upstream_source_read",
-            "completed read_source_staged requires a retained upstream account",
+            (
+                "a returned staged SourceReadResult must be conserved as a "
+                "retained upstream account (including unavailable terminals); "
+                f"read disposition={read_phase.disposition.value if read_phase else None}"
+            ),
         )
         return
     if upstream.kind == "unavailable":
@@ -615,6 +823,7 @@ def _validate_upstream_source_read(
             or upstream.claim is not None
             or upstream.residuals
             or upstream.evidence_witnesses
+            or upstream.findings
             or upstream.coverage is not None
         ):
             _fail(
@@ -638,6 +847,38 @@ def _validate_upstream_source_read(
             "upstream_source_read.claim",
             "retained upstream requires claim projection",
         )
+        return
+    try:
+        claim = SourceReadClaim(
+            request_id=str(upstream.claim["request_id"]),
+            source_role=str(upstream.claim["source_role"]),
+            provider_profile_id=str(upstream.claim["provider_profile_id"]),
+            locator=(
+                None
+                if upstream.claim.get("locator") is None
+                else str(upstream.claim["locator"])
+            ),
+            source_lane=(
+                None
+                if upstream.claim.get("source_lane") is None
+                else str(upstream.claim["source_lane"])
+            ),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        _fail(
+            violations,
+            "upstream_claim_malformed",
+            "upstream_source_read.claim",
+            str(exc)[:400],
+        )
+        return
+    if claim.request_id != capture.work_id:
+        _fail(
+            violations,
+            "upstream_claim_request_unlink",
+            "upstream_source_read.claim.request_id",
+            f"claim={claim.request_id!r} work_id={capture.work_id!r}",
+        )
     if upstream.terminal_disposition is None:
         _fail(
             violations,
@@ -645,7 +886,18 @@ def _validate_upstream_source_read(
             "upstream_source_read.terminal_disposition",
             "null",
         )
-    elif (
+        return
+    try:
+        terminal = SourceReadDisposition(upstream.terminal_disposition)
+    except ValueError:
+        _fail(
+            violations,
+            "upstream_terminal_disposition_unknown",
+            "upstream_source_read.terminal_disposition",
+            str(upstream.terminal_disposition),
+        )
+        return
+    if (
         capture.source_basis.bytes_retained
         and capture.source_basis.read_disposition
         != upstream.terminal_disposition
@@ -673,32 +925,88 @@ def _validate_upstream_source_read(
                 f"observed={capture.source_basis.observed_content_digest!r}"
             ),
         )
-    if capture.source_basis.locator and upstream.claim is not None:
-        claim_locator = upstream.claim.get("locator")
-        if claim_locator != capture.source_basis.locator:
-            _fail(
-                violations,
-                "upstream_claim_locator_unlink",
-                "upstream_source_read.claim.locator",
-                f"claim={claim_locator!r} basis={capture.source_basis.locator!r}",
-            )
-    for i, residual in enumerate(upstream.residuals):
-        kind = residual.get("kind")
-        reason = residual.get("reason")
-        if not isinstance(kind, str) or not kind:
+    if capture.source_basis.locator and claim.locator != capture.source_basis.locator:
+        _fail(
+            violations,
+            "upstream_claim_locator_unlink",
+            "upstream_source_read.claim.locator",
+            f"claim={claim.locator!r} basis={capture.source_basis.locator!r}",
+        )
+    if upstream.coverage is None:
+        _fail(
+            violations,
+            "upstream_coverage_missing",
+            "upstream_source_read.coverage",
+            "retained upstream requires SourceReadAccount coverage",
+        )
+        return
+    try:
+        coverage = _coverage_from_upstream_projection(upstream.coverage)
+    except (KeyError, TypeError, ValueError) as exc:
+        _fail(
+            violations,
+            "upstream_coverage_malformed",
+            "upstream_source_read.coverage",
+            str(exc)[:400],
+        )
+        return
+    account_coverage_ok = (
+        coverage.unit == "source_request"
+        and coverage.total == 1
+        and coverage.owned == 1
+        and coverage.benign == 0
+        and coverage.residual == 0
+        and coverage.violation == 0
+        and coverage.totality_claimed is True
+    )
+    if not account_coverage_ok:
+        _fail(
+            violations,
+            "upstream_coverage_account_mismatch",
+            "upstream_source_read.coverage",
+            "coverage must totalize exactly one terminal source request",
+        )
+    try:
+        witnesses = tuple(
+            _witness_from_upstream_projection(item, index=i)
+            for i, item in enumerate(upstream.evidence_witnesses)
+        )
+        EvidenceBundle(witnesses=witnesses)
+    except (TypeError, ValueError) as exc:
+        _fail(
+            violations,
+            "upstream_evidence_witness_malformed",
+            "upstream_source_read.evidence_witnesses",
+            str(exc)[:400],
+        )
+    for i, residual_raw in enumerate(upstream.residuals):
+        try:
+            _residual_from_upstream_projection(residual_raw, index=i)
+        except (TypeError, ValueError) as exc:
             _fail(
                 violations,
                 "upstream_residual_malformed",
-                f"upstream_source_read.residuals[{i}].kind",
-                str(kind),
+                f"upstream_source_read.residuals[{i}]",
+                str(exc)[:400],
             )
-        if not isinstance(reason, str) or not reason:
+    if terminal is SourceReadDisposition.PRODUCED:
+        if upstream.produced_content_digest is None:
             _fail(
                 violations,
-                "upstream_residual_malformed",
-                f"upstream_source_read.residuals[{i}].reason",
-                str(reason),
+                "upstream_produced_digest_missing",
+                "upstream_source_read.produced_content_digest",
+                "PRODUCED terminal requires produced_content_digest",
             )
+    elif upstream.produced_content_digest is not None:
+        _fail(
+            violations,
+            "upstream_produced_digest_on_unavailable",
+            "upstream_source_read.produced_content_digest",
+            (
+                f"terminal={terminal.value} must not retain "
+                f"produced_content_digest={upstream.produced_content_digest!r}"
+            ),
+        )
 
 
 def _validate_source_basis_variant(
