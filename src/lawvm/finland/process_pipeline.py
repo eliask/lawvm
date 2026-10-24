@@ -161,6 +161,9 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.frontend_compile import (
+    FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND,
+    FiOriginalOperationCaptureDenominatorHashUnbound,
+    FiOriginalOperationCaptureRefusalCustody,
     build_target_version_recovery_binding_set,
     _enrich_ops_from_amendment_tree,
     _tree_title,
@@ -214,6 +217,7 @@ from lawvm.finland.parser_denominator_receiving import (
 from lawvm.finland.parser_denominator_receiving_check import (
     FinlandParserDenominatorReceivingAgreement,
     FinlandParserDenominatorReceivingDisagreement,
+    FinlandParserDenominatorReceivingDisagreementCode,
     FinlandParserDenominatorReceivingResult,
     check_finland_parser_denominator_receiving,
 )
@@ -225,9 +229,15 @@ from lawvm.finland.process_acquisition import (
 from lawvm.finland.process_apply_fold import normalize_process_apply_fold
 from lawvm.finland.process_apply_projection import ProcessApplyProjectionContext
 from lawvm.finland.process_call import ResolvedProcessAmendmentCall, resolve_process_amendment_call
-from lawvm.finland.process_compile_signals import ProcessCompileSignalsContext
+from lawvm.finland.process_compile_signals import (
+    ProcessCompileSignalsContext,
+    project_process_compile_signals_without_temporal_authority,
+)
 from lawvm.finland.process_failed_op_governance import ProcessFailedOpGovernance
-from lawvm.finland.process_frontend_normalization import ProcessFrontendNormalizationContext
+from lawvm.finland.process_frontend_normalization import (
+    FrontendNormalizationResult,
+    ProcessFrontendNormalizationContext,
+)
 from lawvm.finland.process_precompile_selection import ProcessPrecompileSelectionContext
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import (
@@ -513,6 +523,9 @@ def _record_source_formula_cleanup_failure(
             ),
             parser_operation_partition_results=(
                 result.parser_operation_partition_results
+            ),
+            original_operation_capture_refusal_accounts=(
+                result.original_operation_capture_refusal_accounts
             ),
             parent_source_slots=result.parent_source_slots,
             source_compilation_history_accounts=(
@@ -2289,6 +2302,9 @@ def process_muutoslaki(
                     ),
                     parser_operation_partition_results=(
                         result.parser_operation_partition_results
+                    ),
+                    original_operation_capture_refusal_accounts=(
+                        result.original_operation_capture_refusal_accounts
                     ),
                     parent_source_slots=result.parent_source_slots,
                     source_compilation_history_accounts=(
@@ -4792,201 +4808,297 @@ def _process_muutoslaki_resolved_body(
     observer_full_normalized_ops: list[AmendmentOp] | None = None
     observer_selected_partition_ops: tuple[AmendmentOp, ...] = ()
     observer_selected_resolved: list[ResolvedOp] | None = None
+    original_operation_capture_refusal_active = False
     if not vts_ops_enrich_done:
-        phase2_result = _run_process_stage(
-            "fi.process.frontend_normalization",
-            lambda: ProcessFrontendNormalizationContext(
-                johto=johto,
-                parse_result=canonical_parse_result,
-                source_model=source_model,
-                state=state,
-                base_ir=ctx.base_ir,
-                amendment_id=amendment_id,
-                source_title=source_title,
-                used_preamble_body_fallback=used_preamble_body_fallback,
+        try:
+            phase2_result = _run_process_stage(
+                "fi.process.frontend_normalization",
+                lambda: ProcessFrontendNormalizationContext(
+                    johto=johto,
+                    parse_result=canonical_parse_result,
+                    source_model=source_model,
+                    state=state,
+                    base_ir=ctx.base_ir,
+                    amendment_id=amendment_id,
+                    source_title=source_title,
+                    used_preamble_body_fallback=used_preamble_body_fallback,
+                    parent_id=parent_id,
+                    strict_profile=strict_profile,
+                    regex_recognition_coverage_out=regex_recognition_coverage_out,
+                    normalize_and_compile_ops=normalize_and_compile_ops,
+                    amendment_metadata=amendment_tree_metadata,
+                ).run(),
+                process_findings=process_findings,
                 parent_id=parent_id,
-                strict_profile=strict_profile,
-                regex_recognition_coverage_out=regex_recognition_coverage_out,
-                normalize_and_compile_ops=normalize_and_compile_ops,
-                amendment_metadata=amendment_tree_metadata,
-            ).run(),
-            process_findings=process_findings,
-            parent_id=parent_id,
-            amendment_id=amendment_id,
-        )
-        parser_operation_partition_inputs = ParserOperationPartitionInputs(
-            parse_result=canonical_parse_result,
-            normalization=phase2_result,
-            received_denominator=received_denominator,
-            emitted_account_check=emitted_denominator_check,
-            receiving_relation=parser_denominator_receiving_relation,
-            receiving_result=parser_denominator_receiving_result,
-            eligibility_account=parser_denominator_eligibility_account,
-            eligibility_result=parser_denominator_eligibility_result,
-            raw_source_bytes=acquired_source_bytes,
-            acquired_clause_text=johto,
-            acquisition_raw_clause_text=acquisition.decision.chosen_operative_text,
-            acquisition_preamble_text=acquisition.preamble_text,
-            acquisition_selected_lane=acquisition.decision.selected_lane,
-            selection=acquired.operative_clause_selection,
-            affecting_work_id=amendment_id,
-            affected_work_id=parent_id,
-            metadata=amendment_tree_metadata,
-        )
-        parser_operation_partition_proposal = propose_parser_operation_partition(
-            parse_result=canonical_parse_result,
-            original_product=phase2_result.original_legal_operation_product,
-            normalized_operations=phase2_result.ops,
-        )
-        parser_operation_partition_result = check_parser_operation_partition(
-            inputs=parser_operation_partition_inputs,
-            proposal=parser_operation_partition_proposal,
-        )
-        # Anchor the original returned-body partition result once, before
-        # structural prep mutates the working op list. Optional sink receives
-        # the same occurrence.
-        if result_builder.parser_operation_partition_results:
-            raise RuntimeError(
-                "FI_PARSER_OPERATION_PARTITION_RESULT_DUPLICATE: "
-                "one process invocation already retained its partition result"
+                amendment_id=amendment_id,
             )
-        result_builder.parser_operation_partition_results = (
-            parser_operation_partition_result,
-        )
-        if parser_operation_partition_results_out is not None:
-            parser_operation_partition_results_out.append(
-                parser_operation_partition_result
-            )
-        if type(parser_operation_partition_result) is ParserOperationPartitionAgreement:
-            selected_partition_ops = (
-                parser_operation_partition_result.selected_operations
-            )
-            ordinary_partition_ops = (
-                parser_operation_partition_result.ordinary_operations
-            )
-            if selected_partition_ops and any(
-                any(selected is ordinary for ordinary in ordinary_partition_ops)
-                for selected in selected_partition_ops
-            ):
-                raise RuntimeError(
-                    "FI_SELECTED_PARTITION_ORDINARY_LEAK: "
-                    "selected-family partition occurrences also appear in "
-                    "ordinary_operations"
+        except FiOriginalOperationCaptureDenominatorHashUnbound as capture_refusal:
+            receiving_has_account_check = (
+                type(parser_denominator_receiving_result)
+                is FinlandParserDenominatorReceivingDisagreement
+                and any(
+                    finding.code
+                    is FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK
+                    for finding in parser_denominator_receiving_result.findings
                 )
-            selected_ordinary_routing = route_selected_partition_ordinary_ops(
-                selected_operation_count=len(selected_partition_ops),
-                member_effect_inputs_present=member_effect_inputs is not None,
-                source_compilation_history_account_count=len(
-                    result_builder.source_compilation_history_accounts
-                ),
-                draft_sink_requested=draft_sink_requested,
             )
-            if selected_ordinary_routing.strip_selected_from_ordinary:
-                ops = list(ordinary_partition_ops)
-                # Draft observer still needs canonical stages over the full
-                # normalized population; apply/fold keep the stripped ordinary
-                # stream so selected-family ops are not double-carried.
-                if draft_sink_requested:
-                    observer_full_normalized_ops = list(phase2_result.ops)
-                    observer_selected_partition_ops = tuple(selected_partition_ops)
-            else:
-                ops = list(phase2_result.ops)
-        elif type(parser_operation_partition_result) is ParserOperationOutsideFamilyAgreement:
-            if parser_operation_partition_result.normalized_operations is not phase2_result.ops:
-                raise ValueError("FI_OUTSIDE_FAMILY_NORMALIZED_CUSTODY: dispatch lost the actual normalized tuple")
-            ops = list(phase2_result.ops)
-            member_effect_inputs = None
-        elif type(parser_operation_partition_result) is ParserOperationPartitionDisagreement:
-            ops = []
-            member_effect_inputs = None
-            process_findings.append(Finding(
-                kind="ELAB.STRICT_REJECTED_OPERATION",
+            if not receiving_has_account_check:
+                raise
+            capture_finding = Finding(
+                kind=FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND,
                 role="obligation",
-                stage="parser_operation_partition",
+                stage="original_operation_capture",
                 source_statute=amendment_id,
                 blocking=True,
                 detail={
-                    "rule_id": PARSER_OPERATION_PARTITION_RULE_ID,
-                    "clause_text": johto[:400],
-                    "reason": "source-to-normalized operation partition did not reconstruct",
-                    "codes": [finding.code.value for finding in parser_operation_partition_result.findings],
-                    "subjects": [finding.subject for finding in parser_operation_partition_result.findings],
-                    "details": [finding.detail for finding in parser_operation_partition_result.findings],
-                    "original_operation_count": len(phase2_result.original_legal_operation_product.operations),
-                    "normalized_operation_count": len(phase2_result.ops),
+                    "capture_code": (
+                        FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+                    ),
+                    "parser_input_hash": capture_refusal.parser_input_hash,
+                    "account_source_hash": capture_refusal.account_source_hash,
+                    "account_root": capture_refusal.account_root,
+                    "clause_text": capture_refusal.clause_text,
+                    "corrective_action": capture_refusal.corrective_action,
+                    "operation_count": len(capture_refusal.operations),
+                    "lowering_diagnostic_count": len(
+                        capture_refusal.lowering_diagnostics
+                    ),
                     "strict_disposition": "block",
                 },
-            ))
-            if (
-                not eligible_pre_occurrence_block_retained
-                and type(parser_denominator_eligibility_result)
-                is FinlandParserDenominatorEligibilityAgreement
-                and type(parser_denominator_receiving_result)
-                is FinlandParserDenominatorReceivingAgreement
-                and parser_denominator_eligibility_result.account.eligible_count > 0
-            ):
-                from lawvm.finland.checked_transition_history_ingress import (
-                    parser_operation_partition_disagreement_upstream_root,
+            )
+            assert type(parser_denominator_receiving_result) is (
+                FinlandParserDenominatorReceivingDisagreement
+            )
+            custody = FiOriginalOperationCaptureRefusalCustody(
+                parse_result=canonical_parse_result,
+                operations=capture_refusal.operations,
+                lowering_diagnostics=capture_refusal.lowering_diagnostics,
+                parser_input_hash=capture_refusal.parser_input_hash,
+                account_source_hash=capture_refusal.account_source_hash,
+                account_root=capture_refusal.account_root,
+                clause_text=capture_refusal.clause_text,
+                corrective_action=capture_refusal.corrective_action,
+                capture_finding=capture_finding,
+                receiving_result=parser_denominator_receiving_result,
+            )
+            result_builder.original_operation_capture_refusal_accounts = (
+                custody,
+            )
+            process_findings.append(capture_finding)
+            for diagnostic in capture_refusal.lowering_diagnostics:
+                compat_elaboration_observations.append(
+                    {
+                        "kind": diagnostic.kind,
+                        "stage": "frontend_compile",
+                        "source_statute": amendment_id,
+                        "message": diagnostic.reason,
+                        "node_kind": diagnostic.node_kind,
+                        "rule_id": diagnostic.rule_id,
+                        "sequence": diagnostic.sequence,
+                        "scope": (
+                            str(diagnostic.scope)
+                            if diagnostic.scope is not None
+                            else ""
+                        ),
+                        "detail": diagnostic.detail or "",
+                    }
                 )
-
-                accepted_denominator_for_source_negatives = (
-                    parser_denominator_receiving_result.relation.received_denominator
-                )
-                if type(accepted_denominator_for_source_negatives) is not (
-                    SourceExpressionDenominatorAccount
-                ):
-                    raise TypeError(
-                        "source-compilation negative custody requires the accepted "
-                        "denominator account"
+            for parse_finding in canonical_parse_result.findings:
+                if parse_finding.role == "observation":
+                    compat_elaboration_observations.append(
+                        {
+                            **dict(parse_finding.detail),
+                            "kind": parse_finding.kind,
+                            "stage": parse_finding.stage,
+                            "source_statute": (
+                                parse_finding.source_statute or amendment_id
+                            ),
+                        }
                     )
-                history_pair = (
-                    _rebuild_and_adapt_eligible_pre_occurrence_source_compilation(
-                        eligibility_account=(
-                            parser_denominator_eligibility_result.account
-                        ),
-                        receiving_relation=(
-                            parser_denominator_receiving_result.relation
-                        ),
-                        acquired_source_bytes=acquired_source_bytes,
-                        denominator=accepted_denominator_for_source_negatives,
-                        blocked_upstream_root=(
-                            parser_operation_partition_disagreement_upstream_root(
-                                parser_operation_partition_result
-                            )
-                        ),
-                        reason_code="eligible_pre_occurrence_partition_refusal",
-                    )
-                )
-                _retain_source_compilation_history_account(
-                    result_builder=result_builder,
-                    expected_account=history_pair.expected_account,
-                    proposed_account=history_pair.proposed_account,
-                    allow_replace=True,
-                )
-                eligible_pre_occurrence_block_retained = True
+                elif parse_finding.role in ("obligation", "violation"):
+                    process_findings.append(parse_finding)
+            ops = []
+            member_effect_inputs = None
+            original_operation_capture_refusal_active = True
         else:
-            raise TypeError("partition checker returned outside its closed result union")
-        frontend_normalization_findings = (
-            phase2_result.canonical_stage_findings
-        )
-        amendment_temporal_events.extend(phase2_result.temporal_events)
-        append_unique_effect_refs(
-            runtime.source_effects,
-            phase2_result.source_effects,
-            subject="process frontend normalization",
-        )
-        append_unique_effect_relations(
-            runtime.effect_relations,
-            phase2_result.effect_relations,
-            subject="process frontend normalization",
-        )
-        append_unique_effect_lifecycle_events(
-            runtime.effect_lifecycle_events,
-            phase2_result.effect_lifecycle_events,
-            subject="process frontend normalization",
-        )
-        compat_elaboration_observations.extend(phase2_result.elaboration_observations)
-        process_findings.extend(phase2_result.process_findings)
+            if type(phase2_result) is not FrontendNormalizationResult:
+                raise TypeError(
+                    "frontend normalization success requires "
+                    "FrontendNormalizationResult"
+                )
+            parser_operation_partition_inputs = ParserOperationPartitionInputs(
+                parse_result=canonical_parse_result,
+                normalization=phase2_result,
+                received_denominator=received_denominator,
+                emitted_account_check=emitted_denominator_check,
+                receiving_relation=parser_denominator_receiving_relation,
+                receiving_result=parser_denominator_receiving_result,
+                eligibility_account=parser_denominator_eligibility_account,
+                eligibility_result=parser_denominator_eligibility_result,
+                raw_source_bytes=acquired_source_bytes,
+                acquired_clause_text=johto,
+                acquisition_raw_clause_text=acquisition.decision.chosen_operative_text,
+                acquisition_preamble_text=acquisition.preamble_text,
+                acquisition_selected_lane=acquisition.decision.selected_lane,
+                selection=acquired.operative_clause_selection,
+                affecting_work_id=amendment_id,
+                affected_work_id=parent_id,
+                metadata=amendment_tree_metadata,
+            )
+            parser_operation_partition_proposal = propose_parser_operation_partition(
+                parse_result=canonical_parse_result,
+                original_product=phase2_result.original_legal_operation_product,
+                normalized_operations=phase2_result.ops,
+            )
+            parser_operation_partition_result = check_parser_operation_partition(
+                inputs=parser_operation_partition_inputs,
+                proposal=parser_operation_partition_proposal,
+            )
+            # Anchor the original returned-body partition result once, before
+            # structural prep mutates the working op list. Optional sink receives
+            # the same occurrence.
+            if result_builder.parser_operation_partition_results:
+                raise RuntimeError(
+                    "FI_PARSER_OPERATION_PARTITION_RESULT_DUPLICATE: "
+                    "one process invocation already retained its partition result"
+                )
+            result_builder.parser_operation_partition_results = (
+                parser_operation_partition_result,
+            )
+            if parser_operation_partition_results_out is not None:
+                parser_operation_partition_results_out.append(
+                    parser_operation_partition_result
+                )
+            if type(parser_operation_partition_result) is ParserOperationPartitionAgreement:
+                selected_partition_ops = (
+                    parser_operation_partition_result.selected_operations
+                )
+                ordinary_partition_ops = (
+                    parser_operation_partition_result.ordinary_operations
+                )
+                if selected_partition_ops and any(
+                    any(selected is ordinary for ordinary in ordinary_partition_ops)
+                    for selected in selected_partition_ops
+                ):
+                    raise RuntimeError(
+                        "FI_SELECTED_PARTITION_ORDINARY_LEAK: "
+                        "selected-family partition occurrences also appear in "
+                        "ordinary_operations"
+                    )
+                selected_ordinary_routing = route_selected_partition_ordinary_ops(
+                    selected_operation_count=len(selected_partition_ops),
+                    member_effect_inputs_present=member_effect_inputs is not None,
+                    source_compilation_history_account_count=len(
+                        result_builder.source_compilation_history_accounts
+                    ),
+                    draft_sink_requested=draft_sink_requested,
+                )
+                if selected_ordinary_routing.strip_selected_from_ordinary:
+                    ops = list(ordinary_partition_ops)
+                    # Draft observer still needs canonical stages over the full
+                    # normalized population; apply/fold keep the stripped ordinary
+                    # stream so selected-family ops are not double-carried.
+                    if draft_sink_requested:
+                        observer_full_normalized_ops = list(phase2_result.ops)
+                        observer_selected_partition_ops = tuple(selected_partition_ops)
+                else:
+                    ops = list(phase2_result.ops)
+            elif type(parser_operation_partition_result) is ParserOperationOutsideFamilyAgreement:
+                if parser_operation_partition_result.normalized_operations is not phase2_result.ops:
+                    raise ValueError("FI_OUTSIDE_FAMILY_NORMALIZED_CUSTODY: dispatch lost the actual normalized tuple")
+                ops = list(phase2_result.ops)
+                member_effect_inputs = None
+            elif type(parser_operation_partition_result) is ParserOperationPartitionDisagreement:
+                ops = []
+                member_effect_inputs = None
+                process_findings.append(Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="parser_operation_partition",
+                    source_statute=amendment_id,
+                    blocking=True,
+                    detail={
+                        "rule_id": PARSER_OPERATION_PARTITION_RULE_ID,
+                        "clause_text": johto[:400],
+                        "reason": "source-to-normalized operation partition did not reconstruct",
+                        "codes": [finding.code.value for finding in parser_operation_partition_result.findings],
+                        "subjects": [finding.subject for finding in parser_operation_partition_result.findings],
+                        "details": [finding.detail for finding in parser_operation_partition_result.findings],
+                        "original_operation_count": len(phase2_result.original_legal_operation_product.operations),
+                        "normalized_operation_count": len(phase2_result.ops),
+                        "strict_disposition": "block",
+                    },
+                ))
+                if (
+                    not eligible_pre_occurrence_block_retained
+                    and type(parser_denominator_eligibility_result)
+                    is FinlandParserDenominatorEligibilityAgreement
+                    and type(parser_denominator_receiving_result)
+                    is FinlandParserDenominatorReceivingAgreement
+                    and parser_denominator_eligibility_result.account.eligible_count > 0
+                ):
+                    from lawvm.finland.checked_transition_history_ingress import (
+                        parser_operation_partition_disagreement_upstream_root,
+                    )
+
+                    accepted_denominator_for_source_negatives = (
+                        parser_denominator_receiving_result.relation.received_denominator
+                    )
+                    if type(accepted_denominator_for_source_negatives) is not (
+                        SourceExpressionDenominatorAccount
+                    ):
+                        raise TypeError(
+                            "source-compilation negative custody requires the accepted "
+                            "denominator account"
+                        )
+                    history_pair = (
+                        _rebuild_and_adapt_eligible_pre_occurrence_source_compilation(
+                            eligibility_account=(
+                                parser_denominator_eligibility_result.account
+                            ),
+                            receiving_relation=(
+                                parser_denominator_receiving_result.relation
+                            ),
+                            acquired_source_bytes=acquired_source_bytes,
+                            denominator=accepted_denominator_for_source_negatives,
+                            blocked_upstream_root=(
+                                parser_operation_partition_disagreement_upstream_root(
+                                    parser_operation_partition_result
+                                )
+                            ),
+                            reason_code="eligible_pre_occurrence_partition_refusal",
+                        )
+                    )
+                    _retain_source_compilation_history_account(
+                        result_builder=result_builder,
+                        expected_account=history_pair.expected_account,
+                        proposed_account=history_pair.proposed_account,
+                        allow_replace=True,
+                    )
+                    eligible_pre_occurrence_block_retained = True
+            else:
+                raise TypeError("partition checker returned outside its closed result union")
+            frontend_normalization_findings = (
+                phase2_result.canonical_stage_findings
+            )
+            amendment_temporal_events.extend(phase2_result.temporal_events)
+            append_unique_effect_refs(
+                runtime.source_effects,
+                phase2_result.source_effects,
+                subject="process frontend normalization",
+            )
+            append_unique_effect_relations(
+                runtime.effect_relations,
+                phase2_result.effect_relations,
+                subject="process frontend normalization",
+            )
+            append_unique_effect_lifecycle_events(
+                runtime.effect_lifecycle_events,
+                phase2_result.effect_lifecycle_events,
+                subject="process frontend normalization",
+            )
+            compat_elaboration_observations.extend(phase2_result.elaboration_observations)
+            process_findings.extend(phase2_result.process_findings)
     else:
         # The VTS lane legitimately skips structural frontend compilation,
         # but the shared canonical parse still owns its diagnostics.  The
@@ -5009,22 +5121,28 @@ def _process_muutoslaki_resolved_body(
         amendment_id=amendment_id,
     )
 
-    temporal_authority = _run_process_stage(
-        "fi.process.temporal_authority",
-        lambda: ProcessTemporalAuthorityContext(
+    if original_operation_capture_refusal_active:
+        temporal_authority: AmendmentTemporalAuthority | None = None
+        amendment_effective_date = None
+        amendment_expiry_date = None
+        amendment_issue_date = None
+    else:
+        temporal_authority = _run_process_stage(
+            "fi.process.temporal_authority",
+            lambda: ProcessTemporalAuthorityContext(
+                amendment_id=amendment_id,
+                parse_result=canonical_parse_result,
+                source_model=source_model,
+                record_finding=record_process_finding,
+            ).derive(),
+            process_findings=process_findings,
+            parent_id=parent_id,
             amendment_id=amendment_id,
-            parse_result=canonical_parse_result,
-            source_model=source_model,
-            record_finding=record_process_finding,
-        ).derive(),
-        process_findings=process_findings,
-        parent_id=parent_id,
-        amendment_id=amendment_id,
-    )
+        )
 
-    amendment_effective_date = temporal_authority.effective_date
-    amendment_expiry_date = temporal_authority.expiry_date
-    amendment_issue_date = temporal_authority.issue_date
+        amendment_effective_date = temporal_authority.effective_date
+        amendment_expiry_date = temporal_authority.expiry_date
+        amendment_issue_date = temporal_authority.issue_date
 
     source_group_binding_requested = (
         source_group_binding_results_out is not None
@@ -5166,6 +5284,10 @@ def _process_muutoslaki_resolved_body(
         )
 
         population = call_member_effect_populations[0]
+        if type(temporal_authority) is not AmendmentTemporalAuthority:
+            raise TypeError(
+                "fixed-date plan route requires exact AmendmentTemporalAuthority"
+            )
         qualification = source_model.effective_date_qualification()
         checked_handoff = _construct_checked_compiled_exact_section_replace(
             population=population,
@@ -5634,53 +5756,35 @@ def _process_muutoslaki_resolved_body(
         or draft_qualification_sink is not None
         or draft_candidate_apply_join_sink is not None
     ) and draft_sink_requested:
-        from lawvm.finland.fi_candidate_account import (
-            build_fi_2000_1021_candidate_account,
-        )
-
-        draft_candidate_result = build_fi_2000_1021_candidate_account(
-            draft_occurrence_result,
-            draft_parse_result,
-            tuple(canonical_stage_capture or ()),
-            temporal_authority,
-        )
-        if draft_candidate_sink is not None:
-            draft_candidate_sink.append(draft_candidate_result)
-        if draft_qualification_sink is not None:
-            from lawvm.finland.fi_candidate_qualification import (
-                qualify_fi_2000_1021_candidate_population,
+        if original_operation_capture_refusal_active:
+            append_draft_candidate_rejection(
+                "fi_original_operation_capture_refusal_temporal_authority_unavailable",
+                (
+                    "original-operation capture refused unbound denominator; "
+                    "temporal authority unavailable for draft candidate account"
+                ),
+                source_snippet=johto[:400],
             )
-
-            qualification_result = (
-                qualify_fi_2000_1021_candidate_population(
-                    draft_candidate_result,
-                    draft_closed_label_result,
-                    draft_label_verification_result,
-                    process_call.draft_label_trust_policy,
-                    process_call.draft_closed_label_attestation,
-                )
-            )
-            draft_qualification_result = qualification_result
-            draft_qualification_sink.append(qualification_result)
             if (
-                draft_qualification_output_sink is not None
-                and draft_qualification_output_sink
-                is not draft_qualification_sink
+                draft_authorization_assessment_sink is not None
+                and not draft_authorization_assessment_emitted
             ):
-                draft_qualification_output_sink.append(qualification_result)
-            draft_qualification_emitted = True
-            if draft_authorization_assessment_sink is not None:
                 from lawvm.finland.fi_dry_run_admission_assessment import (
-                    assess_fi_draft_dry_run_eligibility,
+                    FiAuthorizationAssessmentRejected,
                 )
 
-                assessment_result = assess_fi_draft_dry_run_eligibility(
-                    qualification_result,
-                    process_call.draft_promotion_assessment_policy,
+                assessment_rejection = FiAuthorizationAssessmentRejected(
+                    rejection_code=(
+                        "fi_original_operation_capture_refusal_"
+                        "authorization_assessment_unavailable"
+                    ),
+                    diagnostic=(
+                        "original-operation capture refused unbound "
+                        "denominator; authorization assessment unavailable"
+                    ),
                 )
-                draft_authorization_assessment_result = assessment_result
                 draft_authorization_assessment_sink.append(
-                    assessment_result
+                    assessment_rejection
                 )
                 if (
                     draft_authorization_assessment_output_sink is not None
@@ -5688,33 +5792,132 @@ def _process_muutoslaki_resolved_body(
                     is not draft_authorization_assessment_sink
                 ):
                     draft_authorization_assessment_output_sink.append(
-                        assessment_result
+                        assessment_rejection
                     )
                 draft_authorization_assessment_emitted = True
+        else:
+            from lawvm.finland.fi_candidate_account import (
+                build_fi_2000_1021_candidate_account,
+            )
 
-    _run_process_stage(
-        "fi.process.compile_signals",
-        lambda: ProcessCompileSignalsContext(
-            amendment_id=amendment_id,
-            parent_id=parent_id,
-            resolved=resolved,
-            compile_result=compile_result,
-            temporal_authority=temporal_authority,
-            amendment_temporal_events=amendment_temporal_events,
-            source_effects=runtime.source_effects,
-            effect_relations=runtime.effect_relations,
-            effect_lifecycle_events=runtime.effect_lifecycle_events,
-            source_pathologies=compat_source_pathologies,
-            elaboration_observations=compat_elaboration_observations,
-            sparse_slot_bindings=compat_sparse_slot_bindings,
-            sparse_leftovers=compat_sparse_leftovers,
+            draft_candidate_result = build_fi_2000_1021_candidate_account(
+                draft_occurrence_result,
+                draft_parse_result,
+                tuple(canonical_stage_capture or ()),
+                temporal_authority,
+            )
+            if draft_candidate_sink is not None:
+                draft_candidate_sink.append(draft_candidate_result)
+            if draft_qualification_sink is not None:
+                from lawvm.finland.fi_candidate_qualification import (
+                    qualify_fi_2000_1021_candidate_population,
+                )
+
+                qualification_result = (
+                    qualify_fi_2000_1021_candidate_population(
+                        draft_candidate_result,
+                        draft_closed_label_result,
+                        draft_label_verification_result,
+                        process_call.draft_label_trust_policy,
+                        process_call.draft_closed_label_attestation,
+                    )
+                )
+                draft_qualification_result = qualification_result
+                draft_qualification_sink.append(qualification_result)
+                if (
+                    draft_qualification_output_sink is not None
+                    and draft_qualification_output_sink
+                    is not draft_qualification_sink
+                ):
+                    draft_qualification_output_sink.append(qualification_result)
+                draft_qualification_emitted = True
+                if draft_authorization_assessment_sink is not None:
+                    from lawvm.finland.fi_dry_run_admission_assessment import (
+                        assess_fi_draft_dry_run_eligibility,
+                    )
+
+                    assessment_result = assess_fi_draft_dry_run_eligibility(
+                        qualification_result,
+                        process_call.draft_promotion_assessment_policy,
+                    )
+                    draft_authorization_assessment_result = assessment_result
+                    draft_authorization_assessment_sink.append(
+                        assessment_result
+                    )
+                    if (
+                        draft_authorization_assessment_output_sink is not None
+                        and draft_authorization_assessment_output_sink
+                        is not draft_authorization_assessment_sink
+                    ):
+                        draft_authorization_assessment_output_sink.append(
+                            assessment_result
+                        )
+                    draft_authorization_assessment_emitted = True
+
+    if original_operation_capture_refusal_active:
+        refused_compile_temporal_events = (
+            project_process_compile_signals_without_temporal_authority(
+                amendment_id=amendment_id,
+                parent_id=parent_id,
+                compile_result=compile_result,
+                source_effects=runtime.source_effects,
+                effect_relations=runtime.effect_relations,
+                effect_lifecycle_events=runtime.effect_lifecycle_events,
+                source_pathologies=compat_source_pathologies,
+                elaboration_observations=compat_elaboration_observations,
+                sparse_slot_bindings=compat_sparse_slot_bindings,
+                sparse_leftovers=compat_sparse_leftovers,
+                process_findings=process_findings,
+                record_finding=record_process_finding,
+            )
+        )
+        prior_refusal_accounts = (
+            result_builder.original_operation_capture_refusal_accounts
+        )
+        if len(prior_refusal_accounts) != 1:
+            raise RuntimeError(
+                "FI_ORIGINAL_OPERATION_CAPTURE_REFUSAL_CUSTODY_CARDINALITY: "
+                "refusal continuation requires exactly one custody account "
+                "before compile-signals enrichment"
+            )
+        from dataclasses import replace as _dc_replace
+
+        result_builder.original_operation_capture_refusal_accounts = (
+            _dc_replace(
+                prior_refusal_accounts[0],
+                refused_compile_temporal_events=refused_compile_temporal_events,
+            ),
+        )
+    else:
+        if type(temporal_authority) is not AmendmentTemporalAuthority:
+            raise TypeError(
+                "ordinary compile-signals projection requires exact "
+                "AmendmentTemporalAuthority"
+            )
+        ordinary_temporal_authority = temporal_authority
+        _run_process_stage(
+            "fi.process.compile_signals",
+            lambda: ProcessCompileSignalsContext(
+                amendment_id=amendment_id,
+                parent_id=parent_id,
+                resolved=resolved,
+                compile_result=compile_result,
+                temporal_authority=ordinary_temporal_authority,
+                amendment_temporal_events=amendment_temporal_events,
+                source_effects=runtime.source_effects,
+                effect_relations=runtime.effect_relations,
+                effect_lifecycle_events=runtime.effect_lifecycle_events,
+                source_pathologies=compat_source_pathologies,
+                elaboration_observations=compat_elaboration_observations,
+                sparse_slot_bindings=compat_sparse_slot_bindings,
+                sparse_leftovers=compat_sparse_leftovers,
+                process_findings=process_findings,
+                record_finding=record_process_finding,
+            ).project(),
             process_findings=process_findings,
-            record_finding=record_process_finding,
-        ).project(),
-        process_findings=process_findings,
-        parent_id=parent_id,
-        amendment_id=amendment_id,
-    )
+            parent_id=parent_id,
+            amendment_id=amendment_id,
+        )
 
     observed_touch_results: list[MutationAccountingResult] = []
     primary_timeline_ownership: list[PrimaryTimelineOwnership] = []
@@ -6404,42 +6607,43 @@ def _process_muutoslaki_resolved_body(
         parent_id=parent_id,
         amendment_id=amendment_id,
     )
-    temporal_postprocess = ProcessTemporalPostprocessContext(
-        amendment_id=amendment_id,
-        parent_id=parent_id,
-        ctx_id=ctx.id,
-        source_title=source_title,
-        johto=johto,
-        source_model=source_model,
-        base_ir=ctx.base_ir,
-        state=state,
-        replay_mode=replay_mode,
-        amendment_issue_date=amendment_issue_date,
-        amendment_effective_date=amendment_effective_date,
-        lo_ops_out=amendment_timeline_candidates,
-        compiled_ops_out=compiled_ops_out,
-        amendment_temporal_events=amendment_temporal_events,
-        commencement_expiry_override_notes=commencement_expiry_override_notes,
-        process_findings=process_findings,
-        record_finding=record_process_finding,
-        replay_print=_replay_print,
-        section_expiry_overrides=amendment_tree_metadata.section_expiry_overrides,
-        primary_timeline_ownership=tuple(
-            primary_timeline_ownership
-        ),
-        amendment_op_id_account=amendment_op_id_account,
-        strict_profile=strict_profile,
-        replay_history_ops=lo_ops_out,
-        replay_history_temporal_events=process_call.temporal_events_out,
-        source_anchor=amendment_tree_metadata.source_anchor,
-    )
-    _run_process_stage(
-        "fi.process.temporal_postprocessing",
-        temporal_postprocess.run,
-        process_findings=process_findings,
-        parent_id=parent_id,
-        amendment_id=amendment_id,
-    )
+    if not original_operation_capture_refusal_active:
+        temporal_postprocess = ProcessTemporalPostprocessContext(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            ctx_id=ctx.id,
+            source_title=source_title,
+            johto=johto,
+            source_model=source_model,
+            base_ir=ctx.base_ir,
+            state=state,
+            replay_mode=replay_mode,
+            amendment_issue_date=amendment_issue_date,
+            amendment_effective_date=amendment_effective_date,
+            lo_ops_out=amendment_timeline_candidates,
+            compiled_ops_out=compiled_ops_out,
+            amendment_temporal_events=amendment_temporal_events,
+            commencement_expiry_override_notes=commencement_expiry_override_notes,
+            process_findings=process_findings,
+            record_finding=record_process_finding,
+            replay_print=_replay_print,
+            section_expiry_overrides=amendment_tree_metadata.section_expiry_overrides,
+            primary_timeline_ownership=tuple(
+                primary_timeline_ownership
+            ),
+            amendment_op_id_account=amendment_op_id_account,
+            strict_profile=strict_profile,
+            replay_history_ops=lo_ops_out,
+            replay_history_temporal_events=process_call.temporal_events_out,
+            source_anchor=amendment_tree_metadata.source_anchor,
+        )
+        _run_process_stage(
+            "fi.process.temporal_postprocessing",
+            temporal_postprocess.run,
+            process_findings=process_findings,
+            parent_id=parent_id,
+            amendment_id=amendment_id,
+        )
     timeline_history_coalescence = (
         coalesce_final_timeline_history_candidates(
             tuple(amendment_timeline_candidates),

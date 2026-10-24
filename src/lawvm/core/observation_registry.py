@@ -1066,6 +1066,17 @@ FINDING_REGISTRY: dict[str, FindingSpec] = {f.code: f for f in (
                 "recovery", "strict_fail", "grafter",
                 "operation was rejected before apply during frontend fallback gating, elaboration, or constraint filtering",
                 ("strictness", "preservation"), role="obligation"),
+    FindingSpec(
+        "FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND",
+        "frontend_compile",
+        "violation",
+        "strict_fail",
+        "_capture_legal_operation_product",
+        "original-operation capture refused: SourceExpressionDenominatorAccount "
+        "source_hash is not bound to exact parser input",
+        ("preservation", "strictness", "safety_invariant"),
+        role="obligation",
+    ),
     FindingSpec("APPLY.STRICT_REJECTED_UNCOVERED_BODY", "process_muutoslaki",
                 "recovery", "strict_fail", "grafter",
                 "uncovered body recovery rejected by strict profile",

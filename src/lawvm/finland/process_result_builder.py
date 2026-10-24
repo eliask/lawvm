@@ -95,6 +95,7 @@ if TYPE_CHECKING:
         FinlandSourceFormulaOccurrenceResult,
     )
     from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
+    from lawvm.finland.frontend_compile import FiOriginalOperationCaptureRefusalCustody
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
     )
@@ -491,6 +492,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         "SelectedCompilerSourceCompilationAccount", ...
     ]
     parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...]
+    original_operation_capture_refusal_accounts: tuple[
+        "FiOriginalOperationCaptureRefusalCustody", ...
+    ]
     parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...]
     source_compilation_history_accounts: tuple[
         "TimelineCheckedTransitionHistoryInputAccount", ...
@@ -520,6 +524,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         parser_operation_partition_results: tuple[
             "ParserOperationPartitionResult", ...
         ] = (),
+        original_operation_capture_refusal_accounts: tuple[
+            "FiOriginalOperationCaptureRefusalCustody", ...
+        ] = (),
         parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...] = (),
         source_compilation_history_accounts: tuple[
             "TimelineCheckedTransitionHistoryInputAccount", ...
@@ -532,6 +539,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
         from lawvm.finland.compiler_source_selection.selected_compilation_account import (
             SelectedCompilerSourceCompilationAccount,
+        )
+        from lawvm.finland.frontend_compile import (
+            FiOriginalOperationCaptureRefusalCustody,
         )
         from lawvm.finland.parser_operation_partition_check import (
             ParserOperationOutsideFamilyAgreement,
@@ -578,6 +588,13 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             raise TypeError(
                 "parser operation partition results must be an exact typed tuple"
             )
+        if type(original_operation_capture_refusal_accounts) is not tuple or any(
+            type(account) is not FiOriginalOperationCaptureRefusalCustody
+            for account in original_operation_capture_refusal_accounts
+        ):
+            raise TypeError(
+                "original operation capture refusal accounts must be an exact typed tuple"
+            )
         if type(source_compilation_history_accounts) is not tuple or any(
             type(account) is not TimelineCheckedTransitionHistoryInputAccount
             for account in source_compilation_history_accounts
@@ -598,13 +615,15 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             and not source_formula_construction_accounts
             and not selected_compiler_source_compilation_accounts
             and not parser_operation_partition_results
+            and not original_operation_capture_refusal_accounts
             and not parent_source_slots
             and not source_compilation_history_accounts
         ):
             raise ValueError(
                 "FinlandProcessPhaseResult requires retained source construction, "
                 "selected compiler-source compilation, transition, composition, "
-                "parser-partition, or source-compilation evidence"
+                "parser-partition, original-operation capture refusal, or "
+                "source-compilation evidence"
             )
         if type(parent_source_slots) is not tuple or any(
             type(slot) is not FinlandParentSourcePlanSlot for slot in parent_source_slots
@@ -659,6 +678,11 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             "parser_operation_partition_results",
             parser_operation_partition_results,
         )
+        object.__setattr__(
+            self,
+            "original_operation_capture_refusal_accounts",
+            original_operation_capture_refusal_accounts,
+        )
         object.__setattr__(self, "parent_source_slots", parent_source_slots)
         object.__setattr__(
             self,
@@ -680,6 +704,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             "SelectedCompilerSourceCompilationAccount", ...
         ] = ()
         other_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
+        other_refusal_accounts: tuple[
+            "FiOriginalOperationCaptureRefusalCustody", ...
+        ] = ()
         other_parent_slots: tuple["FinlandParentSourcePlanSlot", ...] = ()
         other_source_compilation: tuple[
             "TimelineCheckedTransitionHistoryInputAccount", ...
@@ -691,6 +718,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             other_construction_accounts = other.source_formula_construction_accounts
             other_selected_accounts = other.selected_compiler_source_compilation_accounts
             other_partition_results = other.parser_operation_partition_results
+            other_refusal_accounts = other.original_operation_capture_refusal_accounts
             other_parent_slots = other.parent_source_slots
             other_source_compilation = other.source_compilation_history_accounts
         elif type(other) is not PhaseResult:
@@ -733,6 +761,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             ),
             parser_operation_partition_results=(
                 self.parser_operation_partition_results + other_partition_results
+            ),
+            original_operation_capture_refusal_accounts=(
+                self.original_operation_capture_refusal_accounts + other_refusal_accounts
             ),
             parent_source_slots=self.parent_source_slots + other_parent_slots,
             source_compilation_history_accounts=(
@@ -1132,6 +1163,9 @@ class ProcessResultBuilder:
         "SelectedCompilerSourceCompilationAccount", ...
     ] = ()
     parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
+    original_operation_capture_refusal_accounts: tuple[
+        "FiOriginalOperationCaptureRefusalCustody", ...
+    ] = ()
     parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...] = ()
     source_compilation_history_accounts: tuple[
         "TimelineCheckedTransitionHistoryInputAccount", ...
@@ -1233,6 +1267,7 @@ class ProcessResultBuilder:
             or self.source_formula_construction_accounts
             or self.selected_compiler_source_compilation_accounts
             or self.parser_operation_partition_results
+            or self.original_operation_capture_refusal_accounts
             or self.parent_source_slots
             or self.source_compilation_history_accounts
         ):
@@ -1260,6 +1295,9 @@ class ProcessResultBuilder:
                     self.selected_compiler_source_compilation_accounts
                 ),
                 parser_operation_partition_results=self.parser_operation_partition_results,
+                original_operation_capture_refusal_accounts=(
+                    self.original_operation_capture_refusal_accounts
+                ),
                 parent_source_slots=self.parent_source_slots,
                 source_compilation_history_accounts=(
                     self.source_compilation_history_accounts

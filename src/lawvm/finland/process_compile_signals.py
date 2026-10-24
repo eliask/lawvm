@@ -393,73 +393,185 @@ class ProcessCompileSignalsContext:
         )
 
     def _project_observations(self) -> None:
-        for finding in self.compile_result.findings():
-            if finding.role == "observation" and finding.kind == "ELAB.SOURCE_PATHOLOGY":
-                detail = dict(finding.detail)
-                if "target_kind" in detail:
-                    detail = dict(detail)
-                    detail.pop("target_kind", None)
-                self.source_pathologies.append(
-                    SourcePathology.from_internal_detail(
-                        source_statute=finding.source_statute,
-                        detail=detail,
-                    )
-                )
-            elif finding.role == "observation" and finding.kind == "ELAB.SPARSE_SLOT_BINDING":
-                self.sparse_slot_bindings.append(dict(finding.detail))
-            elif (
-                finding.role == "observation"
-                and finding.kind not in (
-                    "ELAB.SOURCE_PATHOLOGY",
-                    "ELAB.SPARSE_SLOT_BINDING",
-                    "ELAB.MISSING_PAYLOAD_SURFACE",
-                )
-            ):
-                # Keep the finding's typed identity on the compatibility
-                # observation carrier.  A few compile observations (notably
-                # ``ELAB.REJECTED_OPERATION``) use a FailedOp detail as their
-                # witness, and that detail intentionally does not duplicate
-                # the finding kind/stage/source.  Projecting only the detail
-                # therefore made the observation disappear at the next seam
-                # (ProcessResultBuilder skips rows without ``kind``), even
-                # though the paired strict obligation remained visible.
-                source_statute = finding.source_statute or str(
-                    finding.detail.get("source_statute") or ""
-                )
-                self.elaboration_observations.append(
-                    {
-                        **dict(finding.detail),
-                        "kind": finding.kind,
-                        "stage": finding.stage,
-                        "source_statute": source_statute,
-                    }
-                )
+        _project_compile_result_observations(
+            compile_result=self.compile_result,
+            source_pathologies=self.source_pathologies,
+            sparse_slot_bindings=self.sparse_slot_bindings,
+            elaboration_observations=self.elaboration_observations,
+        )
 
     def _project_obligations_and_violations(self) -> None:
-        for finding in self.compile_result.findings():
-            if finding.role == "violation":
-                # Carry compile-rail violations verbatim; re-wrapping through
-                # record_finding would rewrite their role and lose provenance.
-                self.process_findings.append(finding)
-                continue
-            if finding.role != "obligation":
-                continue
-            if finding.kind == "ELAB.SPARSE_PAYLOAD_LEFTOVER" and not finding.blocking:
-                self.sparse_leftovers.append(dict(finding.detail))
-            elif finding.blocking:
-                detail = dict(finding.detail)
-                # The compile finding owns source attribution on its typed
-                # carrier.  Rejected-operation details carry the FailedOp
-                # witness (``amendment_id``), not a duplicate
-                # ``source_statute`` field; consulting the detail alone would
-                # turn a real strict receipt into an unattributed process
-                # finding.
-                source_statute = finding.source_statute or str(
-                    detail.get("source_statute") or ""
+        _project_compile_result_obligations_and_violations(
+            compile_result=self.compile_result,
+            sparse_leftovers=self.sparse_leftovers,
+            process_findings=self.process_findings,
+            record_finding=self.record_finding,
+        )
+
+
+def _project_compile_result_observations(
+    *,
+    compile_result: PhaseResult[list[ResolvedOp]],
+    source_pathologies: list[SourcePathology],
+    sparse_slot_bindings: list[dict[str, object]],
+    elaboration_observations: list[dict[str, object]],
+) -> None:
+    for finding in compile_result.findings():
+        if finding.role == "observation" and finding.kind == "ELAB.SOURCE_PATHOLOGY":
+            detail = dict(finding.detail)
+            if "target_kind" in detail:
+                detail = dict(detail)
+                detail.pop("target_kind", None)
+            source_pathologies.append(
+                SourcePathology.from_internal_detail(
+                    source_statute=finding.source_statute,
+                    detail=detail,
                 )
-                self.record_finding(
-                    kind=finding.kind,
-                    message=str(detail.get("message", "")),
-                    source_statute=source_statute,
-                    detail={k: v for k, v in detail.items() if k not in ("message", "source_statute")},
-                )
+            )
+        elif finding.role == "observation" and finding.kind == "ELAB.SPARSE_SLOT_BINDING":
+            sparse_slot_bindings.append(dict(finding.detail))
+        elif (
+            finding.role == "observation"
+            and finding.kind not in (
+                "ELAB.SOURCE_PATHOLOGY",
+                "ELAB.SPARSE_SLOT_BINDING",
+                "ELAB.MISSING_PAYLOAD_SURFACE",
+            )
+        ):
+            # Keep the finding's typed identity on the compatibility
+            # observation carrier.  A few compile observations (notably
+            # ``ELAB.REJECTED_OPERATION``) use a FailedOp detail as their
+            # witness, and that detail intentionally does not duplicate
+            # the finding kind/stage/source.  Projecting only the detail
+            # therefore made the observation disappear at the next seam
+            # (ProcessResultBuilder skips rows without ``kind``), even
+            # though the paired strict obligation remained visible.
+            source_statute = finding.source_statute or str(
+                finding.detail.get("source_statute") or ""
+            )
+            elaboration_observations.append(
+                {
+                    **dict(finding.detail),
+                    "kind": finding.kind,
+                    "stage": finding.stage,
+                    "source_statute": source_statute,
+                }
+            )
+
+
+def _project_compile_result_obligations_and_violations(
+    *,
+    compile_result: PhaseResult[list[ResolvedOp]],
+    sparse_leftovers: list[dict[str, object]],
+    process_findings: list[Finding],
+    record_finding: RecordProcessFinding,
+) -> None:
+    for finding in compile_result.findings():
+        if finding.role == "violation":
+            # Carry compile-rail violations verbatim; re-wrapping through
+            # record_finding would rewrite their role and lose provenance.
+            process_findings.append(finding)
+            continue
+        if finding.role != "obligation":
+            continue
+        if finding.kind == "ELAB.SPARSE_PAYLOAD_LEFTOVER" and not finding.blocking:
+            sparse_leftovers.append(dict(finding.detail))
+        elif finding.blocking:
+            detail = dict(finding.detail)
+            # The compile finding owns source attribution on its typed
+            # carrier.  Rejected-operation details carry the FailedOp
+            # witness (``amendment_id``), not a duplicate
+            # ``source_statute`` field; consulting the detail alone would
+            # turn a real strict receipt into an unattributed process
+            # finding.
+            source_statute = finding.source_statute or str(
+                detail.get("source_statute") or ""
+            )
+            record_finding(
+                kind=finding.kind,
+                message=str(detail.get("message", "")),
+                source_statute=source_statute,
+                detail={k: v for k, v in detail.items() if k not in ("message", "source_statute")},
+            )
+
+
+def project_process_compile_signals_without_temporal_authority(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    compile_result: PhaseResult[list[ResolvedOp]],
+    source_effects: list[EffectRef],
+    effect_relations: list[EffectRelation],
+    effect_lifecycle_events: list[EffectLifecycleEvent],
+    source_pathologies: list[SourcePathology],
+    elaboration_observations: list[dict[str, object]],
+    sparse_slot_bindings: list[dict[str, object]],
+    sparse_leftovers: list[dict[str, object]],
+    process_findings: list[Finding],
+    record_finding: RecordProcessFinding,
+) -> tuple[TemporalEvent, ...]:
+    """Project compile findings under original-operation capture refusal.
+
+    Normalizes compile temporal events for returned refusal custody, but does
+    not append them onto the executable amendment stream, does not promote
+    typed commencement, and does not synthesize temporal-coverage findings.
+    Nonempty compile effect/ref/relation/lifecycle carriers under this
+    refusal route are a STOP — do not silently admit them.
+    """
+    if (
+        compile_result.source_effects
+        or compile_result.effect_relations
+        or compile_result.effect_lifecycle_events
+    ):
+        raise RuntimeError(
+            "FI_ORIGINAL_OPERATION_CAPTURE_REFUSAL_NONEMPTY_COMPILE_EFFECT_"
+            "CARRIERS: refusal continuation found nonempty compile effect "
+            "carriers; revise ownership before admitting them"
+        )
+    try:
+        canonical_parent_id = require_year_major(parent_id)
+    except StatuteIdError as error:
+        raise TypedAmendmentCommencementEventLoweringError(
+            "process compile-signals parent_id must be the canonical "
+            "non-empty engine year/num work identity"
+        ) from error
+    if canonical_parent_id != parent_id:
+        raise TypedAmendmentCommencementEventLoweringError(
+            "process compile-signals parent_id must be exact trimmed "
+            "canonical engine year/num work identity"
+        )
+    refused_temporal_events = _normalize_frontend_temporal_events(
+        compile_result.temporal_events,
+        amendment_id=amendment_id,
+        target_statute=parent_id,
+    )
+    # Empty under the empty-op refusal premise; append keeps the ordinary
+    # conservation shape without admitting a nonempty executable carrier.
+    append_unique_effect_refs(
+        source_effects,
+        compile_result.source_effects,
+        subject="process compile result projection",
+    )
+    append_unique_effect_relations(
+        effect_relations,
+        compile_result.effect_relations,
+        subject="process compile result projection",
+    )
+    append_unique_effect_lifecycle_events(
+        effect_lifecycle_events,
+        compile_result.effect_lifecycle_events,
+        subject="process compile result projection",
+    )
+    _project_compile_result_observations(
+        compile_result=compile_result,
+        source_pathologies=source_pathologies,
+        sparse_slot_bindings=sparse_slot_bindings,
+        elaboration_observations=elaboration_observations,
+    )
+    _project_compile_result_obligations_and_violations(
+        compile_result=compile_result,
+        sparse_leftovers=sparse_leftovers,
+        process_findings=process_findings,
+        record_finding=record_finding,
+    )
+    return tuple(refused_temporal_events)

@@ -106,6 +106,9 @@ FI_TARGET_VERSION_BINDING_STABLE_PASS_RULE_ID = (
 
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
+    from lawvm.finland.parser_denominator_receiving_check import (
+        FinlandParserDenominatorReceivingDisagreement,
+    )
     from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
 
@@ -3342,6 +3345,114 @@ class CitedScopeQueryProductCache:
         self.entries.clear()
 
 
+FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND = (
+    "FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND"
+)
+
+
+class FiOriginalOperationCaptureDenominatorHashUnbound(Exception):
+    """Capture refused an unbound SourceExpressionDenominatorAccount hash.
+
+    Process continuation may conserve this as refusal custody only when
+    receiving has already typed ACCOUNT_CHECK. Direct / recapture callers
+    stay loud. This exception is not a public wire schema and grants no
+    replay authority. Fields are set once at construction (frozen payload
+    contract without a frozen dataclass Exception, which cannot receive
+    traceback assignment).
+    """
+
+    __slots__ = (
+        "parser_input_hash",
+        "account_source_hash",
+        "account_root",
+        "clause_text",
+        "corrective_action",
+        "operations",
+        "lowering_diagnostics",
+    )
+
+    def __init__(
+        self,
+        *,
+        parser_input_hash: str,
+        account_source_hash: str,
+        account_root: str,
+        clause_text: str,
+        corrective_action: str,
+        operations: tuple[LegalOperation, ...],
+        lowering_diagnostics: tuple[ClauseAstLoweringDiagnostic, ...],
+    ) -> None:
+        self.parser_input_hash = parser_input_hash
+        self.account_source_hash = account_source_hash
+        self.account_root = account_root
+        self.clause_text = clause_text
+        self.corrective_action = corrective_action
+        self.operations = operations
+        self.lowering_diagnostics = lowering_diagnostics
+        super().__init__(
+            f"{FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND}: "
+            "SourceExpressionDenominatorAccount source_hash is not bound "
+            "to exact parser input"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FiOriginalOperationCaptureRefusalCustody:
+    """Returned refusal account for original-operation capture under ACCOUNT_CHECK.
+
+    Conserves the exact first-lowering population and receiving/capture
+    receipts without minting FrontendNormalizationResult or a bound product.
+    refused_compile_temporal_events is refusal accounting only — never an
+    executable amendment temporal stream.
+    """
+
+    parse_result: ClauseParseResult
+    operations: tuple[LegalOperation, ...]
+    lowering_diagnostics: tuple[ClauseAstLoweringDiagnostic, ...]
+    parser_input_hash: str
+    account_source_hash: str
+    account_root: str
+    clause_text: str
+    corrective_action: str
+    capture_finding: Finding
+    receiving_result: "FinlandParserDenominatorReceivingDisagreement"
+    refused_compile_temporal_events: tuple[TemporalEvent, ...] = ()
+
+    def __post_init__(self) -> None:
+        from lawvm.finland.parser_denominator_receiving_check import (
+            FinlandParserDenominatorReceivingDisagreement,
+        )
+
+        if type(self.parse_result) is not ClauseParseResult:
+            raise TypeError("refusal custody requires exact ClauseParseResult")
+        if type(self.operations) is not tuple or not all(
+            isinstance(operation, LegalOperation) for operation in self.operations
+        ):
+            raise TypeError("refusal custody operations must be a LegalOperation tuple")
+        if type(self.lowering_diagnostics) is not tuple or not all(
+            isinstance(diagnostic, ClauseAstLoweringDiagnostic)
+            for diagnostic in self.lowering_diagnostics
+        ):
+            raise TypeError("refusal custody diagnostics must be a lowering-diagnostic tuple")
+        if type(self.capture_finding) is not Finding:
+            raise TypeError("refusal custody requires exact capture Finding")
+        if (
+            self.capture_finding.kind
+            != FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+        ):
+            raise ValueError("refusal custody capture Finding kind mismatch")
+        if type(self.receiving_result) is not FinlandParserDenominatorReceivingDisagreement:
+            raise TypeError(
+                "refusal custody requires FinlandParserDenominatorReceivingDisagreement"
+            )
+        if type(self.refused_compile_temporal_events) is not tuple or not all(
+            type(event) is TemporalEvent for event in self.refused_compile_temporal_events
+        ):
+            raise TypeError(
+                "refusal custody refused_compile_temporal_events must be a TemporalEvent tuple"
+            )
+
+
 @dataclass(frozen=True, slots=True)
 class _LegalOperationProduct:
     """Parser-owned legal operations plus their lowering receipts.
@@ -3724,7 +3835,20 @@ def _capture_legal_operation_product(
     denominator = parse_result.source_expression_denominator
     if type(denominator) is SourceExpressionDenominatorAccount:
         if denominator.source_hash != parser_input_hash:
-            raise ValueError("source-expression denominator hash is not bound to parser input")
+            raise FiOriginalOperationCaptureDenominatorHashUnbound(
+                parser_input_hash=parser_input_hash,
+                account_source_hash=denominator.source_hash,
+                account_root=denominator.account_root,
+                clause_text=parse_result.parser_input_text[:400],
+                corrective_action=(
+                    "restore SourceExpressionDenominatorAccount bound to the "
+                    "exact parser input, or keep the receiving ACCOUNT_CHECK "
+                    "disagreement without claiming a bound original-operation "
+                    "product denominator"
+                ),
+                operations=operations,
+                lowering_diagnostics=lowering_diagnostics,
+            )
         denominator_source_hash = denominator.source_hash
         denominator_account_root = denominator.account_root
     elif denominator is SourceExpressionDenominatorAbsence.RESULT_NOT_FROM_MAINTAINED_PARSE:

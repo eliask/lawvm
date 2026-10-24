@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 423,
+  "count": 428,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -2116,6 +2116,46 @@ window.LAWVM_FINDING_CATALOG = {
       "owner": "grafter",
       "phase": "process_muutoslaki",
       "role": "obligation"
+    },
+    "FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND": {
+      "description": "original-operation capture refused: SourceExpressionDenominatorAccount source_hash is not bound to exact parser input",
+      "enforcement": "strict_fail",
+      "family": "violation",
+      "owner": "_capture_legal_operation_product",
+      "phase": "frontend_compile",
+      "role": "obligation"
+    },
+    "FI_SPARSE_EMISSION_CUSTODY_UNRESOLVED": {
+      "description": "sparse emission custody remained unresolved and must block strict qualification/reporting",
+      "enforcement": "strict_fail",
+      "family": "audit",
+      "owner": "sparse_emission_projection",
+      "phase": "sparse_subsection_elaboration",
+      "role": "obligation"
+    },
+    "FI_SPARSE_SOURCE_LO_TRANSPORT_ACCOUNTED": {
+      "description": "source-owned sparse assignment was transported to the source legal operation before lowering",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "compile_group_lowering",
+      "phase": "sparse_subsection_elaboration",
+      "role": "observation"
+    },
+    "FI_SUBSECTION_REPLACE_CONTEXT_ACCOUNTED": {
+      "description": "carried live subsections in a sparse REPLACE were independently accounted",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "subsection_context_account",
+      "phase": "sparse_subsection_elaboration",
+      "role": "observation"
+    },
+    "FI_SUBSECTION_REPLACE_CONTEXT_UNRESOLVED": {
+      "description": "carried-context account for a sparse REPLACE remains unresolved",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "subsection_context_account",
+      "phase": "sparse_subsection_elaboration",
+      "role": "observation"
     },
     "FW.SURFACE_NODE_REPLAY_AUTHORITY_UNWITNESSED": {
       "description": "whole-tree closure: a surface-origin node in the materialized replay tree minted replay authority with no typed ExecutionAuthorization promotion",

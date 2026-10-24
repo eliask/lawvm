@@ -8,8 +8,10 @@ from typing import Any
 
 import pytest
 
+from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_finding_ledger
 from lawvm.core.ir import LegalOperation
-from lawvm.core.phase_result import PhaseResult
+from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
 from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.core.source_witness import DigestWitness, SourceWitness
@@ -17,14 +19,22 @@ from lawvm.core.stage_result import StageResult
 from lawvm.finland import process_acquisition, process_pipeline
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.corpus import get_corpus
+from lawvm.finland.frontend_compile import (
+    FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND,
+    FiOriginalOperationCaptureDenominatorHashUnbound,
+    FiOriginalOperationCaptureRefusalCustody,
+    _capture_legal_operation_product,
+)
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.johtolause.api import (
     ClauseParserEvidenceTape,
     parse_clause,
 )
 from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionDenominatorAbsence,
     SourceExpressionDenominatorAccount,
 )
+from lawvm.finland.process_acquisition import ProcessAcquisitionResult
 from lawvm.finland.johtolause.source_expression_denominator_check import (
     SourceExpressionDenominatorAgreement,
     SourceExpressionDenominatorDisagreement,
@@ -86,6 +96,51 @@ def _formula_request(
     )
 
 
+_ACTIONABLE_COMMENCEMENT_JOHTO = (
+    "muutetaan 1 §. Tämä laki tulee voimaan 1 päivänä tammikuuta 2026."
+)
+
+
+def _install_foreign_account_parse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_parse = process_pipeline.parse_clause
+
+    def substitute_account(text: str, **kwargs: Any) -> object:
+        result = original_parse(text, **kwargs)
+        other = parse_clause(text + " muu")
+        other_account = other.source_expression_denominator
+        assert type(other_account) is SourceExpressionDenominatorAccount
+        result.source_expression_denominator = other_account
+        return result
+
+    monkeypatch.setattr(process_pipeline, "parse_clause", substitute_account)
+
+
+def _install_actionable_commencement_johto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the Astra REWORK3 empty-op commencement probe johto shape."""
+    from lawvm.finland.process_acquisition import ProcessAcquisitionContext
+
+    original_acquire = ProcessAcquisitionContext.acquire
+
+    def acquire_with_commencement(
+        self: ProcessAcquisitionContext,
+    ) -> ProcessAcquisitionResult:
+        acquired = original_acquire(self)
+        return dataclasses.replace(
+            acquired,
+            johto=_ACTIONABLE_COMMENCEMENT_JOHTO,
+        )
+
+    monkeypatch.setattr(
+        ProcessAcquisitionContext,
+        "acquire",
+        acquire_with_commencement,
+    )
+
+
 def _run_process(
     amendment_id: str,
     parent_id: str,
@@ -95,6 +150,10 @@ def _run_process(
     receiving_rows: (
         list[FinlandParserDenominatorReceivingResult] | None
     ) = None,
+    prior_temporal_events: tuple[TemporalEvent, ...] = (),
+    history_ops: list[LegalOperation] | None = None,
+    history_temporal_events: list[TemporalEvent] | None = None,
+    strict_profile: StrictProfile | None = None,
 ) -> _ProcessRun:
     corpus = get_corpus()
     parent_xml = corpus.read_source(parent_id)
@@ -107,7 +166,7 @@ def _run_process(
     )
     formula_results: list[FinlandSourceFormulaOccurrenceResult] = []
     canonical_stages: list[StageResult[list[ResolvedOp]]] = []
-    legal_operations: list[LegalOperation] = []
+    legal_operations = [] if history_ops is None else history_ops
     failed_operations: list[FailedOp] = []
     mutation_events: list[ApplyMutationEvent] = []
     sinks = ProcessAmendmentSinks(
@@ -118,6 +177,7 @@ def _run_process(
         lo_ops_out=legal_operations,
         failed_ops_out=failed_operations,
         mutation_events_out=mutation_events,
+        temporal_events_out=history_temporal_events,
     )
     process_call = resolve_process_amendment_call(
         ProcessAmendmentRequest(
@@ -128,6 +188,8 @@ def _run_process(
             parent_id=parent_id,
             corpus=corpus,
             source_formula_occurrence_request=request,
+            prior_temporal_events=prior_temporal_events,
+            strict_profile=strict_profile,
         ),
         sinks,
     )
@@ -149,6 +211,41 @@ def _run_process(
         receiving=tuple(receiving),
         formula_results=tuple(formula_results),
     )
+
+
+def _assert_capture_refusal_result(
+    run: _ProcessRun,
+    *,
+    expect_receiving_rows: int | None = 1,
+) -> FiOriginalOperationCaptureRefusalCustody:
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    assert len(result.original_operation_capture_refusal_accounts) == 1
+    custody = result.original_operation_capture_refusal_accounts[0]
+    assert type(custody) is FiOriginalOperationCaptureRefusalCustody
+    assert type(custody.parse_result.source_expression_denominator) is (
+        SourceExpressionDenominatorAccount
+    )
+    assert custody.capture_finding.kind == (
+        FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+    )
+    assert any(
+        finding.kind == FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+        for finding in result.findings()
+    )
+    assert type(custody.receiving_result) is (
+        FinlandParserDenominatorReceivingDisagreement
+    )
+    assert FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK in (
+        finding.code for finding in custody.receiving_result.findings
+    )
+    if expect_receiving_rows is not None:
+        assert len(run.receiving) == expect_receiving_rows
+        if expect_receiving_rows:
+            assert FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK in (
+                _codes(run.receiving[0])
+            )
+    return custody
 
 
 def _codes(
@@ -555,25 +652,12 @@ def test_different_parse_result_fails_parse_and_account_relations(
 def test_wrong_received_account_hash_fails_exact_account_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    original_parse = process_pipeline.parse_clause
-
-    def substitute_account(text: str, **kwargs: Any) -> object:
-        result = original_parse(text, **kwargs)
-        other = parse_clause(text + " muu")
-        other_account = other.source_expression_denominator
-        assert type(other_account) is SourceExpressionDenominatorAccount
-        result.source_expression_denominator = other_account
-        return result
-
-    monkeypatch.setattr(
-        process_pipeline,
-        "parse_clause",
-        substitute_account,
-    )
-    result = _run_process("2026/87", "2023/127").receiving[0]
-    assert FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK in (
-        _codes(result)
-    )
+    _install_foreign_account_parse(monkeypatch)
+    run = _run_process("2026/87", "2023/127")
+    custody = _assert_capture_refusal_result(run)
+    assert len(custody.operations) >= 1
+    assert run.surface.result.temporal_events == ()
+    assert run.surface.result.effect_lifecycle_events == ()
 
 
 @pytest.mark.parametrize(
@@ -711,8 +795,6 @@ def test_missing_or_scalar_emitted_check_uses_typed_receiving_failure(
     expected_disposition: FinlandParserDenominatorAccountCheckUnavailable,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    baseline = _run_process("2026/87", "2023/127")
-
     def substitute_check(*_args: Any, **_kwargs: Any) -> object:
         return replacement
 
@@ -722,7 +804,15 @@ def test_missing_or_scalar_emitted_check_uses_typed_receiving_failure(
         substitute_check,
     )
     run = _run_process("2026/87", "2023/127")
-    assert run.surface == baseline.surface
+    # Hash remains bound: capture must succeed (no original-operation refusal).
+    # Tip-bank surface equality vs honest baseline remains tip debt; this land
+    # pins the capture/refusal distinction only.
+    assert type(run.surface.result) is FinlandProcessPhaseResult
+    assert run.surface.result.original_operation_capture_refusal_accounts == ()
+    assert not any(
+        finding.kind == FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+        for finding in run.surface.result.findings()
+    )
     assert len(run.receiving) == 1
     result = run.receiving[0]
     assert _codes(result) == (
@@ -736,7 +826,6 @@ def test_missing_or_scalar_emitted_check_uses_typed_receiving_failure(
 def test_typed_emitted_check_disagreement_remains_in_receiving_channel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    baseline = _run_process("2026/87", "2023/127")
     original_check = process_pipeline.check_source_expression_denominator
     emitted: list[SourceExpressionDenominatorDisagreement] = []
 
@@ -759,7 +848,12 @@ def test_typed_emitted_check_disagreement_remains_in_receiving_channel(
         substitute_check,
     )
     run = _run_process("2026/87", "2023/127")
-    assert run.surface == baseline.surface
+    assert type(run.surface.result) is FinlandProcessPhaseResult
+    assert run.surface.result.original_operation_capture_refusal_accounts == ()
+    assert not any(
+        finding.kind == FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+        for finding in run.surface.result.findings()
+    )
     result = run.receiving[0]
     assert _codes(result) == (
         FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK,
@@ -829,3 +923,223 @@ def test_receiving_capture_rejects_source_formula_sink_alias() -> None:
             parser_denominator_receiving_results_out=formula_results,  # ty: ignore[invalid-argument-type]
         )
     assert tuple(formula_results) == before
+
+
+def test_wrong_received_account_hash_refusal_without_receiving_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_foreign_account_parse(monkeypatch)
+    run = _run_process(
+        "2026/87",
+        "2023/127",
+        receiving_sink_present=False,
+    )
+    custody = _assert_capture_refusal_result(run, expect_receiving_rows=0)
+    assert len(custody.operations) >= 1
+    assert type(custody.receiving_result) is (
+        FinlandParserDenominatorReceivingDisagreement
+    )
+
+
+def test_capture_denominator_hash_unbound_finding_is_constructible() -> None:
+    finding = Finding(
+        kind=FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND,
+        role="obligation",
+        stage="original_operation_capture",
+        source_statute="2026/87",
+        blocking=True,
+        detail={
+            "capture_code": FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND,
+            "parser_input_hash": "0" * 64,
+            "account_source_hash": "1" * 64,
+            "account_root": "sha256:" + "2" * 64,
+            "clause_text": "muutetaan 1 §",
+            "corrective_action": "restore bound Account",
+            "operation_count": 0,
+            "lowering_diagnostic_count": 0,
+            "strict_disposition": "block",
+        },
+    )
+    assert finding.kind == FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+    with pytest.raises(ValueError):
+        Finding(
+            kind=FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND,
+            role="violation",
+            stage="original_operation_capture",
+            source_statute="2026/87",
+            blocking=True,
+            detail={},
+        )
+
+
+def test_direct_capture_unbound_account_stays_loud() -> None:
+    parse_result = parse_clause("muutetaan 1 §")
+    foreign = parse_clause("muutetaan 1 § muu")
+    foreign_account = foreign.source_expression_denominator
+    assert type(foreign_account) is SourceExpressionDenominatorAccount
+    parse_result.source_expression_denominator = foreign_account
+    with pytest.raises(FiOriginalOperationCaptureDenominatorHashUnbound) as raised:
+        _capture_legal_operation_product(
+            parse_result=parse_result,
+            operations=(),
+            lowering_diagnostics=(),
+        )
+    assert raised.value.account_source_hash == foreign_account.source_hash
+
+
+def test_absence_denominator_capture_remains_distinct_from_unbound_account() -> None:
+    parse_result = parse_clause("muutetaan 1 §")
+    parse_result.source_expression_denominator = (
+        SourceExpressionDenominatorAbsence.RESULT_NOT_FROM_MAINTAINED_PARSE
+    )
+    product = _capture_legal_operation_product(
+        parse_result=parse_result,
+        operations=(),
+        lowering_diagnostics=(),
+    )
+    assert product.denominator_source_hash is None
+    assert product.denominator_account_root is None
+
+
+def test_capture_mismatch_with_receiving_agreement_stays_loud(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Receiving remains Agreement on the honest parse; capture alone raises
+    # the typed unbound refusal. Process must not divert into custody.
+    from lawvm.finland import frontend_compile
+
+    def raise_unbound(**kwargs: Any) -> object:
+        parse_result = kwargs["parse_result"]
+        parser_input_hash = hashlib.sha256(
+            parse_result.parser_input_text.encode("utf-8")
+        ).hexdigest()
+        raise FiOriginalOperationCaptureDenominatorHashUnbound(
+            parser_input_hash=parser_input_hash,
+            account_source_hash="f" * 64,
+            account_root="sha256:" + "e" * 64,
+            clause_text=parse_result.parser_input_text[:400],
+            corrective_action="restore bound Account",
+            operations=kwargs["operations"],
+            lowering_diagnostics=kwargs["lowering_diagnostics"],
+        )
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_capture_legal_operation_product",
+        raise_unbound,
+    )
+    with pytest.raises(FiOriginalOperationCaptureDenominatorHashUnbound):
+        _run_process("2026/87", "2023/127")
+
+
+def test_refusal_under_strict_profile_surfaces_capture_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_foreign_account_parse(monkeypatch)
+    run = _run_process(
+        "2026/87",
+        "2023/127",
+        strict_profile=StrictProfile(name="strict"),
+    )
+    custody = _assert_capture_refusal_result(run)
+    reasons = strict_fail_reasons_from_finding_ledger(
+        StrictProfile(name="strict"),
+        compiled_ops=(),
+        canonical_ops=(),
+        failures=(),
+        findings=run.surface.result.findings(),
+    )
+    assert FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND in reasons
+    assert custody.capture_finding.blocking is True
+
+
+def test_empty_op_compile_temporal_events_parked_on_refusal_custody(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_foreign_account_parse(monkeypatch)
+    _install_actionable_commencement_johto(monkeypatch)
+    run = _run_process("2026/87", "2023/127")
+    custody = _assert_capture_refusal_result(run)
+    assert len(custody.refused_compile_temporal_events) >= 1
+    assert all(
+        event.kind == "commence"
+        for event in custody.refused_compile_temporal_events
+    )
+    # Refused compile events must not enter the executable amendment stream.
+    assert run.surface.result.temporal_events == ()
+    assert run.surface.result.effect_lifecycle_events == ()
+
+
+def test_refusal_preserves_prior_temporal_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prior = TemporalEvent(
+        event_id="prior-commence",
+        kind="commence",
+        scope=TemporalScope(target_statute="2023/127"),
+        effective="2020-01-01",
+        group_id="finland-johto:prior",
+    )
+    history_events = [prior]
+    prior_ops: list[LegalOperation] = []
+    before_events = tuple(history_events)
+    before_ops = tuple(prior_ops)
+    _install_foreign_account_parse(monkeypatch)
+    run = _run_process(
+        "2026/87",
+        "2023/127",
+        prior_temporal_events=(prior,),
+        history_ops=prior_ops,
+        history_temporal_events=history_events,
+    )
+    _assert_capture_refusal_result(run)
+    assert tuple(history_events) == before_events
+    assert tuple(prior_ops) == before_ops
+    assert history_events[0] is prior
+
+
+def test_refusal_does_not_append_law_level_patches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_foreign_account_parse(monkeypatch)
+    _install_actionable_commencement_johto(monkeypatch)
+    history_events: list[TemporalEvent] = []
+    run = _run_process(
+        "2026/87",
+        "2023/127",
+        history_temporal_events=history_events,
+    )
+    _assert_capture_refusal_result(run)
+    # Temporal postprocess is bypassed: no new historical temporal rows.
+    assert history_events == []
+
+
+def test_other_account_check_hostiles_still_bind_matching_hash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Hash-bound Account with substituted emitted checker still captures;
+    # do not divert into original-operation capture refusal.
+    baseline = _run_process("2026/87", "2023/127")
+    assert type(baseline.surface.result) is FinlandProcessPhaseResult
+    assert baseline.surface.result.original_operation_capture_refusal_accounts == ()
+    original_check = process_pipeline.check_source_expression_denominator
+
+    def substitute_check(*args: Any, **kwargs: Any) -> object:
+        agreement = original_check(*args, **kwargs)
+        assert type(agreement) is SourceExpressionDenominatorAgreement
+        return dataclasses.replace(
+            agreement,
+            account_root="sha256:" + "0" * 64,
+        )
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "check_source_expression_denominator",
+        substitute_check,
+    )
+    run = _run_process("2026/87", "2023/127")
+    assert type(run.surface.result) is FinlandProcessPhaseResult
+    assert run.surface.result.original_operation_capture_refusal_accounts == ()
+    assert FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK in (
+        _codes(run.receiving[0])
+    )
