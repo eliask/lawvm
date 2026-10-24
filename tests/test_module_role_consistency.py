@@ -1342,6 +1342,39 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "lawvm.finland.enactment_genesis.request",
         )
     ),
+    *(
+        FrontierOwnership(
+            module=module,
+            classification="test_only_live",
+            owner="finland/independent-predecessor-capture",
+            expires_on=date(2026, 12, 31),
+            stop_condition=(
+                "Stop widening independent predecessor capture until Int-P "
+                "consumes banked old base/seed evidence without mint or "
+                "serving cutover."
+            ),
+            banked_artifact="tests/test_fi_independent_predecessor_capture.py",
+            parity_or_replacement=(
+                "Independent predecessor captures are BANK evidence envelopes "
+                "over incumbent from_xml / static seed rows; they do not mint "
+                "CheckedFinlandBaseOrigin, clear 4a, or authorize serving."
+            ),
+            deletion_trigger=(
+                "Wire through a maintained predecessor comparison consumer and "
+                "shrink this frontier, or delete after successor checked-origin "
+                "parity replaces the banked fixtures."
+            ),
+        )
+        for module in (
+            "lawvm.finland.independent_predecessor_capture",
+            "lawvm.finland.independent_predecessor_capture.carriers",
+            "lawvm.finland.independent_predecessor_capture.constants",
+            "lawvm.finland.independent_predecessor_capture.io",
+            "lawvm.finland.independent_predecessor_capture.native_xml_static_seed",
+            "lawvm.finland.independent_predecessor_capture.project",
+            "lawvm.finland.independent_predecessor_capture.validate",
+        )
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new

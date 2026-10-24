@@ -1361,6 +1361,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Observation-only Finland enactment-genesis shadow (§14 step 3; BANK).
         "test_fi_enactment_genesis.py",
         "test_fi_enactment_genesis_witnesses.py",
+        # Independent predecessor capture (native XML + static seed rows;
+        # BANK; no mint / serving / prepare_replay_plan claim).
+        "test_fi_independent_predecessor_capture.py",
         # FI-C0B canonical INSERT/apply population and the conditional FI-C1
         # observation-only projection; all rows remain evidence, never replay
         # or admission authority.

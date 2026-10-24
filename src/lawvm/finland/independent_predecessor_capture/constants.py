@@ -1,0 +1,97 @@
+"""Schema, profile, and domain constants for independent predecessor capture.
+
+Internal evidence-file contract only. Emission remains BANK; no mint, serving,
+or public schema freeze.
+"""
+
+from typing import Final
+
+SCHEMA_ID: Final[str] = "fi.independent_predecessor_capture.internal.v1"
+CAPTURE_PROFILE_ID: Final[str] = "fi_native_xml_static_seed_capture_v1"
+CAPTURE_PROFILE_VERSION: Final[str] = "1"
+
+DOMAIN_ENVELOPE: Final[str] = "fi.independent_predecessor_capture.envelope"
+DOMAIN_ARTIFACT: Final[str] = "fi.independent_predecessor_capture.artifact"
+DOMAIN_BASE_PAYLOAD: Final[str] = "fi.independent_predecessor_capture.base_payload"
+DOMAIN_SEED_VECTOR: Final[str] = "fi.independent_predecessor_capture.seed_vector"
+DOMAIN_MANIFEST: Final[str] = "fi.independent_predecessor_capture.frozen_input_manifest"
+DOMAIN_SOURCE_BASIS: Final[str] = "fi.independent_predecessor_capture.source_basis"
+
+EMISSION_BANK: Final[str] = "BANK"
+CHECKED_ORIGIN_NOT_MINTED: Final[str] = "NOT_MINTED"
+FOUR_A_NOT_CLEARED: Final[str] = "NOT_CLEARED"
+
+# Exact incumbent entrypoint symbols for this profile (src/lawvm/-relative).
+ENTRYPOINT_CORPUS_STORE: Final[str] = "corpus_store.py::get_corpus_store"
+ENTRYPOINT_READ_STAGED: Final[str] = "corpus_store.py::CorpusStore.read_source_staged"
+ENTRYPOINT_FROM_XML: Final[str] = "finland/statute.py::StatuteContext.from_xml"
+ENTRYPOINT_IR_TO_JSON: Final[str] = "core/ir.py::IRNode.to_jsonable_dict"
+ENTRYPOINT_IR_STATUTE: Final[str] = "core/ir.py::IRStatute"
+ENTRYPOINT_SEED_ROWS: Final[str] = (
+    "core/timeline_occurrence.py::_timeline_base_seed_rows"
+)
+ENTRYPOINT_SEED_NODES: Final[str] = (
+    "core/timeline_occurrence.py::_iter_timeline_base_seed_nodes"
+)
+ENTRYPOINT_SEED_IDENTITY: Final[str] = (
+    "core/timeline_identity.py::timeline_identity_hash"
+)
+
+SEED_ROW_SCHEMA: Final[str] = "timeline.base_seed_occurrence.internal.v2"
+
+# Precommitted native digests from governing Int-P / retained reviews.
+# Keys are work_id; values are full SHA-256 hex of native archive bytes.
+PRECOMMITTED_NATIVE_DIGESTS: Final[dict[str, str]] = {
+    "2023/127": (
+        "7e63b4f72a67c55813208b51cb6af4e232a79d90d6e41188aa5f692957163c39"
+    ),
+    "2024/716": (
+        "291f267d59faeef841a19af80264fe9255db40fcc56a8132e2a4dd82b74416e4"
+    ),
+    "2002/1248": (
+        "388772366fc9793d01de006b6033f4b3aa13ac261fe7a62f39414045de72bd32"
+    ),
+    "2009/1182": (
+        "43cc1d9e621573ff9bf4a8569a3533d38e616cae5c65b3b758f0f2b2997b64df"
+    ),
+}
+
+# 1990/1295 was not pinned in the Int-P design review. Retain the separately
+# observed digest from provision-elaboration review evidence as a supplied
+# exact-source premise (not maintained selection).
+SUPPLIED_PREMISE_NATIVE_DIGESTS: Final[dict[str, str]] = {
+    "1990/1295": (
+        "0456813647757de9159ca9b0a063a0506239160460304e7648cfe859321e9393"
+    ),
+}
+
+PRIMARY_WORK_ID: Final[str] = "2023/127"
+REPLICATION_WORK_ID: Final[str] = "2024/716"
+CONTROL_WORK_IDS: Final[tuple[str, ...]] = (
+    "2002/1248",
+    "2009/1182",
+    "1990/1295",
+)
+CAPTURE_WORK_IDS: Final[tuple[str, ...]] = (
+    PRIMARY_WORK_ID,
+    REPLICATION_WORK_ID,
+    *CONTROL_WORK_IDS,
+)
+
+DIGEST_PRECOMMIT_REF: Final[dict[str, str]] = {
+    "2023/127": (
+        'evidence/native-seed-precommit.md#native-byte-digests'
+    ),
+    "2024/716": (
+        'evidence/native-seed-precommit.md#native-byte-digests'
+    ),
+    "2002/1248": (
+        'evidence/native-seed-precommit.md#native-byte-digests'
+    ),
+    "2009/1182": (
+        'evidence/native-seed-precommit.md#native-byte-digests'
+    ),
+    "1990/1295": (
+        'evidence/native-control-precommit.md#native-byte-digests'
+    ),
+}

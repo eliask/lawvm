@@ -3,12 +3,12 @@
   "counts": {
     "dead": 122,
     "live": 1663,
-    "test_only_live": 111
+    "test_only_live": 118
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 358,
-    "in_scope": 599
+    "cold": 365,
+    "in_scope": 606
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -185,6 +185,13 @@
     "lawvm.finland.exact_source_topology.request",
     "lawvm.finland.exact_source_topology.syntax",
     "lawvm.finland.fi_fi_dossiers",
+    "lawvm.finland.independent_predecessor_capture",
+    "lawvm.finland.independent_predecessor_capture.carriers",
+    "lawvm.finland.independent_predecessor_capture.constants",
+    "lawvm.finland.independent_predecessor_capture.io",
+    "lawvm.finland.independent_predecessor_capture.native_xml_static_seed",
+    "lawvm.finland.independent_predecessor_capture.project",
+    "lawvm.finland.independent_predecessor_capture.validate",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
     "lawvm.finland.johtolause.token_model",
@@ -915,6 +922,13 @@
     "lawvm.finland.he_payload_verdict_store": true,
     "lawvm.finland.he_proposed_effect_reading": false,
     "lawvm.finland.helpers": true,
+    "lawvm.finland.independent_predecessor_capture": false,
+    "lawvm.finland.independent_predecessor_capture.carriers": false,
+    "lawvm.finland.independent_predecessor_capture.constants": false,
+    "lawvm.finland.independent_predecessor_capture.io": false,
+    "lawvm.finland.independent_predecessor_capture.native_xml_static_seed": false,
+    "lawvm.finland.independent_predecessor_capture.project": false,
+    "lawvm.finland.independent_predecessor_capture.validate": false,
     "lawvm.finland.inline_repeal_stub": true,
     "lawvm.finland.interlink_projection": false,
     "lawvm.finland.interlink_targets": false,
