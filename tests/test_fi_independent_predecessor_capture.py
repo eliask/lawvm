@@ -2571,6 +2571,215 @@ def test_production_source_witness_metadata_survives_accepting_reader(
     )
 
 
+def _capture_with_appended_source_witness(
+    monkeypatch: pytest.MonkeyPatch,
+    witness: object,
+) -> IndependentPredecessorCapture:
+    """Production-capture a primary bank with one extra EvidenceBundle witness."""
+
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.source_read_result import SourceReadProduced
+    from lawvm.core.source_witness import SourceWitness
+    from lawvm.core.stage_result import EvidenceBundle
+    from lawvm.corpus_store import get_corpus_store
+
+    assert isinstance(witness, SourceWitness)
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+    real_store = get_corpus_store(readonly=True)
+    original = real_store.read_source_staged(PRIMARY_WORK_ID)
+    assert isinstance(original.value, SourceReadProduced)
+    mutated = dc_replace(
+        original,
+        account=dc_replace(
+            original.account,
+            evidence=EvidenceBundle(
+                witnesses=original.account.evidence.witnesses + (witness,),
+            ),
+        ),
+    )
+
+    class _Store:
+        _archive = _store_archive(real_store)
+
+        def read_source_staged(self, sid: str) -> object:
+            assert sid == PRIMARY_WORK_ID
+            return mutated
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _Store(),
+    )
+    return capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+
+
+def test_production_optional_preview_without_digest_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bounded preview with absent optional preview_digest must ACCEPT."""
+
+    from lawvm.core.source_witness import SourceWitness
+
+    witness = SourceWitness(
+        source_role="source_note",
+        bounded_preview="retained source preview",
+    )
+    assert "preview_digest" not in witness.to_dict()
+    capture = _capture_with_appended_source_witness(monkeypatch, witness)
+    retained = [
+        w
+        for w in capture.upstream_source_read.evidence_witnesses
+        if w.get("source_role") == "source_note"
+        and w.get("bounded_preview") == "retained source preview"
+    ]
+    assert retained == [
+        {"source_role": "source_note", "bounded_preview": "retained source preview"}
+    ]
+    with _read_capture_from_wire(capture) as path:
+        loaded = read_capture(path, validate=True)
+    assert any(
+        w.get("source_role") == "source_note"
+        and w.get("bounded_preview") == "retained source preview"
+        and "preview_digest" not in w
+        for w in loaded.upstream_source_read.evidence_witnesses
+    )
+
+
+def test_production_optional_preview_without_digest_with_metadata_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Optional-digest preview plus typed metadata must ACCEPT together."""
+
+    from lawvm.core.source_witness import SourceWitness
+
+    witness = SourceWitness(
+        source_role="source_note",
+        bounded_preview="retained source preview",
+        metadata={"publisher_note": "retained source observation"},
+    )
+    capture = _capture_with_appended_source_witness(monkeypatch, witness)
+    assert any(
+        w.get("source_role") == "source_note"
+        and w.get("bounded_preview") == "retained source preview"
+        and w.get("publisher_note") == "retained source observation"
+        and "preview_digest" not in w
+        for w in capture.upstream_source_read.evidence_witnesses
+    )
+    with _read_capture_from_wire(capture) as path:
+        loaded = read_capture(path, validate=True)
+    assert any(
+        w.get("source_role") == "source_note"
+        and w.get("bounded_preview") == "retained source preview"
+        and w.get("publisher_note") == "retained source observation"
+        and "preview_digest" not in w
+        for w in loaded.upstream_source_read.evidence_witnesses
+    )
+
+
+def test_production_explicit_matching_preview_digest_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Explicit matching typed preview digest remains an accepting control."""
+
+    import hashlib
+
+    from lawvm.core.source_witness import DigestWitness, SourceWitness
+
+    preview = "retained source preview"
+    digest_hex = hashlib.sha256(preview.encode("utf-8")).hexdigest()
+    witness = SourceWitness(
+        source_role="source_note",
+        bounded_preview=preview,
+        preview_digest=DigestWitness(digest_algorithm="sha256", digest=digest_hex),
+        metadata={"publisher_note": "retained source observation"},
+    )
+    capture = _capture_with_appended_source_witness(monkeypatch, witness)
+    with _read_capture_from_wire(capture) as path:
+        loaded = read_capture(path, validate=True)
+    assert any(
+        w.get("source_role") == "source_note"
+        and w.get("bounded_preview") == preview
+        and w.get("preview_digest") == digest_hex
+        and w.get("publisher_note") == "retained source observation"
+        for w in loaded.upstream_source_read.evidence_witnesses
+    )
+
+
+def test_reader_rejects_contradictory_preview_digest_alias() -> None:
+    """text_preview_sha256 must agree with retained preview_digest."""
+
+    zeros = "0" * 64
+
+    def mutate(
+        primary: IndependentPredecessorCapture,
+        _replica: IndependentPredecessorCapture,
+    ) -> IndependentPredecessorCapture:
+        import hashlib
+
+        from lawvm.core.source_witness import DigestWitness, SourceWitness
+
+        preview = "alias contradiction preview"
+        digest_hex = hashlib.sha256(preview.encode("utf-8")).hexdigest()
+        honest = SourceWitness(
+            source_role="source_note",
+            bounded_preview=preview,
+            preview_digest=DigestWitness(
+                digest_algorithm="sha256", digest=digest_hex
+            ),
+        ).to_dict()
+        contradictory = dict(honest)
+        contradictory["text_preview_sha256"] = zeros
+        return replace(
+            primary,
+            upstream_source_read=replace(
+                primary.upstream_source_read,
+                evidence_witnesses=(
+                    *primary.upstream_source_read.evidence_witnesses,
+                    contradictory,
+                ),
+            ),
+        )
+
+    codes = _reader_rejects(mutate)
+    assert "upstream_evidence_witness_malformed" in codes
+
+
+def test_reader_rejects_contradictory_text_preview_alias() -> None:
+    """text_preview must agree with retained bounded_preview."""
+
+    def mutate(
+        primary: IndependentPredecessorCapture,
+        _replica: IndependentPredecessorCapture,
+    ) -> IndependentPredecessorCapture:
+        from lawvm.core.source_witness import SourceWitness
+
+        honest = SourceWitness(
+            source_role="source_note",
+            bounded_preview="retained source preview",
+        ).to_dict()
+        contradictory = dict(honest)
+        contradictory["text_preview"] = "different preview text"
+        return replace(
+            primary,
+            upstream_source_read=replace(
+                primary.upstream_source_read,
+                evidence_witnesses=(
+                    *primary.upstream_source_read.evidence_witnesses,
+                    contradictory,
+                ),
+            ),
+        )
+
+    codes = _reader_rejects(mutate)
+    assert "upstream_evidence_witness_malformed" in codes
+
+
 def test_inline_duplicate_source_eid_refuses_exact_anchor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

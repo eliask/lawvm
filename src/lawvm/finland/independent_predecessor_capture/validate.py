@@ -21,7 +21,6 @@ from lawvm.core.source_read_result import (
 from lawvm.core.source_witness import (
     DigestWitness,
     SourceWitness,
-    source_witness_from_mapping,
 )
 from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.core.stage_result import (
@@ -847,8 +846,27 @@ _ADMISSION_PROJECTION_KEYS = frozenset(
         "detail",
     }
 )
-# Recognized SourceWitness digest/preview aliases (canonical + legacy). Extra
-# keys are typed metadata under the SourceWitness owner, not a closed reject.
+# Canonical SourceWitness.to_dict field names. Extra retained keys are typed
+# metadata under the SourceWitness owner, not a closed reject.
+_SOURCE_WITNESS_OWNED_PROJECTION_KEYS = frozenset(
+    {
+        "source_role",
+        "artifact_id",
+        "source_unit_id",
+        "locator",
+        "version_id",
+        "source_path",
+        "bounded_preview",
+        "source_lane",
+        "digest",
+        "digest_algorithm",
+        "digest_witness",
+        "preview_digest",
+        "preview_digest_algorithm",
+        "preview_digest_witness",
+    }
+)
+# Recognized SourceWitness digest/preview aliases (canonical + legacy).
 _SOURCE_WITNESS_DIGEST_ALIASES = ("digest", "source_sha256")
 _SOURCE_WITNESS_PREVIEW_DIGEST_ALIASES = (
     "preview_digest",
@@ -859,6 +877,20 @@ _DIGEST_WITNESS_PROJECTION_KEYS = frozenset(
     {"digest_algorithm", "digest", "digest_witness"}
 )
 _NESTED_DIGEST_KEYS = frozenset({"digest_algorithm", "digest"})
+
+
+def _optional_projection_str(
+    raw: Mapping[str, JsonValue],
+    key: str,
+    *,
+    path: str,
+) -> str:
+    if key not in raw or raw[key] is None:
+        return ""
+    value = raw[key]
+    if type(value) is not str:
+        raise TypeError(f"{path}.{key} must be str, got {type(value).__name__}")
+    return value
 
 
 def _consistent_digest_witness(
@@ -1016,6 +1048,8 @@ def _witness_from_upstream_projection(
     source_role = raw.get("source_role")
     if isinstance(source_role, str) and source_role.strip():
         # Canonical flat/nested digest forms must agree (and nested stays closed).
+        # Do not route through source_witness_from_mapping: that legacy adapter
+        # synthesizes preview digests and invents evidence during exact decode.
         digest = _consistent_digest_witness(
             raw,
             flat_digest_key="digest",
@@ -1066,22 +1100,30 @@ def _witness_from_upstream_projection(
                 f"{path}: contradictory preview_digest fields "
                 f"{sorted({alias_preview_digest, preview_digest.digest})}"
             )
-        # Preserve typed metadata through the SourceWitness owner; exact
-        # projection compare refuses lossy or contradictory reconstructions.
-        witness = source_witness_from_mapping(raw, default_role=source_role)
-        if digest is not None and (
-            witness.digest is None
-            or witness.digest.digest != digest.digest
-            or witness.digest.digest_algorithm != digest.digest_algorithm
-        ):
-            raise ValueError(f"{path}: contradictory digest fields")
-        if preview_digest is not None and (
-            witness.preview_digest is None
-            or witness.preview_digest.digest != preview_digest.digest
-            or witness.preview_digest.digest_algorithm
-            != preview_digest.digest_algorithm
-        ):
-            raise ValueError(f"{path}: contradictory preview_digest fields")
+        metadata = {
+            key: value
+            for key, value in raw.items()
+            if key not in _SOURCE_WITNESS_OWNED_PROJECTION_KEYS
+        }
+        # Typed owner reconstructs optional fields exactly — including absence
+        # of preview_digest when only bounded_preview is retained.
+        witness = SourceWitness(
+            source_role=source_role,
+            artifact_id=_optional_projection_str(raw, "artifact_id", path=path),
+            source_unit_id=_optional_projection_str(
+                raw, "source_unit_id", path=path
+            ),
+            locator=_optional_projection_str(raw, "locator", path=path),
+            version_id=_optional_projection_str(raw, "version_id", path=path),
+            source_path=_optional_projection_str(raw, "source_path", path=path),
+            digest=digest,
+            bounded_preview=_optional_projection_str(
+                raw, "bounded_preview", path=path
+            ),
+            preview_digest=preview_digest,
+            source_lane=_optional_projection_str(raw, "source_lane", path=path),
+            metadata=metadata,
+        )
         _exact_projection_mapping(raw, witness.to_dict(), path=path)
         return witness
     _reject_unknown_component_keys(raw, _DIGEST_WITNESS_PROJECTION_KEYS, path=path)
