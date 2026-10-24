@@ -18,11 +18,8 @@ from lawvm.core.source_read_result import (
     SourceReadProduced,
     SourceReadProducer,
 )
-from lawvm.core.source_witness import (
-    DigestWitness,
-    SourceWitness,
-    source_witness_from_mapping,
-)
+from lawvm.core.source_witness import DigestWitness, SourceWitness
+from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.core.stage_result import (
     AuthoritySurface,
     CoverageAssertionState,
@@ -776,10 +773,204 @@ def _exact_nonneg_int_field(
     return value
 
 
+def _reject_unknown_component_keys(
+    raw: Mapping[str, JsonValue],
+    allowed: frozenset[str],
+    *,
+    path: str,
+) -> None:
+    unknown = sorted(set(raw) - allowed)
+    if unknown:
+        raise ValueError(f"{path}: unknown fields {unknown}")
+
+
+_CLAIM_PROJECTION_KEYS = frozenset(
+    {
+        "request_id",
+        "source_role",
+        "provider_profile_id",
+        "locator",
+        "source_lane",
+    }
+)
+_COVERAGE_PROJECTION_KEYS = frozenset(
+    {
+        "unit",
+        "total",
+        "owned",
+        "benign",
+        "residual",
+        "violation",
+        "totality_claimed",
+        "assertion_state",
+        "universe_identity",
+        "universe_enumeration_root",
+    }
+)
+_RESIDUAL_PROJECTION_KEYS = frozenset(
+    {
+        "kind",
+        "reason",
+        "scope",
+        "source_unit_id",
+        "char_start",
+        "char_end",
+        "text",
+        "blocking",
+    }
+)
+_FINDING_PROJECTION_KEYS = frozenset(
+    {
+        "kind",
+        "role",
+        "stage",
+        "detail",
+        "source_statute",
+        "blocking",
+    }
+)
+_ADMISSION_PROJECTION_KEYS = frozenset(
+    {
+        "assertion_id",
+        "admitted",
+        "admission_status",
+        "policy_id",
+        "source_lane",
+        "missing_attestation_kinds",
+        "blocking_attestation_ids",
+        "safe_default",
+        "forbidden_shortcuts",
+        "detail",
+    }
+)
+_SOURCE_WITNESS_PROJECTION_KEYS = frozenset(
+    {
+        "source_role",
+        "artifact_id",
+        "source_unit_id",
+        "locator",
+        "version_id",
+        "source_path",
+        "bounded_preview",
+        "source_lane",
+        "digest",
+        "digest_algorithm",
+        "digest_witness",
+        "preview_digest",
+        "preview_digest_algorithm",
+        "preview_digest_witness",
+    }
+)
+_DIGEST_WITNESS_PROJECTION_KEYS = frozenset(
+    {"digest_algorithm", "digest", "digest_witness"}
+)
+_NESTED_DIGEST_KEYS = frozenset({"digest_algorithm", "digest"})
+
+
+def _optional_projection_str(
+    raw: Mapping[str, JsonValue],
+    key: str,
+    *,
+    path: str,
+) -> str:
+    if key not in raw or raw[key] is None:
+        return ""
+    value = raw[key]
+    if type(value) is not str:
+        raise TypeError(f"{path}.{key} must be str, got {type(value).__name__}")
+    return value
+
+
+def _consistent_digest_witness(
+    raw: Mapping[str, JsonValue],
+    *,
+    flat_digest_key: str,
+    flat_algorithm_key: str,
+    nested_key: str,
+    path: str,
+) -> DigestWitness | None:
+    """Require agreement among every declared digest/algorithm representation."""
+
+    has_flat = flat_digest_key in raw or flat_algorithm_key in raw
+    has_nested = nested_key in raw
+    if not has_flat and not has_nested:
+        return None
+
+    flat_digest = raw.get(flat_digest_key) if flat_digest_key in raw else None
+    flat_algorithm = raw.get(flat_algorithm_key) if flat_algorithm_key in raw else None
+    if flat_digest_key in raw and type(flat_digest) is not str:
+        raise TypeError(f"{path}.{flat_digest_key} must be str")
+    if flat_algorithm_key in raw and type(flat_algorithm) is not str:
+        raise TypeError(f"{path}.{flat_algorithm_key} must be str")
+
+    nested_digest: str | None = None
+    nested_algorithm: str | None = None
+    if has_nested:
+        nested_raw = raw[nested_key]
+        if not isinstance(nested_raw, Mapping):
+            raise TypeError(f"{path}.{nested_key} must be a mapping")
+        _reject_unknown_component_keys(
+            nested_raw, _NESTED_DIGEST_KEYS, path=f"{path}.{nested_key}"
+        )
+        if "digest" not in nested_raw or type(nested_raw["digest"]) is not str:
+            raise TypeError(f"{path}.{nested_key}.digest must be str")
+        if (
+            "digest_algorithm" not in nested_raw
+            or type(nested_raw["digest_algorithm"]) is not str
+        ):
+            raise TypeError(f"{path}.{nested_key}.digest_algorithm must be str")
+        nested_digest = cast(str, nested_raw["digest"])
+        nested_algorithm = cast(str, nested_raw["digest_algorithm"])
+
+    digests = [
+        value
+        for value in (flat_digest, nested_digest)
+        if isinstance(value, str)
+    ]
+    algorithms = [
+        value
+        for value in (flat_algorithm, nested_algorithm)
+        if isinstance(value, str)
+    ]
+    if not digests:
+        raise ValueError(f"{path}: digest representation declared without digest")
+    if len(set(digests)) != 1:
+        raise ValueError(
+            f"{path}: contradictory digest fields {sorted(set(digests))}"
+        )
+    if algorithms and len(set(algorithms)) != 1:
+        raise ValueError(
+            f"{path}: contradictory digest_algorithm fields "
+            f"{sorted(set(algorithms))}"
+        )
+    resolved_algorithm = algorithms[0] if algorithms else "sha256"
+    if not resolved_algorithm or not digests[0]:
+        raise ValueError(f"{path}: digest and digest_algorithm must be non-empty")
+    return DigestWitness(
+        digest_algorithm=resolved_algorithm,
+        digest=digests[0],
+    )
+
+
+def _exact_projection_mapping(
+    retained: Mapping[str, JsonValue],
+    projected: Mapping[str, object],
+    *,
+    path: str,
+) -> None:
+    """Refuse when the retained wire is not the carrier's exact projection."""
+
+    if canonical_json_bytes(dict(retained)) != canonical_json_bytes(dict(projected)):
+        raise ValueError(
+            f"{path} retained projection is not an exact carrier projection"
+        )
+
+
 def _coverage_from_upstream_projection(
     coverage: Mapping[str, JsonValue],
 ) -> CoverageCertificate:
     path = "upstream_source_read.coverage"
+    _reject_unknown_component_keys(coverage, _COVERAGE_PROJECTION_KEYS, path=path)
     assertion_raw = coverage.get("assertion_state", "not_asserted")
     if type(assertion_raw) is not str:
         raise TypeError(f"{path}.assertion_state must be str")
@@ -813,30 +1004,74 @@ def _witness_from_upstream_projection(
     *,
     index: int,
 ) -> SourceWitness | DigestWitness:
+    path = f"evidence_witnesses[{index}]"
     if not isinstance(raw, Mapping):
-        raise TypeError(f"evidence_witnesses[{index}] must be a mapping")
+        raise TypeError(f"{path} must be a mapping")
     source_role = raw.get("source_role")
     if isinstance(source_role, str) and source_role.strip():
-        return source_witness_from_mapping(
-            dict(raw),
-            default_role=source_role,
+        _reject_unknown_component_keys(
+            raw, _SOURCE_WITNESS_PROJECTION_KEYS, path=path
         )
-    digest_algorithm = raw.get("digest_algorithm")
-    digest = raw.get("digest")
-    if (
-        isinstance(digest_algorithm, str)
-        and digest_algorithm
-        and isinstance(digest, str)
-        and digest
-        and set(raw.keys()) <= {"digest_algorithm", "digest", "digest_witness"}
-    ):
-        return DigestWitness(
-            digest_algorithm=digest_algorithm,
+        digest = _consistent_digest_witness(
+            raw,
+            flat_digest_key="digest",
+            flat_algorithm_key="digest_algorithm",
+            nested_key="digest_witness",
+            path=path,
+        )
+        preview_digest = _consistent_digest_witness(
+            raw,
+            flat_digest_key="preview_digest",
+            flat_algorithm_key="preview_digest_algorithm",
+            nested_key="preview_digest_witness",
+            path=path,
+        )
+        witness = SourceWitness(
+            source_role=source_role,
+            artifact_id=_optional_projection_str(raw, "artifact_id", path=path),
+            source_unit_id=_optional_projection_str(
+                raw, "source_unit_id", path=path
+            ),
+            locator=_optional_projection_str(raw, "locator", path=path),
+            version_id=_optional_projection_str(raw, "version_id", path=path),
+            source_path=_optional_projection_str(raw, "source_path", path=path),
             digest=digest,
+            bounded_preview=_optional_projection_str(
+                raw, "bounded_preview", path=path
+            ),
+            preview_digest=preview_digest,
+            source_lane=_optional_projection_str(raw, "source_lane", path=path),
         )
-    raise ValueError(
-        f"evidence_witnesses[{index}] is not a SourceWitness/DigestWitness projection"
+        _exact_projection_mapping(raw, witness.to_dict(), path=path)
+        return witness
+    _reject_unknown_component_keys(raw, _DIGEST_WITNESS_PROJECTION_KEYS, path=path)
+    digest = _consistent_digest_witness(
+        raw,
+        flat_digest_key="digest",
+        flat_algorithm_key="digest_algorithm",
+        nested_key="digest_witness",
+        path=path,
     )
+    if digest is None:
+        raise ValueError(f"{path} is not a SourceWitness/DigestWitness projection")
+    # DigestWitness projection may carry a matching nested witness; require the
+    # flat pair that DigestWitness.to_dict emits, and refuse nested contradiction.
+    projected = digest.to_dict()
+    if "digest_witness" in raw:
+        nested = raw["digest_witness"]
+        if not isinstance(nested, Mapping) or dict(nested) != projected:
+            raise ValueError(
+                f"{path}.digest_witness must equal the flat digest projection"
+            )
+        retained_flat = {
+            "digest_algorithm": raw.get("digest_algorithm"),
+            "digest": raw.get("digest"),
+        }
+        if retained_flat != projected:
+            raise ValueError(f"{path} flat digest fields must match digest_witness")
+        return digest
+    _exact_projection_mapping(raw, projected, path=path)
+    return digest
 
 
 def _residual_from_upstream_projection(
@@ -846,6 +1081,7 @@ def _residual_from_upstream_projection(
 ) -> Residual:
     path = f"upstream_source_read.residuals[{index}]"
     try:
+        _reject_unknown_component_keys(raw, _RESIDUAL_PROJECTION_KEYS, path=path)
         kind = _exact_str_field(raw, "kind", path=path)
         reason = _exact_str_field(raw, "reason", path=path)
         assert kind is not None and reason is not None
@@ -889,6 +1125,7 @@ def _finding_from_upstream_projection(
     path = f"upstream_source_read.findings[{index}]"
     if not isinstance(raw, Mapping):
         raise TypeError(f"{path} must be a mapping")
+    _reject_unknown_component_keys(raw, _FINDING_PROJECTION_KEYS, path=path)
     kind = _exact_str_field(raw, "kind", path=path)
     role_raw = _exact_str_field(raw, "role", path=path)
     stage = _exact_str_field(raw, "stage", path=path)
@@ -917,6 +1154,7 @@ def _admission_from_upstream_projection(
     raw: Mapping[str, JsonValue],
 ) -> SourceBundleAdmission:
     path = "upstream_source_read.authority_source_admission"
+    _reject_unknown_component_keys(raw, _ADMISSION_PROJECTION_KEYS, path=path)
     assertion_id = _exact_str_field(raw, "assertion_id", path=path)
     admission_status = _exact_str_field(raw, "admission_status", path=path)
     policy_id = _exact_str_field(raw, "policy_id", path=path)
@@ -970,6 +1208,7 @@ def _claim_from_upstream_projection(
     raw: Mapping[str, JsonValue],
 ) -> SourceReadClaim:
     path = "upstream_source_read.claim"
+    _reject_unknown_component_keys(raw, _CLAIM_PROJECTION_KEYS, path=path)
     request_id = _exact_str_field(raw, "request_id", path=path)
     source_role = _exact_str_field(raw, "source_role", path=path)
     provider_profile_id = _exact_str_field(raw, "provider_profile_id", path=path)
@@ -1043,6 +1282,9 @@ def _validate_upstream_source_read(
         )
         return
     if upstream.kind == "unavailable":
+        # kind=unavailable means no staged SourceReadResult was obtained — not
+        # even an unavailable terminal. Terminal/digest claims are returned-
+        # result fields and must stay absent with the other account products.
         if (
             upstream.producer_id is not None
             or upstream.producer_revision is not None
@@ -1052,6 +1294,8 @@ def _validate_upstream_source_read(
             or upstream.findings
             or upstream.coverage is not None
             or upstream.authority_source_admission is not None
+            or upstream.terminal_disposition is not None
+            or upstream.produced_content_digest is not None
         ):
             _fail(
                 violations,
@@ -1127,10 +1371,18 @@ def _validate_upstream_source_read(
             str(upstream.terminal_disposition),
         )
         return
+    # Bind terminal/digest to the obtained-read receipt even when custody fails
+    # (bytes_retained=False) or the terminal is a returned-unavailable value.
+    # Synthetic failure labels (e.g. read_source_staged_raised) are not
+    # SourceReadDisposition values and do not participate in this bind.
+    basis = capture.source_basis
+    try:
+        basis_terminal = SourceReadDisposition(basis.read_disposition)
+    except ValueError:
+        basis_terminal = None
     if (
-        capture.source_basis.bytes_retained
-        and capture.source_basis.read_disposition
-        != upstream.terminal_disposition
+        basis_terminal is not None
+        and basis.read_disposition != upstream.terminal_disposition
     ):
         _fail(
             violations,
@@ -1138,13 +1390,12 @@ def _validate_upstream_source_read(
             "upstream_source_read.terminal_disposition",
             (
                 f"upstream={upstream.terminal_disposition!r} "
-                f"basis={capture.source_basis.read_disposition!r}"
+                f"basis={basis.read_disposition!r}"
             ),
         )
     if (
-        capture.source_basis.bytes_retained
-        and upstream.produced_content_digest
-        != capture.source_basis.observed_content_digest
+        basis.observed_content_digest is not None
+        and upstream.produced_content_digest != basis.observed_content_digest
     ):
         _fail(
             violations,
@@ -1152,7 +1403,7 @@ def _validate_upstream_source_read(
             "upstream_source_read.produced_content_digest",
             (
                 f"upstream={upstream.produced_content_digest!r} "
-                f"observed={capture.source_basis.observed_content_digest!r}"
+                f"observed={basis.observed_content_digest!r}"
             ),
         )
     if capture.source_basis.locator and claim.locator != capture.source_basis.locator:

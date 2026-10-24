@@ -2085,10 +2085,383 @@ def test_reader_rejects_coerced_upstream_account_fields() -> None:
             ),
             "upstream_authority_admission_malformed",
         ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    claim={
+                        **dict(p.upstream_source_read.claim or {}),
+                        "invented": True,
+                    },
+                ),
+            ),
+            "upstream_claim_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    coverage={
+                        **dict(p.upstream_source_read.coverage or {}),
+                        "invented": True,
+                    },
+                ),
+            ),
+            "upstream_coverage_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    residuals=(
+                        {
+                            "kind": "typed_residual",
+                            "reason": "unknown-key probe",
+                            "scope": "",
+                            "source_unit_id": "",
+                            "char_start": None,
+                            "char_end": None,
+                            "text": "",
+                            "blocking": True,
+                            "invented": True,
+                        },
+                    ),
+                ),
+            ),
+            "upstream_residual_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    findings=(
+                        {
+                            "kind": "ELAB.SOURCE_PATHOLOGY",
+                            "role": "observation",
+                            "stage": "source_read",
+                            "detail": {"note": "unknown-key probe"},
+                            "source_statute": "",
+                            "blocking": False,
+                            "invented": True,
+                        },
+                    ),
+                ),
+            ),
+            "upstream_finding_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    authority_source_admission={
+                        **dict(p.upstream_source_read.authority_source_admission or {}),
+                        "invented": True,
+                    },
+                ),
+            ),
+            "upstream_authority_admission_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    findings=(
+                        {
+                            "kind": "ELAB.SOURCE_PATHOLOGY",
+                            "role": "observation",
+                            "stage": "source_read",
+                            "detail": {},
+                            "source_statute": "",
+                            "blocking": "false",
+                        },
+                    ),
+                ),
+            ),
+            "upstream_finding_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    authority_source_admission={
+                        **dict(p.upstream_source_read.authority_source_admission or {}),
+                        "admitted": "true",
+                    },
+                ),
+            ),
+            "upstream_authority_admission_malformed",
+        ),
     )
     for mutate, expected in cases:
         codes = _reader_rejects(lambda p, _r, m=mutate: m(p))
         assert expected in codes, (expected, codes)
+
+
+def test_reader_rejects_terminal_digest_unlink_without_byte_custody(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Upstream terminal/digest must match the obtained-read receipt without custody."""
+
+    from lawvm.core.source_read_result import (
+        SourceReadDisposition,
+        SourceReadProduced,
+    )
+    from lawvm.corpus_store import get_corpus_store
+    from lawvm.finland.independent_predecessor_capture.constants import (
+        PHASE_BIND_RETAINED_BYTE_CUSTODY,
+    )
+
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+    real_store = get_corpus_store(readonly=True)
+    original = real_store.read_source_staged(PRIMARY_WORK_ID)
+    assert isinstance(original.value, SourceReadProduced)
+    observed = banked.source_basis.observed_content_digest
+    assert observed is not None
+
+    class _ArchiveProxy:
+        def __init__(self, real: object) -> None:
+            self._real = real
+            self._db_path = getattr(real, "_db_path", None)
+
+        def resolve(self, locator: str) -> object:
+            raise RuntimeError("terminal-digest probe custody failure")
+
+    class _CustodyFailStore:
+        def __init__(self) -> None:
+            self._archive = _ArchiveProxy(_store_archive(real_store))
+
+        def read_source_staged(self, sid: str) -> object:
+            assert sid == PRIMARY_WORK_ID
+            return original
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _CustodyFailStore(),
+    )
+    custody_fail = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert custody_fail.accounting.overall_disposition is (
+        CaptureOverallDisposition.FAILED
+    )
+    assert custody_fail.source_basis.bytes_retained is False
+    assert custody_fail.source_basis.read_disposition == "produced"
+    assert custody_fail.source_basis.observed_content_digest == observed
+    phase_by_name = {p.phase: p for p in custody_fail.accounting.phase_results}
+    assert phase_by_name[PHASE_BIND_RETAINED_BYTE_CUSTODY].disposition is (
+        CapturePhaseDisposition.FAILED
+    )
+    with _read_capture_from_wire(custody_fail) as path:
+        loaded = read_capture(path, validate=True)
+    assert loaded.upstream_source_read.produced_content_digest == observed
+
+    zeros = "0" * 64
+    wrong_digest = replace(
+        custody_fail,
+        upstream_source_read=replace(
+            custody_fail.upstream_source_read,
+            produced_content_digest=zeros,
+        ),
+    )
+    with _read_capture_from_wire(wrong_digest) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "upstream_produced_digest_unlink" in str(exc.value)
+
+    wrong_terminal = replace(
+        custody_fail,
+        upstream_source_read=replace(
+            custody_fail.upstream_source_read,
+            terminal_disposition="source_not_present",
+            produced_content_digest=None,
+        ),
+    )
+    with _read_capture_from_wire(wrong_terminal) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "upstream_disposition_basis_unlink" in str(exc.value)
+
+    missing = original.unavailable(
+        disposition=SourceReadDisposition.SOURCE_NOT_PRESENT,
+        reason="terminal-digest probe returned unavailable",
+    )
+
+    class _MissingStore:
+        _archive = _store_archive(real_store)
+
+        def read_source_staged(self, sid: str) -> object:
+            assert sid == PRIMARY_WORK_ID
+            return missing
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _MissingStore(),
+    )
+    missing_cap = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert missing_cap.upstream_source_read.kind == "retained"
+    assert missing_cap.upstream_source_read.terminal_disposition == (
+        "source_not_present"
+    )
+    with _read_capture_from_wire(missing_cap) as path:
+        read_capture(path, validate=True)
+    forged_produced = replace(
+        missing_cap,
+        upstream_source_read=replace(
+            missing_cap.upstream_source_read,
+            terminal_disposition="produced",
+            produced_content_digest=observed,
+        ),
+    )
+    with _read_capture_from_wire(forged_produced) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "upstream_disposition_basis_unlink" in str(exc.value)
+
+    class _RaisedStore:
+        _archive = _store_archive(real_store)
+
+        def read_source_staged(self, sid: str) -> object:
+            raise RuntimeError("terminal-digest probe raised read")
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _RaisedStore(),
+    )
+    raised = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert raised.upstream_source_read.kind == "unavailable"
+    with _read_capture_from_wire(raised) as path:
+        read_capture(path, validate=True)
+    forged_unavailable = replace(
+        raised,
+        upstream_source_read=replace(
+            raised.upstream_source_read,
+            terminal_disposition="produced",
+            produced_content_digest=observed,
+        ),
+    )
+    with _read_capture_from_wire(forged_unavailable) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "unavailable_upstream_retains_account" in str(exc.value)
+
+
+def test_reader_rejects_contradictory_witness_digest_fields() -> None:
+    """Flat and nested witness digests must agree on the retained projection."""
+
+    zeros = "0" * 64
+
+    def mutate(
+        primary: IndependentPredecessorCapture,
+        _replica: IndependentPredecessorCapture,
+    ) -> IndependentPredecessorCapture:
+        witness = dict(primary.upstream_source_read.evidence_witnesses[0])
+        nested = dict(cast(dict[str, object], witness["digest_witness"]))
+        nested["digest"] = zeros
+        witness["digest_witness"] = nested
+        return replace(
+            primary,
+            upstream_source_read=replace(
+                primary.upstream_source_read,
+                evidence_witnesses=(witness,),
+            ),
+        )
+
+    codes = _reader_rejects(mutate)
+    assert "upstream_evidence_witness_malformed" in codes
+
+
+def test_production_finding_and_admission_survive_accepting_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Typed finding + source admission through the store seam must ACCEPT."""
+
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.phase_result import Finding
+    from lawvm.core.source_read_result import SourceReadProduced
+    from lawvm.core.stage_result import Residual
+    from lawvm.corpus_store import get_corpus_store
+
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+    real_store = get_corpus_store(readonly=True)
+    original = real_store.read_source_staged(PRIMARY_WORK_ID)
+    assert isinstance(original.value, SourceReadProduced)
+    assert original.account.authority.source_admission is not None
+    mutated = dc_replace(
+        original,
+        account=dc_replace(
+            original.account,
+            findings=original.account.findings
+            + (
+                Finding(
+                    kind="ELAB.SOURCE_PATHOLOGY",
+                    role="observation",
+                    stage="source_read",
+                    detail={"note": "rework7 typed finding control"},
+                    blocking=False,
+                ),
+            ),
+            residuals=original.account.residuals
+            + (
+                Residual(
+                    kind="typed_residual",
+                    reason="rework7 residual beside finding",
+                    blocking=False,
+                ),
+            ),
+        ),
+    )
+
+    class _Store:
+        _archive = _store_archive(real_store)
+
+        def read_source_staged(self, sid: str) -> object:
+            assert sid == PRIMARY_WORK_ID
+            return mutated
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _Store(),
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert any(
+        f.get("kind") == "ELAB.SOURCE_PATHOLOGY"
+        and f.get("detail", {}).get("note") == "rework7 typed finding control"
+        for f in capture.upstream_source_read.findings
+    )
+    assert capture.upstream_source_read.authority_source_admission is not None
+    with _read_capture_from_wire(capture) as path:
+        loaded = read_capture(path, validate=True)
+    assert any(
+        f.get("kind") == "ELAB.SOURCE_PATHOLOGY"
+        for f in loaded.upstream_source_read.findings
+    )
+    assert loaded.upstream_source_read.authority_source_admission is not None
 
 
 def test_inline_duplicate_source_eid_refuses_exact_anchor(
