@@ -3,13 +3,15 @@
 import copy
 import dataclasses
 from dataclasses import dataclass
+import datetime as dt
 import hashlib
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from lxml import etree
 
 from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_finding_ledger
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
@@ -19,13 +21,23 @@ from lawvm.core.stage_result import StageResult
 from lawvm.finland import process_acquisition, process_pipeline
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.corpus import get_corpus
+from lawvm.finland.effect_lowering import UNSUPPORTED_META_CLAUSE_RULE_ID
+from lawvm.finland.fi_candidate_account import FiCandidateAccountRejection
+from lawvm.finland.fi_candidate_qualification import (
+    FiCandidatePopulationQualificationRejection,
+)
+from lawvm.finland.fi_dry_run_admission_assessment import (
+    FiAuthorizationAssessmentRejected,
+)
 from lawvm.finland.frontend_compile import (
     FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND,
     FiOriginalOperationCaptureDenominatorHashUnbound,
     FiOriginalOperationCaptureRefusalCustody,
     _capture_legal_operation_product,
+    normalize_and_compile_ops,
 )
 from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.johtolause import extract_law_level_text_patch_los
 from lawvm.finland.johtolause.api import (
     ClauseParserEvidenceTape,
     parse_clause,
@@ -42,6 +54,7 @@ from lawvm.finland.johtolause.source_expression_denominator_check import (
 from lawvm.finland.metadata import (
     FinlandOperativeClauseSelection,
     FinlandOperativeClauseSelectionStatus,
+    _commencement_expiry_override,
 )
 from lawvm.finland.ops import FailedOp, ResolvedOp
 from lawvm.finland.parser_denominator_receiving import (
@@ -61,11 +74,16 @@ from lawvm.finland.parser_denominator_receiving_check import (
 from lawvm.finland.process_call import resolve_process_amendment_call
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.process_temporal_postprocessing import (
+    ProcessTemporalPostprocessContext,
+)
 from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaOccurrenceRequest,
     FinlandSourceFormulaOccurrenceResult,
 )
+from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +117,29 @@ def _formula_request(
 _ACTIONABLE_COMMENCEMENT_JOHTO = (
     "muutetaan 1 §. Tämä laki tulee voimaan 1 päivänä tammikuuta 2026."
 )
+_ACTIONABLE_COMMENCEMENT_WITH_UNSUPPORTED_META_JOHTO = (
+    f"{_ACTIONABLE_COMMENCEMENT_JOHTO} "
+    "Asetuksella voidaan antaa tarkempia säännöksiä."
+)
+_LAW_LEVEL_PATCH_JOHTO = (
+    'sana "lupaviranomainen" korvataan sanalla "Lupa- ja valvontavirasto"'
+)
+_COMMENCEMENT_EXPIRY_OVERRIDE_XML = """
+    <akomaNtoso>
+      <act>
+        <body>
+          <hcontainer name="entryIntoForce">
+            <content>
+              <p>muutetaan sosiaalihuoltolain väliaikaisesta muuttamisesta annetun lain
+              (1428/2004) voimaantulosäännös, sellaisena kuin se on laissa 1105/2008,
+              seuraavasti: Tämä laki tulee voimaan 1 päivänä tammikuuta 2005 ja on
+              voimassa 31 päivään joulukuuta 2014.</p>
+            </content>
+          </hcontainer>
+        </body>
+      </act>
+    </akomaNtoso>
+    """.encode()
 
 
 def _install_foreign_account_parse(
@@ -117,27 +158,77 @@ def _install_foreign_account_parse(
     monkeypatch.setattr(process_pipeline, "parse_clause", substitute_account)
 
 
-def _install_actionable_commencement_johto(
+def _install_acquired_johto(
     monkeypatch: pytest.MonkeyPatch,
+    johto: str,
 ) -> None:
-    """Use the Astra REWORK3 empty-op commencement probe johto shape."""
     from lawvm.finland.process_acquisition import ProcessAcquisitionContext
 
     original_acquire = ProcessAcquisitionContext.acquire
 
-    def acquire_with_commencement(
+    def acquire_with_johto(
         self: ProcessAcquisitionContext,
     ) -> ProcessAcquisitionResult:
         acquired = original_acquire(self)
-        return dataclasses.replace(
-            acquired,
-            johto=_ACTIONABLE_COMMENCEMENT_JOHTO,
-        )
+        return dataclasses.replace(acquired, johto=johto)
 
     monkeypatch.setattr(
         ProcessAcquisitionContext,
         "acquire",
-        acquire_with_commencement,
+        acquire_with_johto,
+    )
+
+
+def _install_actionable_commencement_johto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the Astra REWORK3 empty-op commencement probe johto shape."""
+    _install_acquired_johto(monkeypatch, _ACTIONABLE_COMMENCEMENT_JOHTO)
+
+
+def _install_commencement_with_unsupported_meta_johto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_acquired_johto(
+        monkeypatch,
+        _ACTIONABLE_COMMENCEMENT_WITH_UNSUPPORTED_META_JOHTO,
+    )
+
+
+def _actionable_commencement_expiry_override_model() -> AmendmentSourceModel:
+    tree = etree.fromstring(_COMMENCEMENT_EXPIRY_OVERRIDE_XML)
+    override = _commencement_expiry_override(tree, "2010/1314")
+    assert override is not None
+    assert override.target_mid == "2004/1428"
+    return AmendmentSourceModel.from_tree(tree, source_ref="2010/1314")
+
+
+def _prior_history_op_affected_by_override() -> LegalOperation:
+    return LegalOperation(
+        op_id="prior-2004-1428",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        source=OperationSource(
+            statute_id="2004/1428",
+            effective="2005-01-01",
+            expires="2011-01-01",
+        ),
+    )
+
+
+def _prior_history_event_affected_by_override(
+    *,
+    source: OperationSource,
+) -> TemporalEvent:
+    return TemporalEvent(
+        event_id="prior-commence-2004-1428",
+        kind="commence",
+        scope=TemporalScope(target_statute="2004/1428"),
+        effective="2005-01-01",
+        expires="2011-01-01",
+        group_id="finland-johto:prior-2004-1428",
+        source=source,
     )
 
 
@@ -154,6 +245,10 @@ def _run_process(
     history_ops: list[LegalOperation] | None = None,
     history_temporal_events: list[TemporalEvent] | None = None,
     strict_profile: StrictProfile | None = None,
+    draft_candidate_accounts_out: list[Any] | None = None,
+    draft_candidate_population_qualifications_out: list[Any] | None = None,
+    draft_authorization_assessments_out: list[Any] | None = None,
+    state: ReplayState | None = None,
 ) -> _ProcessRun:
     corpus = get_corpus()
     parent_xml = corpus.read_source(parent_id)
@@ -169,6 +264,11 @@ def _run_process(
     legal_operations = [] if history_ops is None else history_ops
     failed_operations: list[FailedOp] = []
     mutation_events: list[ApplyMutationEvent] = []
+    replay_state = (
+        state
+        if state is not None
+        else ReplayState(ir=copy.deepcopy(context.base_ir))
+    )
     sinks = ProcessAmendmentSinks(
         source_formula_occurrence_results_out=(
             formula_results if request is not None else None
@@ -178,11 +278,18 @@ def _run_process(
         failed_ops_out=failed_operations,
         mutation_events_out=mutation_events,
         temporal_events_out=history_temporal_events,
+        draft_candidate_accounts_out=draft_candidate_accounts_out,
+        draft_candidate_population_qualifications_out=(
+            draft_candidate_population_qualifications_out
+        ),
+        draft_authorization_assessments_out=(
+            draft_authorization_assessments_out
+        ),
     )
     process_call = resolve_process_amendment_call(
         ProcessAmendmentRequest(
             amendment_id=amendment_id,
-            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            state=replay_state,
             ctx=context,
             replay_mode="legal_pit",
             parent_id=parent_id,
@@ -928,6 +1035,9 @@ def test_receiving_capture_rejects_source_formula_sink_alias() -> None:
 def test_wrong_received_account_hash_refusal_without_receiving_sink(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    ordinary = _run_process("2026/87", "2023/127", receiving_sink_present=False)
+    assert type(ordinary.surface.result) is FinlandProcessPhaseResult
+    assert ordinary.surface.result.original_operation_capture_refusal_accounts == ()
     _install_foreign_account_parse(monkeypatch)
     run = _run_process(
         "2026/87",
@@ -935,10 +1045,33 @@ def test_wrong_received_account_hash_refusal_without_receiving_sink(
         receiving_sink_present=False,
     )
     custody = _assert_capture_refusal_result(run, expect_receiving_rows=0)
+    # Sink-absent returned custody (REWORK2 §2): recover exact populations
+    # from the returned result alone — no exception locals; distinguish from
+    # ordinary zero-ops / Absence (`refusal_accounts == ()`).
     assert len(custody.operations) >= 1
+    assert type(custody.operations) is tuple
+    assert all(type(op) is LegalOperation for op in custody.operations)
+    assert type(custody.lowering_diagnostics) is tuple
+    assert type(custody.parse_result.source_expression_denominator) is (
+        SourceExpressionDenominatorAccount
+    )
+    parser_input_hash = hashlib.sha256(
+        custody.parse_result.parser_input_text.encode("utf-8")
+    ).hexdigest()
+    foreign_account = custody.parse_result.source_expression_denominator
+    assert foreign_account.source_hash != parser_input_hash
     assert type(custody.receiving_result) is (
         FinlandParserDenominatorReceivingDisagreement
     )
+    assert FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK in (
+        finding.code for finding in custody.receiving_result.findings
+    )
+    assert custody.capture_finding.kind == (
+        FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+    )
+    assert custody.parser_input_hash == parser_input_hash
+    assert custody.account_source_hash == foreign_account.source_hash
+    assert run.receiving == ()
 
 
 def test_capture_denominator_hash_unbound_finding_is_constructible() -> None:
@@ -1057,68 +1190,278 @@ def test_empty_op_compile_temporal_events_parked_on_refusal_custody(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_foreign_account_parse(monkeypatch)
-    _install_actionable_commencement_johto(monkeypatch)
-    run = _run_process("2026/87", "2023/127")
+    _install_commencement_with_unsupported_meta_johto(monkeypatch)
+    observed_normalized: list[tuple[TemporalEvent, ...]] = []
+    original_project = (
+        process_pipeline.project_process_compile_signals_without_temporal_authority
+    )
+
+    def observe_normalized(**kwargs: Any) -> tuple[TemporalEvent, ...]:
+        expected = tuple(
+            _normalize_frontend_temporal_events(
+                kwargs["compile_result"].temporal_events,
+                amendment_id=kwargs["amendment_id"],
+                target_statute=kwargs["parent_id"],
+            )
+        )
+        observed_normalized.append(expected)
+        projected = original_project(**kwargs)
+        assert projected == expected
+        return projected
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "project_process_compile_signals_without_temporal_authority",
+        observe_normalized,
+    )
+    history_ops: list[LegalOperation] = []
+    history_events: list[TemporalEvent] = []
+    parent_xml = get_corpus().read_source("2023/127")
+    assert parent_xml is not None
+    state = ReplayState(
+        ir=copy.deepcopy(
+            StatuteContext.from_xml(
+                parent_xml,
+                _fi_label_postprocessor,
+            ).base_ir
+        )
+    )
+    before_ir = state.ir
+    before_ops = tuple(history_ops)
+    before_events = tuple(history_events)
+    run = _run_process(
+        "2026/87",
+        "2023/127",
+        history_ops=history_ops,
+        history_temporal_events=history_events,
+        state=state,
+    )
     custody = _assert_capture_refusal_result(run)
-    assert len(custody.refused_compile_temporal_events) >= 1
-    assert all(
-        event.kind == "commence"
-        for event in custody.refused_compile_temporal_events
+    assert observed_normalized
+    assert custody.refused_compile_temporal_events == observed_normalized[0]
+    assert len(custody.refused_compile_temporal_events) == 1
+    assert custody.refused_compile_temporal_events[0].kind == "commence"
+    assert custody.refused_compile_temporal_events[0].effective == "2026-01-01"
+    assert any(
+        finding.kind == UNSUPPORTED_META_CLAUSE_RULE_ID
+        for finding in run.surface.result.findings()
     )
     # Refused compile events must not enter the executable amendment stream.
     assert run.surface.result.temporal_events == ()
     assert run.surface.result.effect_lifecycle_events == ()
+    assert run.surface.mutation_events == ()
+    assert tuple(history_ops) == before_ops
+    assert tuple(history_events) == before_events
+    assert run.surface.result.output.ir is before_ir
 
 
 def test_refusal_preserves_prior_temporal_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    prior = TemporalEvent(
-        event_id="prior-commence",
-        kind="commence",
-        scope=TemporalScope(target_statute="2023/127"),
-        effective="2020-01-01",
-        group_id="finland-johto:prior",
-    )
-    history_events = [prior]
-    prior_ops: list[LegalOperation] = []
+    override_model = _actionable_commencement_expiry_override_model()
+    prior_op = _prior_history_op_affected_by_override()
+    assert prior_op.source is not None
+    prior_event = _prior_history_event_affected_by_override(source=prior_op.source)
+    history_ops = [prior_op]
+    history_events = [prior_event]
+    before_ops = tuple(history_ops)
     before_events = tuple(history_events)
-    before_ops = tuple(prior_ops)
+    before_expires = prior_op.source.expires
+    before_source_id = id(prior_op.source)
+    before_event_expires = prior_event.expires
+
+    # Positive control: ordinary temporal postprocessor rewrites the prior op
+    # expiry and emits a lifecycle override note for the same typed override.
+    control_ops = [
+        LegalOperation(
+            op_id=prior_op.op_id,
+            sequence=prior_op.sequence,
+            action=prior_op.action,
+            target=prior_op.target,
+            source=OperationSource(
+                statute_id="2004/1428",
+                effective="2005-01-01",
+                expires="2011-01-01",
+            ),
+        )
+    ]
+    control_notes: list[Any] = []
+    parent_xml = get_corpus().read_source("2023/127")
+    assert parent_xml is not None
+    control_context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    control = ProcessTemporalPostprocessContext(
+        amendment_id="2010/1314",
+        parent_id="2004/1428",
+        ctx_id="2004/1428",
+        source_title="",
+        johto="",
+        source_model=override_model,
+        base_ir=control_context.base_ir,
+        state=ReplayState(ir=copy.deepcopy(control_context.base_ir)),
+        replay_mode="legal_pit",
+        amendment_issue_date=dt.date(2010, 1, 1),
+        amendment_effective_date=dt.date(2010, 1, 1),
+        lo_ops_out=[],
+        compiled_ops_out=[],
+        amendment_temporal_events=[],
+        commencement_expiry_override_notes=control_notes,
+        process_findings=[],
+        record_finding=cast(Any, lambda *_args, **_kwargs: None),
+        replay_print=lambda *_args, **_kwargs: None,
+        replay_history_ops=control_ops,
+        replay_history_temporal_events=[],
+    )
+    control.apply_commencement_expiry_overrides()
+    assert control_ops[0].source is not None
+    assert control_ops[0].source.expires == "2015-01-01"
+    assert control_ops[0].source.expires != before_expires
+    assert len(control_notes) == 1
+
+    original_override = AmendmentSourceModel.commencement_expiry_override
+
+    def forced_override(
+        self: AmendmentSourceModel,
+        amendment_id: str,
+        **kwargs: Any,
+    ) -> object:
+        del self, amendment_id, kwargs
+        return original_override(override_model, "2010/1314")
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "commencement_expiry_override",
+        forced_override,
+    )
     _install_foreign_account_parse(monkeypatch)
+    _install_actionable_commencement_johto(monkeypatch)
+    state = ReplayState(ir=copy.deepcopy(control_context.base_ir))
+    before_ir = state.ir
     run = _run_process(
         "2026/87",
         "2023/127",
-        prior_temporal_events=(prior,),
-        history_ops=prior_ops,
+        prior_temporal_events=(prior_event,),
+        history_ops=history_ops,
         history_temporal_events=history_events,
+        state=state,
     )
     _assert_capture_refusal_result(run)
+    assert tuple(history_ops) == before_ops
     assert tuple(history_events) == before_events
-    assert tuple(prior_ops) == before_ops
-    assert history_events[0] is prior
+    assert history_ops[0] is prior_op
+    assert history_events[0] is prior_event
+    assert prior_op.source is not None
+    assert prior_op.source.expires == before_expires
+    assert id(prior_op.source) == before_source_id
+    assert prior_event.expires == before_event_expires
+    assert run.surface.result.effect_lifecycle_events == ()
+    assert run.surface.mutation_events == ()
+    assert run.surface.result.temporal_events == ()
+    assert run.surface.result.output.ir is before_ir
 
 
 def test_refusal_does_not_append_law_level_patches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Positive control: ordinary production collector emits LegalOperation
+    # patches onto lo_ops_out for a real unscoped law-level text-patch candidate.
+    control_ops: list[LegalOperation] = []
+    collector_patches = extract_law_level_text_patch_los(
+        _LAW_LEVEL_PATCH_JOHTO,
+        amendment_id="2026/87",
+        effective="2026-01-01",
+    )
+    assert len(collector_patches) == 1
+    assert collector_patches[0].text_patch is not None
+    parent_xml = get_corpus().read_source("2023/127")
+    assert parent_xml is not None
+    control_context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    control_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(parent_xml),
+        source_ref="2023/127",
+    )
+    control = ProcessTemporalPostprocessContext(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        ctx_id="2023/127",
+        source_title="",
+        johto=_LAW_LEVEL_PATCH_JOHTO,
+        source_model=control_model,
+        base_ir=control_context.base_ir,
+        state=ReplayState(ir=copy.deepcopy(control_context.base_ir)),
+        replay_mode="legal_pit",
+        amendment_issue_date=dt.date(2026, 1, 1),
+        amendment_effective_date=dt.date(2026, 1, 1),
+        lo_ops_out=control_ops,
+        compiled_ops_out=[],
+        amendment_temporal_events=[],
+        commencement_expiry_override_notes=[],
+        process_findings=[],
+        record_finding=cast(Any, lambda *_args, **_kwargs: None),
+        replay_print=lambda *_args, **_kwargs: None,
+    )
+    control.collect_law_level_text_patches()
+    assert len(control_ops) == 1
+    assert control_ops[0].text_patch is not None
+    assert control_ops[0].text_patch.selector.match_text == "lupaviranomainen"
+
+    # Full-production positive control: honest process with the same collector
+    # candidate forced onto the postprocessor johto appends patches to lo_ops_out.
+    original_run = ProcessTemporalPostprocessContext.run
+
+    def run_with_patch_candidate(
+        self: ProcessTemporalPostprocessContext,
+    ) -> None:
+        self.johto = _LAW_LEVEL_PATCH_JOHTO
+        return original_run(self)
+
+    monkeypatch.setattr(ProcessTemporalPostprocessContext, "run", run_with_patch_candidate)
+    honest_ops: list[LegalOperation] = []
+    honest = _run_process("2026/87", "2023/127", history_ops=honest_ops)
+    assert type(honest.surface.result) is FinlandProcessPhaseResult
+    assert honest.surface.result.original_operation_capture_refusal_accounts == ()
+    honest_patches = [op for op in honest_ops if op.text_patch is not None]
+    assert len(honest_patches) >= 1
+    monkeypatch.setattr(ProcessTemporalPostprocessContext, "run", original_run)
+
+    # Refusal: foreign Account reaches capture refusal; postprocess (and therefore
+    # the law-level patch collector) does not append to current/historical streams.
+    # Structural+patch johto still fails before capture on an unrelated extractor
+    # seam — do not repair that family here; the collector candidate above is the
+    # law-level witness, and refusal bypasses the collector entirely.
+    history_ops: list[LegalOperation] = []
+    history_events: list[TemporalEvent] = []
+    postprocess_calls = {"n": 0}
+
+    def counting_run(self: ProcessTemporalPostprocessContext) -> None:
+        postprocess_calls["n"] += 1
+        self.johto = _LAW_LEVEL_PATCH_JOHTO
+        return original_run(self)
+
+    monkeypatch.setattr(ProcessTemporalPostprocessContext, "run", counting_run)
     _install_foreign_account_parse(monkeypatch)
     _install_actionable_commencement_johto(monkeypatch)
-    history_events: list[TemporalEvent] = []
     run = _run_process(
         "2026/87",
         "2023/127",
+        history_ops=history_ops,
         history_temporal_events=history_events,
     )
-    _assert_capture_refusal_result(run)
-    # Temporal postprocess is bypassed: no new historical temporal rows.
+    custody = _assert_capture_refusal_result(run)
+    assert postprocess_calls["n"] == 0
+    assert history_ops == []
     assert history_events == []
+    assert run.surface.mutation_events == ()
+    assert run.surface.result.temporal_events == ()
+    assert run.surface.result.effect_lifecycle_events == ()
+    assert not any(op.text_patch is not None for op in custody.operations)
 
 
 def test_other_account_check_hostiles_still_bind_matching_hash(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Hash-bound Account with substituted emitted checker still captures;
-    # do not divert into original-operation capture refusal.
+    # do not divert into original-operation capture refusal. Prove successful
+    # capture binding: received Account source_hash equals parser-input hash.
     baseline = _run_process("2026/87", "2023/127")
     assert type(baseline.surface.result) is FinlandProcessPhaseResult
     assert baseline.surface.result.original_operation_capture_refusal_accounts == ()
@@ -1140,6 +1483,181 @@ def test_other_account_check_hostiles_still_bind_matching_hash(
     run = _run_process("2026/87", "2023/127")
     assert type(run.surface.result) is FinlandProcessPhaseResult
     assert run.surface.result.original_operation_capture_refusal_accounts == ()
-    assert FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK in (
-        _codes(run.receiving[0])
+    assert not any(
+        finding.kind == FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+        for finding in run.surface.result.findings()
     )
+    result = run.receiving[0]
+    assert FinlandParserDenominatorReceivingDisagreementCode.ACCOUNT_CHECK in (
+        _codes(result)
+    )
+    assert type(result) is FinlandParserDenominatorReceivingDisagreement
+    assert result.relation is not None
+    received = result.relation.received_denominator
+    assert type(received) is SourceExpressionDenominatorAccount
+    parse_facts = result.relation.parse_facts
+    assert type(parse_facts) is FinlandParserDenominatorParseFacts
+    parser_input_hash = hashlib.sha256(
+        parse_facts.parser_input_text.encode("utf-8")
+    ).hexdigest()
+    assert received.source_hash == parser_input_hash
+    assert type(result.relation.emitted_account_check) is (
+        SourceExpressionDenominatorAgreement
+    )
+    assert result.relation.emitted_account_check.account_root != (
+        received.account_root
+    )
+
+
+def test_capture_mismatch_with_disagreement_without_account_check_stays_loud(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Receiving SELECTION disagreement (no ACCOUNT_CHECK) + capture mismatch
+    # must not divert into refusal custody.
+    from lawvm.finland import frontend_compile
+
+    original_selector = process_acquisition.get_johtolause_source_selection
+
+    def stale_path(raw: bytes) -> FinlandOperativeClauseSelection:
+        selected = original_selector(raw)
+        return dataclasses.replace(
+            selected,
+            block_xml_path=(
+                *selected.block_xml_path[:-1],
+                (selected.block_xml_path[-1][0], "999"),
+            ),
+        )
+
+    def raise_unbound(**kwargs: Any) -> object:
+        parse_result = kwargs["parse_result"]
+        parser_input_hash = hashlib.sha256(
+            parse_result.parser_input_text.encode("utf-8")
+        ).hexdigest()
+        raise FiOriginalOperationCaptureDenominatorHashUnbound(
+            parser_input_hash=parser_input_hash,
+            account_source_hash="f" * 64,
+            account_root="sha256:" + "e" * 64,
+            clause_text=parse_result.parser_input_text[:400],
+            corrective_action="restore bound Account",
+            operations=kwargs["operations"],
+            lowering_diagnostics=kwargs["lowering_diagnostics"],
+        )
+
+    monkeypatch.setattr(
+        process_acquisition,
+        "get_johtolause_source_selection",
+        stale_path,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_capture_legal_operation_product",
+        raise_unbound,
+    )
+    with pytest.raises(FiOriginalOperationCaptureDenominatorHashUnbound):
+        _run_process("2026/87", "2023/127")
+
+
+def test_unrelated_phase2_value_error_not_swallowed_under_account_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland import frontend_compile
+
+    _install_foreign_account_parse(monkeypatch)
+
+    def raise_unrelated(**_kwargs: Any) -> object:
+        raise ValueError("synthetic unrelated phase-2 ValueError")
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_capture_legal_operation_product",
+        raise_unrelated,
+    )
+    with pytest.raises(ValueError, match="synthetic unrelated phase-2 ValueError"):
+        _run_process("2026/87", "2023/127")
+
+
+def test_unknown_denominator_species_stays_type_error_at_capture() -> None:
+    parse_result = parse_clause("muutetaan 1 §")
+    parse_result.source_expression_denominator = object()  # ty: ignore[invalid-assignment]
+    with pytest.raises(TypeError, match="unknown denominator state"):
+        _capture_legal_operation_product(
+            parse_result=parse_result,
+            operations=(),
+            lowering_diagnostics=(),
+        )
+
+
+def test_precomputed_product_recapture_rejects_foreign_and_stale_binding() -> None:
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    amendment_xml = corpus.read_source("2026/87")
+    assert parent_xml is not None
+    assert amendment_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    master = ReplayState(ir=copy.deepcopy(context.base_ir))
+    muutos_tree = etree.fromstring(amendment_xml)
+    source_model = AmendmentSourceModel.from_tree(muutos_tree, source_ref="2026/87")
+    honest_parse = parse_clause("muutetaan 1 §")
+    product = _capture_legal_operation_product(
+        parse_result=honest_parse,
+        operations=(),
+        lowering_diagnostics=(),
+    )
+    foreign_parse = parse_clause("muutetaan 1 §")
+    foreign_account = parse_clause("muutetaan 1 § muu").source_expression_denominator
+    assert type(foreign_account) is SourceExpressionDenominatorAccount
+    foreign_parse.source_expression_denominator = foreign_account
+    with pytest.raises(FiOriginalOperationCaptureDenominatorHashUnbound):
+        normalize_and_compile_ops(
+            johto="muutetaan 1 §",
+            muutos_tree=muutos_tree,
+            master=master,
+            amendment_id="2026/87",
+            source_title="t",
+            used_preamble_body_fallback=False,
+            parent_id="2023/127",
+            parse_result=foreign_parse,
+            source_model=source_model,
+            precomputed_legal_operation_product=product,
+            legal_operation_product_out=[],
+        )
+    with pytest.raises(
+        ValueError,
+        match="precomputed original legal operation snapshot is absent or changed",
+    ):
+        normalize_and_compile_ops(
+            johto="kumotaan 99 §",
+            muutos_tree=muutos_tree,
+            master=master,
+            amendment_id="2026/87",
+            source_title="t",
+            used_preamble_body_fallback=False,
+            parent_id="2023/127",
+            parse_result=parse_clause("kumotaan 99 §"),
+            source_model=source_model,
+            precomputed_legal_operation_product=product,
+            legal_operation_product_out=[],
+        )
+
+
+def test_refusal_observer_sinks_receive_nonpositive_terminals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_foreign_account_parse(monkeypatch)
+    candidate_accounts: list[Any] = []
+    qualifications: list[Any] = []
+    assessments: list[Any] = []
+    run = _run_process(
+        "2000/1021",
+        "1995/283",
+        draft_candidate_accounts_out=candidate_accounts,
+        draft_candidate_population_qualifications_out=qualifications,
+        draft_authorization_assessments_out=assessments,
+    )
+    _assert_capture_refusal_result(run)
+    assert len(candidate_accounts) == 1
+    assert type(candidate_accounts[0]) is FiCandidateAccountRejection
+    assert len(qualifications) == 1
+    assert type(qualifications[0]) is FiCandidatePopulationQualificationRejection
+    assert len(assessments) == 1
+    assert type(assessments[0]) is FiAuthorizationAssessmentRejected
