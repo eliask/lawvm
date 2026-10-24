@@ -5,6 +5,7 @@ import dataclasses
 from dataclasses import dataclass
 import datetime as dt
 import hashlib
+import sys
 from typing import Any, cast
 
 import pytest
@@ -351,6 +352,103 @@ def _run_process(
         receiving=tuple(receiving),
         formula_results=tuple(formula_results),
     )
+
+
+_REFUSAL_ASSESSMENT_CODE = (
+    "fi_original_operation_capture_refusal_"
+    "authorization_assessment_unavailable"
+)
+
+
+def _observe_dual_route_assessment_sinks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, Any]:
+    """Capture distinct internal vs caller assessment sinks at body return.
+
+    When ``draft_repeated_shadows_out`` is armed, production allocates a fresh
+    internal assessment list and mirrors onto the caller output sink. Return-
+    frame observation reads both locals so omitting either append fails.
+    """
+
+    observed: dict[str, Any] = {
+        "internal_sink": None,
+        "output_sink": None,
+        "internal_snapshot": (),
+    }
+    real_body = process_pipeline._process_muutoslaki_resolved_body
+
+    def wrapped(*args: Any, **kwargs: Any) -> Any:
+        def tracer(frame: Any, event: str, arg: Any) -> Any:
+            if event == "return" and frame.f_code is real_body.__code__:
+                sink = frame.f_locals.get("draft_authorization_assessment_sink")
+                output = frame.f_locals.get(
+                    "draft_authorization_assessment_output_sink"
+                )
+                observed["internal_sink"] = sink
+                observed["output_sink"] = output
+                if type(sink) is list:
+                    observed["internal_snapshot"] = tuple(sink)
+            return tracer
+
+        prior = sys.gettrace()
+        sys.settrace(tracer)
+        try:
+            return real_body(*args, **kwargs)
+        finally:
+            sys.settrace(prior)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_process_muutoslaki_resolved_body",
+        wrapped,
+    )
+    return observed
+
+
+def _admit_primary_selected_handoff(amendment_id: str) -> Any:
+    from lawvm.finland.compiler_source_selection import (
+        CompilerSourceInputOutcome,
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        PinnedUniverseMember,
+        admit_selected_compiler_source_from_staged_store,
+        build_pinned_candidate_universe,
+        make_selected_source_read_request,
+        primary_selected_use,
+        reviewed_farchive_revision_id,
+        select_compiler_sources,
+    )
+    from lawvm.finland.corpus import get_corpus_store
+    from lawvm.finland.source_model import content_digest_witness
+
+    store = get_corpus_store()
+    staged = store.read_source_staged(amendment_id)
+    assert isinstance(staged.value, SourceReadProduced)
+    digest = content_digest_witness(staged.value.data).digest
+    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
+    member = PinnedUniverseMember(
+        amendment_id=amendment_id,
+        edge_kind="amends",
+        archive_present=True,
+        revision_id=reviewed_farchive_revision_id(digest),
+        content_digest=digest,
+        expression_language="fi",
+    )
+    universe = build_pinned_candidate_universe(
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+        members=(member,),
+        tip_pin=tip,
+    )
+    selection = select_compiler_sources(universe)
+    assert selection.selected_set is not None
+    use = primary_selected_use(selection.selected_set)
+    admission = admit_selected_compiler_source_from_staged_store(
+        store, make_selected_source_read_request(use)
+    )
+    assert (
+        admission.input_computation.outcome
+        is CompilerSourceInputOutcome.CONSUMABLE
+    )
+    return admission
 
 
 def _assert_capture_refusal_result(
@@ -1764,6 +1862,9 @@ def test_refusal_observer_sinks_receive_nonpositive_terminals(
     import lawvm.finland.fi_candidate_account as fi_candidate_account
 
     _install_foreign_account_parse(monkeypatch)
+    # Observe the real internal assessment list allocated when repeated-shadow
+    # output forces a distinct sink from the caller assessment output list.
+    observed_routes = _observe_dual_route_assessment_sinks(monkeypatch)
     candidate_accounts: list[Any] = []
     qualifications: list[Any] = []
     assessments: list[Any] = []
@@ -1798,10 +1899,16 @@ def test_refusal_observer_sinks_receive_nonpositive_terminals(
     assert type(qualifications[0]) is FiCandidatePopulationQualificationRejection
     assert len(assessments) == 1
     assert type(assessments[0]) is FiAuthorizationAssessmentRejected
-    assert assessments[0].rejection_code == (
-        "fi_original_operation_capture_refusal_"
-        "authorization_assessment_unavailable"
-    )
+    assert assessments[0].rejection_code == _REFUSAL_ASSESSMENT_CODE
+    # Dual-route conservation: exact rejection on both internal and caller sinks.
+    assert observed_routes["output_sink"] is assessments
+    assert observed_routes["internal_sink"] is not None
+    assert observed_routes["internal_sink"] is not assessments
+    internal_assessments = observed_routes["internal_snapshot"]
+    assert len(internal_assessments) == 1
+    assert type(internal_assessments[0]) is FiAuthorizationAssessmentRejected
+    assert internal_assessments[0].rejection_code == _REFUSAL_ASSESSMENT_CODE
+    assert internal_assessments[0] is assessments[0]
     assert len(repeated_shadows) == 1
     assert type(repeated_shadows[0]) is FiRepeatedShadowRejected
     assert repeated_shadows[0].code is (
@@ -1814,6 +1921,33 @@ def test_refusal_only_builder_merge_and_reconstruction_forward_custody(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Refusal-only FI constructor/builder, merge, and reconstruction forwarding."""
+
+    # Honest selected account first (before foreign-account parse) so the outer
+    # process_muutoslaki reconstruction branch can install retained context.
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    admission = _admit_primary_selected_handoff("2026/87")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    strict_profile = default_finland_strict_profile()
+    honest_selected = process_pipeline.process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            strict_profile=strict_profile,
+            compiler_source_handoff=admission,
+        ),
+    )
+    assert type(honest_selected) is FinlandProcessPhaseResult
+    honest_fi = cast(FinlandProcessPhaseResult, honest_selected)
+    assert len(honest_fi.selected_compiler_source_compilation_accounts) == 1
+    selected_account = honest_fi.selected_compiler_source_compilation_accounts[0]
 
     _install_foreign_account_parse(monkeypatch)
     run = _run_process("2026/87", "2023/127")
@@ -1877,54 +2011,54 @@ def test_refusal_only_builder_merge_and_reconstruction_forward_custody(
         for finding in cleaned.findings()
     )
 
-    # Selected-account reconstruction site (process_muutoslaki ~2282) must
-    # forward the same field; pin the production source shape.
-    from pathlib import Path
+    # Drive the actual outer process_muutoslaki selected-account reconstruction
+    # branch (~2282–2315): resolved returns FI refusal custody with empty
+    # selected accounts while the seeded binding retains a selected account, so
+    # the outer reconstruction must forward custody (not a copied constructor).
+    def force_outer_reconstruction_resolved(
+        process_call: Any,
+        **_kwargs: Any,
+    ) -> FinlandProcessPhaseResult:
+        binding_out = process_call.selected_compilation_binding_out
+        assert binding_out is not None and len(binding_out) == 1
+        binding = binding_out[0]
+        binding.account = selected_account
+        binding.unpublished_terminal = None
+        return FinlandProcessPhaseResult(
+            output=run.surface.result.output,
+            findings=(custody.capture_finding,),
+            expected_source_waves=(),
+            checked_transition_history_evidence=(),
+            original_operation_capture_refusal_accounts=(custody,),
+            selected_compiler_source_compilation_accounts=(),
+        )
 
-    process_source = Path(process_pipeline.__file__).read_text(encoding="utf-8")
-    assert (
-        process_source.count("original_operation_capture_refusal_accounts=(")
-        >= 2
+    monkeypatch.setattr(
+        process_pipeline,
+        "process_muutoslaki_resolved",
+        force_outer_reconstruction_resolved,
     )
-    selected_block_start = process_source.index(
-        "if not result.selected_compiler_source_compilation_accounts:"
-    )
-    selected_block = process_source[
-        selected_block_start : selected_block_start + 2500
-    ]
-    assert "original_operation_capture_refusal_accounts=(" in selected_block
-    assert (
-        "result.original_operation_capture_refusal_accounts" in selected_block
-    )
-    # Drive the same constructor shape the selected-account site uses.
-    reconstructed = FinlandProcessPhaseResult(
-        output=refusal_only.output,
-        findings=refusal_only.findings(),
-        temporal_events=refusal_only.temporal_events,
-        migration_events=refusal_only.migration_events,
-        source_effects=refusal_only.source_effects,
-        effect_relations=refusal_only.effect_relations,
-        effect_lifecycle_events=refusal_only.effect_lifecycle_events,
-        expected_source_waves=refusal_only.expected_source_waves,
-        checked_transition_history_evidence=(
-            refusal_only.checked_transition_history_evidence
-        ),
-        composition_process_evidence=refusal_only.composition_process_evidence,
-        source_formula_construction_accounts=(
-            refusal_only.source_formula_construction_accounts
-        ),
-        selected_compiler_source_compilation_accounts=(),
-        parser_operation_partition_results=(
-            refusal_only.parser_operation_partition_results
-        ),
-        original_operation_capture_refusal_accounts=(
-            refusal_only.original_operation_capture_refusal_accounts
-        ),
-        parent_source_slots=refusal_only.parent_source_slots,
-        source_compilation_history_accounts=(
-            refusal_only.source_compilation_history_accounts
+    reconstructed = process_pipeline.process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            strict_profile=strict_profile,
+            compiler_source_handoff=admission,
         ),
     )
-    assert reconstructed.original_operation_capture_refusal_accounts == (
+    assert type(reconstructed) is FinlandProcessPhaseResult
+    reconstructed_fi = cast(FinlandProcessPhaseResult, reconstructed)
+    assert reconstructed_fi.selected_compiler_source_compilation_accounts == (
+        selected_account,
+    )
+    assert reconstructed_fi.selected_compiler_source_compilation_accounts[0] is (
+        selected_account
+    )
+    assert reconstructed_fi.original_operation_capture_refusal_accounts == (
         custody,
     )
+    assert reconstructed_fi.original_operation_capture_refusal_accounts[0] is custody
