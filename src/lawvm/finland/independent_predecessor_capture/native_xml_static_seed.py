@@ -12,6 +12,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
+from lxml import etree
+
 from lawvm.core.ir import IRStatute
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.source_read_result import SourceReadProduced
@@ -44,6 +46,8 @@ from lawvm.finland.independent_predecessor_capture.carriers import (
 )
 from lawvm.finland.independent_predecessor_capture.constants import (
     ARTIFACT_DIGEST_RECIPE,
+    ARTIFACT_DIGEST_RECIPE_COMPAT,
+    CAPTURE_ADAPTER_MODULE,
     CAPTURE_PROFILE_ID,
     CAPTURE_PROFILE_VERSION,
     CHECKED_ORIGIN_NOT_MINTED,
@@ -60,6 +64,7 @@ from lawvm.finland.independent_predecessor_capture.constants import (
     EXPRESSION_ROLE_PREMISE,
     FOUR_A_NOT_CLEARED,
     PRECOMMITTED_NATIVE_DIGESTS,
+    PROFILE_NOT_INVOKED_STAGES,
     REVISION_LABEL_ORIGIN,
     SCHEMA_ID,
     SUPPLIED_PREMISE_NATIVE_DIGESTS,
@@ -70,20 +75,16 @@ from lawvm.finland.independent_predecessor_capture.project import (
     sha256_hex,
     seed_vector_digest,
 )
+from lawvm.finland.source_language import (
+    TargetVersionLanguage,
+    source_expression_language_witness,
+)
 from lawvm.finland.source_normalize import SourceNormalizationProfile
 from lawvm.finland.statute import StatuteContext
 from lawvm.substrate.canonical_json import JsonValue
 
 
-_NOT_INVOKED = (
-    "prepare_replay_plan",
-    "extract_inline_corrections",
-    "load_spine_base_ir",
-    "pdf_supplement_acquisition",
-    "paired_expression_projection",
-    "compile_timelines_ex",
-    "from_xml_with_body_source",
-)
+_NOT_INVOKED = PROFILE_NOT_INVOKED_STAGES
 
 
 def _expected_digest_for(
@@ -134,14 +135,21 @@ def _ingest_observations(ctx: StatuteContext) -> tuple[dict[str, JsonValue], ...
     raw = ctx.ingest_metadata.get("xml_ingest_observations")
     if raw is None:
         return ()
-    if isinstance(raw, tuple):
-        return tuple(dict(item) for item in raw if isinstance(item, Mapping))
-    if isinstance(raw, list):
-        return tuple(dict(item) for item in raw if isinstance(item, Mapping))
-    raise TypeError(
-        "xml_ingest_observations has unsupported shape "
-        f"{type(raw).__name__}; refuse silent drop"
-    )
+    if not isinstance(raw, (list, tuple)):
+        raise TypeError(
+            "xml_ingest_observations has unsupported shape "
+            f"{type(raw).__name__}; refuse silent drop"
+        )
+    projected: list[dict[str, JsonValue]] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, Mapping):
+            raise TypeError(
+                "xml_ingest_observations["
+                f"{index}] has unsupported element type "
+                f"{type(item).__name__}; refuse silent filter"
+            )
+        projected.append(dict(item))
+    return tuple(projected)
 
 
 def _ingest_coverage(ctx: StatuteContext) -> dict[str, JsonValue] | None:
@@ -182,7 +190,13 @@ def _jsonable_detail(value: object) -> JsonValue:
         return {str(k): _jsonable_detail(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_jsonable_detail(v) for v in value]
-    return str(value)
+    enum_value = getattr(value, "value", None)
+    if isinstance(enum_value, (str, int, float, bool)):
+        return enum_value
+    raise TypeError(
+        "base_observation detail value has unsupported type "
+        f"{type(value).__name__}; refuse silent stringification"
+    )
 
 
 def _node_eid(attrs: Mapping[str, object] | None) -> str | None:
@@ -209,6 +223,92 @@ def _collect_tree_eids(node: object) -> tuple[str, ...]:
 
     walk(node)
     return tuple(found)
+
+
+def collect_source_xml_eids(raw_bytes: bytes) -> tuple[str, ...]:
+    """Census eId attribute occurrences in frozen source XML (pre-IR)."""
+
+    root = etree.fromstring(raw_bytes)
+    out: list[str] = []
+    for element in root.iter():
+        value = element.get("eId")
+        if isinstance(value, str) and value:
+            out.append(value)
+    return tuple(out)
+
+
+def bind_expression_language_to_source(
+    raw_bytes: bytes,
+    *,
+    claimed_language: str,
+) -> str | None:
+    """Return a diagnostic when claimed language disagrees with source FRBR.
+
+    Uses the Finland source-expression-language witness. Returns None when
+    the claim matches a resolved Finnish/Swedish source language.
+    """
+
+    root = etree.fromstring(raw_bytes)
+    witness = source_expression_language_witness(root)
+    if witness is None:
+        return (
+            f"claimed={claimed_language!r}; source FRBR expression language "
+            "unresolved or non-unique"
+        )
+    if witness.language is TargetVersionLanguage.UNSPECIFIED:
+        return (
+            f"claimed={claimed_language!r}; source language unresolved"
+        )
+    if witness.language.value != claimed_language:
+        return (
+            f"claimed={claimed_language!r} source_frbr="
+            f"{witness.attribute_value!r} canonical={witness.language.value!r}"
+        )
+    return None
+
+
+def project_base_observations(
+    ctx: StatuteContext,
+) -> tuple[dict[str, JsonValue], ...]:
+    """Project incumbent base_observations without silent element loss."""
+
+    return tuple(
+        _base_observation_projection(obs) for obs in ctx.base_observations
+    )
+
+
+def classify_source_eid_population(
+    *,
+    source_eids: tuple[str, ...],
+    ir_eids: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Named notes for source-vs-IR eId population (not IR uniqueness alone)."""
+
+    source_counts = Counter(source_eids)
+    ir_counts = Counter(ir_eids)
+    notes: list[str] = [
+        (
+            "SOURCE_EID_CENSUS "
+            f"raw_count={len(source_eids)} unique={len(source_counts)} "
+            f"ir_raw_count={len(ir_eids)} ir_unique={len(ir_counts)}"
+        )
+    ]
+    for eid, count in sorted(source_counts.items()):
+        if count > 1:
+            notes.append(
+                f"DUPLICATE_SOURCE_EID raw_count={count} {eid!r} "
+                "withheld_from_exact_anchor"
+            )
+        if eid not in ir_counts:
+            notes.append(f"SOURCE_ONLY_EID unmatched {eid!r}")
+        elif ir_counts[eid] != count:
+            notes.append(
+                "INCONSISTENT_SOURCE_IR_EID_MULTIPLICITY "
+                f"{eid!r} source={count} ir={ir_counts[eid]}"
+            )
+    for eid in sorted(set(ir_counts) - set(source_counts)):
+        notes.append(f"IR_ONLY_EID unmatched {eid!r}")
+    return tuple(notes)
 
 
 def resolve_code_commit(*, explicit: str | None = None) -> str:
@@ -278,9 +378,13 @@ def capture_native_xml_static_seed(
         "original_enactment_proved": False,
         "lawvm_transparent_cache_only_env": cache_only,
         "artifact_digest_recipe": ARTIFACT_DIGEST_RECIPE,
-        "incumbent_implementation_pin_note": (
-            "code_commit may name an incumbent implementation pin; "
-            "capture_run_identity separately records this adapter execution"
+        "artifact_digest_recipe_compat": ARTIFACT_DIGEST_RECIPE_COMPAT,
+        "capture_adapter_module": CAPTURE_ADAPTER_MODULE,
+        "capture_run_code_commit": commit,
+        "incumbent_entrypoint_pin_note": (
+            "Incumbent construction uses StatuteContext.from_xml and "
+            "_timeline_base_seed_rows; code_commit names this capture-run "
+            "adapter provenance, not a claim that those entrypoints changed"
         ),
         "capture_run_identity": request_identity,
         "precommit_record_reference": precommit_ref,
@@ -474,6 +578,54 @@ def capture_native_xml_static_seed(
 
     raw_bytes = staged.value.data
     observed_digest = sha256_hex(raw_bytes)
+    language_mismatch = bind_expression_language_to_source(
+        raw_bytes,
+        claimed_language=expression_language,
+    )
+    if language_mismatch is not None:
+        phases.append(
+            CapturePhaseResult(
+                phase="read_source_staged",
+                disposition=CapturePhaseDisposition.MISMATCHED,
+                detail="expression_language_source_mismatch",
+                diagnostic_snippet=language_mismatch[:400],
+            )
+        )
+        return _finalize_failure(
+            work_id=work_id,
+            expression_language=expression_language,
+            commit=commit,
+            lock_id=lock_id,
+            request_identity=request_identity,
+            execution_receipt=execution_receipt,
+            manifest=manifest,
+            horizon=horizon,
+            phases=phases,
+            overall=CaptureOverallDisposition.MISMATCHED,
+            basis=SourceBasisRecord(
+                basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
+                work_id=work_id,
+                claimed_revision_id=revision_alias,
+                revision_label_origin=REVISION_LABEL_ORIGIN,
+                expected_content_digest=expected_digest,
+                observed_content_digest=observed_digest,
+                read_owner=ENTRYPOINT_READ_STAGED,
+                read_disposition=disposition,
+                provider_profile_id=provider_profile_id,
+                source_role_observed=source_role,
+                locator=locator,
+                source_lane=source_lane,
+                bytes_retained=True,
+                missing_selection_obligations=(
+                    "no_maintained_base_use_binding_for_this_work",
+                    "capture_uses_supplied_exact_source_request_only",
+                    "observed_source_role_is_store_label_not_base_selection_evidence",
+                ),
+            ),
+            unavailable_reason=(
+                "expression_language does not match frozen source FRBR language"
+            ),
+        )
     phases.append(
         CapturePhaseResult(
             phase="read_source_staged",
@@ -602,9 +754,7 @@ def capture_native_xml_static_seed(
         ),
         ingest_observations=_ingest_observations(ctx),
         ingest_coverage=_ingest_coverage(ctx),
-        base_observations=tuple(
-            _base_observation_projection(obs) for obs in ctx.base_observations
-        ),
+        base_observations=project_base_observations(ctx),
         source_input_digest=observed_digest,
     )
     phases.append(
@@ -622,8 +772,34 @@ def capture_native_xml_static_seed(
         supplements=(),
         metadata={},
     )
-    seed_rows_raw = _timeline_base_seed_rows(statute, label_norm=None)
-    seed_nodes = _iter_timeline_base_seed_nodes(statute)
+    try:
+        seed_rows_raw = _timeline_base_seed_rows(statute, label_norm=None)
+        seed_nodes = _iter_timeline_base_seed_nodes(statute)
+    except Exception as exc:  # noqa: BLE001 — named phase + retain base
+        snippet = f"{type(exc).__name__}: {exc}"[:400]
+        phases.append(
+            CapturePhaseResult(
+                phase="enumerate_static_seed_rows",
+                disposition=CapturePhaseDisposition.FAILED,
+                detail=type(exc).__name__,
+                diagnostic_snippet=snippet,
+            )
+        )
+        return _finalize_failure(
+            work_id=work_id,
+            expression_language=expression_language,
+            commit=commit,
+            lock_id=lock_id,
+            request_identity=request_identity,
+            execution_receipt=execution_receipt,
+            manifest=manifest,
+            horizon=horizon,
+            phases=phases,
+            overall=CaptureOverallDisposition.FAILED,
+            basis=basis,
+            unavailable_reason=snippet,
+            base_product=base_product,
+        )
     if len(seed_rows_raw) != len(seed_nodes):
         phases.append(
             CapturePhaseResult(
@@ -651,14 +827,15 @@ def capture_native_xml_static_seed(
             base_product=base_product,
         )
 
-    eid_counts = Counter(_collect_tree_eids(ctx.base_ir))
-    unmatched_notes: list[str] = []
-    for eid, count in sorted(eid_counts.items()):
-        if count > 1:
-            unmatched_notes.append(
-                f"DUPLICATE_SOURCE_EID {count} {eid!r} "
-                "withheld_from_exact_anchor"
-            )
+    source_eids = collect_source_xml_eids(raw_bytes)
+    ir_eids = _collect_tree_eids(ctx.base_ir)
+    source_eid_counts = Counter(source_eids)
+    unmatched_notes = list(
+        classify_source_eid_population(
+            source_eids=source_eids,
+            ir_eids=ir_eids,
+        )
+    )
 
     seed_rows: list[JsonValue] = []
     row_roots: list[str] = []
@@ -726,25 +903,26 @@ def capture_native_xml_static_seed(
         )
         source_eid = _node_eid(node.attrs)
         # Old-walk address/node evidence is always retained. Exact source
-        # correspondence requires a unique source eId in the full IR census.
+        # correspondence requires a unique eId in the pre-IR source census.
         if source_eid is None:
             status = CorrespondenceStatus.UNRESOLVED_MAPPING
             detail = (
                 "old_walk_address_node_retained;"
                 "source_eid_missing_exact_correspondence_withheld"
             )
-        elif eid_counts.get(source_eid, 0) != 1:
+        elif source_eid_counts.get(source_eid, 0) != 1:
             status = CorrespondenceStatus.UNRESOLVED_MAPPING
             detail = (
                 "old_walk_address_node_retained;"
-                f"duplicate_source_eid={source_eid!r} "
-                f"count={eid_counts.get(source_eid, 0)};"
+                f"duplicate_or_missing_source_eid={source_eid!r} "
+                f"source_count={source_eid_counts.get(source_eid, 0)};"
                 "exact_anchor_refused"
             )
         else:
             status = CorrespondenceStatus.EXACT_ANCHOR
             detail = (
-                "checked_unique_source_eid_to_old_walk_node;"
+                "checked_unique_source_xml_eid_to_old_walk_node;"
+                "not_ir_uniqueness_alone;"
                 "not_label_or_text_selector"
             )
         anchors.append(

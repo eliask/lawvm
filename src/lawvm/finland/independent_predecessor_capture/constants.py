@@ -8,7 +8,11 @@ from typing import Final
 
 SCHEMA_ID: Final[str] = "fi.independent_predecessor_capture.internal.v1"
 CAPTURE_PROFILE_ID: Final[str] = "fi_native_xml_static_seed_capture_v1"
-CAPTURE_PROFILE_VERSION: Final[str] = "1"
+# v1.1: bounded internal amendment — identifying artifact recipe is substrate
+# leaf_hash/seq_root over domain-tagged canonical JSON (not the design-doc
+# UTF-8 domain-field concatenation preimage). Digests are not compatible with
+# an unamended v1 promise; recipe field is mandatory.
+CAPTURE_PROFILE_VERSION: Final[str] = "1.1"
 
 # Explicit scoped root recipe for this internal schema version: substrate
 # ``leaf_hash`` / ``seq_root`` over domain-tagged canonical JSON payloads
@@ -17,6 +21,17 @@ CAPTURE_PROFILE_VERSION: Final[str] = "1"
 # not silently reinterpreted under a different promise.
 ARTIFACT_DIGEST_RECIPE: Final[str] = (
     "substrate.leaf_hash+seq_root.domain_tagged_canonical_json.v1"
+)
+ARTIFACT_DIGEST_RECIPE_COMPAT: Final[str] = (
+    "bounded_internal_amendment:"
+    "design_utf8_named_domain_field_preimage_deferred;"
+    "substrate_leaf_hash_seq_root_required_for_profile_v1.1"
+)
+
+# Capture-adapter identity owner (distinct from incumbent entrypoint pin).
+CAPTURE_ADAPTER_MODULE: Final[str] = (
+    "lawvm.finland.independent_predecessor_capture.native_xml_static_seed"
+    "::capture_native_xml_static_seed"
 )
 
 DOMAIN_ENVELOPE: Final[str] = "fi.independent_predecessor_capture.envelope"
@@ -47,6 +62,18 @@ REQUIRED_COMPLETE_PHASES: Final[tuple[str, ...]] = (
     "retain_base_ir_jsonable",
     "enumerate_static_seed_rows",
     "bind_seed_rows_to_nodes",
+)
+
+# Declared not-invoked stages for this static profile (must match invocation
+# exclusions and NOT_INVOKED_BY_PROFILE phase rows).
+PROFILE_NOT_INVOKED_STAGES: Final[tuple[str, ...]] = (
+    "prepare_replay_plan",
+    "extract_inline_corrections",
+    "load_spine_base_ir",
+    "pdf_supplement_acquisition",
+    "paired_expression_projection",
+    "compile_timelines_ex",
+    "from_xml_with_body_source",
 )
 
 # Exact incumbent entrypoint symbols for this profile (src/lawvm/-relative).

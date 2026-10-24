@@ -69,6 +69,8 @@ from lawvm.finland.independent_predecessor_capture.validate import (
     compare_ir_payloads_field_level,
     load_and_validate_jsonable,
     reseal_after_product_tamper_still_fails,
+    scoped_comparison_blocking_records,
+    scoped_comparison_is_clear,
     swap_work_products_breaks_linkage,
     validate_independent_predecessor_capture,
 )
@@ -118,6 +120,8 @@ __all__ = (
     "read_banked_capture",
     "read_capture",
     "reseal_after_product_tamper_still_fails",
+    "scoped_comparison_blocking_records",
+    "scoped_comparison_is_clear",
     "swap_work_products_breaks_linkage",
     "validate_independent_predecessor_capture",
     "write_capture",

@@ -25,9 +25,12 @@ from lawvm.finland.independent_predecessor_capture.carriers import (
     OldSeedProduct,
     SeedDateState,
     SeedProductKind,
+    SourceBasisKind,
 )
 from lawvm.finland.independent_predecessor_capture.constants import (
     ARTIFACT_DIGEST_RECIPE,
+    ARTIFACT_DIGEST_RECIPE_COMPAT,
+    CAPTURE_ADAPTER_MODULE,
     CAPTURE_PROFILE_ID,
     CAPTURE_PROFILE_VERSION,
     CHECKED_ORIGIN_NOT_MINTED,
@@ -43,10 +46,16 @@ from lawvm.finland.independent_predecessor_capture.constants import (
     EXPRESSION_ROLE_PREMISE,
     FOUR_A_NOT_CLEARED,
     NORMALIZATION_PROFILE_VALUE,
+    PROFILE_NOT_INVOKED_STAGES,
     REQUIRED_COMPLETE_PHASES,
     REVISION_LABEL_ORIGIN,
     SCHEMA_ID,
     SEED_ROW_SCHEMA,
+)
+from lawvm.finland.independent_predecessor_capture.native_xml_static_seed import (
+    bind_expression_language_to_source,
+    collect_source_xml_eids,
+    project_base_observations,
 )
 from lawvm.finland.independent_predecessor_capture.project import (
     base_payload_digest,
@@ -263,14 +272,46 @@ def validate_independent_predecessor_capture(
         )
 
     recipe = capture.execution_receipt.get("artifact_digest_recipe")
-    if recipe is not None and recipe != ARTIFACT_DIGEST_RECIPE:
+    if recipe is None:
+        _fail(
+            violations,
+            "artifact_digest_recipe_missing",
+            "execution_receipt.artifact_digest_recipe",
+            "required identifying recipe absent",
+        )
+    elif recipe != ARTIFACT_DIGEST_RECIPE:
         _fail(
             violations,
             "artifact_digest_recipe_mismatch",
             "execution_receipt.artifact_digest_recipe",
             str(recipe),
         )
+    recipe_compat = capture.execution_receipt.get("artifact_digest_recipe_compat")
+    if recipe_compat != ARTIFACT_DIGEST_RECIPE_COMPAT:
+        _fail(
+            violations,
+            "artifact_digest_recipe_compat_mismatch",
+            "execution_receipt.artifact_digest_recipe_compat",
+            str(recipe_compat),
+        )
+    adapter = capture.execution_receipt.get("capture_adapter_module")
+    if adapter != CAPTURE_ADAPTER_MODULE:
+        _fail(
+            violations,
+            "capture_adapter_module_mismatch",
+            "execution_receipt.capture_adapter_module",
+            str(adapter),
+        )
+    run_commit = capture.execution_receipt.get("capture_run_code_commit")
+    if run_commit != capture.code_commit:
+        _fail(
+            violations,
+            "capture_run_code_commit_unlink",
+            "execution_receipt.capture_run_code_commit",
+            f"receipt={run_commit!r} envelope={capture.code_commit!r}",
+        )
 
+    _validate_source_basis_variant(violations, capture)
     _validate_horizon(violations, capture)
     _validate_invocation(violations, capture)
     _validate_phase_population(violations, capture)
@@ -302,26 +343,84 @@ def validate_independent_predecessor_capture(
     base = capture.old_base_product
     seed = capture.old_seed_product
     overall = capture.accounting.overall_disposition
+    products_retained = (
+        base.kind == "captured"
+        and base.payload is not None
+        and seed.kind is SeedProductKind.STATIC_POPULATION
+    )
 
     if overall is CaptureOverallDisposition.COMPLETE:
-        _validate_complete_products(
+        if not products_retained:
+            _fail(
+                violations,
+                "complete_missing_products",
+                "accounting.overall_disposition",
+                "complete_capture requires retained base and seed products",
+            )
+        else:
+            _validate_retained_products(
+                violations,
+                capture,
+                base,
+                seed,
+                bind_frozen_source=bind_frozen_source,
+                require_complete_products=True,
+            )
+    elif products_retained:
+        if overall not in (CaptureOverallDisposition.MISMATCHED,):
+            _fail(
+                violations,
+                "failed_with_full_products",
+                "accounting.overall_disposition",
+                str(overall),
+            )
+        # MISMATCHED (or other retained-product variants) must still prove
+        # product integrity; disposition alone cannot bypass R3 checks.
+        _validate_retained_products(
             violations,
             capture,
             base,
             seed,
             bind_frozen_source=bind_frozen_source,
+            require_complete_products=False,
         )
-    else:
-        if base.kind == "captured" and seed.kind is SeedProductKind.STATIC_POPULATION:
-            if overall not in (CaptureOverallDisposition.MISMATCHED,):
-                _fail(
-                    violations,
-                    "failed_with_full_products",
-                    "accounting.overall_disposition",
-                    str(overall),
-                )
+    elif base.kind == "captured" and base.payload is not None:
+        _validate_base_payload_integrity(violations, base)
 
     return tuple(violations)
+
+
+def _validate_source_basis_variant(
+    violations: list[CaptureValidationViolation],
+    capture: IndependentPredecessorCapture,
+) -> None:
+    basis = capture.source_basis
+    if basis.basis_kind is SourceBasisKind.SUPPLIED_EXACT_SOURCE:
+        if not basis.missing_selection_obligations:
+            _fail(
+                violations,
+                "supplied_source_missing_selection_obligations",
+                "source_basis.missing_selection_obligations",
+                "supplied_exact_source must retain missing-selection obligations",
+            )
+        return
+    if basis.basis_kind is SourceBasisKind.MAINTAINED_SELECTED_SOURCE:
+        _fail(
+            violations,
+            "maintained_selection_without_proof",
+            "source_basis.basis_kind",
+            (
+                "this profile rejects maintained_selected_source without "
+                "selected-use/read proof records; no selector is added here"
+            ),
+        )
+        return
+    _fail(
+        violations,
+        "source_basis_kind_unsupported",
+        "source_basis.basis_kind",
+        str(basis.basis_kind),
+    )
 
 
 def _validate_horizon(
@@ -415,6 +514,37 @@ def _validate_invocation(
             "invocation.supplements",
             str(inv.supplements),
         )
+    if inv.metadata:
+        _fail(
+            violations,
+            "invocation_metadata_unsupported",
+            "invocation.metadata",
+            (
+                "this profile requires empty invocation.metadata; "
+                f"got keys={sorted(inv.metadata)!r}"
+            ),
+        )
+    expected_exclusions = tuple(PROFILE_NOT_INVOKED_STAGES)
+    if inv.declared_exclusions != expected_exclusions:
+        _fail(
+            violations,
+            "invocation_exclusions_mismatch",
+            "invocation.declared_exclusions",
+            (
+                f"got={inv.declared_exclusions!r} "
+                f"want={expected_exclusions!r}"
+            ),
+        )
+    if inv.not_invoked_stages != expected_exclusions:
+        _fail(
+            violations,
+            "invocation_not_invoked_mismatch",
+            "invocation.not_invoked_stages",
+            (
+                f"got={inv.not_invoked_stages!r} "
+                f"want={expected_exclusions!r}"
+            ),
+        )
 
 
 def _validate_phase_population(
@@ -423,7 +553,90 @@ def _validate_phase_population(
 ) -> None:
     phases = capture.accounting.phase_results
     overall = capture.accounting.overall_disposition
-    by_name = {p.phase: p for p in phases}
+    if not phases:
+        _fail(
+            violations,
+            "phase_results_empty",
+            "accounting.phase_results",
+            "captures must retain a phase account",
+        )
+        return
+
+    by_name: dict[str, object] = {}
+    for phase in phases:
+        prior = by_name.get(phase.phase)
+        if prior is not None:
+            _fail(
+                violations,
+                "duplicate_phase_row",
+                f"accounting.phase_results.{phase.phase}",
+                "duplicate or conflicting phase rows are refused",
+            )
+            prior_disposition = getattr(prior, "disposition", None)
+            if prior_disposition is not None and (
+                prior_disposition is not phase.disposition
+            ):
+                _fail(
+                    violations,
+                    "conflicting_phase_disposition",
+                    f"accounting.phase_results.{phase.phase}",
+                    f"{prior_disposition} vs {phase.disposition}",
+                )
+            continue
+        by_name[phase.phase] = phase
+
+    attempted_failures = tuple(
+        p
+        for p in phases
+        if p.disposition
+        in (
+            CapturePhaseDisposition.FAILED,
+            CapturePhaseDisposition.MISMATCHED,
+            CapturePhaseDisposition.MISSING,
+        )
+    )
+    if (
+        overall is CaptureOverallDisposition.COMPLETE
+        and attempted_failures
+    ):
+        _fail(
+            violations,
+            "complete_with_failed_phase",
+            "accounting.overall_disposition",
+            (
+                "complete_capture incompatible with failed/mismatched/"
+                f"missing phases: {[p.phase for p in attempted_failures]}"
+            ),
+        )
+
+    exclusion_set = set(PROFILE_NOT_INVOKED_STAGES)
+    for phase in phases:
+        if phase.phase in exclusion_set:
+            if phase.disposition is not CapturePhaseDisposition.NOT_INVOKED_BY_PROFILE:
+                _fail(
+                    violations,
+                    "exclusion_phase_disposition_mismatch",
+                    f"accounting.phase_results.{phase.phase}",
+                    str(phase.disposition),
+                )
+        elif phase.disposition is CapturePhaseDisposition.NOT_INVOKED_BY_PROFILE:
+            _fail(
+                violations,
+                "undeclared_not_invoked_phase",
+                f"accounting.phase_results.{phase.phase}",
+                "not_invoked_by_profile requires declared exclusion",
+            )
+
+    for excluded in PROFILE_NOT_INVOKED_STAGES:
+        phase = by_name.get(excluded)
+        if phase is None:
+            _fail(
+                violations,
+                "declared_exclusion_phase_missing",
+                "accounting.phase_results",
+                excluded,
+            )
+
     if overall is CaptureOverallDisposition.COMPLETE:
         for required in REQUIRED_COMPLETE_PHASES:
             phase = by_name.get(required)
@@ -434,52 +647,78 @@ def _validate_phase_population(
                     "accounting.phase_results",
                     required,
                 )
-            elif phase.disposition is not CapturePhaseDisposition.COMPLETE:
+            elif getattr(phase, "disposition", None) is not (
+                CapturePhaseDisposition.COMPLETE
+            ):
                 _fail(
                     violations,
                     "required_phase_incomplete",
                     f"accounting.phase_results.{required}",
-                    str(phase.disposition),
+                    str(getattr(phase, "disposition", None)),
                 )
-        if not phases:
-            _fail(
-                violations,
-                "phase_results_empty",
-                "accounting.phase_results",
-                "complete_capture requires populated phase account",
-            )
-    elif not phases:
+    elif overall is CaptureOverallDisposition.MISMATCHED:
+        if not any(
+            p.disposition is CapturePhaseDisposition.MISMATCHED for p in phases
+        ):
+            # Retained full products under MISMATCHED without a mismatched
+            # phase row are still checked for product integrity separately;
+            # disposition must still follow from the account when products
+            # are absent. When products are retained, product checks speak.
+            if (
+                capture.old_base_product.kind != "captured"
+                or capture.old_seed_product.kind
+                is not SeedProductKind.STATIC_POPULATION
+            ):
+                _fail(
+                    violations,
+                    "mismatched_without_phase_account",
+                    "accounting.overall_disposition",
+                    "mismatched overall requires a mismatched phase row",
+                )
+
+
+def _validate_base_payload_integrity(
+    violations: list[CaptureValidationViolation],
+    base: OldBaseProduct,
+) -> None:
+    if base.payload is None:
+        return
+    recomputed_payload = base_payload_digest(base.payload)
+    if base.payload_digest != recomputed_payload:
         _fail(
             violations,
-            "phase_results_empty",
-            "accounting.phase_results",
-            "failed/mismatched/missing captures must retain phase account",
+            "base_payload_digest_mismatch",
+            "old_base_product.payload_digest",
+            f"stored={base.payload_digest} recomputed={recomputed_payload}",
         )
 
 
-def _validate_complete_products(
+def _validate_retained_products(
     violations: list[CaptureValidationViolation],
     capture: IndependentPredecessorCapture,
     base: OldBaseProduct,
     seed: OldSeedProduct,
     *,
     bind_frozen_source: bool,
+    require_complete_products: bool,
 ) -> None:
     if base.kind != "captured" or base.payload is None:
-        _fail(
-            violations,
-            "complete_missing_base",
-            "old_base_product",
-            base.unavailable_reason or "missing payload",
-        )
+        if require_complete_products:
+            _fail(
+                violations,
+                "complete_missing_base",
+                "old_base_product",
+                base.unavailable_reason or "missing payload",
+            )
         return
     if seed.kind is not SeedProductKind.STATIC_POPULATION:
-        _fail(
-            violations,
-            "complete_missing_seed",
-            "old_seed_product",
-            seed.unavailable_reason or str(seed.kind),
-        )
+        if require_complete_products:
+            _fail(
+                violations,
+                "complete_missing_seed",
+                "old_seed_product",
+                seed.unavailable_reason or str(seed.kind),
+            )
         return
 
     observed = capture.source_basis.observed_content_digest
@@ -499,14 +738,7 @@ def _validate_complete_products(
             f"observed={observed}",
         )
 
-    recomputed_payload = base_payload_digest(base.payload)
-    if base.payload_digest != recomputed_payload:
-        _fail(
-            violations,
-            "base_payload_digest_mismatch",
-            "old_base_product.payload_digest",
-            f"stored={base.payload_digest} recomputed={recomputed_payload}",
-        )
+    _validate_base_payload_integrity(violations, base)
 
     if base.source_input_digest != observed:
         _fail(
@@ -620,7 +852,16 @@ def _validate_complete_products(
             )
 
     _validate_seed_population_against_base(violations, capture, base, seed)
-    _validate_correspondence(violations, capture, base, seed)
+    source_eid_counts: Counter[str] | None = None
+    if bind_frozen_source:
+        source_eid_counts = _source_eid_counts_from_corpus(violations, capture)
+    _validate_correspondence(
+        violations,
+        capture,
+        base,
+        seed,
+        source_eid_counts=source_eid_counts,
+    )
 
     if bind_frozen_source:
         _validate_frozen_source_rebind(violations, capture, base)
@@ -703,14 +944,82 @@ def _validate_seed_population_against_base(
             return
 
 
+def _source_eid_counts_from_corpus(
+    violations: list[CaptureValidationViolation],
+    capture: IndependentPredecessorCapture,
+) -> Counter[str] | None:
+    """Read frozen source bytes and census eId occurrences before IR loss."""
+
+    expected = capture.source_basis.expected_content_digest
+    try:
+        store = get_corpus_store(readonly=True)
+        staged = store.read_source_staged(capture.work_id)
+    except Exception as exc:  # noqa: BLE001
+        _fail(
+            violations,
+            "frozen_source_rebind_unavailable",
+            "source_basis",
+            f"{type(exc).__name__}: {exc}",
+        )
+        return None
+    if not isinstance(staged.value, SourceReadProduced):
+        _fail(
+            violations,
+            "frozen_source_rebind_missing",
+            "source_basis",
+            str(staged.account.terminal_disposition),
+        )
+        return None
+    raw_bytes = staged.value.data
+    observed = sha256_hex(raw_bytes)
+    if observed != expected:
+        _fail(
+            violations,
+            "frozen_source_digest_mismatch",
+            "source_basis.expected_content_digest",
+            f"store={observed} expected={expected}",
+        )
+        return None
+    language_mismatch = bind_expression_language_to_source(
+        raw_bytes,
+        claimed_language=capture.expression_language,
+    )
+    if language_mismatch is not None:
+        _fail(
+            violations,
+            "expression_language_source_mismatch",
+            "expression_language",
+            language_mismatch,
+        )
+    manifest_mismatch = bind_expression_language_to_source(
+        raw_bytes,
+        claimed_language=capture.frozen_input_manifest.expression_language,
+    )
+    if manifest_mismatch is not None:
+        _fail(
+            violations,
+            "expression_language_source_mismatch",
+            "frozen_input_manifest.expression_language",
+            manifest_mismatch,
+        )
+    return Counter(collect_source_xml_eids(raw_bytes))
+
+
 def _validate_correspondence(
     violations: list[CaptureValidationViolation],
     capture: IndependentPredecessorCapture,
     base: OldBaseProduct,
     seed: OldSeedProduct,
+    *,
+    source_eid_counts: Counter[str] | None,
 ) -> None:
     assert base.payload is not None
-    eid_counts = Counter(_collect_payload_eids(base.payload))
+    ir_eid_counts = Counter(_collect_payload_eids(base.payload))
+    # Exact correspondence uniqueness is over the declared SOURCE population.
+    # IR uniqueness alone is insufficient (lossy projection can drop duplicates).
+    eid_counts = (
+        source_eid_counts if source_eid_counts is not None else ir_eid_counts
+    )
     if len(capture.correspondence.anchors) != len(seed.rows):
         _fail(
             violations,
@@ -748,6 +1057,16 @@ def _validate_correspondence(
             f"nodes={len(seed_nodes)} anchors={len(capture.correspondence.anchors)}",
         )
         return
+
+    if source_eid_counts is not None:
+        census_notes = capture.correspondence.unmatched_source_notes
+        if not any(note.startswith("SOURCE_EID_CENSUS ") for note in census_notes):
+            _fail(
+                violations,
+                "source_eid_census_note_missing",
+                "correspondence.unmatched_source_notes",
+                "source population census note required",
+            )
 
     for i, (anchor, row, (_address, node)) in enumerate(
         zip(
@@ -809,13 +1128,19 @@ def _validate_correspondence(
                 )
                 continue
             if eid_counts.get(anchor.source_eid, 0) != 1:
+                population = (
+                    "declared source population"
+                    if source_eid_counts is not None
+                    else "IR projection (source census unavailable in this check)"
+                )
                 _fail(
                     violations,
                     "exact_anchor_duplicate_source_eid",
                     f"correspondence.anchors[{i}].source_eid",
                     (
                         f"{anchor.source_eid!r} occurs "
-                        f"{eid_counts.get(anchor.source_eid, 0)} times"
+                        f"{eid_counts.get(anchor.source_eid, 0)} times "
+                        f"in {population}"
                     ),
                 )
             if anchor.source_eid != node_eid:
@@ -887,6 +1212,17 @@ def _validate_frozen_source_rebind(
             f"store={observed} expected={expected}",
         )
         return
+    language_mismatch = bind_expression_language_to_source(
+        raw_bytes,
+        claimed_language=capture.expression_language,
+    )
+    if language_mismatch is not None:
+        _fail(
+            violations,
+            "expression_language_source_mismatch",
+            "expression_language",
+            language_mismatch,
+        )
     try:
         ctx = StatuteContext.from_xml(
             raw_bytes,
@@ -901,6 +1237,18 @@ def _validate_frozen_source_rebind(
             f"{type(exc).__name__}: {exc}",
         )
         return
+    live_observations = project_base_observations(ctx)
+    if base.base_observations != live_observations:
+        _fail(
+            violations,
+            "base_observations_mismatch",
+            "old_base_product.base_observations",
+            (
+                f"retained={len(base.base_observations)} "
+                f"rederived={len(live_observations)}; "
+                "declared retained observations must match frozen re-parse"
+            ),
+        )
     live_payload = dict(ctx.base_ir.to_jsonable_dict())
     live_digest = base_payload_digest(live_payload)
     if live_digest != base.payload_digest or live_payload != base.payload:
@@ -1137,6 +1485,38 @@ def compare_capture_base_to_payload(
     return compare_ir_payloads_field_level(base, other_payload, scope=scope)
 
 
+_SCOPED_BLOCKING_DIFF_CLASSES = frozenset(
+    {
+        PayloadDiffClass.UNEXPLAINED,
+        PayloadDiffClass.ATTR_DIFFERENCE,
+        PayloadDiffClass.TOPOLOGY_OR_ORDER_DIFFERENCE,
+        PayloadDiffClass.MULTIPLICITY_DIFFERENCE,
+        PayloadDiffClass.KIND_OR_LABEL_DIFFERENCE,
+        PayloadDiffClass.TEXT_WHITESPACE_DIFFERENCE,
+    }
+)
+
+
+def scoped_comparison_blocking_records(
+    comparison: BasePayloadComparison,
+) -> tuple[PayloadDiffRecord, ...]:
+    """Return in-scope deltas that block a scoped old/new comparison gate."""
+
+    if comparison.equal:
+        return ()
+    return tuple(
+        record
+        for record in comparison.records
+        if record.classification in _SCOPED_BLOCKING_DIFF_CLASSES
+    )
+
+
+def scoped_comparison_is_clear(comparison: BasePayloadComparison) -> bool:
+    """True only when payloads match or every delta is outside scope."""
+
+    return not scoped_comparison_blocking_records(comparison)
+
+
 def compare_capture_bases(
     left: IndependentPredecessorCapture,
     right: IndependentPredecessorCapture,
@@ -1272,6 +1652,8 @@ __all__ = (
     "irnode_content_hash",
     "load_and_validate_jsonable",
     "reseal_after_product_tamper_still_fails",
+    "scoped_comparison_blocking_records",
+    "scoped_comparison_is_clear",
     "swap_work_products_breaks_linkage",
     "text_hash_equal_payloads",
     "validate_independent_predecessor_capture",

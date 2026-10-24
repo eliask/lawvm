@@ -26,12 +26,15 @@ from lawvm.finland.independent_predecessor_capture import (
     SCHEMA_ID,
     AssessedSourceHorizon,
     CaptureOverallDisposition,
+    CapturePhaseDisposition,
+    CapturePhaseResult,
     CorrespondenceStatus,
     HorizonEvidenceKind,
     IndependentPredecessorCapture,
     PayloadDiffClass,
     SeedDateState,
     SeedProductKind,
+    SourceBasisKind,
     assert_valid_capture,
     banked_path,
     capture_from_jsonable,
@@ -43,6 +46,7 @@ from lawvm.finland.independent_predecessor_capture import (
     read_banked_capture,
     read_capture,
     reseal_after_product_tamper_still_fails,
+    scoped_comparison_is_clear,
     swap_work_products_breaks_linkage,
     validate_independent_predecessor_capture,
 )
@@ -681,3 +685,352 @@ def test_comparison_consumer_flags_attr_drift_on_primary() -> None:
     assert PayloadDiffClass.ATTR_DIFFERENCE in {
         r.classification for r in comparison.records
     }
+    assert not scoped_comparison_is_clear(comparison)
+
+
+def test_comparison_consumer_blocks_extra_child_and_order() -> None:
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    payload = primary.old_base_product.payload
+    assert payload is not None
+    mutated = copy.deepcopy(payload)
+    children = mutated.get("children")
+    assert isinstance(children, list) and children
+    extra = {
+        "kind": "CONTENT",
+        "label": None,
+        "text": "UNCLASSIFIED EXTRA CONTENT",
+        "attrs": {},
+        "children": [],
+    }
+    mutated["children"] = list(children) + [extra]
+    comparison = compare_capture_base_to_payload(primary, mutated)
+    assert not scoped_comparison_is_clear(comparison)
+    assert PayloadDiffClass.MULTIPLICITY_DIFFERENCE in {
+        r.classification for r in comparison.records
+    }
+
+    reordered = copy.deepcopy(payload)
+    kids = reordered.get("children")
+    if not isinstance(kids, list) or len(kids) < 2:
+        pytest.skip("primary lacks reorderable children")
+    reordered["children"] = list(reversed(kids))
+    order_cmp = compare_capture_base_to_payload(primary, reordered)
+    assert not scoped_comparison_is_clear(order_cmp)
+
+
+def test_reader_rejects_language_sv_with_finnish_source() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            expression_language="sv",
+            frozen_input_manifest=replace(
+                p.frozen_input_manifest,
+                expression_language="sv",
+            ),
+        )
+    )
+    assert "expression_language_source_mismatch" in codes
+
+
+def test_reader_rejects_maintained_selected_without_proof() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            source_basis=replace(
+                p.source_basis,
+                basis_kind=SourceBasisKind.MAINTAINED_SELECTED_SOURCE,
+                missing_selection_obligations=(),
+            ),
+        )
+    )
+    assert "maintained_selection_without_proof" in codes
+
+
+def test_reader_rejects_invented_invocation_metadata() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            invocation=replace(
+                p.invocation,
+                metadata={"unperformed_input": "invented"},
+            ),
+        )
+    )
+    assert "invocation_metadata_unsupported" in codes
+
+
+def test_reader_rejects_cleared_exclusions_with_phase_rows() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            invocation=replace(
+                p.invocation,
+                declared_exclusions=(),
+                not_invoked_stages=(),
+            ),
+        )
+    )
+    assert (
+        "invocation_exclusions_mismatch" in codes
+        or "invocation_not_invoked_mismatch" in codes
+        or "declared_exclusion_phase_missing" in codes
+    )
+
+
+def test_reader_rejects_failed_phase_under_complete() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            accounting=replace(
+                p.accounting,
+                phase_results=p.accounting.phase_results
+                + (
+                    CapturePhaseResult(
+                        phase="synthetic_extra_phase",
+                        disposition=CapturePhaseDisposition.FAILED,
+                        detail="probe",
+                    ),
+                ),
+            ),
+        )
+    )
+    assert "complete_with_failed_phase" in codes
+
+
+def test_reader_rejects_duplicate_phase_rows() -> None:
+    first = None
+    for phase in read_banked_capture(PRIMARY_WORK_ID).accounting.phase_results:
+        if phase.phase == "open_corpus_store":
+            first = phase
+            break
+    assert first is not None
+
+    def mutate(
+        p: IndependentPredecessorCapture,
+        _r: IndependentPredecessorCapture,
+    ) -> IndependentPredecessorCapture:
+        failed_dup = CapturePhaseResult(
+            phase="open_corpus_store",
+            disposition=CapturePhaseDisposition.FAILED,
+            detail="duplicate_probe",
+        )
+        return replace(
+            p,
+            accounting=replace(
+                p.accounting,
+                phase_results=(failed_dup, *p.accounting.phase_results),
+            ),
+        )
+
+    codes = _reader_rejects(mutate)
+    assert (
+        "duplicate_phase_row" in codes
+        or "complete_with_failed_phase" in codes
+        or "conflicting_phase_disposition" in codes
+    )
+
+
+def test_reader_rejects_mismatched_disposition_seed_omission_bypass() -> None:
+    def mutate(
+        p: IndependentPredecessorCapture,
+        _r: IndependentPredecessorCapture,
+    ) -> IndependentPredecessorCapture:
+        rows = p.old_seed_product.rows[:-1]
+        roots = p.old_seed_product.row_identity_roots[:-1]
+        anchors = p.correspondence.anchors[:-1]
+        seed = replace(
+            p.old_seed_product,
+            rows=rows,
+            row_identity_roots=roots,
+            row_count=len(rows),
+            vector_digest=seed_vector_digest(rows),
+        )
+        return replace(
+            p,
+            old_seed_product=seed,
+            correspondence=replace(p.correspondence, anchors=anchors),
+            accounting=replace(
+                p.accounting,
+                overall_disposition=CaptureOverallDisposition.MISMATCHED,
+            ),
+        )
+
+    codes = _reader_rejects(mutate)
+    assert "seed_population_count_mismatch" in codes
+
+
+def test_reader_rejects_mismatched_disposition_attr_mutation_bypass() -> None:
+    def mutate(
+        p: IndependentPredecessorCapture,
+        _r: IndependentPredecessorCapture,
+    ) -> IndependentPredecessorCapture:
+        assert p.old_base_product.payload is not None
+        payload = dict(p.old_base_product.payload)
+        attrs = dict(payload.get("attrs") or {})
+        attrs["__probe__"] = "1"
+        payload["attrs"] = attrs
+        dig = base_payload_digest(payload)
+        base = replace(
+            p.old_base_product,
+            payload=payload,
+            payload_digest=dig,
+        )
+        seed = replace(
+            p.old_seed_product,
+            linked_base_payload_digest=dig,
+        )
+        return replace(
+            p,
+            old_base_product=base,
+            old_seed_product=seed,
+            accounting=replace(
+                p.accounting,
+                overall_disposition=CaptureOverallDisposition.MISMATCHED,
+            ),
+        )
+
+    codes = _reader_rejects(mutate)
+    assert "frozen_source_payload_mismatch" in codes
+
+
+def test_reader_rejects_missing_artifact_digest_recipe() -> None:
+    def mutate(
+        p: IndependentPredecessorCapture,
+        _r: IndependentPredecessorCapture,
+    ) -> IndependentPredecessorCapture:
+        receipt = dict(p.execution_receipt)
+        receipt.pop("artifact_digest_recipe", None)
+        return replace(p, execution_receipt=receipt)
+
+    codes = _reader_rejects(mutate)
+    assert "artifact_digest_recipe_missing" in codes
+
+
+def test_reader_rejects_cleared_base_observations_on_control() -> None:
+    control = read_banked_capture("2002/1248")
+    assert len(control.old_base_product.base_observations) >= 3
+    cleared = replace(
+        control,
+        old_base_product=replace(
+            control.old_base_product,
+            base_observations=(),
+        ),
+    )
+    with _read_capture_from_wire(cleared) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "base_observations_mismatch" in str(exc.value)
+
+
+def test_enumeration_failure_retains_named_phase_and_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+
+    def _boom(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("synthetic enumeration failure")
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed._timeline_base_seed_rows",
+        _boom,
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert capture.accounting.overall_disposition is CaptureOverallDisposition.FAILED
+    assert capture.old_base_product.kind == "captured"
+    assert capture.old_base_product.payload is not None
+    assert capture.old_seed_product.kind is SeedProductKind.UNAVAILABLE
+    assert any(
+        p.phase == "enumerate_static_seed_rows"
+        and p.disposition is CapturePhaseDisposition.FAILED
+        for p in capture.accounting.phase_results
+    )
+    assert_valid_capture(capture, bind_frozen_source=False)
+
+
+def test_inline_duplicate_source_eid_refuses_exact_anchor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Source-population duplicate lost in IR must not yield EXACT_ANCHOR."""
+
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+    from lawvm.corpus_store import get_corpus_store
+    from lawvm.core.source_read_result import SourceReadProduced
+
+    store = get_corpus_store(readonly=True)
+    staged = store.read_source_staged(PRIMARY_WORK_ID)
+    assert isinstance(staged.value, SourceReadProduced)
+    text = staged.value.data.decode("utf-8")
+    # Astra witness: inline <b eId="sec_1"> inside the first body paragraph so
+    # the source population has two sec_1 occurrences while IR retains one.
+    marker = "<p"
+    at = text.find(marker)
+    if at < 0:
+        pytest.skip("primary XML lacks paragraph open for inline eId probe")
+    gt = text.find(">", at)
+    if gt < 0:
+        pytest.skip("malformed paragraph open in primary XML")
+    synthetic = (
+        text[: gt + 1] + '<b eId="sec_1">witness</b>' + text[gt + 1 :]
+    ).encode("utf-8")
+
+    class _Result:
+        value = SourceReadProduced(data=synthetic)
+        account = staged.account
+        claim = staged.claim
+
+    class _Store:
+        def read_source_staged(self, sid: str) -> _Result:
+            assert sid == PRIMARY_WORK_ID
+            return _Result()
+
+    from lawvm.finland.independent_predecessor_capture.project import sha256_hex
+
+    digest = sha256_hex(synthetic)
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _Store(),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.validate.get_corpus_store",
+        lambda *, readonly=True: _Store(),
+    )
+    monkeypatch.setitem(
+        __import__(
+            "lawvm.finland.independent_predecessor_capture.constants",
+            fromlist=["PRECOMMITTED_NATIVE_DIGESTS"],
+        ).PRECOMMITTED_NATIVE_DIGESTS,
+        PRIMARY_WORK_ID,
+        digest,
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert any(
+        "DUPLICATE_SOURCE_EID" in note and "sec_1" in note
+        for note in capture.correspondence.unmatched_source_notes
+    )
+    exact_sec_1 = [
+        a
+        for a in capture.correspondence.anchors
+        if a.source_eid == "sec_1"
+        and a.anchor_status is CorrespondenceStatus.EXACT_ANCHOR
+    ]
+    assert exact_sec_1 == []
+    with _read_capture_from_wire(capture) as path:
+        # Accepting reader must not advertise EXACT for the surviving IR node.
+        loaded = read_capture(path, validate=True)
+    assert all(
+        a.anchor_status is not CorrespondenceStatus.EXACT_ANCHOR
+        for a in loaded.correspondence.anchors
+        if a.source_eid == "sec_1"
+    )
