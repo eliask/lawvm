@@ -828,3 +828,66 @@ def _replace_section_with_injection(section):
             ),
         ),
     )
+
+
+# --- Body-fragment composition (fi_plain_section_body_fragment_origin_composition_v1)
+
+
+def test_native_body_fragment_composition_primary_and_replica() -> None:
+    """Honest native positive at the composition consumer/checker boundary."""
+    from lawvm.finland.enactment_genesis import (
+        FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+        FragmentCompositionOutcome,
+        FragmentElaborationOutcome,
+        ContributionConstructionOutcome,
+        ProgrammeClosureOutcome,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+        observation_wrapper_is_insufficient_for_composition,
+    )
+
+    results = []
+    for work_id in ("2023/127", "2024/716"):
+        bss, payload, revision_id = _bss_and_bytes_for_work(work_id)
+        request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
+        assert observation_wrapper_is_insufficient_for_composition(request, genesis)
+        composition = compute_finland_body_fragment_composition(
+            request, observation_genesis=genesis
+        )
+        assert composition.outcome is FragmentCompositionOutcome.PRODUCED
+        assert composition.cut2.outcome is FragmentElaborationOutcome.PRODUCED
+        assert composition.cut3.outcome is ContributionConstructionOutcome.PRODUCED
+        assert composition.cut4.outcome is ProgrammeClosureOutcome.PRODUCED
+        assert composition.composition_profile_id == (
+            FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
+        )
+        assert composition.composition_root is not None
+        assert composition.account.checked_finland_base_origin is None
+        assert composition.account.checked_fragment_reference is None
+        assert composition.account.legal_state_value is None
+        assert composition.account.base_history_origin is None
+        assert composition.cut2.account.qualifying_carrier_count == 1
+        assert composition.cut2.account.unresolved_external_placement_cleared
+        assert composition.cut3.product is not None
+        assert composition.cut3.product.occupancy_asserted is False
+        assert composition.cut3.product.unresolved_temporal_applicability is True
+        assert composition.cut4.commitment is not None
+        assert len(composition.cut4.commitment.members) == len(
+            composition.cut2.account.ordered_contribution_keys
+        )
+        # Structural denominator conserved (not shrunk to Int-P successes).
+        assert composition.cut2.account.structural_occurrence_count == len(
+            genesis.elaboration.account.structural_occurrence_rows
+        )
+        assert composition.cut2.account.int_p_contribution_count == len(
+            genesis.bounded_plain_section_content_bank.contributions
+        )
+        assert check_finland_body_fragment_composition(request, composition) == ()
+        results.append(composition)
+
+    assert results[0].claim_root != results[1].claim_root
+    assert results[0].composition_root != results[1].composition_root
+    product_a = results[0].cut3.product
+    product_b = results[1].cut3.product
+    assert product_a is not None and product_b is not None
+    assert product_a.legal_value_root != product_b.legal_value_root

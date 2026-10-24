@@ -3,12 +3,12 @@
   "counts": {
     "dead": 122,
     "live": 1663,
-    "test_only_live": 119
+    "test_only_live": 120
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 366,
-    "in_scope": 607
+    "cold": 367,
+    "in_scope": 608
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -170,6 +170,7 @@
     "lawvm.finland.editorial_num_label",
     "lawvm.finland.enactment_genesis",
     "lawvm.finland.enactment_genesis.account",
+    "lawvm.finland.enactment_genesis.body_fragment_composition",
     "lawvm.finland.enactment_genesis.check",
     "lawvm.finland.enactment_genesis.compare",
     "lawvm.finland.enactment_genesis.compute",
@@ -570,6 +571,7 @@
     "lawvm.ingest.llm_backends.vision_producer"
   ],
   "unresolved_owner_residual": [
+    "_capture_legal_operation_product",
     "admit_final_timeline_candidates",
     "audit",
     "compare_oracle_classification",
@@ -848,6 +850,7 @@
     "lawvm.finland.empty_trailing_chapter_adoption": true,
     "lawvm.finland.enactment_genesis": false,
     "lawvm.finland.enactment_genesis.account": false,
+    "lawvm.finland.enactment_genesis.body_fragment_composition": false,
     "lawvm.finland.enactment_genesis.check": false,
     "lawvm.finland.enactment_genesis.compare": false,
     "lawvm.finland.enactment_genesis.compute": false,

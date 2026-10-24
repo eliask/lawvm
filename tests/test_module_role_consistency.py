@@ -1316,14 +1316,17 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             owner="finland/enactment-genesis-observation",
             expires_on=date(2026, 12, 31),
             stop_condition=(
-                "Stop widening enactment-genesis observation until a checked "
-                "base-origin consumer binds the programme without serving cutover."
+                "Stop widening enactment-genesis observation / body-fragment "
+                "composition until a checked base-origin consumer binds the "
+                "programme without serving cutover or fragment-as-full-work mint."
             ),
             banked_artifact="tests/test_fi_enactment_genesis.py",
             parity_or_replacement=(
                 "Enactment-genesis rows are observation accounts over a frozen "
-                "Produced base-source-set; they do not mint CheckedFinlandBaseOrigin, "
-                "seed ReplayPlan.initial_state, or authorize chapter seed."
+                "Produced base-source-set; body-fragment composition joins cut-2..4 "
+                "checkers without minting CheckedFinlandBaseOrigin, a checked "
+                "fragment reference, LegalStateValue, or BaseHistoryOrigin, and "
+                "does not seed ReplayPlan.initial_state or authorize chapter seed."
             ),
             deletion_trigger=(
                 "Wire through a maintained base-origin consumer and shrink this "
@@ -1333,6 +1336,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         for module in (
             "lawvm.finland.enactment_genesis",
             "lawvm.finland.enactment_genesis.account",
+            "lawvm.finland.enactment_genesis.body_fragment_composition",
             "lawvm.finland.enactment_genesis.check",
             "lawvm.finland.enactment_genesis.compare",
             "lawvm.finland.enactment_genesis.compute",

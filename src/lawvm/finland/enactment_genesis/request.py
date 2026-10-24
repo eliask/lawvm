@@ -55,6 +55,21 @@ FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1 = (
 # LegalStateValue / cut-3 construction profile; distinct from observation-v1).
 FI_PLAIN_DIRECT_SECTION_CONTENT_V1 = "fi_plain_direct_section_content_v1"
 
+# Body-fragment composition profiles (cut-2 / cut-3 / cut-4 / join). Observation
+# genesis remains a distinct floor; these ids do not mint CheckedFinlandBaseOrigin.
+FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1 = (
+    "fi_plain_section_body_fragment_elaboration_v1"
+)
+FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1 = (
+    "fi_enactment_genesis_contribution_construction_v1"
+)
+FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1 = (
+    "fi_enactment_genesis_programme_closure_v1"
+)
+FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1 = (
+    "fi_plain_section_body_fragment_origin_composition_v1"
+)
+
 
 class PredecessorObservationKind(StrEnum):
     BASE_IR_LOCUS = "base_ir_locus"

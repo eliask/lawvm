@@ -1,12 +1,18 @@
-"""Observation-only Finland enactment-genesis shadow computation and checkers.
+"""Observation-only Finland enactment-genesis shadow and fragment composition.
 
 Implements ``notes/LAWVM_BASE_ORIGIN_PROGRAM.md`` §14 step 3 shadow: consume a
 frozen Produced base-source-set and a checked exact source-topology
-computation, elaborate role-level and structural observation terminals, qualify bounded
-plain direct-section content into an unplaced content bank, build
-a genesis programme observation, and independently check it. Emission remains
-BANK; no ``CheckedFinlandBaseOrigin`` mint, no serving ``initial_state``
-cutover, no chapter-seed / replay / timeline / PIT / oracle wiring.
+computation, elaborate role-level and structural observation terminals, qualify
+bounded plain direct-section content into an unplaced content bank, build a
+genesis programme observation, and independently check it.
+
+Also hosts the connected body-fragment composition candidate
+(``fi_plain_section_body_fragment_origin_composition_v1``) joining cut-2
+fragment elaboration, cut-3 contribution construction, and cut-4 programme
+closure on the Int-P plain-section subject. Emission remains BANK; no
+``CheckedFinlandBaseOrigin`` mint, no checked fragment reference mint, no
+serving ``initial_state`` cutover, no chapter-seed / replay / timeline / PIT /
+oracle wiring. Observation ``Produced`` alone is not composition CLEAR.
 """
 
 from lawvm.finland.enactment_genesis.account import (
@@ -62,6 +68,25 @@ from lawvm.finland.enactment_genesis.compare import (
     classify_predecessor_deltas,
     member_observation_fingerprint,
 )
+from lawvm.finland.enactment_genesis.body_fragment_composition import (
+    BodyFragmentCompositionAccount,
+    ContributionConstructionComputation,
+    ContributionConstructionOutcome,
+    ExactProgrammeCommitment,
+    FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1,
+    FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1,
+    FinlandBaseBodyFragmentComputation,
+    FragmentCompositionCheckViolation,
+    FragmentCompositionOutcome,
+    FragmentElaborationComputation,
+    FragmentElaborationOutcome,
+    MULTI_TRANSPARENT_CARRIER_WITHHELD,
+    ProgrammeClosureComputation,
+    ProgrammeClosureOutcome,
+    check_finland_body_fragment_composition,
+    compute_finland_body_fragment_composition,
+    observation_wrapper_is_insufficient_for_composition,
+)
 from lawvm.finland.enactment_genesis.compute import compute_finland_enactment_genesis
 from lawvm.finland.enactment_genesis.elaboration import (
     compute_finland_base_elaboration,
@@ -74,10 +99,14 @@ from lawvm.finland.enactment_genesis.interpretation_check import (
     check_plain_direct_section_content,
 )
 from lawvm.finland.enactment_genesis.request import (
+    FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0,
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
-    FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
+    FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+    FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+    FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+    FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
     FinlandEnactmentGenesisRequest,
     FinlandRevisionSyntaxBinding,
     PredecessorObservationKind,
@@ -86,16 +115,34 @@ from lawvm.finland.enactment_genesis.request import (
 )
 
 __all__ = (
+    "BodyFragmentCompositionAccount",
+    "ContributionConstructionComputation",
+    "ContributionConstructionOutcome",
     "EnactmentGenesisCheckFinding",
     "EnactmentGenesisCheckViolation",
     "EnactmentGenesisFrontierTerminal",
     "EnactmentGenesisFullWorkClaim",
     "EnactmentGenesisOutcome",
+    "ExactProgrammeCommitment",
+    "FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1",
     "FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0",
     "FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1",
-    "FI_PLAIN_DIRECT_SECTION_CONTENT_V1",
     "FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0",
+    "FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1",
+    "FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1",
+    "FI_PLAIN_DIRECT_SECTION_CONTENT_V1",
+    "FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1",
+    "FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1",
+    "FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1",
     "FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0",
+    "FinlandBaseBodyFragmentComputation",
+    "FragmentCompositionCheckViolation",
+    "FragmentCompositionOutcome",
+    "FragmentElaborationComputation",
+    "FragmentElaborationOutcome",
+    "MULTI_TRANSPARENT_CARRIER_WITHHELD",
+    "ProgrammeClosureComputation",
+    "ProgrammeClosureOutcome",
     "BoundedContentBankClaim",
     "BoundedPlainSectionContentBank",
     "FinlandBaseElaborationAccount",
@@ -140,13 +187,16 @@ __all__ = (
     "StructuralSourceOccurrenceRow",
     "TransparentCarrierProposalRow",
     "check_finland_base_elaboration",
+    "check_finland_body_fragment_composition",
     "check_finland_enactment_genesis",
     "check_bounded_plain_section_content_bank",
     "check_interpretation_observation",
     "check_plain_direct_section_content",
     "classify_predecessor_deltas",
     "compute_finland_base_elaboration",
+    "compute_finland_body_fragment_composition",
     "compute_finland_enactment_genesis",
     "make_enactment_genesis_request",
     "member_observation_fingerprint",
+    "observation_wrapper_is_insufficient_for_composition",
 )

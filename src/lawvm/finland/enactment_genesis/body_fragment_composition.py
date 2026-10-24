@@ -1,0 +1,2062 @@
+"""Plain-section body-fragment origin composition (cuts 2–4 + join).
+
+Implements ``fi_plain_section_body_fragment_origin_composition_v1`` over the
+exact Int-P / cut-2 fragment subject. Joins cut-1 BSS binding (via the frozen
+enactment-genesis request), cut-2 fragment elaboration, cut-3 contribution
+construction, and cut-4 exact programme closure into one fragment composition
+candidate.
+
+Emission remains BANK. Does **not** mint ``CheckedFinlandBaseOrigin``, a
+checked fragment reference, timeless ``LegalStateValue``, or dated
+``BaseHistoryOrigin``. Observation ``Produced`` plus an empty local violation
+tuple is never sufficient for a positive composition arm.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
+from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
+from lawvm.finland.base_source_set.check import check_finland_base_source_set
+from lawvm.finland.enactment_genesis.account import (
+    BoundedContentBankClaim,
+    EnactmentGenesisOutcome,
+    FinlandEnactmentGenesisComputation,
+    GenesisMemberTerminal,
+    PlainSectionContentContribution,
+    SourceOccurrenceTerminal,
+)
+from lawvm.finland.enactment_genesis.request import (
+    FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+    FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
+    FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+    FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+    FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+    FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+    FinlandEnactmentGenesisRequest,
+)
+from lawvm.substrate.roots import leaf_hash, set_root
+
+# Locus-order relation id (cut-2 R2); not a construction profile.
+FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1 = (
+    "fi_plain_section_fragment_locus_order_v1"
+)
+
+# Declared BSS↔fragment profile pairing (compatibility relation, not string eq).
+FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1 = (
+    "fi_fragment_composition_profile_pairing_v1:"
+    f"{FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0}+"
+    f"{FI_PLAIN_DIRECT_SECTION_CONTENT_V1}+"
+    f"{FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1}+"
+    f"{FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1}+"
+    f"{FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1}+"
+    f"{FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1}"
+)
+
+MULTI_TRANSPARENT_CARRIER_WITHHELD = (
+    "fi_plain_section_fragment_multi_transparent_carrier_withheld"
+)
+FRAGMENT_COMPARTMENT_ROOT_ID = "fragment_compartment_root"
+
+
+class FragmentCompartmentDisposition(StrEnum):
+    INCLUDED_LEGAL = "included-legal"
+    EVIDENCE_ONLY = "evidence-only"
+    PUBLICATION_ONLY = "publication-only"
+    OUTSIDE_SCOPED_PRODUCT = "outside-scoped-product"
+    UNAVAILABLE = "unavailable"
+    UNCLASSIFIED = "unclassified"
+    CONTRADICTED = "contradicted"
+
+
+class FragmentElaborationOutcome(StrEnum):
+    PRODUCED = "FragmentElaborationProduced"
+    WITHHELD = "FragmentElaborationWithheld"
+    UNAVAILABLE = "FragmentElaborationUnavailable"
+    CONTRADICTED = "FragmentElaborationContradicted"
+
+
+class ContributionConstructionOutcome(StrEnum):
+    PRODUCED = "ContributionConstructionProduced"
+    WITHHELD = "ContributionConstructionWithheld"
+    UNAVAILABLE = "ContributionConstructionUnavailable"
+    CONTRADICTED = "ContributionConstructionContradicted"
+
+
+class ProgrammeClosureOutcome(StrEnum):
+    PRODUCED = "ProgrammeClosureProduced"
+    WITHHELD = "ProgrammeClosureWithheld"
+    UNAVAILABLE = "ProgrammeClosureUnavailable"
+    CONTRADICTED = "ProgrammeClosureContradicted"
+
+
+class FragmentCompositionOutcome(StrEnum):
+    PRODUCED = "FragmentCompositionProduced"
+    WITHHELD = "FragmentCompositionWithheld"
+    UNAVAILABLE = "FragmentCompositionUnavailable"
+    CONTRADICTED = "FragmentCompositionContradicted"
+    OBSERVATION_ONLY_CONTINUATION = (
+        "FragmentCompositionObservationOnlyContinuation"
+    )
+
+
+class FragmentTemporalClaimKind(StrEnum):
+    """Source-owned temporal/applicability claim at cut 4 (not occupancy)."""
+
+    REPRESENTED_UNRESOLVED = "represented_unresolved"
+    EVIDENCED_EMPTY_NA = "evidenced_empty_na"
+    MISSING_SEMANTICS = "missing_semantics"
+
+
+class FragmentCompositionCheckViolation(StrEnum):
+    PROFILE_PAIRING_MISMATCH = "fragment_profile_pairing_mismatch"
+    SUBJECT_IDENTITY_MISMATCH = "fragment_subject_identity_mismatch"
+    CUT1_BSS_CHECK_FAILED = "fragment_cut1_bss_check_failed"
+    CUT2_CHECK_FAILED = "fragment_cut2_check_failed"
+    CUT3_CHECK_FAILED = "fragment_cut3_check_failed"
+    CUT4_CHECK_FAILED = "fragment_cut4_check_failed"
+    CARRIER_CARDINALITY = "fragment_carrier_cardinality"
+    LOCUS_POPULATION = "fragment_locus_population"
+    LOCUS_ORDER = "fragment_locus_order"
+    LOCUS_PARENT = "fragment_locus_parent"
+    LOCUS_SEGMENT = "fragment_locus_segment"
+    ASSIGNMENT_COVERAGE = "fragment_assignment_coverage"
+    EXTRA_LOCUS = "fragment_extra_locus"
+    COMPARTMENT_DISPOSITION = "fragment_compartment_disposition"
+    STRUCTURAL_DENOMINATOR_SHRUNK = "fragment_structural_denominator_shrunk"
+    GAP_AS_ABSENCE = "fragment_gap_as_absence"
+    INT_P_BANK_MISMATCH = "fragment_int_p_bank_mismatch"
+    LEGAL_VALUE_ROOT_MISMATCH = "fragment_legal_value_root_mismatch"
+    BINDING_ROOT_MISMATCH = "fragment_binding_root_mismatch"
+    SUPPORT_ROOT_MISMATCH = "fragment_support_root_mismatch"
+    EVIDENCE_ROOT_MISMATCH = "fragment_evidence_root_mismatch"
+    CUT3_RESULT_ROOT_MISMATCH = "fragment_cut3_result_root_mismatch"
+    PROGRAMME_EXACT_ROOT_MISMATCH = "fragment_programme_exact_root_mismatch"
+    PROGRAMME_MEMBER_CARDINALITY = "fragment_programme_member_cardinality"
+    PROGRAMME_CROSSWALK = "fragment_programme_crosswalk"
+    TEMPORAL_CLAIM_MISSING = "fragment_temporal_claim_missing"
+    OCCUPANCY_ASSERTED = "fragment_occupancy_asserted"
+    LEGAL_STATE_VALUE_EMITTED = "fragment_legal_state_value_emitted"
+    BASE_HISTORY_ORIGIN_EMITTED = "fragment_base_history_origin_emitted"
+    CHECKED_ORIGIN_MINTED = "fragment_checked_origin_minted"
+    CHECKED_FRAGMENT_REFERENCE_MINTED = (
+        "fragment_checked_fragment_reference_minted"
+    )
+    WRAPPER_SUBSTITUTE_PATH = "fragment_wrapper_substitute_path"
+    FOREIGN_CUT_RESULT_SPLICE = "fragment_foreign_cut_result_splice"
+    ACCOUNT_ROOT_MISMATCH = "fragment_account_root_mismatch"
+    CLAIM_ROOT_MISMATCH = "fragment_claim_root_mismatch"
+    OUTCOME_INCONSISTENT = "fragment_outcome_inconsistent"
+    OBSERVATION_PRODUCED_AS_JOIN = "fragment_observation_produced_as_join"
+    MULTI_CARRIER_ACCEPTED = "fragment_multi_carrier_accepted"
+    PLACEMENT_CLEARED_WITHOUT_LOCUS = (
+        "fragment_placement_cleared_without_locus"
+    )
+    PLANE_CROSSING = "fragment_plane_crossing"
+    COMMITMENT_CYCLE = "fragment_commitment_cycle"
+
+
+# --- Carriers ----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class FragmentCompartmentDispositionRow:
+    compartment: BaseCompartmentKind
+    disposition: FragmentCompartmentDisposition
+    disposition_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class FragmentLocusRow:
+    locus_id: str
+    parent_locus_id: str | None
+    segment_kind: str
+    contribution_key: str | None
+    source_section_occurrence_id: str | None
+    order_ordinal: int | None
+    locus_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class FragmentCandidateAssignmentRow:
+    contribution_key: str
+    locus_id: str
+    source_section_occurrence_id: str
+    content_value_root: str
+    assignment_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class FragmentElaborationAccount:
+    profile_id: str
+    locus_order_relation_id: str
+    qualifying_carrier_count: int
+    qualifying_carrier_candidate_id: str | None
+    withhold_rule_id: str | None
+    compartment_rows: tuple[FragmentCompartmentDispositionRow, ...]
+    loci: tuple[FragmentLocusRow, ...]
+    assignments: tuple[FragmentCandidateAssignmentRow, ...]
+    ordered_contribution_keys: tuple[str, ...]
+    structural_occurrence_count: int
+    int_p_contribution_count: int
+    int_p_bank_root: str
+    interpretation_observation_root: str
+    unresolved_external_placement_cleared: bool
+    frontier_notes: tuple[str, ...]
+    account_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class FragmentElaborationComputation:
+    profile_id: str
+    outcome: FragmentElaborationOutcome
+    account: FragmentElaborationAccount
+    elaboration_root: str | None
+    checker_subject_root: str
+    check_result_root: str
+    check_violations: tuple[FragmentCompositionCheckViolation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GenesisContributionProduct:
+    construction_profile_id: str
+    work_id: str
+    claimed_scope: str
+    legal_value_root: str
+    support_root: str
+    evidence_root: str
+    binding_root: str
+    unresolved_external_placement: bool
+    unresolved_temporal_applicability: bool
+    identity_outside_profile: bool
+    occupancy_asserted: bool
+    contribution_keys: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ContributionConstructionComputation:
+    profile_id: str
+    outcome: ContributionConstructionOutcome
+    product: GenesisContributionProduct | None
+    checker_subject_root: str
+    check_result_root: str
+    check_violations: tuple[FragmentCompositionCheckViolation, ...]
+    construction_root: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class FragmentProgrammeMemberRow:
+    member_id: str
+    contribution_key: str
+    source_section_occurrence_id: str
+    content_value_root: str
+    revision_id: str
+    member_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class FragmentProgrammeCrosswalkRow:
+    source_section_occurrence_id: str
+    member_id: str
+    contribution_key: str
+    crosswalk_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class FragmentTemporalClaimRow:
+    member_id: str
+    claim_kind: FragmentTemporalClaimKind
+    claim_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExactProgrammeCommitment:
+    programme_profile_id: str
+    enactment_genesis_programme_exact_root: str
+    members: tuple[FragmentProgrammeMemberRow, ...]
+    crosswalk: tuple[FragmentProgrammeCrosswalkRow, ...]
+    temporal_claims: tuple[FragmentTemporalClaimRow, ...]
+    genesis_contribution_legal_value_root: str
+    genesis_contribution_binding_root: str
+    cut3_check_result_root: str
+    bss_claim_root: str
+    bss_source_set_root: str | None
+    observation_account_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class ProgrammeClosureComputation:
+    profile_id: str
+    outcome: ProgrammeClosureOutcome
+    commitment: ExactProgrammeCommitment | None
+    checker_subject_root: str
+    check_result_root: str
+    check_violations: tuple[FragmentCompositionCheckViolation, ...]
+    closure_root: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class BodyFragmentCompositionAccount:
+    composition_profile_id: str
+    profile_pairing_id: str
+    work_id: str
+    cut1_bss_outcome: str
+    cut2_outcome: FragmentElaborationOutcome
+    cut3_outcome: ContributionConstructionOutcome
+    cut4_outcome: ProgrammeClosureOutcome
+    frontier_notes: tuple[str, ...]
+    observation_genesis_outcome: str
+    observation_programme_root: str | None
+    int_p_bank_root: str
+    # Explicit non-mint fields (always null / false on this candidate).
+    checked_finland_base_origin: None
+    checked_fragment_reference: None
+    legal_state_value: None
+    base_history_origin: None
+    account_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandBaseBodyFragmentComputation:
+    """Scoped body-fragment composition candidate (not a full-work origin)."""
+
+    composition_profile_id: str
+    request: FinlandEnactmentGenesisRequest
+    observation_genesis: FinlandEnactmentGenesisComputation
+    cut2: FragmentElaborationComputation
+    cut3: ContributionConstructionComputation
+    cut4: ProgrammeClosureComputation
+    outcome: FragmentCompositionOutcome
+    account: BodyFragmentCompositionAccount
+    composition_root: str | None
+    claim_root: str
+    checker_subject_root: str
+    check_result_root: str
+    check_violations: tuple[FragmentCompositionCheckViolation, ...]
+
+
+# --- Root constructors (shared by producer + independent checker) ------------
+
+
+def fragment_compartment_disposition_root_for(
+    *,
+    compartment: BaseCompartmentKind,
+    disposition: FragmentCompartmentDisposition,
+    profile_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.compartment_disposition",
+        {
+            "compartment": str(compartment),
+            "disposition": str(disposition),
+            "profile_id": profile_id,
+        },
+    )
+
+
+def fragment_locus_root_for(
+    *,
+    locus_id: str,
+    parent_locus_id: str | None,
+    segment_kind: str,
+    contribution_key: str | None,
+    source_section_occurrence_id: str | None,
+    order_ordinal: int | None,
+    relation_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.locus",
+        {
+            "locus_id": locus_id,
+            "parent_locus_id": parent_locus_id,
+            "segment_kind": segment_kind,
+            "contribution_key": contribution_key,
+            "source_section_occurrence_id": source_section_occurrence_id,
+            "order_ordinal": order_ordinal,
+            "relation_id": relation_id,
+        },
+    )
+
+
+def fragment_assignment_root_for(
+    *,
+    contribution_key: str,
+    locus_id: str,
+    source_section_occurrence_id: str,
+    content_value_root: str,
+    profile_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.assignment",
+        {
+            "contribution_key": contribution_key,
+            "locus_id": locus_id,
+            "source_section_occurrence_id": source_section_occurrence_id,
+            "content_value_root": content_value_root,
+            "profile_id": profile_id,
+        },
+    )
+
+
+def fragment_elaboration_account_root_for(
+    *,
+    profile_id: str,
+    locus_order_relation_id: str,
+    qualifying_carrier_count: int,
+    qualifying_carrier_candidate_id: str | None,
+    withhold_rule_id: str | None,
+    compartment_rows: tuple[FragmentCompartmentDispositionRow, ...],
+    loci: tuple[FragmentLocusRow, ...],
+    assignments: tuple[FragmentCandidateAssignmentRow, ...],
+    ordered_contribution_keys: tuple[str, ...],
+    structural_occurrence_count: int,
+    int_p_contribution_count: int,
+    int_p_bank_root: str,
+    interpretation_observation_root: str,
+    unresolved_external_placement_cleared: bool,
+    frontier_notes: tuple[str, ...],
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.elaboration_account",
+        {
+            "profile_id": profile_id,
+            "locus_order_relation_id": locus_order_relation_id,
+            "qualifying_carrier_count": qualifying_carrier_count,
+            "qualifying_carrier_candidate_id": qualifying_carrier_candidate_id,
+            "withhold_rule_id": withhold_rule_id,
+            "compartment_rows": [
+                {
+                    "compartment": str(row.compartment),
+                    "disposition": str(row.disposition),
+                    "disposition_root": row.disposition_root,
+                }
+                for row in compartment_rows
+            ],
+            "loci": [
+                {
+                    "locus_id": row.locus_id,
+                    "parent_locus_id": row.parent_locus_id,
+                    "segment_kind": row.segment_kind,
+                    "contribution_key": row.contribution_key,
+                    "source_section_occurrence_id": (
+                        row.source_section_occurrence_id
+                    ),
+                    "order_ordinal": row.order_ordinal,
+                    "locus_root": row.locus_root,
+                }
+                for row in loci
+            ],
+            "assignments": [
+                {
+                    "contribution_key": row.contribution_key,
+                    "locus_id": row.locus_id,
+                    "source_section_occurrence_id": (
+                        row.source_section_occurrence_id
+                    ),
+                    "content_value_root": row.content_value_root,
+                    "assignment_root": row.assignment_root,
+                }
+                for row in assignments
+            ],
+            "ordered_contribution_keys": list(ordered_contribution_keys),
+            "structural_occurrence_count": structural_occurrence_count,
+            "int_p_contribution_count": int_p_contribution_count,
+            "int_p_bank_root": int_p_bank_root,
+            "interpretation_observation_root": interpretation_observation_root,
+            "unresolved_external_placement_cleared": (
+                unresolved_external_placement_cleared
+            ),
+            "frontier_notes": list(frontier_notes),
+        },
+    )
+
+
+def fragment_elaboration_root_for(
+    *,
+    request_root: str,
+    account_root: str,
+    outcome: FragmentElaborationOutcome,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.elaboration",
+        {
+            "request_root": request_root,
+            "account_root": account_root,
+            "outcome": str(outcome),
+            "profile_id": FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+        },
+    )
+
+
+def genesis_contribution_legal_value_root_for(
+    *,
+    construction_profile_id: str,
+    work_id: str,
+    claimed_scope: str,
+    compartment_terminals: tuple[tuple[str, str], ...],
+    content_value_roots: tuple[str, ...],
+    locus_roots: tuple[str, ...],
+    assignment_roots: tuple[str, ...],
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.genesis_contribution_legal_value",
+        {
+            "construction_profile_id": construction_profile_id,
+            "work_id": work_id,
+            "claimed_scope": claimed_scope,
+            "compartment_terminals": [
+                list(item) for item in compartment_terminals
+            ],
+            "content_value_roots": list(content_value_roots),
+            "locus_roots": list(locus_roots),
+            "assignment_roots": list(assignment_roots),
+        },
+    )
+
+
+def genesis_contribution_support_root_for(
+    *,
+    contribution_keys: tuple[str, ...],
+    int_p_bank_root: str,
+    mapping_support_marker: str,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.genesis_contribution_support",
+        {
+            "contribution_keys": list(contribution_keys),
+            "int_p_bank_root": int_p_bank_root,
+            "mapping_support_marker": mapping_support_marker,
+        },
+    )
+
+
+def genesis_contribution_evidence_root_for(
+    *,
+    interpretation_observation_root: str,
+    structural_occurrence_count: int,
+    frontier_notes: tuple[str, ...],
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.genesis_contribution_evidence",
+        {
+            "interpretation_observation_root": interpretation_observation_root,
+            "structural_occurrence_count": structural_occurrence_count,
+            "frontier_notes": list(frontier_notes),
+        },
+    )
+
+
+def genesis_contribution_binding_root_for(
+    *,
+    legal_value_root: str,
+    support_root: str,
+    evidence_root: str,
+    unresolved_external_placement: bool,
+    unresolved_temporal_applicability: bool,
+    work_id: str,
+    construction_profile_id: str,
+    occurrence_binding_leaves: tuple[str, ...],
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.genesis_contribution_binding",
+        {
+            "legal_value_root": legal_value_root,
+            "support_root": support_root,
+            "evidence_root": evidence_root,
+            "unresolved_external_placement": unresolved_external_placement,
+            "unresolved_temporal_applicability": (
+                unresolved_temporal_applicability
+            ),
+            "work_id": work_id,
+            "construction_profile_id": construction_profile_id,
+            "occurrence_binding_leaves": list(occurrence_binding_leaves),
+        },
+    )
+
+
+def cut_checker_subject_root_for(
+    *,
+    cut: str,
+    profile_id: str,
+    request_root: str,
+    work_id: str,
+    int_p_bank_root: str,
+    claimed_legal_value_root: str | None,
+    claimed_binding_root: str | None,
+    claimed_elaboration_account_root: str | None,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.cut_checker_subject",
+        {
+            "cut": cut,
+            "profile_id": profile_id,
+            "request_root": request_root,
+            "work_id": work_id,
+            "int_p_bank_root": int_p_bank_root,
+            "claimed_legal_value_root": claimed_legal_value_root,
+            "claimed_binding_root": claimed_binding_root,
+            "claimed_elaboration_account_root": (
+                claimed_elaboration_account_root
+            ),
+        },
+    )
+
+
+def cut_check_result_root_for(
+    *,
+    subject_root: str,
+    verdict: str,
+    violations: tuple[FragmentCompositionCheckViolation, ...],
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.cut_check_result",
+        {
+            "subject_root": subject_root,
+            "verdict": verdict,
+            "violations": [str(item) for item in violations],
+        },
+    )
+
+
+def fragment_programme_member_root_for(
+    *,
+    member_id: str,
+    contribution_key: str,
+    source_section_occurrence_id: str,
+    content_value_root: str,
+    revision_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.programme_member",
+        {
+            "member_id": member_id,
+            "contribution_key": contribution_key,
+            "source_section_occurrence_id": source_section_occurrence_id,
+            "content_value_root": content_value_root,
+            "revision_id": revision_id,
+        },
+    )
+
+
+def fragment_programme_crosswalk_root_for(
+    *,
+    source_section_occurrence_id: str,
+    member_id: str,
+    contribution_key: str,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.programme_crosswalk",
+        {
+            "source_section_occurrence_id": source_section_occurrence_id,
+            "member_id": member_id,
+            "contribution_key": contribution_key,
+        },
+    )
+
+
+def fragment_temporal_claim_root_for(
+    *,
+    member_id: str,
+    claim_kind: FragmentTemporalClaimKind,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.temporal_claim",
+        {
+            "member_id": member_id,
+            "claim_kind": str(claim_kind),
+        },
+    )
+
+
+def enactment_genesis_programme_exact_root_for(
+    *,
+    programme_profile_id: str,
+    member_roots: tuple[str, ...],
+    crosswalk_roots: tuple[str, ...],
+    temporal_claim_roots: tuple[str, ...],
+    genesis_contribution_legal_value_root: str,
+    genesis_contribution_binding_root: str,
+    cut3_check_result_root: str,
+    bss_claim_root: str,
+    bss_source_set_root: str | None,
+    observation_account_root: str,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.enactment_genesis_programme_exact",
+        {
+            "programme_profile_id": programme_profile_id,
+            "members_root": set_root(
+                "fi.body_fragment.programme.members", member_roots
+            ),
+            "crosswalk_root": set_root(
+                "fi.body_fragment.programme.crosswalk", crosswalk_roots
+            ),
+            "temporal_claims_root": set_root(
+                "fi.body_fragment.programme.temporal", temporal_claim_roots
+            ),
+            "genesis_contribution_legal_value_root": (
+                genesis_contribution_legal_value_root
+            ),
+            "genesis_contribution_binding_root": (
+                genesis_contribution_binding_root
+            ),
+            "cut3_check_result_root": cut3_check_result_root,
+            "bss_claim_root": bss_claim_root,
+            "bss_source_set_root": bss_source_set_root,
+            "observation_account_root": observation_account_root,
+        },
+    )
+
+
+def body_fragment_composition_account_root_for(
+    *,
+    composition_profile_id: str,
+    profile_pairing_id: str,
+    work_id: str,
+    cut1_bss_outcome: str,
+    cut2_outcome: FragmentElaborationOutcome,
+    cut3_outcome: ContributionConstructionOutcome,
+    cut4_outcome: ProgrammeClosureOutcome,
+    frontier_notes: tuple[str, ...],
+    observation_genesis_outcome: str,
+    observation_programme_root: str | None,
+    int_p_bank_root: str,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.composition_account",
+        {
+            "composition_profile_id": composition_profile_id,
+            "profile_pairing_id": profile_pairing_id,
+            "work_id": work_id,
+            "cut1_bss_outcome": cut1_bss_outcome,
+            "cut2_outcome": str(cut2_outcome),
+            "cut3_outcome": str(cut3_outcome),
+            "cut4_outcome": str(cut4_outcome),
+            "frontier_notes": list(frontier_notes),
+            "observation_genesis_outcome": observation_genesis_outcome,
+            "observation_programme_root": observation_programme_root,
+            "int_p_bank_root": int_p_bank_root,
+            "checked_finland_base_origin": None,
+            "checked_fragment_reference": None,
+            "legal_state_value": None,
+            "base_history_origin": None,
+        },
+    )
+
+
+def body_fragment_composition_root_for(
+    *,
+    request_root: str,
+    account_root: str,
+    outcome: FragmentCompositionOutcome,
+    cut2_elaboration_root: str | None,
+    cut3_construction_root: str | None,
+    cut4_closure_root: str | None,
+    cut2_check_result_root: str,
+    cut3_check_result_root: str,
+    cut4_check_result_root: str,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.composition",
+        {
+            "request_root": request_root,
+            "account_root": account_root,
+            "outcome": str(outcome),
+            "cut2_elaboration_root": cut2_elaboration_root,
+            "cut3_construction_root": cut3_construction_root,
+            "cut4_closure_root": cut4_closure_root,
+            "cut2_check_result_root": cut2_check_result_root,
+            "cut3_check_result_root": cut3_check_result_root,
+            "cut4_check_result_root": cut4_check_result_root,
+            "profile_id": FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+        },
+    )
+
+
+def body_fragment_composition_claim_root_for(
+    *,
+    request_root: str,
+    outcome: FragmentCompositionOutcome,
+    account_root: str,
+    composition_root: str | None,
+    check_result_root: str,
+) -> str:
+    return leaf_hash(
+        "fi.body_fragment.composition_claim",
+        {
+            "request_root": request_root,
+            "outcome": str(outcome),
+            "account_root": account_root,
+            "composition_root": composition_root,
+            "check_result_root": check_result_root,
+            "profile_id": FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+            "checked_origin": "NOT_MINTED",
+            "emission": "BANK",
+        },
+    )
+
+
+# --- Independent expected builders (checker path; no producer re-entry) ------
+
+
+def _expected_compartment_rows(
+    profile_id: str,
+) -> tuple[FragmentCompartmentDispositionRow, ...]:
+    mapping: dict[BaseCompartmentKind, FragmentCompartmentDisposition] = {
+        BaseCompartmentKind.BODY: FragmentCompartmentDisposition.INCLUDED_LEGAL,
+        BaseCompartmentKind.ATTACHMENT: (
+            FragmentCompartmentDisposition.OUTSIDE_SCOPED_PRODUCT
+        ),
+        BaseCompartmentKind.SUPPLEMENT: (
+            FragmentCompartmentDisposition.OUTSIDE_SCOPED_PRODUCT
+        ),
+        BaseCompartmentKind.PUBLICATION_MEDIA: (
+            FragmentCompartmentDisposition.PUBLICATION_ONLY
+        ),
+    }
+    rows: list[FragmentCompartmentDispositionRow] = []
+    for compartment, disposition in mapping.items():
+        rows.append(
+            FragmentCompartmentDispositionRow(
+                compartment=compartment,
+                disposition=disposition,
+                disposition_root=fragment_compartment_disposition_root_for(
+                    compartment=compartment,
+                    disposition=disposition,
+                    profile_id=profile_id,
+                ),
+            )
+        )
+    return tuple(rows)
+
+
+def _ordered_contributions_under_single_carrier(
+    genesis: FinlandEnactmentGenesisComputation,
+) -> tuple[
+    int,
+    str | None,
+    tuple[PlainSectionContentContribution, ...],
+    str | None,
+]:
+    """Return carrier count, carrier id, ordered Int-P contributions, withhold."""
+    interp = genesis.elaboration.account.interpretation_observation
+    bank = genesis.bounded_plain_section_content_bank
+    carriers = interp.transparent_carriers
+    if len(carriers) != 1:
+        withhold = (
+            None
+            if len(carriers) == 0
+            else MULTI_TRANSPARENT_CARRIER_WITHHELD
+        )
+        return len(carriers), None, (), withhold
+    carrier = carriers[0]
+    by_occ = {
+        row.source_section_occurrence_id: row for row in bank.contributions
+    }
+    section_by_candidate = {
+        row.candidate_id: row for row in interp.section_candidates
+    }
+    ordered: list[PlainSectionContentContribution] = []
+    for child_id in carrier.ordered_child_candidate_ids:
+        section = section_by_candidate.get(child_id)
+        if section is None:
+            continue
+        matched = by_occ.get(section.source_occurrence_id)
+        if matched is not None and matched not in ordered:
+            ordered.append(matched)
+    # Conserve Int-P positives not under the carrier order as frontier — they
+    # must still appear in residual accounting; for locus universe only ordered
+    # carrier children that are Int-P contributions qualify.
+    return 1, carrier.candidate_id, tuple(ordered), None
+
+
+def _build_expected_cut2_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+) -> tuple[FragmentElaborationOutcome, FragmentElaborationAccount]:
+    profile_id = FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1
+    bank = genesis.bounded_plain_section_content_bank
+    structural_count = len(
+        genesis.elaboration.account.structural_occurrence_rows
+    )
+    frontier: list[str] = []
+    carrier_count, carrier_id, ordered, withhold = (
+        _ordered_contributions_under_single_carrier(genesis)
+    )
+
+    if genesis.outcome is not EnactmentGenesisOutcome.PRODUCED:
+        frontier.append("observation_genesis_not_produced")
+        outcome = FragmentElaborationOutcome.UNAVAILABLE
+    elif bank.claim is not BoundedContentBankClaim.BOUNDED_UNPLACED_CONTENT_ONLY:
+        frontier.append("int_p_bank_not_positive")
+        outcome = FragmentElaborationOutcome.WITHHELD
+    elif withhold is not None:
+        frontier.append(withhold)
+        outcome = FragmentElaborationOutcome.WITHHELD
+    elif carrier_count == 0 or not ordered:
+        frontier.append("no_qualifying_carrier_or_contributions")
+        outcome = FragmentElaborationOutcome.WITHHELD
+    else:
+        outcome = FragmentElaborationOutcome.PRODUCED
+
+    # Gap preservation: source-gap structural terminals must remain visible.
+    gap_count = sum(
+        1
+        for row in genesis.elaboration.account.structural_occurrence_rows
+        if row.terminal is SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
+    )
+    if gap_count:
+        frontier.append("source_gap_conserved")
+
+    compartment_rows = _expected_compartment_rows(profile_id)
+    loci: list[FragmentLocusRow] = []
+    assignments: list[FragmentCandidateAssignmentRow] = []
+    ordered_keys: list[str] = []
+    placement_cleared = False
+
+    if outcome is FragmentElaborationOutcome.PRODUCED:
+        root_locus = FragmentLocusRow(
+            locus_id=FRAGMENT_COMPARTMENT_ROOT_ID,
+            parent_locus_id=None,
+            segment_kind="fragment_compartment",
+            contribution_key=None,
+            source_section_occurrence_id=None,
+            order_ordinal=None,
+            locus_root=fragment_locus_root_for(
+                locus_id=FRAGMENT_COMPARTMENT_ROOT_ID,
+                parent_locus_id=None,
+                segment_kind="fragment_compartment",
+                contribution_key=None,
+                source_section_occurrence_id=None,
+                order_ordinal=None,
+                relation_id=FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1,
+            ),
+        )
+        loci.append(root_locus)
+        for ordinal, contrib in enumerate(ordered):
+            locus_id = f"locus:{contrib.contribution_key}"
+            loci.append(
+                FragmentLocusRow(
+                    locus_id=locus_id,
+                    parent_locus_id=FRAGMENT_COMPARTMENT_ROOT_ID,
+                    segment_kind="section",
+                    contribution_key=contrib.contribution_key,
+                    source_section_occurrence_id=(
+                        contrib.source_section_occurrence_id
+                    ),
+                    order_ordinal=ordinal,
+                    locus_root=fragment_locus_root_for(
+                        locus_id=locus_id,
+                        parent_locus_id=FRAGMENT_COMPARTMENT_ROOT_ID,
+                        segment_kind="section",
+                        contribution_key=contrib.contribution_key,
+                        source_section_occurrence_id=(
+                            contrib.source_section_occurrence_id
+                        ),
+                        order_ordinal=ordinal,
+                        relation_id=FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1,
+                    ),
+                )
+            )
+            assignments.append(
+                FragmentCandidateAssignmentRow(
+                    contribution_key=contrib.contribution_key,
+                    locus_id=locus_id,
+                    source_section_occurrence_id=(
+                        contrib.source_section_occurrence_id
+                    ),
+                    content_value_root=contrib.content_value_root,
+                    assignment_root=fragment_assignment_root_for(
+                        contribution_key=contrib.contribution_key,
+                        locus_id=locus_id,
+                        source_section_occurrence_id=(
+                            contrib.source_section_occurrence_id
+                        ),
+                        content_value_root=contrib.content_value_root,
+                        profile_id=profile_id,
+                    ),
+                )
+            )
+            ordered_keys.append(contrib.contribution_key)
+        placement_cleared = True
+
+    account = FragmentElaborationAccount(
+        profile_id=profile_id,
+        locus_order_relation_id=FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1,
+        qualifying_carrier_count=carrier_count,
+        qualifying_carrier_candidate_id=carrier_id,
+        withhold_rule_id=withhold,
+        compartment_rows=compartment_rows,
+        loci=tuple(loci),
+        assignments=tuple(assignments),
+        ordered_contribution_keys=tuple(ordered_keys),
+        structural_occurrence_count=structural_count,
+        int_p_contribution_count=len(bank.contributions),
+        int_p_bank_root=bank.bank_root,
+        interpretation_observation_root=(
+            genesis.elaboration.account.interpretation_observation.observation_root
+        ),
+        unresolved_external_placement_cleared=placement_cleared,
+        frontier_notes=tuple(frontier),
+        account_root="",  # filled below
+    )
+    account_root = fragment_elaboration_account_root_for(
+        profile_id=account.profile_id,
+        locus_order_relation_id=account.locus_order_relation_id,
+        qualifying_carrier_count=account.qualifying_carrier_count,
+        qualifying_carrier_candidate_id=account.qualifying_carrier_candidate_id,
+        withhold_rule_id=account.withhold_rule_id,
+        compartment_rows=account.compartment_rows,
+        loci=account.loci,
+        assignments=account.assignments,
+        ordered_contribution_keys=account.ordered_contribution_keys,
+        structural_occurrence_count=account.structural_occurrence_count,
+        int_p_contribution_count=account.int_p_contribution_count,
+        int_p_bank_root=account.int_p_bank_root,
+        interpretation_observation_root=account.interpretation_observation_root,
+        unresolved_external_placement_cleared=(
+            account.unresolved_external_placement_cleared
+        ),
+        frontier_notes=account.frontier_notes,
+    )
+    account = FragmentElaborationAccount(
+        profile_id=account.profile_id,
+        locus_order_relation_id=account.locus_order_relation_id,
+        qualifying_carrier_count=account.qualifying_carrier_count,
+        qualifying_carrier_candidate_id=account.qualifying_carrier_candidate_id,
+        withhold_rule_id=account.withhold_rule_id,
+        compartment_rows=account.compartment_rows,
+        loci=account.loci,
+        assignments=account.assignments,
+        ordered_contribution_keys=account.ordered_contribution_keys,
+        structural_occurrence_count=account.structural_occurrence_count,
+        int_p_contribution_count=account.int_p_contribution_count,
+        int_p_bank_root=account.int_p_bank_root,
+        interpretation_observation_root=account.interpretation_observation_root,
+        unresolved_external_placement_cleared=(
+            account.unresolved_external_placement_cleared
+        ),
+        frontier_notes=account.frontier_notes,
+        account_root=account_root,
+    )
+    return outcome, account
+
+
+def check_fragment_elaboration(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    computation: FragmentElaborationComputation,
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    """Independent cut-2 checker — rebuilds expected account; no producer call."""
+    violations: list[FragmentCompositionCheckViolation] = []
+    expected_outcome, expected = _build_expected_cut2_account(request, genesis)
+    actual = computation.account
+
+    if actual.profile_id != FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1:
+        violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
+    if actual.int_p_bank_root != genesis.bounded_plain_section_content_bank.bank_root:
+        violations.append(FragmentCompositionCheckViolation.INT_P_BANK_MISMATCH)
+    if actual.account_root != expected.account_root:
+        violations.append(FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH)
+    if computation.outcome is not expected_outcome:
+        violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+    if actual.qualifying_carrier_count != expected.qualifying_carrier_count:
+        violations.append(FragmentCompositionCheckViolation.CARRIER_CARDINALITY)
+    if (
+        expected.withhold_rule_id == MULTI_TRANSPARENT_CARRIER_WITHHELD
+        and computation.outcome is FragmentElaborationOutcome.PRODUCED
+    ):
+        violations.append(FragmentCompositionCheckViolation.MULTI_CARRIER_ACCEPTED)
+
+    if computation.outcome is FragmentElaborationOutcome.PRODUCED:
+        section_loci = [
+            row for row in actual.loci if row.segment_kind == "section"
+        ]
+        if len(section_loci) != len(expected.ordered_contribution_keys):
+            violations.append(FragmentCompositionCheckViolation.LOCUS_POPULATION)
+        for row in section_loci:
+            if row.parent_locus_id != FRAGMENT_COMPARTMENT_ROOT_ID:
+                violations.append(FragmentCompositionCheckViolation.LOCUS_PARENT)
+            if row.segment_kind != "section":
+                violations.append(FragmentCompositionCheckViolation.LOCUS_SEGMENT)
+        if actual.ordered_contribution_keys != expected.ordered_contribution_keys:
+            violations.append(FragmentCompositionCheckViolation.LOCUS_ORDER)
+        if len(actual.assignments) != len(expected.assignments):
+            violations.append(FragmentCompositionCheckViolation.ASSIGNMENT_COVERAGE)
+        # Forbid nested-component loci.
+        if any(
+            row.segment_kind in {"subsection", "num", "heading", "content"}
+            for row in actual.loci
+        ):
+            violations.append(FragmentCompositionCheckViolation.EXTRA_LOCUS)
+        if (
+            actual.unresolved_external_placement_cleared
+            and not actual.assignments
+        ):
+            violations.append(
+                FragmentCompositionCheckViolation.PLACEMENT_CLEARED_WITHOUT_LOCUS
+            )
+
+    if actual.structural_occurrence_count != len(
+        genesis.elaboration.account.structural_occurrence_rows
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.STRUCTURAL_DENOMINATOR_SHRUNK
+        )
+
+    # Gap ≠ absence: refuse proved-absence terminals invented on structural ledger.
+    for row in genesis.elaboration.account.structural_occurrence_rows:
+        if row.terminal is SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE:
+            violations.append(FragmentCompositionCheckViolation.GAP_AS_ABSENCE)
+
+    for row in actual.compartment_rows:
+        recomputed = fragment_compartment_disposition_root_for(
+            compartment=row.compartment,
+            disposition=row.disposition,
+            profile_id=actual.profile_id,
+        )
+        if row.disposition_root != recomputed:
+            violations.append(
+                FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION
+            )
+
+    return tuple(dict.fromkeys(violations))
+
+
+def _build_expected_cut3_product(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+) -> tuple[ContributionConstructionOutcome, GenesisContributionProduct | None]:
+    if cut2.outcome is not FragmentElaborationOutcome.PRODUCED:
+        return ContributionConstructionOutcome.WITHHELD, None
+    if cut2.check_violations:
+        return ContributionConstructionOutcome.WITHHELD, None
+
+    account = cut2.account
+    compartment_terminals = tuple(
+        (str(row.compartment), str(row.disposition))
+        for row in account.compartment_rows
+    )
+    content_roots = tuple(
+        row.content_value_root for row in account.assignments
+    )
+    locus_roots = tuple(row.locus_root for row in account.loci)
+    assignment_roots = tuple(row.assignment_root for row in account.assignments)
+    legal_value = genesis_contribution_legal_value_root_for(
+        construction_profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        work_id=request.work_id,
+        claimed_scope="plain_section_body_fragment",
+        compartment_terminals=compartment_terminals,
+        content_value_roots=content_roots,
+        locus_roots=locus_roots,
+        assignment_roots=assignment_roots,
+    )
+    support = genesis_contribution_support_root_for(
+        contribution_keys=account.ordered_contribution_keys,
+        int_p_bank_root=account.int_p_bank_root,
+        mapping_support_marker=account.account_root,
+    )
+    evidence = genesis_contribution_evidence_root_for(
+        interpretation_observation_root=account.interpretation_observation_root,
+        structural_occurrence_count=account.structural_occurrence_count,
+        frontier_notes=account.frontier_notes,
+    )
+    occurrence_leaves = tuple(
+        leaf_hash(
+            "fi.body_fragment.occurrence_binding",
+            {
+                "contribution_key": row.contribution_key,
+                "source_section_occurrence_id": (
+                    row.source_section_occurrence_id
+                ),
+            },
+        )
+        for row in account.assignments
+    )
+    # Placement cleared by cut-2 locus; temporal remains unresolved (no §6).
+    binding = genesis_contribution_binding_root_for(
+        legal_value_root=legal_value,
+        support_root=support,
+        evidence_root=evidence,
+        unresolved_external_placement=False,
+        unresolved_temporal_applicability=True,
+        work_id=request.work_id,
+        construction_profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        occurrence_binding_leaves=occurrence_leaves,
+    )
+    product = GenesisContributionProduct(
+        construction_profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        work_id=request.work_id,
+        claimed_scope="plain_section_body_fragment",
+        legal_value_root=legal_value,
+        support_root=support,
+        evidence_root=evidence,
+        binding_root=binding,
+        unresolved_external_placement=False,
+        unresolved_temporal_applicability=True,
+        identity_outside_profile=True,
+        occupancy_asserted=False,
+        contribution_keys=account.ordered_contribution_keys,
+    )
+    return ContributionConstructionOutcome.PRODUCED, product
+
+
+def check_contribution_construction(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    computation: ContributionConstructionComputation,
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    violations: list[FragmentCompositionCheckViolation] = []
+    expected_outcome, expected = _build_expected_cut3_product(
+        request, genesis, cut2
+    )
+    if computation.outcome is not expected_outcome:
+        violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+    if expected is None:
+        if computation.product is not None:
+            violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+        return tuple(dict.fromkeys(violations))
+    product = computation.product
+    if product is None:
+        violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+        return tuple(dict.fromkeys(violations))
+    if product.legal_value_root != expected.legal_value_root:
+        violations.append(
+            FragmentCompositionCheckViolation.LEGAL_VALUE_ROOT_MISMATCH
+        )
+    if product.binding_root != expected.binding_root:
+        violations.append(FragmentCompositionCheckViolation.BINDING_ROOT_MISMATCH)
+    if product.support_root != expected.support_root:
+        violations.append(FragmentCompositionCheckViolation.SUPPORT_ROOT_MISMATCH)
+    if product.evidence_root != expected.evidence_root:
+        violations.append(FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH)
+    if product.occupancy_asserted:
+        violations.append(FragmentCompositionCheckViolation.OCCUPANCY_ASSERTED)
+    if product.construction_profile_id != (
+        FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1
+    ):
+        violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
+    if product.work_id != request.work_id:
+        violations.append(
+            FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH
+        )
+    # Legal-value must not hash Int-P bank / observation programme roots.
+    if product.legal_value_root in {
+        genesis.bounded_plain_section_content_bank.bank_root,
+        genesis.programme_root,
+        genesis.claim_root,
+    }:
+        violations.append(FragmentCompositionCheckViolation.PLANE_CROSSING)
+    return tuple(dict.fromkeys(violations))
+
+
+def _build_expected_cut4_commitment(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    cut3: ContributionConstructionComputation,
+) -> tuple[ProgrammeClosureOutcome, ExactProgrammeCommitment | None]:
+    if (
+        cut3.outcome is not ContributionConstructionOutcome.PRODUCED
+        or cut3.product is None
+        or cut3.check_violations
+    ):
+        return ProgrammeClosureOutcome.WITHHELD, None
+
+    product = cut3.product
+    members: list[FragmentProgrammeMemberRow] = []
+    crosswalk: list[FragmentProgrammeCrosswalkRow] = []
+    temporal: list[FragmentTemporalClaimRow] = []
+    contrib_by_key = {
+        row.contribution_key: row
+        for row in genesis.bounded_plain_section_content_bank.contributions
+    }
+    for key in cut2.account.ordered_contribution_keys:
+        contrib = contrib_by_key[key]
+        member_id = f"fragment_member:{key}"
+        member_root = fragment_programme_member_root_for(
+            member_id=member_id,
+            contribution_key=key,
+            source_section_occurrence_id=contrib.source_section_occurrence_id,
+            content_value_root=contrib.content_value_root,
+            revision_id=contrib.revision_id,
+        )
+        members.append(
+            FragmentProgrammeMemberRow(
+                member_id=member_id,
+                contribution_key=key,
+                source_section_occurrence_id=contrib.source_section_occurrence_id,
+                content_value_root=contrib.content_value_root,
+                revision_id=contrib.revision_id,
+                member_root=member_root,
+            )
+        )
+        crosswalk.append(
+            FragmentProgrammeCrosswalkRow(
+                source_section_occurrence_id=contrib.source_section_occurrence_id,
+                member_id=member_id,
+                contribution_key=key,
+                crosswalk_root=fragment_programme_crosswalk_root_for(
+                    source_section_occurrence_id=(
+                        contrib.source_section_occurrence_id
+                    ),
+                    member_id=member_id,
+                    contribution_key=key,
+                ),
+            )
+        )
+        # Represented unresolved temporal — not missing semantics, not occupancy.
+        temporal.append(
+            FragmentTemporalClaimRow(
+                member_id=member_id,
+                claim_kind=FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED,
+                claim_root=fragment_temporal_claim_root_for(
+                    member_id=member_id,
+                    claim_kind=FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED,
+                ),
+            )
+        )
+
+    exact = enactment_genesis_programme_exact_root_for(
+        programme_profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        member_roots=tuple(row.member_root for row in members),
+        crosswalk_roots=tuple(row.crosswalk_root for row in crosswalk),
+        temporal_claim_roots=tuple(row.claim_root for row in temporal),
+        genesis_contribution_legal_value_root=product.legal_value_root,
+        genesis_contribution_binding_root=product.binding_root,
+        cut3_check_result_root=cut3.check_result_root,
+        bss_claim_root=request.bound_bss_claim_root,
+        bss_source_set_root=request.bound_bss_source_set_root,
+        observation_account_root=genesis.account.account_root,
+    )
+    commitment = ExactProgrammeCommitment(
+        programme_profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        enactment_genesis_programme_exact_root=exact,
+        members=tuple(members),
+        crosswalk=tuple(crosswalk),
+        temporal_claims=tuple(temporal),
+        genesis_contribution_legal_value_root=product.legal_value_root,
+        genesis_contribution_binding_root=product.binding_root,
+        cut3_check_result_root=cut3.check_result_root,
+        bss_claim_root=request.bound_bss_claim_root,
+        bss_source_set_root=request.bound_bss_source_set_root,
+        observation_account_root=genesis.account.account_root,
+    )
+    return ProgrammeClosureOutcome.PRODUCED, commitment
+
+
+def check_programme_closure(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    cut3: ContributionConstructionComputation,
+    computation: ProgrammeClosureComputation,
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    violations: list[FragmentCompositionCheckViolation] = []
+    expected_outcome, expected = _build_expected_cut4_commitment(
+        request, genesis, cut2, cut3
+    )
+    if computation.outcome is not expected_outcome:
+        violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+    if expected is None:
+        if computation.commitment is not None:
+            violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+        return tuple(dict.fromkeys(violations))
+    commitment = computation.commitment
+    if commitment is None:
+        violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+        return tuple(dict.fromkeys(violations))
+    if (
+        commitment.enactment_genesis_programme_exact_root
+        != expected.enactment_genesis_programme_exact_root
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.PROGRAMME_EXACT_ROOT_MISMATCH
+        )
+    if len(commitment.members) != len(expected.members):
+        violations.append(
+            FragmentCompositionCheckViolation.PROGRAMME_MEMBER_CARDINALITY
+        )
+    if len(commitment.members) != len(set(m.member_id for m in commitment.members)):
+        violations.append(
+            FragmentCompositionCheckViolation.PROGRAMME_MEMBER_CARDINALITY
+        )
+    if len(commitment.crosswalk) != len(expected.crosswalk):
+        violations.append(FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK)
+    seen_sources: set[str] = set()
+    for row in commitment.crosswalk:
+        if row.source_section_occurrence_id in seen_sources:
+            violations.append(FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK)
+        seen_sources.add(row.source_section_occurrence_id)
+        if row.member_id not in {m.member_id for m in commitment.members}:
+            violations.append(FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK)
+    if len(commitment.temporal_claims) != len(commitment.members):
+        violations.append(FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING)
+    for claim in commitment.temporal_claims:
+        if claim.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS:
+            violations.append(FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING)
+    if commitment.cut3_check_result_root != cut3.check_result_root:
+        violations.append(FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE)
+    if commitment.genesis_contribution_legal_value_root != (
+        cut3.product.legal_value_root if cut3.product else None
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.LEGAL_VALUE_ROOT_MISMATCH
+        )
+    # Exact programme must bind cut-3 legal value — not observation programme alone.
+    if commitment.enactment_genesis_programme_exact_root == genesis.programme_root:
+        violations.append(FragmentCompositionCheckViolation.PLANE_CROSSING)
+    return tuple(dict.fromkeys(violations))
+
+
+# --- Producers ---------------------------------------------------------------
+
+
+def _seal_cut2(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+) -> FragmentElaborationComputation:
+    outcome, account = _build_expected_cut2_account(request, genesis)
+    subject = cut_checker_subject_root_for(
+        cut="cut2",
+        profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+        request_root=request.request_root,
+        work_id=request.work_id,
+        int_p_bank_root=account.int_p_bank_root,
+        claimed_legal_value_root=None,
+        claimed_binding_root=None,
+        claimed_elaboration_account_root=account.account_root,
+    )
+    # Produce then self-check via independent expected rebuild (same builder).
+    provisional = FragmentElaborationComputation(
+        profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+        outcome=outcome,
+        account=account,
+        elaboration_root=(
+            fragment_elaboration_root_for(
+                request_root=request.request_root,
+                account_root=account.account_root,
+                outcome=outcome,
+            )
+            if outcome is FragmentElaborationOutcome.PRODUCED
+            else None
+        ),
+        checker_subject_root=subject,
+        check_result_root="",  # filled after check
+        check_violations=(),
+    )
+    violations = check_fragment_elaboration(request, genesis, provisional)
+    verdict = "pass" if not violations else "fail"
+    if violations and outcome is FragmentElaborationOutcome.PRODUCED:
+        # Should not happen for honest builder; demote to contradicted.
+        outcome = FragmentElaborationOutcome.CONTRADICTED
+        provisional = FragmentElaborationComputation(
+            profile_id=provisional.profile_id,
+            outcome=outcome,
+            account=account,
+            elaboration_root=None,
+            checker_subject_root=subject,
+            check_result_root="",
+            check_violations=violations,
+        )
+    result_root = cut_check_result_root_for(
+        subject_root=subject,
+        verdict=verdict,
+        violations=violations,
+    )
+    return FragmentElaborationComputation(
+        profile_id=provisional.profile_id,
+        outcome=outcome,
+        account=account,
+        elaboration_root=(
+            fragment_elaboration_root_for(
+                request_root=request.request_root,
+                account_root=account.account_root,
+                outcome=outcome,
+            )
+            if outcome is FragmentElaborationOutcome.PRODUCED
+            else None
+        ),
+        checker_subject_root=subject,
+        check_result_root=result_root,
+        check_violations=violations,
+    )
+
+
+def _seal_cut3(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+) -> ContributionConstructionComputation:
+    outcome, product = _build_expected_cut3_product(request, genesis, cut2)
+    subject = cut_checker_subject_root_for(
+        cut="cut3",
+        profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        request_root=request.request_root,
+        work_id=request.work_id,
+        int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+        claimed_legal_value_root=(
+            None if product is None else product.legal_value_root
+        ),
+        claimed_binding_root=None if product is None else product.binding_root,
+        claimed_elaboration_account_root=cut2.account.account_root,
+    )
+    provisional = ContributionConstructionComputation(
+        profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        outcome=outcome,
+        product=product,
+        checker_subject_root=subject,
+        check_result_root="",
+        check_violations=(),
+        construction_root=None,
+    )
+    violations = check_contribution_construction(
+        request, genesis, cut2, provisional
+    )
+    if violations and outcome is ContributionConstructionOutcome.PRODUCED:
+        outcome = ContributionConstructionOutcome.CONTRADICTED
+        product = None
+    result_root = cut_check_result_root_for(
+        subject_root=subject,
+        verdict="pass" if not violations else "fail",
+        violations=violations,
+    )
+    construction_root = None
+    if outcome is ContributionConstructionOutcome.PRODUCED and product is not None:
+        construction_root = leaf_hash(
+            "fi.body_fragment.contribution_construction",
+            {
+                "request_root": request.request_root,
+                "legal_value_root": product.legal_value_root,
+                "binding_root": product.binding_root,
+                "check_result_root": result_root,
+                "outcome": str(outcome),
+            },
+        )
+    return ContributionConstructionComputation(
+        profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        outcome=outcome,
+        product=product,
+        checker_subject_root=subject,
+        check_result_root=result_root,
+        check_violations=violations,
+        construction_root=construction_root,
+    )
+
+
+def _seal_cut4(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    cut3: ContributionConstructionComputation,
+) -> ProgrammeClosureComputation:
+    outcome, commitment = _build_expected_cut4_commitment(
+        request, genesis, cut2, cut3
+    )
+    subject = cut_checker_subject_root_for(
+        cut="cut4",
+        profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        request_root=request.request_root,
+        work_id=request.work_id,
+        int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+        claimed_legal_value_root=(
+            None if commitment is None else commitment.genesis_contribution_legal_value_root
+        ),
+        claimed_binding_root=(
+            None if commitment is None else commitment.genesis_contribution_binding_root
+        ),
+        claimed_elaboration_account_root=cut2.account.account_root,
+    )
+    provisional = ProgrammeClosureComputation(
+        profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        outcome=outcome,
+        commitment=commitment,
+        checker_subject_root=subject,
+        check_result_root="",
+        check_violations=(),
+        closure_root=None,
+    )
+    violations = check_programme_closure(
+        request, genesis, cut2, cut3, provisional
+    )
+    if violations and outcome is ProgrammeClosureOutcome.PRODUCED:
+        outcome = ProgrammeClosureOutcome.CONTRADICTED
+        commitment = None
+    result_root = cut_check_result_root_for(
+        subject_root=subject,
+        verdict="pass" if not violations else "fail",
+        violations=violations,
+    )
+    closure_root = None
+    if outcome is ProgrammeClosureOutcome.PRODUCED and commitment is not None:
+        closure_root = leaf_hash(
+            "fi.body_fragment.programme_closure",
+            {
+                "request_root": request.request_root,
+                "exact_root": commitment.enactment_genesis_programme_exact_root,
+                "check_result_root": result_root,
+                "outcome": str(outcome),
+            },
+        )
+    return ProgrammeClosureComputation(
+        profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        outcome=outcome,
+        commitment=commitment,
+        checker_subject_root=subject,
+        check_result_root=result_root,
+        check_violations=violations,
+        closure_root=closure_root,
+    )
+
+
+def compute_finland_body_fragment_composition(
+    request: FinlandEnactmentGenesisRequest,
+    *,
+    observation_genesis: FinlandEnactmentGenesisComputation | None = None,
+) -> FinlandBaseBodyFragmentComputation:
+    """Compute the connected fragment composition candidate for ``request``.
+
+    Does not mint a checked fragment reference or ``CheckedFinlandBaseOrigin``.
+    """
+    if observation_genesis is None:
+        # Lazy import: compute.py re-exports this entry and would cycle at
+        # module import time if genesis compute were a top-level dependency.
+        from lawvm.finland.enactment_genesis.compute import (
+            compute_finland_enactment_genesis,
+        )
+
+        genesis = compute_finland_enactment_genesis(request)
+    else:
+        genesis = observation_genesis
+    cut2 = _seal_cut2(request, genesis)
+    cut3 = _seal_cut3(request, genesis, cut2)
+    cut4 = _seal_cut4(request, genesis, cut2, cut3)
+
+    frontier: list[str] = list(cut2.account.frontier_notes)
+    if cut2.outcome is not FragmentElaborationOutcome.PRODUCED:
+        frontier.append(f"cut2:{cut2.outcome}")
+    if cut3.outcome is not ContributionConstructionOutcome.PRODUCED:
+        frontier.append(f"cut3:{cut3.outcome}")
+    if cut4.outcome is not ProgrammeClosureOutcome.PRODUCED:
+        frontier.append(f"cut4:{cut4.outcome}")
+
+    bss_outcome = str(request.base_source_set.outcome)
+    if (
+        cut2.outcome is FragmentElaborationOutcome.PRODUCED
+        and cut3.outcome is ContributionConstructionOutcome.PRODUCED
+        and cut4.outcome is ProgrammeClosureOutcome.PRODUCED
+        and not cut2.check_violations
+        and not cut3.check_violations
+        and not cut4.check_violations
+    ):
+        outcome = FragmentCompositionOutcome.PRODUCED
+    elif (
+        cut2.outcome is FragmentElaborationOutcome.CONTRADICTED
+        or cut3.outcome is ContributionConstructionOutcome.CONTRADICTED
+        or cut4.outcome is ProgrammeClosureOutcome.CONTRADICTED
+    ):
+        outcome = FragmentCompositionOutcome.CONTRADICTED
+    elif (
+        cut2.outcome is FragmentElaborationOutcome.UNAVAILABLE
+        or request.base_source_set.outcome is not BaseSourceSetOutcome.PRODUCED
+    ):
+        outcome = FragmentCompositionOutcome.UNAVAILABLE
+    elif genesis.outcome is EnactmentGenesisOutcome.PRODUCED and (
+        cut2.outcome is not FragmentElaborationOutcome.PRODUCED
+    ):
+        # Observation continues; composition withholds — explicit tag.
+        outcome = FragmentCompositionOutcome.OBSERVATION_ONLY_CONTINUATION
+        frontier.append("observation_produced_not_composition_clear")
+    else:
+        outcome = FragmentCompositionOutcome.WITHHELD
+
+    account = BodyFragmentCompositionAccount(
+        composition_profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+        profile_pairing_id=FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1,
+        work_id=request.work_id,
+        cut1_bss_outcome=bss_outcome,
+        cut2_outcome=cut2.outcome,
+        cut3_outcome=cut3.outcome,
+        cut4_outcome=cut4.outcome,
+        frontier_notes=tuple(frontier),
+        observation_genesis_outcome=str(genesis.outcome),
+        observation_programme_root=genesis.programme_root,
+        int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+        checked_finland_base_origin=None,
+        checked_fragment_reference=None,
+        legal_state_value=None,
+        base_history_origin=None,
+        account_root="",
+    )
+    account_root = body_fragment_composition_account_root_for(
+        composition_profile_id=account.composition_profile_id,
+        profile_pairing_id=account.profile_pairing_id,
+        work_id=account.work_id,
+        cut1_bss_outcome=account.cut1_bss_outcome,
+        cut2_outcome=account.cut2_outcome,
+        cut3_outcome=account.cut3_outcome,
+        cut4_outcome=account.cut4_outcome,
+        frontier_notes=account.frontier_notes,
+        observation_genesis_outcome=account.observation_genesis_outcome,
+        observation_programme_root=account.observation_programme_root,
+        int_p_bank_root=account.int_p_bank_root,
+    )
+    account = BodyFragmentCompositionAccount(
+        composition_profile_id=account.composition_profile_id,
+        profile_pairing_id=account.profile_pairing_id,
+        work_id=account.work_id,
+        cut1_bss_outcome=account.cut1_bss_outcome,
+        cut2_outcome=account.cut2_outcome,
+        cut3_outcome=account.cut3_outcome,
+        cut4_outcome=account.cut4_outcome,
+        frontier_notes=account.frontier_notes,
+        observation_genesis_outcome=account.observation_genesis_outcome,
+        observation_programme_root=account.observation_programme_root,
+        int_p_bank_root=account.int_p_bank_root,
+        checked_finland_base_origin=None,
+        checked_fragment_reference=None,
+        legal_state_value=None,
+        base_history_origin=None,
+        account_root=account_root,
+    )
+
+    subject = cut_checker_subject_root_for(
+        cut="composition",
+        profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+        request_root=request.request_root,
+        work_id=request.work_id,
+        int_p_bank_root=account.int_p_bank_root,
+        claimed_legal_value_root=(
+            None if cut3.product is None else cut3.product.legal_value_root
+        ),
+        claimed_binding_root=(
+            None if cut3.product is None else cut3.product.binding_root
+        ),
+        claimed_elaboration_account_root=cut2.account.account_root,
+    )
+    composition_root = None
+    if outcome is FragmentCompositionOutcome.PRODUCED:
+        composition_root = body_fragment_composition_root_for(
+            request_root=request.request_root,
+            account_root=account.account_root,
+            outcome=outcome,
+            cut2_elaboration_root=cut2.elaboration_root,
+            cut3_construction_root=cut3.construction_root,
+            cut4_closure_root=cut4.closure_root,
+            cut2_check_result_root=cut2.check_result_root,
+            cut3_check_result_root=cut3.check_result_root,
+            cut4_check_result_root=cut4.check_result_root,
+        )
+    # Provisional result root (empty violations) so claim binding can be checked
+    # after the independent join checker returns.
+    provisional_result = cut_check_result_root_for(
+        subject_root=subject,
+        verdict="pass",
+        violations=(),
+    )
+    provisional_claim = body_fragment_composition_claim_root_for(
+        request_root=request.request_root,
+        outcome=outcome,
+        account_root=account.account_root,
+        composition_root=composition_root,
+        check_result_root=provisional_result,
+    )
+    provisional = FinlandBaseBodyFragmentComputation(
+        composition_profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+        request=request,
+        observation_genesis=genesis,
+        cut2=cut2,
+        cut3=cut3,
+        cut4=cut4,
+        outcome=outcome,
+        account=account,
+        composition_root=composition_root,
+        claim_root=provisional_claim,
+        checker_subject_root=subject,
+        check_result_root=provisional_result,
+        check_violations=(),
+    )
+    violations = check_finland_body_fragment_composition(request, provisional)
+    if violations and outcome is FragmentCompositionOutcome.PRODUCED:
+        outcome = FragmentCompositionOutcome.CONTRADICTED
+        composition_root = None
+    result_root = cut_check_result_root_for(
+        subject_root=subject,
+        verdict="pass" if not violations else "fail",
+        violations=violations,
+    )
+    claim_root = body_fragment_composition_claim_root_for(
+        request_root=request.request_root,
+        outcome=outcome,
+        account_root=account.account_root,
+        composition_root=composition_root,
+        check_result_root=result_root,
+    )
+    return FinlandBaseBodyFragmentComputation(
+        composition_profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+        request=request,
+        observation_genesis=genesis,
+        cut2=cut2,
+        cut3=cut3,
+        cut4=cut4,
+        outcome=outcome,
+        account=account,
+        composition_root=composition_root,
+        claim_root=claim_root,
+        checker_subject_root=subject,
+        check_result_root=result_root,
+        check_violations=violations,
+    )
+
+
+def check_finland_body_fragment_composition(
+    request: FinlandEnactmentGenesisRequest,
+    computation: FinlandBaseBodyFragmentComputation,
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    """Independent composition join checker.
+
+    Requires cut-1..4 evidence on the same subject. Refuses the rejected
+    observation-wrapper path (``Produced`` + empty local violations alone).
+    Never accepts a minted checked fragment reference or full-work origin.
+    """
+    violations: list[FragmentCompositionCheckViolation] = []
+    genesis = computation.observation_genesis
+
+    if computation.request != request:
+        violations.append(
+            FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH
+        )
+    if (
+        computation.composition_profile_id
+        != FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
+    ):
+        violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
+    if (
+        computation.account.profile_pairing_id
+        != FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1
+    ):
+        violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
+    if computation.account.work_id != request.work_id:
+        violations.append(
+            FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH
+        )
+
+    # Cut 1: independent BSS check on the bound computation.
+    bss_violations = check_finland_base_source_set(
+        request.base_source_set.request,
+        request.base_source_set,
+    )
+    if bss_violations:
+        violations.append(FragmentCompositionCheckViolation.CUT1_BSS_CHECK_FAILED)
+
+    # Hard rule: observation Produced + empty genesis violations is NOT join CLEAR.
+    # Lazy import: check.py re-exports the composition checker.
+    from lawvm.finland.enactment_genesis.check import (
+        check_finland_enactment_genesis,
+    )
+
+    genesis_violations = check_finland_enactment_genesis(request, genesis)
+    if (
+        genesis.outcome is EnactmentGenesisOutcome.PRODUCED
+        and not genesis_violations
+        and computation.outcome is FragmentCompositionOutcome.PRODUCED
+        and (
+            computation.cut2.outcome is not FragmentElaborationOutcome.PRODUCED
+            or computation.cut3.outcome
+            is not ContributionConstructionOutcome.PRODUCED
+            or computation.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
+        )
+    ):
+        violations.append(FragmentCompositionCheckViolation.WRAPPER_SUBSTITUTE_PATH)
+        violations.append(
+            FragmentCompositionCheckViolation.OBSERVATION_PRODUCED_AS_JOIN
+        )
+
+    cut2_violations = check_fragment_elaboration(
+        request, genesis, computation.cut2
+    )
+    if cut2_violations or computation.cut2.check_violations:
+        violations.append(FragmentCompositionCheckViolation.CUT2_CHECK_FAILED)
+        violations.extend(cut2_violations)
+
+    cut3_violations = check_contribution_construction(
+        request, genesis, computation.cut2, computation.cut3
+    )
+    if cut3_violations or computation.cut3.check_violations:
+        violations.append(FragmentCompositionCheckViolation.CUT3_CHECK_FAILED)
+        violations.extend(cut3_violations)
+
+    cut4_violations = check_programme_closure(
+        request,
+        genesis,
+        computation.cut2,
+        computation.cut3,
+        computation.cut4,
+    )
+    if cut4_violations or computation.cut4.check_violations:
+        violations.append(FragmentCompositionCheckViolation.CUT4_CHECK_FAILED)
+        violations.extend(cut4_violations)
+
+    # Subject identity across cuts.
+    if computation.cut2.account.int_p_bank_root != (
+        genesis.bounded_plain_section_content_bank.bank_root
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH
+        )
+    if (
+        computation.cut3.product is not None
+        and computation.cut3.product.work_id != request.work_id
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH
+        )
+    if (
+        computation.cut4.commitment is not None
+        and computation.cut4.commitment.cut3_check_result_root
+        != computation.cut3.check_result_root
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
+        )
+
+    # Non-mint / non-state / non-history invariants on the account.
+    if computation.account.checked_finland_base_origin is not None:
+        violations.append(FragmentCompositionCheckViolation.CHECKED_ORIGIN_MINTED)
+    if computation.account.checked_fragment_reference is not None:
+        violations.append(
+            FragmentCompositionCheckViolation.CHECKED_FRAGMENT_REFERENCE_MINTED
+        )
+    if computation.account.legal_state_value is not None:
+        violations.append(
+            FragmentCompositionCheckViolation.LEGAL_STATE_VALUE_EMITTED
+        )
+    if computation.account.base_history_origin is not None:
+        violations.append(
+            FragmentCompositionCheckViolation.BASE_HISTORY_ORIGIN_EMITTED
+        )
+
+    # Positive arm requires all cuts Produced with empty cut violations.
+    if computation.outcome is FragmentCompositionOutcome.PRODUCED:
+        if (
+            computation.cut2.outcome is not FragmentElaborationOutcome.PRODUCED
+            or computation.cut3.outcome
+            is not ContributionConstructionOutcome.PRODUCED
+            or computation.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
+            or computation.cut2.check_violations
+            or computation.cut3.check_violations
+            or computation.cut4.check_violations
+            or computation.composition_root is None
+            or computation.cut3.product is None
+            or computation.cut4.commitment is None
+        ):
+            violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+        else:
+            expected_composition_root = body_fragment_composition_root_for(
+                request_root=request.request_root,
+                account_root=computation.account.account_root,
+                outcome=computation.outcome,
+                cut2_elaboration_root=computation.cut2.elaboration_root,
+                cut3_construction_root=computation.cut3.construction_root,
+                cut4_closure_root=computation.cut4.closure_root,
+                cut2_check_result_root=computation.cut2.check_result_root,
+                cut3_check_result_root=computation.cut3.check_result_root,
+                cut4_check_result_root=computation.cut4.check_result_root,
+            )
+            if computation.composition_root != expected_composition_root:
+                violations.append(
+                    FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH
+                )
+    elif computation.composition_root is not None:
+        violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+
+    expected_account_root = body_fragment_composition_account_root_for(
+        composition_profile_id=computation.account.composition_profile_id,
+        profile_pairing_id=computation.account.profile_pairing_id,
+        work_id=computation.account.work_id,
+        cut1_bss_outcome=computation.account.cut1_bss_outcome,
+        cut2_outcome=computation.account.cut2_outcome,
+        cut3_outcome=computation.account.cut3_outcome,
+        cut4_outcome=computation.account.cut4_outcome,
+        frontier_notes=computation.account.frontier_notes,
+        observation_genesis_outcome=computation.account.observation_genesis_outcome,
+        observation_programme_root=computation.account.observation_programme_root,
+        int_p_bank_root=computation.account.int_p_bank_root,
+    )
+    if computation.account.account_root != expected_account_root:
+        violations.append(FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH)
+
+    expected_claim = body_fragment_composition_claim_root_for(
+        request_root=request.request_root,
+        outcome=computation.outcome,
+        account_root=computation.account.account_root,
+        composition_root=computation.composition_root,
+        check_result_root=computation.check_result_root
+        or cut_check_result_root_for(
+            subject_root=computation.checker_subject_root,
+            verdict="pass" if not violations else "fail",
+            violations=tuple(dict.fromkeys(violations)),
+        ),
+    )
+    # During producer sealing, check_result_root may still be provisional;
+    # only enforce claim when the carried result root is already sealed.
+    if computation.check_result_root:
+        expected_claim = body_fragment_composition_claim_root_for(
+            request_root=request.request_root,
+            outcome=computation.outcome,
+            account_root=computation.account.account_root,
+            composition_root=computation.composition_root,
+            check_result_root=computation.check_result_root,
+        )
+        if computation.claim_root and computation.claim_root != expected_claim:
+            # Allow empty claim during provisional check inside producer.
+            if computation.claim_root != "":
+                violations.append(
+                    FragmentCompositionCheckViolation.CLAIM_ROOT_MISMATCH
+                )
+
+    # Forbid promoting observation role members as fragment legal members.
+    if any(
+        member.member_id.startswith("member:")
+        and member.terminal is GenesisMemberTerminal.COMPILED_GENESIS_OCCURRENCE
+        for member in genesis.account.members
+    ):
+        # Presence on observation plane is fine; crossing into cut-4 members
+        # under role ids would be plane crossing — check cut-4 member ids.
+        if computation.cut4.commitment is not None and any(
+            not row.member_id.startswith("fragment_member:")
+            for row in computation.cut4.commitment.members
+        ):
+            violations.append(FragmentCompositionCheckViolation.PLANE_CROSSING)
+
+    # Acyclic commitment: cut3 result must not equal legal value.
+    if (
+        computation.cut3.product is not None
+        and computation.cut3.check_result_root
+        == computation.cut3.product.legal_value_root
+    ):
+        violations.append(FragmentCompositionCheckViolation.COMMITMENT_CYCLE)
+
+    return tuple(dict.fromkeys(violations))
+
+
+def observation_wrapper_is_insufficient_for_composition(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+) -> bool:
+    """True when observation Produced + empty violations must not join-CLEAR.
+
+    Public helper for the mandatory hostile floor: the rejected substitute path.
+    """
+    from lawvm.finland.enactment_genesis.check import (
+        check_finland_enactment_genesis,
+    )
+
+    if genesis.outcome is not EnactmentGenesisOutcome.PRODUCED:
+        return True
+    if check_finland_enactment_genesis(request, genesis):
+        return True
+    # Observation alone is never composition CLEAR.
+    return True

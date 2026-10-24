@@ -5106,3 +5106,424 @@ def test_removed_structural_rows_with_fallback_resolutions_refuse_bank() -> None
             EnactmentGenesisCheckViolation.STRUCTURAL_TOTALITY_BROKEN
         ),
     )
+
+
+# --- Body-fragment composition join (cut-2..4 + composition) -----------------
+
+
+def _plain_section_composition_pair():
+    """Lab single-carrier plain-section subject → green fragment composition."""
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionOutcome,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+    )
+
+    payload = _plain_section_payload(
+        ("1", "Alpha", ("first paragraph",)),
+        ("2", "Beta", ("second one",)),
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    draft = compute_finland_enactment_genesis(
+        _genesis_request(bss, raw, revision_id)
+    )
+    request = _genesis_request(
+        bss,
+        raw,
+        revision_id,
+        predecessor_observations=_matching_predecessors(draft.account.members),
+    )
+    genesis = compute_finland_enactment_genesis(request)
+    composition = compute_finland_body_fragment_composition(
+        request, observation_genesis=genesis
+    )
+    assert composition.outcome is FragmentCompositionOutcome.PRODUCED
+    assert check_finland_body_fragment_composition(request, composition) == ()
+    return request, genesis, composition
+
+
+def test_lab_body_fragment_composition_positive_before_hostiles() -> None:
+    request, genesis, composition = _plain_section_composition_pair()
+    assert composition.cut2.account.qualifying_carrier_count == 1
+    assert len(composition.cut2.account.ordered_contribution_keys) == 2
+    assert composition.cut4.commitment is not None
+    assert len(composition.cut4.commitment.members) == 2
+    # Int-P bank stays unplaced; fragment clears placement only via locus account.
+    assert all(
+        row.unresolved_external_placement
+        for row in genesis.bounded_plain_section_content_bank.contributions
+    )
+    assert composition.cut2.account.unresolved_external_placement_cleared
+    assert composition.cut3.product is not None
+    assert composition.cut3.product.unresolved_external_placement is False
+
+
+def test_multi_carrier_fragment_composition_withholds() -> None:
+    from lawvm.finland.enactment_genesis import (
+        MULTI_TRANSPARENT_CARRIER_WITHHELD,
+        FragmentCompositionOutcome,
+        FragmentElaborationOutcome,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+    )
+
+    # Two qualifying transparent provisions wrappers under one body.
+    section = (
+        '<section eId="sec_1"><num>1 §</num><heading>A</heading>'
+        '<subsection eId="sec_1__subsec_1"><content><p>x</p></content>'
+        "</subsection></section>"
+    )
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        + section
+        + "</hcontainer>"
+        + '<hcontainer name="statuteProvisionsWrapper">'
+        + section.replace("sec_1", "sec_2").replace("1 §", "2 §")
+        + "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    draft = compute_finland_enactment_genesis(
+        _genesis_request(bss, raw, revision_id)
+    )
+    request = _genesis_request(
+        bss,
+        raw,
+        revision_id,
+        predecessor_observations=_matching_predecessors(draft.account.members),
+    )
+    genesis = compute_finland_enactment_genesis(request)
+    carriers = genesis.elaboration.account.interpretation_observation.transparent_carriers
+    assert len(carriers) >= 2
+    composition = compute_finland_body_fragment_composition(
+        request, observation_genesis=genesis
+    )
+    assert composition.cut2.outcome is FragmentElaborationOutcome.WITHHELD
+    assert composition.cut2.account.withhold_rule_id == (
+        MULTI_TRANSPARENT_CARRIER_WITHHELD
+    )
+    assert composition.outcome is not FragmentCompositionOutcome.PRODUCED
+    assert composition.composition_root is None
+    assert composition.account.checked_fragment_reference is None
+    # Non-positive branch remains independently checkable.
+    assert check_finland_body_fragment_composition(request, composition) == ()
+
+
+def test_observation_wrapper_path_rejected_as_composition_clear() -> None:
+    """Produced observation + empty violations must not substitute for join CLEAR."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        FragmentCompositionOutcome,
+        FragmentElaborationOutcome,
+        ContributionConstructionOutcome,
+        ProgrammeClosureOutcome,
+        check_finland_body_fragment_composition,
+        observation_wrapper_is_insufficient_for_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        BodyFragmentCompositionAccount,
+        body_fragment_composition_account_root_for,
+        body_fragment_composition_claim_root_for,
+        body_fragment_composition_root_for,
+        cut_check_result_root_for,
+    )
+
+    request, genesis, honest = _plain_section_composition_pair()
+    assert observation_wrapper_is_insufficient_for_composition(request, genesis)
+    assert check_finland_enactment_genesis(request, genesis) == ()
+
+    # Hostile: claim composition Produced while wiping cut-2/3/4 products,
+    # retaining only observation Produced + empty genesis violations.
+    forged_account = BodyFragmentCompositionAccount(
+        composition_profile_id=honest.account.composition_profile_id,
+        profile_pairing_id=honest.account.profile_pairing_id,
+        work_id=honest.account.work_id,
+        cut1_bss_outcome=honest.account.cut1_bss_outcome,
+        cut2_outcome=FragmentElaborationOutcome.WITHHELD,
+        cut3_outcome=ContributionConstructionOutcome.WITHHELD,
+        cut4_outcome=ProgrammeClosureOutcome.WITHHELD,
+        frontier_notes=("wrapper_substitute",),
+        observation_genesis_outcome=honest.account.observation_genesis_outcome,
+        observation_programme_root=honest.account.observation_programme_root,
+        int_p_bank_root=honest.account.int_p_bank_root,
+        checked_finland_base_origin=None,
+        checked_fragment_reference=None,
+        legal_state_value=None,
+        base_history_origin=None,
+        account_root="",
+    )
+    forged_account = replace(
+        forged_account,
+        account_root=body_fragment_composition_account_root_for(
+            composition_profile_id=forged_account.composition_profile_id,
+            profile_pairing_id=forged_account.profile_pairing_id,
+            work_id=forged_account.work_id,
+            cut1_bss_outcome=forged_account.cut1_bss_outcome,
+            cut2_outcome=forged_account.cut2_outcome,
+            cut3_outcome=forged_account.cut3_outcome,
+            cut4_outcome=forged_account.cut4_outcome,
+            frontier_notes=forged_account.frontier_notes,
+            observation_genesis_outcome=forged_account.observation_genesis_outcome,
+            observation_programme_root=forged_account.observation_programme_root,
+            int_p_bank_root=forged_account.int_p_bank_root,
+        ),
+    )
+    forged_cut2 = replace(
+        honest.cut2,
+        outcome=FragmentElaborationOutcome.WITHHELD,
+        elaboration_root=None,
+        check_violations=(),
+    )
+    forged_cut3 = replace(
+        honest.cut3,
+        outcome=ContributionConstructionOutcome.WITHHELD,
+        product=None,
+        construction_root=None,
+        check_violations=(),
+    )
+    forged_cut4 = replace(
+        honest.cut4,
+        outcome=ProgrammeClosureOutcome.WITHHELD,
+        commitment=None,
+        closure_root=None,
+        check_violations=(),
+    )
+    # Reseal a fake Produced composition root over the withheld cuts.
+    fake_root = body_fragment_composition_root_for(
+        request_root=request.request_root,
+        account_root=forged_account.account_root,
+        outcome=FragmentCompositionOutcome.PRODUCED,
+        cut2_elaboration_root=None,
+        cut3_construction_root=None,
+        cut4_closure_root=None,
+        cut2_check_result_root=forged_cut2.check_result_root,
+        cut3_check_result_root=forged_cut3.check_result_root,
+        cut4_check_result_root=forged_cut4.check_result_root,
+    )
+    result_root = cut_check_result_root_for(
+        subject_root=honest.checker_subject_root,
+        verdict="pass",
+        violations=(),
+    )
+    forged = replace(
+        honest,
+        outcome=FragmentCompositionOutcome.PRODUCED,
+        account=forged_account,
+        cut2=forged_cut2,
+        cut3=forged_cut3,
+        cut4=forged_cut4,
+        composition_root=fake_root,
+        check_result_root=result_root,
+        check_violations=(),
+        claim_root=body_fragment_composition_claim_root_for(
+            request_root=request.request_root,
+            outcome=FragmentCompositionOutcome.PRODUCED,
+            account_root=forged_account.account_root,
+            composition_root=fake_root,
+            check_result_root=result_root,
+        ),
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert FragmentCompositionCheckViolation.WRAPPER_SUBSTITUTE_PATH in violations
+    assert FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT in violations
+    assert forged.account.checked_fragment_reference is None
+
+
+def test_drop_fragment_assignment_with_reseal_fails_composition_check() -> None:
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        fragment_elaboration_account_root_for,
+        fragment_elaboration_root_for,
+        cut_check_result_root_for,
+        cut_checker_subject_root_for,
+        FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    account = honest.cut2.account
+    # Drop one assignment + matching locus; reseal account roots.
+    dropped_assignments = account.assignments[:-1]
+    dropped_loci = tuple(
+        row
+        for row in account.loci
+        if row.contribution_key != account.assignments[-1].contribution_key
+    )
+    dropped_keys = account.ordered_contribution_keys[:-1]
+    new_account_root = fragment_elaboration_account_root_for(
+        profile_id=account.profile_id,
+        locus_order_relation_id=account.locus_order_relation_id,
+        qualifying_carrier_count=account.qualifying_carrier_count,
+        qualifying_carrier_candidate_id=account.qualifying_carrier_candidate_id,
+        withhold_rule_id=account.withhold_rule_id,
+        compartment_rows=account.compartment_rows,
+        loci=dropped_loci,
+        assignments=dropped_assignments,
+        ordered_contribution_keys=dropped_keys,
+        structural_occurrence_count=account.structural_occurrence_count,
+        int_p_contribution_count=account.int_p_contribution_count,
+        int_p_bank_root=account.int_p_bank_root,
+        interpretation_observation_root=account.interpretation_observation_root,
+        unresolved_external_placement_cleared=(
+            account.unresolved_external_placement_cleared
+        ),
+        frontier_notes=account.frontier_notes,
+    )
+    forged_account = replace(
+        account,
+        loci=dropped_loci,
+        assignments=dropped_assignments,
+        ordered_contribution_keys=dropped_keys,
+        account_root=new_account_root,
+    )
+    subject = cut_checker_subject_root_for(
+        cut="cut2",
+        profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+        request_root=request.request_root,
+        work_id=request.work_id,
+        int_p_bank_root=forged_account.int_p_bank_root,
+        claimed_legal_value_root=None,
+        claimed_binding_root=None,
+        claimed_elaboration_account_root=forged_account.account_root,
+    )
+    forged_cut2 = replace(
+        honest.cut2,
+        account=forged_account,
+        elaboration_root=fragment_elaboration_root_for(
+            request_root=request.request_root,
+            account_root=forged_account.account_root,
+            outcome=honest.cut2.outcome,
+        ),
+        checker_subject_root=subject,
+        check_result_root=cut_check_result_root_for(
+            subject_root=subject, verdict="pass", violations=()
+        ),
+        check_violations=(),
+    )
+    # Keep cut3/4 stale (coherent local reseal of cut2 only) — join must refuse.
+    forged = replace(honest, cut2=forged_cut2)
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert violations
+    assert (
+        FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in violations
+        or FragmentCompositionCheckViolation.LOCUS_POPULATION in violations
+        or FragmentCompositionCheckViolation.ASSIGNMENT_COVERAGE in violations
+        or FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH in violations
+    )
+    assert forged.account.checked_fragment_reference is None
+
+
+def test_foreign_work_cut3_result_splice_rejected() -> None:
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+    )
+
+    request_a, _genesis_a, comp_a = _plain_section_composition_pair()
+    payload_b = _plain_section_payload(("9", "Other", ("z",)))
+    bss_b, raw_b, rev_b = _closed_bss(payload=payload_b, work_id="2024/716")
+    draft_b = compute_finland_enactment_genesis(
+        _genesis_request(bss_b, raw_b, rev_b)
+    )
+    request_b = _genesis_request(
+        bss_b,
+        raw_b,
+        rev_b,
+        predecessor_observations=_matching_predecessors(draft_b.account.members),
+    )
+    comp_b = compute_finland_body_fragment_composition(request_b)
+    assert comp_b.cut3.check_result_root != comp_a.cut3.check_result_root
+
+    # Splice B's cut-3 check result into A's cut-4 commitment.
+    assert comp_a.cut4.commitment is not None
+    spliced_commitment = replace(
+        comp_a.cut4.commitment,
+        cut3_check_result_root=comp_b.cut3.check_result_root,
+    )
+    forged_cut4 = replace(comp_a.cut4, commitment=spliced_commitment)
+    forged = replace(comp_a, cut4=forged_cut4)
+    violations = check_finland_body_fragment_composition(request_a, forged)
+    assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in violations
+    assert forged.account.checked_fragment_reference is None
+
+
+def test_subsection_locus_invention_rejected() -> None:
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        FragmentLocusRow,
+        FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1,
+        fragment_locus_root_for,
+        fragment_elaboration_account_root_for,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    account = honest.cut2.account
+    forged_locus = FragmentLocusRow(
+        locus_id="locus:forged_subsection",
+        parent_locus_id=account.loci[0].locus_id,
+        segment_kind="subsection",
+        contribution_key=None,
+        source_section_occurrence_id=None,
+        order_ordinal=0,
+        locus_root=fragment_locus_root_for(
+            locus_id="locus:forged_subsection",
+            parent_locus_id=account.loci[0].locus_id,
+            segment_kind="subsection",
+            contribution_key=None,
+            source_section_occurrence_id=None,
+            order_ordinal=0,
+            relation_id=FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1,
+        ),
+    )
+    new_loci = (*account.loci, forged_locus)
+    forged_account = replace(
+        account,
+        loci=new_loci,
+        account_root=fragment_elaboration_account_root_for(
+            profile_id=account.profile_id,
+            locus_order_relation_id=account.locus_order_relation_id,
+            qualifying_carrier_count=account.qualifying_carrier_count,
+            qualifying_carrier_candidate_id=account.qualifying_carrier_candidate_id,
+            withhold_rule_id=account.withhold_rule_id,
+            compartment_rows=account.compartment_rows,
+            loci=new_loci,
+            assignments=account.assignments,
+            ordered_contribution_keys=account.ordered_contribution_keys,
+            structural_occurrence_count=account.structural_occurrence_count,
+            int_p_contribution_count=account.int_p_contribution_count,
+            int_p_bank_root=account.int_p_bank_root,
+            interpretation_observation_root=account.interpretation_observation_root,
+            unresolved_external_placement_cleared=(
+                account.unresolved_external_placement_cleared
+            ),
+            frontier_notes=account.frontier_notes,
+        ),
+    )
+    forged = replace(honest, cut2=replace(honest.cut2, account=forged_account))
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert FragmentCompositionCheckViolation.EXTRA_LOCUS in violations or (
+        FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in violations
+    )
+
+
+def test_composition_does_not_emit_legal_state_or_history_origin() -> None:
+    _request, _genesis, composition = _plain_section_composition_pair()
+    assert composition.account.legal_state_value is None
+    assert composition.account.base_history_origin is None
+    assert composition.account.checked_finland_base_origin is None
+    assert composition.cut3.product is not None
+    assert composition.cut3.product.occupancy_asserted is False
+    assert "LegalStateValue" not in type(composition).__name__
