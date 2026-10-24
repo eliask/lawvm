@@ -3449,10 +3449,18 @@ def test_snippet_right_edge_truncation_marks_omission_through_receivers(
         and (units[residual.syntax_unit_id].text or "").endswith("Z")
     )
     assert row.witness_snippet is not None
-    # Text excerpt is after the open tag; when Z is not in the snippet, a
-    # truncation marker must appear somewhere in the reserved field window.
-    if "Z" not in row.witness_snippet:
-        assert _SNIPPET_TRUNCATION_MARKER in row.witness_snippet
+    # Text field window is after the open tag (before any |tail:). Assert the
+    # field's own right-edge marker — whole-snippet "…" presence is satisfied
+    # by a leading marker alone and does not pin the rework3 CE (Astra rework4).
+    after_open = row.witness_snippet.split(">", 1)[1]
+    text_excerpt = after_open.split("|tail:", 1)[0]
+    assert len(text_excerpt) <= 120
+    if significant_len == 119:
+        assert text_excerpt.endswith("Z")
+        assert not text_excerpt.endswith(_SNIPPET_TRUNCATION_MARKER)
+    else:
+        assert "Z" not in text_excerpt
+        assert text_excerpt.endswith(_SNIPPET_TRUNCATION_MARKER)
     assert check_finland_enactment_genesis(request, computation) == ()
     assert check_finland_base_elaboration(request, computation.elaboration) == ()
 
