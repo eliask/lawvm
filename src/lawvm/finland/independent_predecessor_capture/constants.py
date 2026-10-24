@@ -76,6 +76,11 @@ PROFILE_NOT_INVOKED_STAGES: Final[tuple[str, ...]] = (
     "from_xml_with_body_source",
 )
 
+# Closed phase vocabulary for this profile. Undeclared phase names are refused.
+PERMITTED_CAPTURE_PHASES: Final[frozenset[str]] = frozenset(
+    REQUIRED_COMPLETE_PHASES + PROFILE_NOT_INVOKED_STAGES
+)
+
 # Exact incumbent entrypoint symbols for this profile (src/lawvm/-relative).
 ENTRYPOINT_CORPUS_STORE: Final[str] = "corpus_store.py::get_corpus_store"
 ENTRYPOINT_READ_STAGED: Final[str] = "corpus_store.py::CorpusStore.read_source_staged"

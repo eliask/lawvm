@@ -75,6 +75,7 @@ from lawvm.finland.independent_predecessor_capture.project import (
     sha256_hex,
     seed_vector_digest,
 )
+from lawvm.substrate.roots import RootError
 from lawvm.finland.source_language import (
     TargetVersionLanguage,
     source_expression_language_witness,
@@ -107,6 +108,16 @@ def _revision_alias(work_id: str, digest: str) -> str:
 
 
 def _norm_fact_projection(fact: object) -> dict[str, JsonValue]:
+    """Project one normalization fact; refuse missing required fields."""
+
+    if not hasattr(fact, "statute_id"):
+        raise TypeError(
+            "SourceNormalizationFact missing statute_id; refuse silent default"
+        )
+    if not hasattr(fact, "basis"):
+        raise TypeError(
+            "SourceNormalizationFact missing basis; refuse silent default"
+        )
     kind = getattr(fact, "kind_value", None)
     if kind is None:
         kind = getattr(fact, "kind", None)
@@ -115,16 +126,33 @@ def _norm_fact_projection(fact: object) -> dict[str, JsonValue]:
                 "SourceNormalizationFact missing kind; refuse silent drop"
             )
         kind = getattr(kind, "value", kind)
-    basis = getattr(fact, "basis", None)
+    if not isinstance(kind, str) or not kind.strip():
+        raise TypeError(
+            "SourceNormalizationFact.kind must be a non-empty string; "
+            f"got {kind!r}"
+        )
+    basis = fact.basis
+    if basis is None:
+        raise TypeError(
+            "SourceNormalizationFact.basis is None; refuse silent empty"
+        )
     confidence = getattr(fact, "confidence", None)
+    path = getattr(fact, "path", ())
+    if path is None:
+        path = ()
+    if not isinstance(path, (list, tuple)):
+        raise TypeError(
+            "SourceNormalizationFact.path must be a sequence; "
+            f"got {type(path).__name__}"
+        )
     return {
-        "statute_id": str(getattr(fact, "statute_id", "")),
+        "statute_id": str(fact.statute_id),
         "kind": str(kind),
-        "basis": str(basis) if basis is not None else "",
+        "basis": str(basis),
         "before": str(getattr(fact, "before", "")),
         "after": str(getattr(fact, "after", "")),
         "explanation": str(getattr(fact, "explanation", "")),
-        "path": list(getattr(fact, "path", ()) or ()),
+        "path": list(path),
         "confidence": (
             None if confidence is None else str(confidence)
         ),
@@ -277,6 +305,38 @@ def project_base_observations(
     )
 
 
+def project_ingest_observations(
+    ctx: StatuteContext,
+) -> tuple[dict[str, JsonValue], ...]:
+    """Project xml_ingest_observations without silent element loss."""
+
+    return _ingest_observations(ctx)
+
+
+def project_normalization_facts(
+    ctx: StatuteContext,
+) -> tuple[dict[str, JsonValue], ...]:
+    """Project source_normalization_facts without silent defaults."""
+
+    return tuple(
+        _norm_fact_projection(fact) for fact in ctx.source_normalization_facts
+    )
+
+
+def project_ingest_coverage(
+    ctx: StatuteContext,
+) -> dict[str, JsonValue] | None:
+    """Project xml_ingest_coverage when present."""
+
+    return _ingest_coverage(ctx)
+
+
+def adapter_source_digest() -> str:
+    """SHA-256 of this capture-adapter module's source bytes."""
+
+    return sha256_hex(Path(__file__).read_bytes())
+
+
 def classify_source_eid_population(
     *,
     source_eids: tuple[str, ...],
@@ -369,6 +429,7 @@ def capture_native_xml_static_seed(
     precommit_ref = DIGEST_PRECOMMIT_REF.get(work_id, "unspecified_precommit")
 
     phases: list[CapturePhaseResult] = []
+    adapter_digest = adapter_source_digest()
     execution_receipt: dict[str, JsonValue] = {
         "transparent_cache_only": True,
         "corpus_readonly": True,
@@ -380,16 +441,20 @@ def capture_native_xml_static_seed(
         "artifact_digest_recipe": ARTIFACT_DIGEST_RECIPE,
         "artifact_digest_recipe_compat": ARTIFACT_DIGEST_RECIPE_COMPAT,
         "capture_adapter_module": CAPTURE_ADAPTER_MODULE,
+        "capture_adapter_source_digest": adapter_digest,
         "capture_run_code_commit": commit,
         "incumbent_entrypoint_pin_note": (
             "Incumbent construction uses StatuteContext.from_xml and "
-            "_timeline_base_seed_rows; code_commit names this capture-run "
-            "adapter provenance, not a claim that those entrypoints changed"
+            "_timeline_base_seed_rows; capture_adapter_source_digest binds "
+            "this adapter module's bytes. code_commit / "
+            "capture_run_code_commit are a supplied bank-reproduction pin, "
+            "not a claim that those entrypoints equal that commit tip"
         ),
         "capture_run_identity": request_identity,
         "precommit_record_reference": precommit_ref,
         "retained_source_bytes_binding": (
             "observed_content_digest binds the bytes read for this capture; "
+            "source_basis.locator retains the store member claim when present; "
             "archive member bytes are not separately re-emitted in the envelope"
         ),
     }
@@ -739,6 +804,56 @@ def capture_native_xml_static_seed(
     content_hash = irnode_content_hash(ctx.base_ir)
     discrepancy = ctx.id != work_id
 
+    try:
+        normalization_facts = project_normalization_facts(ctx)
+        ingest_observations = project_ingest_observations(ctx)
+        ingest_coverage = project_ingest_coverage(ctx)
+        base_observations = project_base_observations(ctx)
+    except (TypeError, ValueError) as exc:
+        snippet = f"{type(exc).__name__}: {exc}"[:400]
+        phases.append(
+            CapturePhaseResult(
+                phase="retain_base_ir_jsonable",
+                disposition=CapturePhaseDisposition.FAILED,
+                detail="retained_base_evidence_projection_failed",
+                diagnostic_snippet=snippet,
+            )
+        )
+        # Retain the IR payload that was already constructed; refuse to invent
+        # evidence rows after projection failure.
+        base_product = OldBaseProduct(
+            kind="captured",
+            payload=payload_json,
+            payload_digest=payload_digest,
+            irnode_content_hash=content_hash,
+            statute_context_id=ctx.id,
+            title=ctx.title,
+            issue_date_observation=ctx.issue_date,
+            work_id_requested=work_id,
+            work_identity_discrepancy=discrepancy,
+            normalization_facts=(),
+            ingest_observations=(),
+            ingest_coverage=None,
+            base_observations=(),
+            source_input_digest=observed_digest,
+            unavailable_reason=snippet,
+        )
+        return _finalize_failure(
+            work_id=work_id,
+            expression_language=expression_language,
+            commit=commit,
+            lock_id=lock_id,
+            request_identity=request_identity,
+            execution_receipt=execution_receipt,
+            manifest=manifest,
+            horizon=horizon,
+            phases=phases,
+            overall=CaptureOverallDisposition.FAILED,
+            basis=basis,
+            unavailable_reason=snippet,
+            base_product=base_product,
+        )
+
     base_product = OldBaseProduct(
         kind="captured",
         payload=payload_json,
@@ -749,12 +864,10 @@ def capture_native_xml_static_seed(
         issue_date_observation=ctx.issue_date,
         work_id_requested=work_id,
         work_identity_discrepancy=discrepancy,
-        normalization_facts=tuple(
-            _norm_fact_projection(fact) for fact in ctx.source_normalization_facts
-        ),
-        ingest_observations=_ingest_observations(ctx),
-        ingest_coverage=_ingest_coverage(ctx),
-        base_observations=project_base_observations(ctx),
+        normalization_facts=normalization_facts,
+        ingest_observations=ingest_observations,
+        ingest_coverage=ingest_coverage,
+        base_observations=base_observations,
         source_input_digest=observed_digest,
     )
     phases.append(
@@ -939,7 +1052,35 @@ def capture_native_xml_static_seed(
             )
         )
 
-    vector_digest = seed_vector_digest(seed_rows)
+    try:
+        vector_digest = seed_vector_digest(seed_rows)
+    except RootError as exc:
+        # Duplicate or otherwise invalid seed vector: retain base, name the
+        # failure. Do not silently deduplicate or relax substrate root rules.
+        snippet = f"{type(exc).__name__}: {exc}"[:400]
+        phases.append(
+            CapturePhaseResult(
+                phase="enumerate_static_seed_rows",
+                disposition=CapturePhaseDisposition.FAILED,
+                detail="seed_vector_digest_root_error",
+                diagnostic_snippet=snippet,
+            )
+        )
+        return _finalize_failure(
+            work_id=work_id,
+            expression_language=expression_language,
+            commit=commit,
+            lock_id=lock_id,
+            request_identity=request_identity,
+            execution_receipt=execution_receipt,
+            manifest=manifest,
+            horizon=horizon,
+            phases=phases,
+            overall=CaptureOverallDisposition.FAILED,
+            basis=basis,
+            unavailable_reason=snippet,
+            base_product=base_product,
+        )
     seed_product = OldSeedProduct(
         kind=SeedProductKind.STATIC_POPULATION,
         rows=tuple(seed_rows),

@@ -951,6 +951,316 @@ def test_enumeration_failure_retains_named_phase_and_base(
         for p in capture.accounting.phase_results
     )
     assert_valid_capture(capture, bind_frozen_source=False)
+    with _read_capture_from_wire(capture) as path:
+        read_capture(path, validate=True)
+
+
+def _honest_enumeration_partial(
+    monkeypatch: pytest.MonkeyPatch,
+    work_id: str = "2002/1248",
+):
+    """Produce the Astra enumeration-failure partial with a retained base."""
+
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(work_id)
+
+    def _boom(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("synthetic enumeration failure")
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed._timeline_base_seed_rows",
+        _boom,
+    )
+    return capture_native_xml_static_seed(
+        work_id,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+
+
+def test_reader_rejects_partial_base_attr_inject(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    partial = _honest_enumeration_partial(monkeypatch)
+    assert partial.old_base_product.payload is not None
+    payload = dict(partial.old_base_product.payload)
+    attrs = dict(payload.get("attrs") or {})
+    attrs["unwitnessed_attribute"] = "injected"
+    payload["attrs"] = attrs
+    dig = base_payload_digest(payload)
+    mutated = replace(
+        partial,
+        old_base_product=replace(
+            partial.old_base_product,
+            payload=payload,
+            payload_digest=dig,
+        ),
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "frozen_source_payload_mismatch" in str(exc.value)
+
+
+def test_reader_rejects_partial_base_cleared_observations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    partial = _honest_enumeration_partial(monkeypatch)
+    assert len(partial.old_base_product.base_observations) >= 3
+    mutated = replace(
+        partial,
+        old_base_product=replace(
+            partial.old_base_product,
+            base_observations=(),
+        ),
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "base_observations_mismatch" in str(exc.value)
+
+
+def test_reader_rejects_partial_base_language_sv(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    partial = _honest_enumeration_partial(monkeypatch)
+    mutated = replace(
+        partial,
+        expression_language="sv",
+        frozen_input_manifest=replace(
+            partial.frozen_input_manifest,
+            expression_language="sv",
+        ),
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "expression_language_source_mismatch" in str(exc.value)
+
+
+def test_reader_rejects_partial_base_zeroed_source_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    partial = _honest_enumeration_partial(monkeypatch)
+    mutated = replace(
+        partial,
+        old_base_product=replace(
+            partial.old_base_product,
+            source_input_digest="0" * 64,
+        ),
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "base_source_digest_unlink" in str(exc.value)
+
+
+def test_reader_rejects_mismatched_overall_without_phase_account() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            accounting=replace(
+                p.accounting,
+                overall_disposition=CaptureOverallDisposition.MISMATCHED,
+            ),
+        )
+    )
+    assert "mismatched_without_phase_account" in codes
+
+
+def test_reader_rejects_undeclared_phase_row() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            accounting=replace(
+                p.accounting,
+                phase_results=p.accounting.phase_results
+                + (
+                    CapturePhaseResult(
+                        phase="synthetic_phase",
+                        disposition=CapturePhaseDisposition.COMPLETE,
+                        detail="probe",
+                    ),
+                ),
+            ),
+        )
+    )
+    assert "undeclared_phase" in codes
+
+
+def test_reader_rejects_undeclared_unsupported_phase_under_complete() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            accounting=replace(
+                p.accounting,
+                phase_results=p.accounting.phase_results
+                + (
+                    CapturePhaseResult(
+                        phase="synthetic_phase",
+                        disposition=CapturePhaseDisposition.UNSUPPORTED,
+                        detail="probe",
+                    ),
+                ),
+            ),
+        )
+    )
+    assert (
+        "undeclared_phase" in codes or "complete_with_failed_phase" in codes
+    )
+
+
+def test_reader_rejects_failed_overall_without_failed_phase(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    partial = _honest_enumeration_partial(monkeypatch)
+    phases = tuple(
+        p
+        for p in partial.accounting.phase_results
+        if p.phase != "enumerate_static_seed_rows"
+    )
+    mutated = replace(
+        partial,
+        accounting=replace(partial.accounting, phase_results=phases),
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "failed_without_phase_account" in str(exc.value)
+
+
+def test_reader_rejects_erased_source_census_residuals() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            correspondence=replace(
+                p.correspondence,
+                unmatched_source_notes=(
+                    "SOURCE_EID_CENSUS raw_count=0 unique=0 "
+                    "ir_raw_count=0 ir_unique=0",
+                ),
+            ),
+        )
+    )
+    assert "source_eid_census_residual_mismatch" in codes
+
+
+def test_reader_rejects_erased_ingest_observations() -> None:
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    assert len(primary.old_base_product.ingest_observations) > 0
+    mutated = replace(
+        primary,
+        old_base_product=replace(
+            primary.old_base_product,
+            ingest_observations=(),
+        ),
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "ingest_observations_mismatch" in str(exc.value)
+
+
+def test_malformed_ingest_projection_yields_named_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+
+    def _bad_ingest(_ctx: object) -> tuple[dict[str, object], ...]:
+        raise TypeError(
+            "xml_ingest_observations[1] has unsupported element type "
+            "object; refuse silent filter"
+        )
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.project_ingest_observations",
+        _bad_ingest,
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert capture.accounting.overall_disposition is CaptureOverallDisposition.FAILED
+    assert capture.old_base_product.kind == "captured"
+    assert capture.old_base_product.payload is not None
+    assert any(
+        p.phase == "retain_base_ir_jsonable"
+        and p.disposition is CapturePhaseDisposition.FAILED
+        for p in capture.accounting.phase_results
+    )
+
+
+def test_duplicate_seed_rows_yield_named_failure_not_escape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+    import lawvm.finland.independent_predecessor_capture.native_xml_static_seed as ns
+    from lawvm.core.ir import IRStatute
+
+    orig_rows = ns._timeline_base_seed_rows
+    orig_nodes = ns._iter_timeline_base_seed_nodes
+
+    def dup_rows(
+        statute: IRStatute,
+        *,
+        label_norm: Callable[[str], str] | None = None,
+    ) -> list[object]:
+        rows = list(orig_rows(statute, label_norm=label_norm))
+        return rows + [rows[0]]
+
+    def dup_nodes(statute: IRStatute) -> list[object]:
+        nodes = list(orig_nodes(statute))
+        return nodes + [nodes[0]]
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed._timeline_base_seed_rows",
+        dup_rows,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed._iter_timeline_base_seed_nodes",
+        dup_nodes,
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert capture.accounting.overall_disposition is CaptureOverallDisposition.FAILED
+    assert capture.old_base_product.kind == "captured"
+    assert capture.old_seed_product.kind is SeedProductKind.UNAVAILABLE
+    assert any(
+        p.phase == "enumerate_static_seed_rows"
+        and p.disposition is CapturePhaseDisposition.FAILED
+        and "seed_vector_digest_root_error" in p.detail
+        for p in capture.accounting.phase_results
+    )
+
+
+def test_banked_captures_bind_adapter_source_digest() -> None:
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    digest = primary.execution_receipt.get("capture_adapter_source_digest")
+    assert isinstance(digest, str) and len(digest) == 64
+    from lawvm.finland.independent_predecessor_capture.native_xml_static_seed import (
+        adapter_source_digest,
+    )
+
+    assert digest == adapter_source_digest()
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            execution_receipt={
+                **dict(p.execution_receipt),
+                "capture_adapter_source_digest": "0" * 64,
+            },
+        )
+    )
+    assert "capture_adapter_source_digest_mismatch" in codes
 
 
 def test_inline_duplicate_source_eid_refuses_exact_anchor(
