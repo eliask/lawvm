@@ -808,7 +808,7 @@ def test_independent_incumbent_predecessor_comparison_labeled_capture() -> None:
 
 
 def _replace_section_with_injection(section):
-    """Astra probe helper: inject unwitnessed attr + extra CONTENT child."""
+    """Inject an unwitnessed attribute and an extra CONTENT child into a section."""
     from dataclasses import replace
 
     from lawvm.core.frozen_values import FrozenDict

@@ -949,13 +949,17 @@ def _check_syntax_bindings(
     return violations
 
 
-def _check_structural_terminal_ledger(
+def check_structural_occurrence_rows_against_topology(
     *,
     request: FinlandEnactmentGenesisRequest,
     structural_rows: tuple[StructuralSourceOccurrenceRow, ...],
-    account,
-) -> list[EnactmentGenesisCheckViolation]:
-    """Totality + allowed terminals against the topology population denominator."""
+) -> tuple[EnactmentGenesisCheckViolation, ...]:
+    """Validate structural rows against exact request/topology population.
+
+    Single owner for population, multiplicity, allowed terminals/rules, and
+    terminal roots. Used by the public elaboration ledger and by the immediate
+    plain-section bank receiver before a positive bank.
+    """
     violations: list[EnactmentGenesisCheckViolation] = []
     expected_keys: dict[tuple[str, str], FinlandSourceStructuralOccurrence] = {}
     for attempt in request.exact_source_topology.account.attempts:
@@ -1040,6 +1044,23 @@ def _check_structural_terminal_ledger(
 
     if seen != set(expected_keys):
         violations.append(EnactmentGenesisCheckViolation.STRUCTURAL_TOTALITY_BROKEN)
+
+    return tuple(violations)
+
+
+def _check_structural_terminal_ledger(
+    *,
+    request: FinlandEnactmentGenesisRequest,
+    structural_rows: tuple[StructuralSourceOccurrenceRow, ...],
+    account,
+) -> list[EnactmentGenesisCheckViolation]:
+    """Totality + allowed terminals against the topology population denominator."""
+    violations: list[EnactmentGenesisCheckViolation] = list(
+        check_structural_occurrence_rows_against_topology(
+            request=request,
+            structural_rows=structural_rows,
+        )
+    )
 
     structural_unsupported = sum(
         1

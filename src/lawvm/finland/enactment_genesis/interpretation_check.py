@@ -19,6 +19,7 @@ from lawvm.finland.enactment_genesis.account import (
     FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0,
     BoundedContentBankClaim,
     BoundedPlainSectionContentBank,
+    ExpectedPlainSectionBuildPackage,
     ExpectedPlainSectionContribution,
     ExpectedPlainSectionDisposition,
     ExpectedPlainSectionMapping,
@@ -40,7 +41,6 @@ from lawvm.finland.enactment_genesis.account import (
     PlainSectionNormalizationRuleId,
     PlainSectionResidualRuleId,
     SectionNodeCandidateRow,
-    SourceOccurrenceTerminal,
     StructuralSourceOccurrenceRow,
     TransparentCarrierProposalRow,
     bounded_plain_section_content_bank_root_for,
@@ -1599,7 +1599,16 @@ def check_bounded_plain_section_content_bank(
     structural_occurrence_rows: tuple[StructuralSourceOccurrenceRow, ...] = (),
 ) -> tuple[PlainSectionContentCheckViolation, ...]:
     """Check bank ↔ content-account correspondence without producer re-entry."""
+    # Lazy: check.py imports this module; reuse the structural topology owner.
+    from lawvm.finland.enactment_genesis.check import (
+        check_structural_occurrence_rows_against_topology,
+    )
+
     violations: list[PlainSectionContentCheckViolation] = []
+    structural_violations = check_structural_occurrence_rows_against_topology(
+        request=request,
+        structural_rows=structural_occurrence_rows,
+    )
     content_violations = check_plain_direct_section_content(
         request,
         content_account,
@@ -1614,7 +1623,8 @@ def check_bounded_plain_section_content_bank(
 
     expected_claim: BoundedContentBankClaim
     if (
-        content_violations
+        structural_violations
+        or content_violations
         or content_account.profile_id != request.plain_direct_section_content_profile_id
     ):
         expected_claim = BoundedContentBankClaim.REFUSED
@@ -1792,10 +1802,14 @@ def _structural_old_terminal(
     revision_id: str,
     occurrence_id: str,
     structural_by_key: dict[tuple[str, str], StructuralSourceOccurrenceRow],
-) -> tuple[str, str]:
+) -> tuple[str, str] | None:
+    """Return source-bound old terminal/root, or None when the witness is absent.
+
+    Missing structural rows must not acquire an empty-root fallback terminal.
+    """
     structural = structural_by_key.get((revision_id, occurrence_id))
     if structural is None:
-        return SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE.value, ""
+        return None
     return str(structural.terminal), structural.terminal_root
 
 
@@ -1902,6 +1916,15 @@ def _independently_expected_plain_section_relation(
                 ):
                     continue
 
+                old_bound = _structural_old_terminal(
+                    revision_id=child.revision_id,
+                    occurrence_id=child.occurrence_id,
+                    structural_by_key=structural_by_key,
+                )
+                if old_bound is None:
+                    # Missing structural witness: no empty-root fallback.
+                    continue
+                old_terminal, old_terminal_root = old_bound
                 owned_positive_ids.add((child.revision_id, child.occurrence_id))
                 mapping_id = f"map:wrapper:{child.occurrence_id}"
                 mappings.append(
@@ -1914,11 +1937,6 @@ def _independently_expected_plain_section_relation(
                             PlainSectionComponentRole.TRANSPARENT_WRAPPER_CONTEXT
                         ),
                     )
-                )
-                old_terminal, old_terminal_root = _structural_old_terminal(
-                    revision_id=child.revision_id,
-                    occurrence_id=child.occurrence_id,
-                    structural_by_key=structural_by_key,
                 )
                 resolutions.append(
                     ExpectedPlainSectionResolution(
@@ -1964,13 +1982,12 @@ def _independently_expected_plain_section_relation(
                     )
                     if built is None:
                         continue
-                    contrib, built_maps, built_norms, built_res, built_disps = built
-                    contributions.append(contrib)
-                    mappings.extend(built_maps)
-                    normalizations.extend(built_norms)
-                    resolutions.extend(built_res)
-                    dispositions.extend(built_disps)
-                    for oid in contrib.owned_occurrence_ids:
+                    contributions.append(built.contribution)
+                    mappings.extend(built.mappings)
+                    normalizations.extend(built.normalizations)
+                    resolutions.extend(built.resolutions)
+                    dispositions.extend(built.dispositions)
+                    for oid in built.contribution.owned_occurrence_ids:
                         owned_positive_ids.add((section_occ.revision_id, oid))
 
         for occurrence in attempt.occurrences:
@@ -2072,16 +2089,7 @@ def _content_checker_try_plain_section(
     profile_id: str,
     duplicate_eids: set[str],
     structural_by_key: dict[tuple[str, str], StructuralSourceOccurrenceRow],
-) -> (
-    tuple[
-        ExpectedPlainSectionContribution,
-        list[ExpectedPlainSectionMapping],
-        list[ExpectedPlainSectionNormalization],
-        list[ExpectedPlainSectionResolution],
-        list[ExpectedPlainSectionDisposition],
-    ]
-    | None
-):
+) -> ExpectedPlainSectionBuildPackage | None:
     from lawvm.core.semantic_types import IRNodeKind
 
     if section_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
@@ -2296,6 +2304,15 @@ def _content_checker_try_plain_section(
     built_disps: list[ExpectedPlainSectionDisposition] = []
     for occ_id, role in roles:
         occ = by_id[occ_id]
+        old_bound = _structural_old_terminal(
+            revision_id=occ.revision_id,
+            occurrence_id=occ_id,
+            structural_by_key=structural_by_key,
+        )
+        if old_bound is None:
+            # Missing structural witness: withhold positive section build.
+            return None
+        old_terminal, old_terminal_root = old_bound
         mapping_id = f"map:{key}:{occ_id}:{role.value}"
         built_maps.append(
             ExpectedPlainSectionMapping(
@@ -2312,11 +2329,6 @@ def _content_checker_try_plain_section(
             new_disp = PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
         else:
             new_disp = PlainSectionContentDispositionKind.MAPPED_COMPONENT
-        old_terminal, old_terminal_root = _structural_old_terminal(
-            revision_id=occ.revision_id,
-            occurrence_id=occ_id,
-            structural_by_key=structural_by_key,
-        )
         built_res.append(
             ExpectedPlainSectionResolution(
                 revision_id=occ.revision_id,
@@ -2352,4 +2364,10 @@ def _content_checker_try_plain_section(
         normalization_expectations=tuple(norms),
         syntax_subtree_evidence_root=syntax_subtree_evidence_root(section_unit),
     )
-    return contrib, built_maps, norms, built_res, built_disps
+    return ExpectedPlainSectionBuildPackage(
+        contribution=contrib,
+        mappings=tuple(built_maps),
+        normalizations=tuple(norms),
+        resolutions=tuple(built_res),
+        dispositions=tuple(built_disps),
+    )

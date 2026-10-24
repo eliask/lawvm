@@ -4840,3 +4840,269 @@ def test_boundary_whitespace_normalization_preserves_internal_nbsp() -> None:
     assert content_text == f"keep{nbsp}space"
     assert computation.elaboration.account.plain_section_content.normalizations
     assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def _structural_count_fields(rows):
+    unsupported = sum(
+        1
+        for row in rows
+        if row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+    )
+    evidence = sum(
+        1
+        for row in rows
+        if row.terminal is SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+    )
+    unavailable = sum(
+        1
+        for row in rows
+        if row.terminal is SourceOccurrenceTerminal.UNAVAILABLE_SOURCE_OCCURRENCE
+    )
+    gap = sum(
+        1
+        for row in rows
+        if row.terminal is SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
+    )
+    return {
+        "declared_structural_count": len(rows),
+        "structural_unsupported_count": unsupported,
+        "structural_evidence_only_count": evidence,
+        "structural_unavailable_count": unavailable,
+        "structural_source_gap_count": gap,
+        "structural_other_count": len(rows)
+        - unsupported
+        - evidence
+        - unavailable
+        - gap,
+    }
+
+
+def _refuse_forged_structural_premise(
+    honest,
+    *,
+    structural_rows,
+    content,
+    expected_elaboration_violation: EnactmentGenesisCheckViolation,
+) -> None:
+    """Pin structural premise forgeries through bank receivers and public checkers."""
+    from unittest.mock import patch
+
+    from lawvm.finland.enactment_genesis import BoundedContentBankClaim
+    from lawvm.finland.enactment_genesis import compute as compute_mod
+    from lawvm.finland.enactment_genesis.check import (
+        check_finland_base_elaboration,
+        check_structural_occurrence_rows_against_topology,
+    )
+    from lawvm.finland.enactment_genesis.interpretation import (
+        receive_bounded_plain_section_content_bank,
+    )
+
+    request = honest.request
+    structural_diag = check_structural_occurrence_rows_against_topology(
+        request=request,
+        structural_rows=structural_rows,
+    )
+    assert expected_elaboration_violation in structural_diag
+
+    bank = receive_bounded_plain_section_content_bank(
+        request,
+        content,
+        structural_occurrence_rows=structural_rows,
+    )
+    assert bank.claim is BoundedContentBankClaim.REFUSED
+
+    forged = _rehash_elaboration(
+        honest,
+        structural_occurrence_rows=structural_rows,
+        plain_section_content=content,
+        **_structural_count_fields(structural_rows),
+    )
+    forged = replace(forged, bounded_plain_section_content_bank=bank)
+    if forged.programme_root is not None:
+        forged = _rehash_genesis(forged)
+
+    elaboration = check_finland_base_elaboration(request, forged.elaboration)
+    genesis = check_finland_enactment_genesis(request, forged)
+    assert expected_elaboration_violation in elaboration
+    assert expected_elaboration_violation in genesis
+
+    with patch.object(
+        compute_mod,
+        "compute_finland_base_elaboration",
+        return_value=forged.elaboration,
+    ):
+        via_compute = compute_finland_enactment_genesis(request)
+    assert (
+        via_compute.bounded_plain_section_content_bank.claim
+        is BoundedContentBankClaim.REFUSED
+    )
+
+
+def test_forged_structural_proved_absence_refuses_bank_receivers() -> None:
+    from lawvm.finland.enactment_genesis.interpretation import (
+        propose_plain_direct_section_content,
+    )
+
+    payload = _attachment_sibling_payload()
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    assert honest.bounded_plain_section_content_bank.contributions
+
+    forged_rows = []
+    for row in honest.elaboration.account.structural_occurrence_rows:
+        promoted = replace(
+            row,
+            terminal=SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE,
+            disposition_rule_id="forged_proved_absence",
+        )
+        promoted = replace(
+            promoted,
+            terminal_root=structural_terminal_root_for(
+                **{
+                    f.name: getattr(promoted, f.name)
+                    for f in fields(promoted)
+                    if f.name != "terminal_root"
+                }
+            ),
+        )
+        forged_rows.append(promoted)
+    forged_structural = tuple(forged_rows)
+    # Co-forge content so old terminals/roots match the invalid structural ledger.
+    forged_content = propose_plain_direct_section_content(
+        request, structural_occurrence_rows=forged_structural
+    )
+    _refuse_forged_structural_premise(
+        honest,
+        structural_rows=forged_structural,
+        content=forged_content,
+        expected_elaboration_violation=(
+            EnactmentGenesisCheckViolation.STRUCTURAL_TERMINAL_FORBIDDEN
+        ),
+    )
+
+
+def test_forged_structural_terminal_roots_refuse_bank_receivers() -> None:
+    from lawvm.finland.enactment_genesis.interpretation import (
+        propose_plain_direct_section_content,
+    )
+
+    payload = _attachment_sibling_payload()
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    forged_structural = tuple(
+        replace(row, terminal_root="d" * 64)
+        for row in honest.elaboration.account.structural_occurrence_rows
+    )
+    forged_content = propose_plain_direct_section_content(
+        request, structural_occurrence_rows=forged_structural
+    )
+    _refuse_forged_structural_premise(
+        honest,
+        structural_rows=forged_structural,
+        content=forged_content,
+        expected_elaboration_violation=(
+            EnactmentGenesisCheckViolation.STRUCTURAL_ROOT_MISMATCH
+        ),
+    )
+
+
+def test_removed_structural_rows_with_fallback_resolutions_refuse_bank() -> None:
+    from lawvm.finland.enactment_genesis.account import (
+        plain_section_contribution_root_for,
+        plain_section_evidence_root_for,
+        plain_section_resolution_root_for,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        _independently_expected_plain_section_relation,
+    )
+
+    payload = _attachment_sibling_payload()
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    content = honest.elaboration.account.plain_section_content
+    assert content.resolutions and content.contributions
+
+    fallback_terminal = SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE.value
+    forged_res = tuple(
+        replace(
+            row,
+            old_terminal=fallback_terminal,
+            old_terminal_root="",
+            resolution_root=plain_section_resolution_root_for(
+                revision_id=row.revision_id,
+                occurrence_id=row.occurrence_id,
+                old_terminal=fallback_terminal,
+                old_terminal_root="",
+                rule_id=row.rule_id,
+                new_disposition=row.new_disposition,
+                contribution_key=row.contribution_key,
+                profile_id=content.profile_id,
+            ),
+        )
+        for row in content.resolutions
+    )
+    # Recover syntax evidence roots from the honest expected relation; empty
+    # structural withholds fallbacks so refusal is not only a stale-root miss.
+    honest_expected = _independently_expected_plain_section_relation(
+        request,
+        structural_occurrence_rows=(
+            honest.elaboration.account.structural_occurrence_rows
+        ),
+    )
+    syntax_by_key = {
+        row.contribution_key: row.syntax_subtree_evidence_root
+        for row in honest_expected.contributions
+    }
+    forged_contribs = []
+    for contrib in content.contributions:
+        owned = [
+            row
+            for row in forged_res
+            if row.contribution_key == contrib.contribution_key
+            and row.revision_id == contrib.revision_id
+        ]
+        evidence_root = plain_section_evidence_root_for(
+            contribution_key=contrib.contribution_key,
+            source_section_eid=contrib.source_section_eid,
+            syntax_subtree_evidence_root=syntax_by_key[contrib.contribution_key],
+            resolution_roots=tuple(row.resolution_root for row in owned),
+        )
+        forged_contribs.append(
+            replace(
+                contrib,
+                evidence_root=evidence_root,
+                contribution_root=plain_section_contribution_root_for(
+                    contribution_key=contrib.contribution_key,
+                    profile_id=contrib.profile_id,
+                    work_id=contrib.work_id,
+                    revision_id=contrib.revision_id,
+                    source_section_eid=contrib.source_section_eid,
+                    source_section_occurrence_id=contrib.source_section_occurrence_id,
+                    content_value_root=contrib.content_value_root,
+                    support_root=contrib.support_root,
+                    evidence_root=evidence_root,
+                    unresolved_external_placement=(
+                        contrib.unresolved_external_placement
+                    ),
+                    unresolved_temporal_applicability=(
+                        contrib.unresolved_temporal_applicability
+                    ),
+                ),
+            )
+        )
+    forged_content = _reseal_plain_content(
+        content,
+        resolutions=forged_res,
+        contributions=tuple(forged_contribs),
+    )
+    _refuse_forged_structural_premise(
+        honest,
+        structural_rows=(),
+        content=forged_content,
+        expected_elaboration_violation=(
+            EnactmentGenesisCheckViolation.STRUCTURAL_TOTALITY_BROKEN
+        ),
+    )

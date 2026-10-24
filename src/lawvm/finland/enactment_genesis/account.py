@@ -557,6 +557,17 @@ class ExpectedPlainSectionRelation:
 
 
 @dataclass(frozen=True, slots=True)
+class ExpectedPlainSectionBuildPackage:
+    """Named carrier for one checker-derived plain-section build result."""
+
+    contribution: ExpectedPlainSectionContribution
+    mappings: tuple[ExpectedPlainSectionMapping, ...]
+    normalizations: tuple[ExpectedPlainSectionNormalization, ...]
+    resolutions: tuple[ExpectedPlainSectionResolution, ...]
+    dispositions: tuple[ExpectedPlainSectionDisposition, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class LegalContentContributionRow:
     """Legal-content contribution derived from frozen BSS compartments."""
 

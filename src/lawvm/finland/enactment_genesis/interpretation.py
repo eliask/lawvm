@@ -35,7 +35,6 @@ from lawvm.finland.enactment_genesis.account import (
     PlainSectionResidualRuleId,
     PlainSectionResolutionWitness,
     SectionNodeCandidateRow,
-    SourceOccurrenceTerminal,
     StructuralSourceOccurrenceRow,
     TransparentCarrierProposalRow,
     bounded_plain_section_content_bank_root_for,
@@ -1478,13 +1477,11 @@ def _try_build_plain_section(
         occ = by_id[occ_id]
         structural = structural_by_key.get((occ.revision_id, occ_id))
         if structural is None:
-            old_terminal = (
-                SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE.value
-            )
-            old_terminal_root = ""
-        else:
-            old_terminal = str(structural.terminal)
-            old_terminal_root = structural.terminal_root
+            # Missing structural witness: refuse positive section (no empty-root
+            # fallback old terminal).
+            return None
+        old_terminal = str(structural.terminal)
+        old_terminal_root = structural.terminal_root
         if role is PlainSectionComponentRole.SECTION:
             new_disp = PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT
         elif role is PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER:
@@ -1639,6 +1636,13 @@ def propose_plain_direct_section_content(
                     units=units,
                 ):
                     continue
+                structural = structural_by_key.get(
+                    (child.revision_id, child.occurrence_id)
+                )
+                if structural is None:
+                    # Missing structural witness: do not invent empty-root
+                    # old terminals for transparent-wrapper support.
+                    continue
                 # Wrapper is transparent context (zero own legal nodes).
                 wrapper_disp_root = plain_section_disposition_root_for(
                     revision_id=child.revision_id,
@@ -1686,17 +1690,8 @@ def propose_plain_direct_section_content(
                         mapping_root=mapping_root,
                     )
                 )
-                structural = structural_by_key.get(
-                    (child.revision_id, child.occurrence_id)
-                )
-                if structural is None:
-                    old_terminal = (
-                        SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE.value
-                    )
-                    old_terminal_root = ""
-                else:
-                    old_terminal = str(structural.terminal)
-                    old_terminal_root = structural.terminal_root
+                old_terminal = str(structural.terminal)
+                old_terminal_root = structural.terminal_root
                 res_root = plain_section_resolution_root_for(
                     revision_id=child.revision_id,
                     occurrence_id=child.occurrence_id,
@@ -1906,11 +1901,20 @@ def receive_bounded_plain_section_content_bank(
     """Phase-local bank receiver — request-bound; refuses forged values."""
     # Lazy import: checker must not import producer decision helpers; receiver
     # may consult the independent checker after that firewall is in place.
+    from lawvm.finland.enactment_genesis.check import (
+        check_structural_occurrence_rows_against_topology,
+    )
     from lawvm.finland.enactment_genesis.interpretation_check import (
         check_plain_direct_section_content,
     )
 
     profile_id = content_account.profile_id
+    # Structural premise must clear the existing topology-bound owner before a
+    # positive bank; content correspondence alone must not mint old terminals.
+    structural_violations = check_structural_occurrence_rows_against_topology(
+        request=request,
+        structural_rows=structural_occurrence_rows,
+    )
     content_violations = check_plain_direct_section_content(
         request,
         content_account,
@@ -1918,7 +1922,8 @@ def receive_bounded_plain_section_content_bank(
     )
     contributions = content_account.contributions
     if (
-        content_violations
+        structural_violations
+        or content_violations
         or content_account.profile_id != FI_PLAIN_DIRECT_SECTION_CONTENT_V1
         or profile_id != request.plain_direct_section_content_profile_id
     ):
