@@ -29,6 +29,9 @@ from lawvm.finland.enactment_genesis.compare import classify_predecessor_deltas
 from lawvm.finland.enactment_genesis.elaboration import (
     compute_finland_base_elaboration,
 )
+from lawvm.finland.enactment_genesis.interpretation import (
+    receive_bounded_plain_section_content_bank,
+)
 from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 
 
@@ -37,6 +40,9 @@ def compute_finland_enactment_genesis(
 ) -> FinlandEnactmentGenesisComputation:
     """Compute an observation enactment-genesis programme for ``request``."""
     elaboration = compute_finland_base_elaboration(request)
+    bounded_bank = receive_bounded_plain_section_content_bank(
+        elaboration.account.plain_section_content
+    )
     bss = request.base_source_set
 
     members: list[GenesisMemberRow] = []
@@ -228,6 +234,7 @@ def compute_finland_enactment_genesis(
             interpretation_observation_root=(
                 elaboration.account.interpretation_observation.observation_root
             ),
+            bounded_content_bank_root=bounded_bank.bank_root,
         )
     else:
         programme_root = None
@@ -246,6 +253,8 @@ def compute_finland_enactment_genesis(
             interpretation_observation_root=(
                 elaboration.account.interpretation_observation.observation_root
             ),
+            bounded_content_bank_root=bounded_bank.bank_root,
             full_work_claim=full_work_claim,
         ),
+        bounded_plain_section_content_bank=bounded_bank,
     )

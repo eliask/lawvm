@@ -8,8 +8,12 @@ split/collapse/proved-absence positives.
 
 from dataclasses import dataclass
 
+from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.enactment_genesis.account import (
     FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0,
+    BoundedContentBankClaim,
+    BoundedPlainSectionContentBank,
     InterpretationCandidateKind,
     InterpretationDispositionKind,
     InterpretationDispositionRow,
@@ -19,21 +23,45 @@ from lawvm.finland.enactment_genesis.account import (
     InterpretationResidualScopeKind,
     InterpretationResidualWitnessRow,
     InterpretationSupportEdgeRow,
+    PlainSectionComponentRole,
+    PlainSectionContentAccount,
+    PlainSectionContentContribution,
+    PlainSectionContentDispositionKind,
+    PlainSectionContentDispositionRow,
+    PlainSectionMappingRow,
+    PlainSectionNormalizationRuleId,
+    PlainSectionNormalizationWitness,
+    PlainSectionResidualRuleId,
+    PlainSectionResolutionWitness,
     SectionNodeCandidateRow,
+    SourceOccurrenceTerminal,
+    StructuralSourceOccurrenceRow,
     TransparentCarrierProposalRow,
+    bounded_plain_section_content_bank_root_for,
     interpretation_disposition_root_for,
     interpretation_observation_root_for,
     interpretation_residual_root_for,
     interpretation_support_edge_root_for,
+    plain_section_content_account_root_for,
+    plain_section_contribution_root_for,
+    plain_section_disposition_root_for,
+    plain_section_evidence_root_for,
+    plain_section_ir_value_root,
+    plain_section_mapping_root_for,
+    plain_section_normalization_witness_root_for,
+    plain_section_resolution_root_for,
+    plain_section_support_root_for,
     section_node_candidate_root_for,
     transparent_carrier_proposal_root_for,
 )
 from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
+    FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
     FinlandEnactmentGenesisRequest,
     SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID,
     SUPPORTED_PARSER_FREEZE_POLICY_ID,
+    SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_ID,
     SUPPORTED_TOPOLOGY_PROFILE_ID,
 )
 from lawvm.finland.exact_source_topology.account import (
@@ -1059,6 +1087,878 @@ def _seal_facet(
         observation_root=observation_root,
     )
 
+
+# Exact AKN local names for the plain-section grammar.
+NUM_LOCAL_NAME = "num"
+HEADING_LOCAL_NAME = "heading"
+SUBSECTION_LOCAL_NAME = "subsection"
+CONTENT_LOCAL_NAME = "content"
+P_LOCAL_NAME = "p"
+SECTION_EID_ATTR = "eId"
+_XML_BOUNDARY_WHITESPACE = frozenset({" ", "\t", "\r", "\n"})
+_CONSTRUCTION_DISCRIMINATOR = "plain_direct_section_content"
+
+
+def plain_section_content_profile_compatible(
+    request: FinlandEnactmentGenesisRequest,
+) -> bool:
+    """True when the bound content profile matches supported consumers."""
+    if (
+        request.plain_direct_section_content_profile_id
+        != SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_ID
+    ):
+        return False
+    if request.profile_id != FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0:
+        return False
+    topology_request = request.exact_source_topology.request
+    return (
+        topology_request.profile_id == SUPPORTED_TOPOLOGY_PROFILE_ID
+        and topology_request.parser_freeze_policy_id
+        == SUPPORTED_PARSER_FREEZE_POLICY_ID
+        and interpretation_policy_compatible(request)
+    )
+
+
+def is_xml_boundary_whitespace_only(value: str | None) -> bool:
+    """True when value is empty or only U+0020 / tab / CR / LF."""
+    if value is None or value == "":
+        return True
+    return all(ch in _XML_BOUNDARY_WHITESPACE for ch in value)
+
+
+def trim_xml_boundary_whitespace(raw: str) -> tuple[str, bool]:
+    """Strip XML whitespace at boundaries; return (trimmed, changed)."""
+    start = 0
+    end = len(raw)
+    while start < end and raw[start] in _XML_BOUNDARY_WHITESPACE:
+        start += 1
+    while end > start and raw[end - 1] in _XML_BOUNDARY_WHITESPACE:
+        end -= 1
+    trimmed = raw[start:end]
+    return trimmed, trimmed != raw
+
+
+def parse_positive_ascii_decimal(token: str) -> int | None:
+    """Positive ASCII decimal without leading zeroes — structured recognizer."""
+    if not token or not token.isascii() or not token.isdigit():
+        return None
+    if token[0] == "0":
+        return None
+    return int(token)
+
+
+def parse_section_eid_number(eid: str) -> int | None:
+    """Parse ``sec_N`` into N."""
+    prefix = "sec_"
+    if not eid.startswith(prefix):
+        return None
+    return parse_positive_ascii_decimal(eid[len(prefix) :])
+
+
+def parse_subsection_eid_number(eid: str, section_n: int) -> int | None:
+    """Parse ``sec_N__subsec_M`` requiring parent section N."""
+    expected_prefix = f"sec_{section_n}__subsec_"
+    if not eid.startswith(expected_prefix):
+        return None
+    return parse_positive_ascii_decimal(eid[len(expected_prefix) :])
+
+
+def parse_section_num_leaf(text: str) -> int | None:
+    """Parse exact ``N §`` (N, one ASCII space, section sign)."""
+    if len(text) < 3 or text[-1] != "§" or text[-2] != " ":
+        return None
+    return parse_positive_ascii_decimal(text[:-2])
+
+
+def contribution_key_for(
+    *,
+    work_id: str,
+    revision_id: str,
+    source_section_eid: str,
+) -> str:
+    return (
+        f"{work_id}|{revision_id}|eid:{source_section_eid}|"
+        f"{_CONSTRUCTION_DISCRIMINATOR}"
+    )
+
+
+def _unit_has_only_eid_attr(unit: FinlandFrozenSyntaxUnit) -> bool:
+    if len(unit.attributes) != 1:
+        return False
+    return unit.attributes[0][0] == SECTION_EID_ATTR
+
+
+def _unit_has_no_attrs(unit: FinlandFrozenSyntaxUnit) -> bool:
+    return len(unit.attributes) == 0
+
+
+def _is_akn_element(unit: FinlandFrozenSyntaxUnit, local_name: str) -> bool:
+    return (
+        unit.kind is FrozenSyntaxUnitKind.ELEMENT
+        and unit.local_name == local_name
+        and unit.namespace_uri in POSITIVE_ELEMENT_NAMESPACES
+    )
+
+
+def _collect_eid_duplicate_ids(
+    attempt_occurrences: tuple[FinlandSourceStructuralOccurrence, ...],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> set[str]:
+    """Return occurrence ids whose eId value is duplicated in the revision."""
+    eid_to_occ: dict[str, list[str]] = {}
+    for occ in attempt_occurrences:
+        unit = units.get(occ.syntax_unit_id)
+        if unit is None:
+            continue
+        eid = exact_attr_value(unit, SECTION_EID_ATTR)
+        if eid is None:
+            continue
+        eid_to_occ.setdefault(eid, []).append(occ.occurrence_id)
+    blocked: set[str] = set()
+    for _eid, occ_ids in eid_to_occ.items():
+        if len(occ_ids) > 1:
+            blocked.update(occ_ids)
+    return blocked
+
+
+def _try_build_plain_section(
+    *,
+    section_occ: FinlandSourceStructuralOccurrence,
+    section_unit: FinlandFrozenSyntaxUnit,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    work_id: str,
+    profile_id: str,
+    duplicate_blocked: set[str],
+    structural_by_key: dict[tuple[str, str], StructuralSourceOccurrenceRow],
+) -> (
+    tuple[
+        PlainSectionContentContribution,
+        list[PlainSectionMappingRow],
+        list[PlainSectionNormalizationWitness],
+        list[PlainSectionResolutionWitness],
+        list[PlainSectionContentDispositionRow],
+        set[str],
+    ]
+    | None
+):
+    """Return contribution package or None when the section is unsupported."""
+    if section_occ.occurrence_id in duplicate_blocked:
+        return None
+    if not _is_akn_element(section_unit, SECTION_LOCAL_NAME):
+        return None
+    if not _unit_has_only_eid_attr(section_unit):
+        return None
+    if not is_xml_boundary_whitespace_only(section_unit.text):
+        return None
+    if not is_xml_boundary_whitespace_only(section_unit.tail):
+        return None
+
+    eid = exact_attr_value(section_unit, SECTION_EID_ATTR)
+    if eid is None:
+        return None
+    section_n = parse_section_eid_number(eid)
+    if section_n is None:
+        return None
+
+    element_children: list[
+        tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]
+    ] = []
+    for child_id in section_occ.ordered_child_ids:
+        child = by_id.get(child_id)
+        if child is None:
+            return None
+        child_unit = units.get(child.syntax_unit_id)
+        if child_unit is None:
+            return None
+        if child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
+            return None
+        if not is_xml_boundary_whitespace_only(child_unit.tail):
+            return None
+        element_children.append((child, child_unit))
+
+    if len(element_children) < 3:
+        return None
+    num_occ, num_unit = element_children[0]
+    heading_occ, heading_unit = element_children[1]
+    subsection_pairs = element_children[2:]
+    if not subsection_pairs:
+        return None
+    if not _is_akn_element(num_unit, NUM_LOCAL_NAME):
+        return None
+    if not _is_akn_element(heading_unit, HEADING_LOCAL_NAME):
+        return None
+    if not _unit_has_no_attrs(num_unit) or not _unit_has_no_attrs(heading_unit):
+        return None
+    if num_unit.children or heading_unit.children:
+        return None
+    if not is_xml_boundary_whitespace_only(num_unit.tail):
+        return None
+    if not is_xml_boundary_whitespace_only(heading_unit.tail):
+        return None
+
+    normalizations: list[PlainSectionNormalizationWitness] = []
+    owned_occurrence_ids: set[str] = {section_occ.occurrence_id}
+
+    def _normalize_leaf(
+        occ: FinlandSourceStructuralOccurrence, raw: str
+    ) -> str | None:
+        trimmed, changed = trim_xml_boundary_whitespace(raw)
+        if trimmed == "":
+            return None
+        if changed:
+            root = plain_section_normalization_witness_root_for(
+                rule_id=PlainSectionNormalizationRuleId.XML_BOUNDARY_WHITESPACE,
+                source_occurrence_id=occ.occurrence_id,
+                revision_id=occ.revision_id,
+                before_text=raw,
+                after_text=trimmed,
+                profile_id=profile_id,
+            )
+            normalizations.append(
+                PlainSectionNormalizationWitness(
+                    rule_id=PlainSectionNormalizationRuleId.XML_BOUNDARY_WHITESPACE,
+                    source_occurrence_id=occ.occurrence_id,
+                    revision_id=occ.revision_id,
+                    before_text=raw,
+                    after_text=trimmed,
+                    witness_root=root,
+                )
+            )
+        return trimmed
+
+    num_raw = num_unit.text or ""
+    num_text = _normalize_leaf(num_occ, num_raw)
+    if num_text is None:
+        return None
+    num_n = parse_section_num_leaf(num_text)
+    if num_n is None or num_n != section_n:
+        return None
+
+    heading_raw = heading_unit.text or ""
+    heading_text = _normalize_leaf(heading_occ, heading_raw)
+    if heading_text is None:
+        return None
+
+    owned_occurrence_ids.add(num_occ.occurrence_id)
+    owned_occurrence_ids.add(heading_occ.occurrence_id)
+
+    subsection_nodes: list[IRNode] = []
+    mappings: list[PlainSectionMappingRow] = []
+    contrib_key = contribution_key_for(
+        work_id=work_id,
+        revision_id=section_occ.revision_id,
+        source_section_eid=eid,
+    )
+
+    for ordinal, (sub_occ, sub_unit) in enumerate(subsection_pairs, start=1):
+        if sub_occ.occurrence_id in duplicate_blocked:
+            return None
+        if not _is_akn_element(sub_unit, SUBSECTION_LOCAL_NAME):
+            return None
+        if not _unit_has_only_eid_attr(sub_unit):
+            return None
+        if not is_xml_boundary_whitespace_only(sub_unit.text):
+            return None
+        if not is_xml_boundary_whitespace_only(sub_unit.tail):
+            return None
+        sub_eid = exact_attr_value(sub_unit, SECTION_EID_ATTR)
+        if sub_eid is None:
+            return None
+        sub_m = parse_subsection_eid_number(sub_eid, section_n)
+        if sub_m is None or sub_m != ordinal:
+            return None
+        # Exactly one content child.
+        sub_element_children: list[
+            tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]
+        ] = []
+        for cid in sub_occ.ordered_child_ids:
+            child = by_id.get(cid)
+            if child is None:
+                return None
+            child_unit = units.get(child.syntax_unit_id)
+            if child_unit is None:
+                return None
+            if child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
+                return None
+            if not is_xml_boundary_whitespace_only(child_unit.tail):
+                return None
+            sub_element_children.append((child, child_unit))
+        if len(sub_element_children) != 1:
+            return None
+        content_occ, content_unit = sub_element_children[0]
+        if not _is_akn_element(content_unit, CONTENT_LOCAL_NAME):
+            return None
+        if not _unit_has_no_attrs(content_unit):
+            return None
+        if not is_xml_boundary_whitespace_only(content_unit.text):
+            return None
+        # Exactly one p child under content.
+        content_children: list[
+            tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]
+        ] = []
+        for cid in content_occ.ordered_child_ids:
+            child = by_id.get(cid)
+            if child is None:
+                return None
+            child_unit = units.get(child.syntax_unit_id)
+            if child_unit is None:
+                return None
+            if child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
+                return None
+            if not is_xml_boundary_whitespace_only(child_unit.tail):
+                return None
+            content_children.append((child, child_unit))
+        if len(content_children) != 1:
+            return None
+        p_occ, p_unit = content_children[0]
+        if not _is_akn_element(p_unit, P_LOCAL_NAME):
+            return None
+        if not _unit_has_no_attrs(p_unit):
+            return None
+        if p_unit.children:
+            return None
+        p_raw = p_unit.text or ""
+        p_text = _normalize_leaf(p_occ, p_raw)
+        if p_text is None:
+            return None
+
+        owned_occurrence_ids.update(
+            {
+                sub_occ.occurrence_id,
+                content_occ.occurrence_id,
+                p_occ.occurrence_id,
+            }
+        )
+        subsection_nodes.append(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label=str(sub_m),
+                children=(IRNode(kind=IRNodeKind.CONTENT, text=p_text),),
+            )
+        )
+
+    section_value = IRNode(
+        kind=IRNodeKind.SECTION,
+        label=str(section_n),
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text=num_text),
+            IRNode(kind=IRNodeKind.HEADING, text=heading_text),
+            *subsection_nodes,
+        ),
+    )
+    content_value_root = plain_section_ir_value_root(section_value)
+
+    # Build mappings for every owned occurrence.
+    role_by_occ: dict[str, PlainSectionComponentRole] = {
+        section_occ.occurrence_id: PlainSectionComponentRole.SECTION,
+        num_occ.occurrence_id: PlainSectionComponentRole.NUM,
+        heading_occ.occurrence_id: PlainSectionComponentRole.HEADING,
+    }
+    # Re-walk to assign subsection/content/p roles.
+    for sub_occ, sub_unit in subsection_pairs:
+        role_by_occ[sub_occ.occurrence_id] = PlainSectionComponentRole.SUBSECTION
+        content_occ = by_id[sub_occ.ordered_child_ids[0]]
+        role_by_occ[content_occ.occurrence_id] = (
+            PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER
+        )
+        p_occ = by_id[content_occ.ordered_child_ids[0]]
+        role_by_occ[p_occ.occurrence_id] = PlainSectionComponentRole.CONTENT_TEXT
+
+    mapping_roots: list[str] = []
+    source_leaves: list[str] = []
+    for occ_id, role in role_by_occ.items():
+        occ = by_id[occ_id]
+        mapping_id = f"map:{contrib_key}:{occ_id}:{role.value}"
+        mapping_root = plain_section_mapping_root_for(
+            mapping_id=mapping_id,
+            revision_id=occ.revision_id,
+            source_occurrence_id=occ_id,
+            contribution_key=contrib_key,
+            component_role=role,
+            profile_id=profile_id,
+        )
+        mappings.append(
+            PlainSectionMappingRow(
+                mapping_id=mapping_id,
+                revision_id=occ.revision_id,
+                source_occurrence_id=occ_id,
+                contribution_key=contrib_key,
+                component_role=role,
+                mapping_root=mapping_root,
+            )
+        )
+        mapping_roots.append(mapping_root)
+        source_leaves.append(occurrence_leaf(occ))
+
+    support_root = plain_section_support_root_for(
+        contribution_key=contrib_key,
+        mapping_roots=tuple(mapping_roots),
+        source_occurrence_leaves=tuple(source_leaves),
+        normalization_roots=tuple(row.witness_root for row in normalizations),
+    )
+    subtree_evidence = syntax_subtree_evidence_root(section_unit)
+
+    resolutions: list[PlainSectionResolutionWitness] = []
+    disposition_rows: list[PlainSectionContentDispositionRow] = []
+    for occ_id, role in role_by_occ.items():
+        occ = by_id[occ_id]
+        structural = structural_by_key.get((occ.revision_id, occ_id))
+        if structural is None:
+            old_terminal = (
+                SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE.value
+            )
+            old_terminal_root = ""
+        else:
+            old_terminal = str(structural.terminal)
+            old_terminal_root = structural.terminal_root
+        if role is PlainSectionComponentRole.SECTION:
+            new_disp = PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT
+        elif role is PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER:
+            new_disp = PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
+        else:
+            new_disp = PlainSectionContentDispositionKind.MAPPED_COMPONENT
+        res_root = plain_section_resolution_root_for(
+            revision_id=occ.revision_id,
+            occurrence_id=occ_id,
+            old_terminal=old_terminal,
+            old_terminal_root=old_terminal_root,
+            rule_id=profile_id,
+            new_disposition=new_disp,
+            contribution_key=contrib_key,
+            profile_id=profile_id,
+        )
+        resolutions.append(
+            PlainSectionResolutionWitness(
+                revision_id=occ.revision_id,
+                occurrence_id=occ_id,
+                old_terminal=old_terminal,
+                old_terminal_root=old_terminal_root,
+                rule_id=profile_id,
+                new_disposition=new_disp,
+                contribution_key=contrib_key,
+                resolution_root=res_root,
+            )
+        )
+        disp_root = plain_section_disposition_root_for(
+            revision_id=occ.revision_id,
+            occurrence_id=occ_id,
+            disposition_kind=new_disp,
+            residual_rule_id=None,
+            contribution_key=contrib_key,
+            profile_id=profile_id,
+        )
+        disposition_rows.append(
+            PlainSectionContentDispositionRow(
+                revision_id=occ.revision_id,
+                occurrence_id=occ_id,
+                disposition_kind=new_disp,
+                residual_rule_id=None,
+                contribution_key=contrib_key,
+                disposition_root=disp_root,
+            )
+        )
+
+    evidence_root = plain_section_evidence_root_for(
+        contribution_key=contrib_key,
+        source_section_eid=eid,
+        syntax_subtree_evidence_root=subtree_evidence,
+        resolution_roots=tuple(row.resolution_root for row in resolutions),
+    )
+    contribution_root = plain_section_contribution_root_for(
+        contribution_key=contrib_key,
+        profile_id=profile_id,
+        work_id=work_id,
+        revision_id=section_occ.revision_id,
+        source_section_eid=eid,
+        source_section_occurrence_id=section_occ.occurrence_id,
+        content_value_root=content_value_root,
+        support_root=support_root,
+        evidence_root=evidence_root,
+        unresolved_external_placement=True,
+        unresolved_temporal_applicability=True,
+    )
+    contribution = PlainSectionContentContribution(
+        contribution_key=contrib_key,
+        profile_id=profile_id,
+        work_id=work_id,
+        revision_id=section_occ.revision_id,
+        source_section_eid=eid,
+        source_section_occurrence_id=section_occ.occurrence_id,
+        section_value=section_value,
+        content_value_root=content_value_root,
+        support_root=support_root,
+        evidence_root=evidence_root,
+        unresolved_external_placement=True,
+        unresolved_temporal_applicability=True,
+        contribution_root=contribution_root,
+    )
+    return (
+        contribution,
+        mappings,
+        normalizations,
+        resolutions,
+        disposition_rows,
+        owned_occurrence_ids,
+    )
+
+
+def propose_plain_direct_section_content(
+    request: FinlandEnactmentGenesisRequest,
+    *,
+    structural_occurrence_rows: tuple[StructuralSourceOccurrenceRow, ...] = (),
+) -> PlainSectionContentAccount:
+    """Propose unplaced plain-section contributions over admitted topology."""
+    profile_id = request.plain_direct_section_content_profile_id
+    structural_by_key: dict[tuple[str, str], StructuralSourceOccurrenceRow] = {
+        (row.revision_id, row.occurrence_id): row
+        for row in structural_occurrence_rows
+    }
+
+    if not plain_section_content_profile_compatible(request):
+        return _all_residual_content_account(
+            request=request,
+            profile_id=profile_id,
+            residual_rule=PlainSectionResidualRuleId.UNSUPPORTED_PROFILE,
+        )
+
+    dispositions: list[PlainSectionContentDispositionRow] = []
+    contributions: list[PlainSectionContentContribution] = []
+    mappings: list[PlainSectionMappingRow] = []
+    normalizations: list[PlainSectionNormalizationWitness] = []
+    resolutions: list[PlainSectionResolutionWitness] = []
+    owned_positive_ids: set[tuple[str, str]] = set()
+
+    bindings_by_revision = {
+        binding.revision_id: binding for binding in request.revision_syntax_bindings
+    }
+
+    for attempt in _canonical_topology_attempts(request):
+        by_id = {occ.occurrence_id: occ for occ in attempt.occurrences}
+        binding = bindings_by_revision.get(attempt.revision_id)
+        syntax = None if binding is None else binding.syntax
+        units = index_syntax_units(syntax) if syntax is not None else {}
+        duplicate_blocked = _collect_eid_duplicate_ids(attempt.occurrences, units)
+
+        primary_bodies = [
+            occ
+            for occ in attempt.occurrences
+            if occ.carrier_marker is SourceCarrierMarker.PRIMARY_BODY
+        ]
+        primary_body = primary_bodies[0] if len(primary_bodies) == 1 else None
+
+        if primary_body is not None and syntax is not None:
+            for child_id in primary_body.ordered_child_ids:
+                child = by_id.get(child_id)
+                if child is None:
+                    continue
+                unit = units.get(child.syntax_unit_id)
+                if unit is None or not _is_provisions_wrapper_unit(unit):
+                    continue
+                if child.parent_occurrence_id != primary_body.occurrence_id:
+                    continue
+                if child.channel is not SourcePopulationChannel.IN_POPULATION:
+                    continue
+                qualified, _reason = _qualify_direct_section_wrapper(
+                    wrapper=child,
+                    wrapper_unit=unit,
+                    by_id=by_id,
+                    units=units,
+                )
+                if not qualified:
+                    continue
+                # Wrapper is transparent context (zero own legal nodes).
+                wrapper_disp_root = plain_section_disposition_root_for(
+                    revision_id=child.revision_id,
+                    occurrence_id=child.occurrence_id,
+                    disposition_kind=(
+                        PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
+                    ),
+                    residual_rule_id=None,
+                    contribution_key=None,
+                    profile_id=profile_id,
+                )
+                dispositions.append(
+                    PlainSectionContentDispositionRow(
+                        revision_id=child.revision_id,
+                        occurrence_id=child.occurrence_id,
+                        disposition_kind=(
+                            PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
+                        ),
+                        residual_rule_id=None,
+                        contribution_key=None,
+                        disposition_root=wrapper_disp_root,
+                    )
+                )
+                owned_positive_ids.add((child.revision_id, child.occurrence_id))
+                mapping_id = f"map:wrapper:{child.occurrence_id}"
+                mapping_root = plain_section_mapping_root_for(
+                    mapping_id=mapping_id,
+                    revision_id=child.revision_id,
+                    source_occurrence_id=child.occurrence_id,
+                    contribution_key=None,
+                    component_role=(
+                        PlainSectionComponentRole.TRANSPARENT_WRAPPER_CONTEXT
+                    ),
+                    profile_id=profile_id,
+                )
+                mappings.append(
+                    PlainSectionMappingRow(
+                        mapping_id=mapping_id,
+                        revision_id=child.revision_id,
+                        source_occurrence_id=child.occurrence_id,
+                        contribution_key=None,
+                        component_role=(
+                            PlainSectionComponentRole.TRANSPARENT_WRAPPER_CONTEXT
+                        ),
+                        mapping_root=mapping_root,
+                    )
+                )
+                structural = structural_by_key.get(
+                    (child.revision_id, child.occurrence_id)
+                )
+                if structural is None:
+                    old_terminal = (
+                        SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE.value
+                    )
+                    old_terminal_root = ""
+                else:
+                    old_terminal = str(structural.terminal)
+                    old_terminal_root = structural.terminal_root
+                res_root = plain_section_resolution_root_for(
+                    revision_id=child.revision_id,
+                    occurrence_id=child.occurrence_id,
+                    old_terminal=old_terminal,
+                    old_terminal_root=old_terminal_root,
+                    rule_id=profile_id,
+                    new_disposition=(
+                        PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
+                    ),
+                    contribution_key=None,
+                    profile_id=profile_id,
+                )
+                resolutions.append(
+                    PlainSectionResolutionWitness(
+                        revision_id=child.revision_id,
+                        occurrence_id=child.occurrence_id,
+                        old_terminal=old_terminal,
+                        old_terminal_root=old_terminal_root,
+                        rule_id=profile_id,
+                        new_disposition=(
+                            PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
+                        ),
+                        contribution_key=None,
+                        resolution_root=res_root,
+                    )
+                )
+
+                section_children = [
+                    by_id[cid]
+                    for cid in child.ordered_child_ids
+                    if cid in by_id and _is_section_element(by_id[cid])
+                ]
+                for section_occ in section_children:
+                    section_unit = units.get(section_occ.syntax_unit_id)
+                    if section_unit is None:
+                        continue
+                    built = _try_build_plain_section(
+                        section_occ=section_occ,
+                        section_unit=section_unit,
+                        by_id=by_id,
+                        units=units,
+                        work_id=request.work_id,
+                        profile_id=profile_id,
+                        duplicate_blocked=duplicate_blocked,
+                        structural_by_key=structural_by_key,
+                    )
+                    if built is None:
+                        continue
+                    (
+                        contribution,
+                        section_mappings,
+                        section_norms,
+                        section_resolutions,
+                        section_disps,
+                        owned_ids,
+                    ) = built
+                    contributions.append(contribution)
+                    mappings.extend(section_mappings)
+                    normalizations.extend(section_norms)
+                    resolutions.extend(section_resolutions)
+                    dispositions.extend(section_disps)
+                    for oid in owned_ids:
+                        owned_positive_ids.add((section_occ.revision_id, oid))
+
+        # Total disposition over remaining occurrences.
+        for occurrence in attempt.occurrences:
+            key = (occurrence.revision_id, occurrence.occurrence_id)
+            if key in owned_positive_ids:
+                continue
+            unit = units.get(occurrence.syntax_unit_id)
+            if occurrence.occurrence_id in duplicate_blocked and _is_section_element(
+                occurrence
+            ):
+                kind = PlainSectionContentDispositionKind.DUPLICATE_IDENTIFIER_BLOCKED
+                residual = PlainSectionResidualRuleId.DUPLICATE_EID
+            elif occurrence.channel is SourcePopulationChannel.OUT_OF_POPULATION:
+                kind = PlainSectionContentDispositionKind.RETAINED_EVIDENCE
+                residual = PlainSectionResidualRuleId.OUT_OF_CONTENT_SCOPE
+            elif (
+                primary_body is not None
+                and occurrence.parent_occurrence_id == primary_body.occurrence_id
+                and unit is not None
+                and _is_provisions_wrapper_unit(unit)
+            ):
+                kind = PlainSectionContentDispositionKind.UNSUPPORTED_SHAPE
+                residual = PlainSectionResidualRuleId.UNSUPPORTED_SHAPE
+            elif _is_section_element(occurrence):
+                kind = PlainSectionContentDispositionKind.UNSUPPORTED_SHAPE
+                residual = PlainSectionResidualRuleId.UNSUPPORTED_SHAPE
+            else:
+                kind = PlainSectionContentDispositionKind.OUT_OF_CONTENT_SCOPE
+                residual = PlainSectionResidualRuleId.OUT_OF_CONTENT_SCOPE
+            disp_root = plain_section_disposition_root_for(
+                revision_id=occurrence.revision_id,
+                occurrence_id=occurrence.occurrence_id,
+                disposition_kind=kind,
+                residual_rule_id=residual,
+                contribution_key=None,
+                profile_id=profile_id,
+            )
+            dispositions.append(
+                PlainSectionContentDispositionRow(
+                    revision_id=occurrence.revision_id,
+                    occurrence_id=occurrence.occurrence_id,
+                    disposition_kind=kind,
+                    residual_rule_id=residual,
+                    contribution_key=None,
+                    disposition_root=disp_root,
+                )
+            )
+
+    return _seal_plain_section_content_account(
+        profile_id=profile_id,
+        dispositions=tuple(dispositions),
+        contributions=tuple(contributions),
+        mappings=tuple(mappings),
+        normalizations=tuple(normalizations),
+        resolutions=tuple(resolutions),
+    )
+
+
+def _all_residual_content_account(
+    *,
+    request: FinlandEnactmentGenesisRequest,
+    profile_id: str,
+    residual_rule: PlainSectionResidualRuleId,
+) -> PlainSectionContentAccount:
+    dispositions: list[PlainSectionContentDispositionRow] = []
+    for attempt in _canonical_topology_attempts(request):
+        for occurrence in attempt.occurrences:
+            kind = PlainSectionContentDispositionKind.UNSUPPORTED_PROFILE
+            disp_root = plain_section_disposition_root_for(
+                revision_id=occurrence.revision_id,
+                occurrence_id=occurrence.occurrence_id,
+                disposition_kind=kind,
+                residual_rule_id=residual_rule,
+                contribution_key=None,
+                profile_id=profile_id,
+            )
+            dispositions.append(
+                PlainSectionContentDispositionRow(
+                    revision_id=occurrence.revision_id,
+                    occurrence_id=occurrence.occurrence_id,
+                    disposition_kind=kind,
+                    residual_rule_id=residual_rule,
+                    contribution_key=None,
+                    disposition_root=disp_root,
+                )
+            )
+    return _seal_plain_section_content_account(
+        profile_id=profile_id,
+        dispositions=tuple(dispositions),
+        contributions=(),
+        mappings=(),
+        normalizations=(),
+        resolutions=(),
+    )
+
+
+def _seal_plain_section_content_account(
+    *,
+    profile_id: str,
+    dispositions: tuple[PlainSectionContentDispositionRow, ...],
+    contributions: tuple[PlainSectionContentContribution, ...],
+    mappings: tuple[PlainSectionMappingRow, ...],
+    normalizations: tuple[PlainSectionNormalizationWitness, ...],
+    resolutions: tuple[PlainSectionResolutionWitness, ...],
+) -> PlainSectionContentAccount:
+    dispositions = tuple(sorted(dispositions, key=lambda row: row.revision_id))
+    contributions = tuple(sorted(contributions, key=lambda row: row.revision_id))
+    mappings = tuple(sorted(mappings, key=lambda row: row.revision_id))
+    normalizations = tuple(sorted(normalizations, key=lambda row: row.revision_id))
+    resolutions = tuple(sorted(resolutions, key=lambda row: row.revision_id))
+    unsupported_count = sum(
+        1
+        for row in dispositions
+        if row.disposition_kind
+        not in (
+            PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT,
+            PlainSectionContentDispositionKind.MAPPED_COMPONENT,
+            PlainSectionContentDispositionKind.TRANSPARENT_CARRIER,
+        )
+    )
+    account_root = plain_section_content_account_root_for(
+        profile_id=profile_id,
+        dispositions=dispositions,
+        contributions=contributions,
+        mappings=mappings,
+        normalizations=normalizations,
+        resolutions=resolutions,
+        declared_disposition_count=len(dispositions),
+        contribution_count=len(contributions),
+        unsupported_count=unsupported_count,
+    )
+    return PlainSectionContentAccount(
+        profile_id=profile_id,
+        dispositions=dispositions,
+        contributions=contributions,
+        mappings=mappings,
+        normalizations=normalizations,
+        resolutions=resolutions,
+        declared_disposition_count=len(dispositions),
+        contribution_count=len(contributions),
+        unsupported_count=unsupported_count,
+        account_root=account_root,
+    )
+
+
+def receive_bounded_plain_section_content_bank(
+    content_account: PlainSectionContentAccount,
+) -> BoundedPlainSectionContentBank:
+    """Phase-local bank receiver — derives claim from the content account."""
+    profile_id = content_account.profile_id
+    contributions = content_account.contributions
+    if content_account.profile_id != FI_PLAIN_DIRECT_SECTION_CONTENT_V1:
+        claim = BoundedContentBankClaim.REFUSED
+        contributions = ()
+    elif not contributions:
+        claim = BoundedContentBankClaim.EMPTY
+    else:
+        claim = BoundedContentBankClaim.BOUNDED_UNPLACED_CONTENT_ONLY
+    bank_root = bounded_plain_section_content_bank_root_for(
+        profile_id=profile_id,
+        claim=claim,
+        contributions=contributions,
+        content_account_root=content_account.account_root,
+    )
+    return BoundedPlainSectionContentBank(
+        profile_id=profile_id,
+        claim=claim,
+        contributions=contributions,
+        content_account_root=content_account.account_root,
+        bank_root=bank_root,
+    )
 
 # Re-export policy constant for consumers.
 INTERPRETATION_OBSERVATION_POLICY_V1 = FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1

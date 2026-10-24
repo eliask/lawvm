@@ -195,6 +195,9 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
     interpretation_observation_root = (
         computation.elaboration.account.interpretation_observation.observation_root
     )
+    bounded_content_bank_root = (
+        computation.bounded_plain_section_content_bank.bank_root
+    )
     if resolved_outcome is EnactmentGenesisOutcome.PRODUCED:
         programme_root = programme_root_for(
             request_root=resolved_request.request_root,
@@ -204,6 +207,7 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
             bss_source_set_root=resolved_request.bound_bss_source_set_root,
             bss_claim_root=resolved_request.bound_bss_claim_root,
             interpretation_observation_root=interpretation_observation_root,
+            bounded_content_bank_root=bounded_content_bank_root,
         )
     else:
         programme_root = None
@@ -219,6 +223,7 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
             account_root=account.account_root,
             programme_root=programme_root,
             interpretation_observation_root=interpretation_observation_root,
+            bounded_content_bank_root=bounded_content_bank_root,
             full_work_claim=account.full_work_claim,
         ),
     )
@@ -3982,3 +3987,286 @@ def test_source_child_order_change_alters_bound_observation() -> None:
             comp.elaboration.account.interpretation_observation.observation_root
         )
     assert roots[0] != roots[1]
+
+
+# --- Plain direct-section content bank (fi_plain_direct_section_content_v1) ---
+
+
+def _plain_section_payload(
+    *sections: tuple[str, str, tuple[str, ...]],
+    extra_body: str = "",
+) -> bytes:
+    """Build wrapper sections as (eid_n, heading, subsection_paragraphs)."""
+    parts: list[str] = []
+    for n, heading, paragraphs in sections:
+        subs = "".join(
+            f'<subsection eId="sec_{n}__subsec_{i}">'
+            f"<content><p>{para}</p></content>"
+            f"</subsection>"
+            for i, para in enumerate(paragraphs, start=1)
+        )
+        parts.append(
+            f'<section eId="sec_{n}">'
+            f"<num>{n} §</num>"
+            f"<heading>{heading}</heading>"
+            f"{subs}"
+            f"</section>"
+        )
+    return _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        + "".join(parts)
+        + "</hcontainer>"
+        + extra_body
+    )
+
+
+def test_plain_direct_section_content_enters_bounded_bank() -> None:
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.finland.enactment_genesis import (
+        BoundedContentBankClaim,
+        FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+    )
+
+    payload = _plain_section_payload(
+        ("1", "Alpha", ("first paragraph",)),
+        ("2", "Beta", ("second one", "second two")),
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    content = computation.elaboration.account.plain_section_content
+    bank = computation.bounded_plain_section_content_bank
+    assert content.profile_id == FI_PLAIN_DIRECT_SECTION_CONTENT_V1
+    assert content.contribution_count == 2
+    assert bank.claim is BoundedContentBankClaim.BOUNDED_UNPLACED_CONTENT_ONLY
+    assert len(bank.contributions) == 2
+    by_eid = {row.source_section_eid: row for row in bank.contributions}
+    assert set(by_eid) == {"sec_1", "sec_2"}
+    sec1 = by_eid["sec_1"].section_value
+    assert sec1.kind is IRNodeKind.SECTION and sec1.label == "1"
+    assert sec1.children[0].kind is IRNodeKind.NUM and sec1.children[0].text == "1 §"
+    assert sec1.children[1].kind is IRNodeKind.HEADING and sec1.children[1].text == "Alpha"
+    assert sec1.children[2].kind is IRNodeKind.SUBSECTION
+    assert sec1.children[2].children[0].text == "first paragraph"
+    sec2 = by_eid["sec_2"].section_value
+    assert len([c for c in sec2.children if c.kind is IRNodeKind.SUBSECTION]) == 2
+    assert all(row.unresolved_external_placement for row in bank.contributions)
+    assert all(row.unresolved_temporal_applicability for row in bank.contributions)
+    # Role members stay role-level; structural terminals stay unsupported.
+    assert computation.account.compiled_member_count == 3
+    assert all(
+        row.terminal is SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+        for row in computation.elaboration.account.structural_occurrence_rows
+        if row.channel is SourcePopulationChannel.IN_POPULATION
+    )
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_plain_section_changed_wording_accepted_under_new_source_binding() -> None:
+    payload_a = _plain_section_payload(("1", "Title", ("alpha text",)))
+    payload_b = _plain_section_payload(("1", "Title", ("beta text",)))
+    bss_a, raw_a, rev_a = _closed_bss(payload=payload_a, revision_id="rev:a")
+    bss_b, raw_b, rev_b = _closed_bss(payload=payload_b, revision_id="rev:b")
+    req_a = _genesis_request(bss_a, raw_a, rev_a)
+    req_b = _genesis_request(bss_b, raw_b, rev_b)
+    comp_a = compute_finland_enactment_genesis(req_a)
+    comp_b = compute_finland_enactment_genesis(req_b)
+    assert check_finland_enactment_genesis(req_a, comp_a) == ()
+    assert check_finland_enactment_genesis(req_b, comp_b) == ()
+    val_a = comp_a.bounded_plain_section_content_bank.contributions[0]
+    val_b = comp_b.bounded_plain_section_content_bank.contributions[0]
+    assert val_a.content_value_root != val_b.content_value_root
+    # Old value rejected against new source when swapped into B's account.
+    from dataclasses import replace as dc_replace
+    from lawvm.finland.enactment_genesis.account import (
+        plain_section_content_account_root_for,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        PlainSectionContentCheckViolation,
+        check_plain_direct_section_content,
+    )
+
+    forged_account = dc_replace(
+        comp_b.elaboration.account.plain_section_content,
+        contributions=(val_a,),
+        contribution_count=1,
+    )
+    forged_account = dc_replace(
+        forged_account,
+        account_root=plain_section_content_account_root_for(
+            profile_id=forged_account.profile_id,
+            dispositions=forged_account.dispositions,
+            contributions=forged_account.contributions,
+            mappings=forged_account.mappings,
+            normalizations=forged_account.normalizations,
+            resolutions=forged_account.resolutions,
+            declared_disposition_count=forged_account.declared_disposition_count,
+            contribution_count=forged_account.contribution_count,
+            unsupported_count=forged_account.unsupported_count,
+        ),
+    )
+    violations = check_plain_direct_section_content(req_b, forged_account)
+    assert PlainSectionContentCheckViolation.VALUE_MISMATCH in violations or (
+        PlainSectionContentCheckViolation.CONTRIBUTION_MISMATCH in violations
+    )
+
+
+def test_omit_eligible_plain_section_fails_independent_check() -> None:
+    from dataclasses import replace as dc_replace
+
+    from lawvm.finland.enactment_genesis.account import (
+        plain_section_content_account_root_for,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        PlainSectionContentCheckViolation,
+        check_plain_direct_section_content,
+    )
+
+    payload = _plain_section_payload(
+        ("1", "One", ("a",)),
+        ("2", "Two", ("b",)),
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    content = computation.elaboration.account.plain_section_content
+    assert content.contribution_count == 2
+    kept = content.contributions[:1]
+    forged = dc_replace(
+        content,
+        contributions=kept,
+        contribution_count=1,
+    )
+    forged = dc_replace(
+        forged,
+        account_root=plain_section_content_account_root_for(
+            profile_id=forged.profile_id,
+            dispositions=forged.dispositions,
+            contributions=forged.contributions,
+            mappings=forged.mappings,
+            normalizations=forged.normalizations,
+            resolutions=forged.resolutions,
+            declared_disposition_count=forged.declared_disposition_count,
+            contribution_count=forged.contribution_count,
+            unsupported_count=forged.unsupported_count,
+        ),
+    )
+    violations = check_plain_direct_section_content(request, forged)
+    assert PlainSectionContentCheckViolation.CONTRIBUTION_MISMATCH in violations
+
+
+def test_table_or_list_shape_withholds_plain_section_positive() -> None:
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_1"><num>1 §</num><heading>H</heading>'
+        '<subsection eId="sec_1__subsec_1"><content>'
+        "<p>plain</p><table><tr><td>x</td></tr></table>"
+        "</content></subsection></section>"
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    assert computation.elaboration.account.plain_section_content.contribution_count == 0
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_identifier_disagreement_withholds_plain_section() -> None:
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_1"><num>2 §</num><heading>H</heading>'
+        '<subsection eId="sec_1__subsec_1"><content><p>x</p></content></subsection>'
+        "</section></hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    assert computation.elaboration.account.plain_section_content.contribution_count == 0
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_delete_contribution_from_bank_fails_receiver() -> None:
+    from dataclasses import replace as dc_replace
+
+    from lawvm.finland.enactment_genesis.account import (
+        BoundedContentBankClaim,
+        bounded_plain_section_content_bank_root_for,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        PlainSectionContentCheckViolation,
+        check_bounded_plain_section_content_bank,
+    )
+
+    payload = _plain_section_payload(("1", "H", ("text",)))
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    content = computation.elaboration.account.plain_section_content
+    bank = computation.bounded_plain_section_content_bank
+    assert bank.contributions
+    forged_bank = dc_replace(
+        bank,
+        contributions=(),
+        claim=BoundedContentBankClaim.EMPTY,
+    )
+    forged_bank = dc_replace(
+        forged_bank,
+        bank_root=bounded_plain_section_content_bank_root_for(
+            profile_id=forged_bank.profile_id,
+            claim=forged_bank.claim,
+            contributions=forged_bank.contributions,
+            content_account_root=forged_bank.content_account_root,
+        ),
+    )
+    violations = check_bounded_plain_section_content_bank(request, content, forged_bank)
+    assert PlainSectionContentCheckViolation.BANK_CLAIM_MISMATCH in violations or (
+        PlainSectionContentCheckViolation.BANK_MISMATCH in violations
+    )
+
+
+def test_plain_section_checker_independent_of_poisoned_proposer() -> None:
+    from unittest.mock import patch
+
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        check_plain_direct_section_content,
+    )
+
+    payload = _plain_section_payload(("1", "H", ("alive",)))
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    content = computation.elaboration.account.plain_section_content
+    assert content.contribution_count == 1
+    assert check_plain_direct_section_content(request, content) == ()
+
+    def _boom(*_a, **_k):
+        raise AssertionError("proposer re-entered from checker")
+
+    with patch(
+        "lawvm.finland.enactment_genesis.interpretation.propose_plain_direct_section_content",
+        _boom,
+    ):
+        assert check_plain_direct_section_content(request, content) == ()
+
+
+def test_boundary_whitespace_normalization_preserves_internal_nbsp() -> None:
+    nbsp = "\u00a0"
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        f'<section eId="sec_1"><num> 1 § </num><heading> H </heading>'
+        f'<subsection eId="sec_1__subsec_1"><content>'
+        f"<p>  keep{nbsp}space  </p>"
+        f"</content></subsection></section></hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    bank = computation.bounded_plain_section_content_bank
+    assert len(bank.contributions) == 1
+    section = bank.contributions[0].section_value
+    assert section.children[0].text == "1 §"
+    assert section.children[1].text == "H"
+    content_text = section.children[2].children[0].text
+    assert content_text == f"keep{nbsp}space"
+    assert computation.elaboration.account.plain_section_content.normalizations
+    assert check_finland_enactment_genesis(request, computation) == ()

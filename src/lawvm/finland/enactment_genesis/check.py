@@ -45,7 +45,10 @@ from lawvm.finland.enactment_genesis.account import (
 from lawvm.finland.enactment_genesis.compare import classify_predecessor_deltas
 from lawvm.finland.enactment_genesis.interpretation_check import (
     InterpretationObservationCheckViolation,
+    PlainSectionContentCheckViolation,
     check_interpretation_observation,
+    check_plain_direct_section_content,
+    check_bounded_plain_section_content_bank,
 )
 from lawvm.finland.enactment_genesis.request import (
     SUPPORTED_PARSER_FREEZE_POLICY_ID,
@@ -116,6 +119,9 @@ class EnactmentGenesisCheckViolation(StrEnum):
     ROLE_PROVISION_MULTIPLICITY = "role_provision_multiplicity"
     INTERPRETATION_OBSERVATION_VIOLATION = "interpretation_observation_violation"
     INTERPRETATION_MEMBER_PLANE_CROSSING = "interpretation_member_plane_crossing"
+    PLAIN_SECTION_CONTENT_VIOLATION = "plain_section_content_violation"
+    BOUNDED_CONTENT_BANK_VIOLATION = "bounded_content_bank_violation"
+    BOUNDED_CONTENT_BANK_PLANE_CROSSING = "bounded_content_bank_plane_crossing"
 
 
 # Consumer evidence may retain nominal upstream topology violations.
@@ -123,6 +129,7 @@ type EnactmentGenesisCheckFinding = (
     EnactmentGenesisCheckViolation
     | ExactSourceTopologyCheckViolation
     | InterpretationObservationCheckViolation
+    | PlainSectionContentCheckViolation
 )
 
 
@@ -171,6 +178,14 @@ def check_finland_base_elaboration(
     if interpretation_violations:
         violations.append(
             EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION
+        )
+    content_violations = check_plain_direct_section_content(
+        request, account.plain_section_content
+    )
+    violations.extend(content_violations)
+    if content_violations:
+        violations.append(
+            EnactmentGenesisCheckViolation.PLAIN_SECTION_CONTENT_VIOLATION
         )
 
     emitted = sum(
@@ -310,6 +325,7 @@ def check_finland_base_elaboration(
         structural_occurrence_rows=account.structural_occurrence_rows,
         legal_content_rows=account.legal_content_rows,
         interpretation_observation=account.interpretation_observation,
+        plain_section_content=account.plain_section_content,
         frontier_terminal=account.frontier_terminal,
         declared_occurrence_count=account.declared_occurrence_count,
         declared_structural_count=account.declared_structural_count,
@@ -632,6 +648,9 @@ def check_finland_enactment_genesis(
                 interpretation_observation_root=(
                     computation.elaboration.account.interpretation_observation.observation_root
                 ),
+                bounded_content_bank_root=(
+                    computation.bounded_plain_section_content_bank.bank_root
+                ),
             )
             if computation.programme_root != expected:
                 violations.append(
@@ -640,6 +659,24 @@ def check_finland_enactment_genesis(
     elif computation.programme_root is not None:
         violations.append(EnactmentGenesisCheckViolation.PROGRAMME_ROOT_UNEXPECTED)
 
+    bank_violations = check_bounded_plain_section_content_bank(
+        request,
+        computation.elaboration.account.plain_section_content,
+        computation.bounded_plain_section_content_bank,
+    )
+    violations.extend(bank_violations)
+    if bank_violations:
+        violations.append(
+            EnactmentGenesisCheckViolation.BOUNDED_CONTENT_BANK_VIOLATION
+        )
+    if any(
+        member.member_id.startswith("plain_section:")
+        for member in account.members
+    ):
+        violations.append(
+            EnactmentGenesisCheckViolation.BOUNDED_CONTENT_BANK_PLANE_CROSSING
+        )
+
     expected_claim = genesis_claim_root_for(
         request_root=request.request_root,
         outcome=computation.outcome,
@@ -647,6 +684,9 @@ def check_finland_enactment_genesis(
         programme_root=computation.programme_root,
         interpretation_observation_root=(
             computation.elaboration.account.interpretation_observation.observation_root
+        ),
+        bounded_content_bank_root=(
+            computation.bounded_plain_section_content_bank.bank_root
         ),
         full_work_claim=account.full_work_claim,
     )
@@ -696,6 +736,9 @@ def _check_request_binding(
         interpretation_observation_policy_id=(
             request.interpretation_observation_policy_id
         ),
+        plain_direct_section_content_profile_id=(
+            request.plain_direct_section_content_profile_id
+        ),
     )
     if request.request_root != recomputed:
         violations.append(EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH)
@@ -727,6 +770,9 @@ def _check_request_binding(
         allow_collapse_rule_ids=bound_request.allow_collapse_rule_ids,
         interpretation_observation_policy_id=(
             bound_request.interpretation_observation_policy_id
+        ),
+        plain_direct_section_content_profile_id=(
+            bound_request.plain_direct_section_content_profile_id
         ),
     )
     if bound_request.request_root != bound_recomputed:

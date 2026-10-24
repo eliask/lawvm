@@ -578,3 +578,153 @@ def test_2009_1182_direct_section_table_and_attachments_scopes() -> None:
     # Census: no tables under candidate sections for this work; assert that witness.
     assert local_names.count("table") == 0
     assert check_finland_enactment_genesis(request, computation) == ()
+
+
+
+def test_native_plain_section_content_bank_primary_and_replication() -> None:
+    """Native sec_2 positives enter the bounded bank; observation conserved."""
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.finland.enactment_genesis import BoundedContentBankClaim
+
+    primary_bss, primary_payload, primary_rev = _bss_and_bytes_for_work("2023/127")
+    replica_bss, replica_payload, replica_rev = _bss_and_bytes_for_work("2024/716")
+    primary_req, primary = _genesis_for_produced_bss(
+        primary_bss, primary_payload, primary_rev
+    )
+    replica_req, replica = _genesis_for_produced_bss(
+        replica_bss, replica_payload, replica_rev
+    )
+    assert check_finland_enactment_genesis(primary_req, primary) == ()
+    assert check_finland_enactment_genesis(replica_req, replica) == ()
+
+    for computation, expected_eid, expected_subs in (
+        (primary, "sec_2", 1),
+        (replica, "sec_2", 2),
+    ):
+        bank = computation.bounded_plain_section_content_bank
+        assert bank.claim is BoundedContentBankClaim.BOUNDED_UNPLACED_CONTENT_ONLY
+        by_eid = {row.source_section_eid: row for row in bank.contributions}
+        assert expected_eid in by_eid
+        section = by_eid[expected_eid].section_value
+        assert section.kind is IRNodeKind.SECTION and section.label == "2"
+        subs = [c for c in section.children if c.kind is IRNodeKind.SUBSECTION]
+        assert len(subs) == expected_subs
+        assert all(row.unresolved_external_placement for row in bank.contributions)
+        # Whole-work claim stays observation-only; members stay role-level.
+        assert (
+            computation.account.full_work_claim
+            is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+        )
+        assert computation.account.compiled_member_count == 3
+
+
+def test_independent_incumbent_predecessor_comparison_labeled_capture() -> None:
+    """Labeled Parallel-A style capture: StatuteContext.from_xml + seed rows.
+
+    Not fingerprints from new members. Declared capture method:
+    ``statute_context_from_xml_v0`` / ``timeline_base_seed_rows_static_v0``.
+    Source-selection/horizon qualification remains unproved (residual labeled).
+    """
+    from lawvm.core.ir import IRStatute
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.timeline_occurrence import _timeline_base_seed_rows
+    from lawvm.finland.statute import StatuteContext
+
+    CAPTURE_METHOD_BASE_IR = "statute_context_from_xml_v0"
+    CAPTURE_METHOD_SEED = "timeline_base_seed_rows_static_v0"
+    # Explicit residual: maintained base-selection/horizon binding not proved here.
+    SOURCE_BASIS_RESIDUAL = (
+        "supplied_exact_source_request_not_maintained_selector_horizon_binding"
+    )
+
+    comparisons: list[dict] = []
+    for work_id, expected_subs in (("2023/127", 1), ("2024/716", 2)):
+        bss, payload, revision_id = _bss_and_bytes_for_work(work_id)
+        request, computation = _genesis_for_produced_bss(bss, payload, revision_id)
+        bank = computation.bounded_plain_section_content_bank
+        new_sec2 = next(
+            row for row in bank.contributions if row.source_section_eid == "sec_2"
+        )
+
+        # Independently captured incumbent products from the same exact bytes.
+        ctx = StatuteContext.from_xml(payload)
+        old_ir = ctx.base_ir
+
+        def _find_sec2(node):
+            eid = node.attrs.get("eId") if node.attrs else None
+            if eid == "sec_2" or (
+                node.kind is IRNodeKind.SECTION and node.label == "2"
+            ):
+                return node
+            for child in node.children:
+                found = _find_sec2(child)
+                if found is not None:
+                    return found
+            return None
+
+        old_sec2 = _find_sec2(old_ir)
+        assert old_sec2 is not None
+        seed_rows = _timeline_base_seed_rows(
+            IRStatute(statute_id=work_id, title="", body=old_ir),
+            label_norm=None,
+        )
+
+        # Field-level correspondence: labels, subsection cardinality, text.
+        assert old_sec2.label == new_sec2.section_value.label == "2"
+        old_subs = [
+            c for c in old_sec2.children if c.kind is IRNodeKind.SUBSECTION
+        ]
+        new_subs = [
+            c
+            for c in new_sec2.section_value.children
+            if c.kind is IRNodeKind.SUBSECTION
+        ]
+        assert len(old_subs) == len(new_subs) == expected_subs
+        old_heading = next(
+            c.text for c in old_sec2.children if c.kind is IRNodeKind.HEADING
+        )
+        new_heading = next(
+            c.text
+            for c in new_sec2.section_value.children
+            if c.kind is IRNodeKind.HEADING
+        )
+        assert old_heading == new_heading
+        for old_sub, new_sub in zip(old_subs, new_subs, strict=True):
+            assert old_sub.label == new_sub.label
+            old_text = old_sub.children[0].text
+            new_text = new_sub.children[0].text
+            # Boundary-whitespace rule may differ from incumbent collapse;
+            # internal content must agree after the named trim.
+            assert old_text.strip() == new_text.strip() or old_text == new_text
+
+        # Old-only sections remain outside bounded new scope (not proved absence).
+        old_section_eids: set[str] = set()
+
+        def _collect_sections(node, *, sink: set[str] = old_section_eids) -> None:
+            eid = node.attrs.get("eId") if node.attrs else None
+            if node.kind is IRNodeKind.SECTION and eid:
+                sink.add(eid)
+            for child in node.children:
+                _collect_sections(child, sink=sink)
+
+        _collect_sections(old_ir)
+        new_eids = {row.source_section_eid for row in bank.contributions}
+        old_only = old_section_eids - new_eids
+        assert old_only  # unsupported siblings / other shapes retained outside bank
+
+        comparisons.append(
+            {
+                "work_id": work_id,
+                "capture_base_ir": CAPTURE_METHOD_BASE_IR,
+                "capture_seed": CAPTURE_METHOD_SEED,
+                "seed_row_count": len(seed_rows),
+                "new_contribution_key": new_sec2.contribution_key,
+                "old_only_section_eids": sorted(old_only),
+                "source_basis_residual": SOURCE_BASIS_RESIDUAL,
+            }
+        )
+
+    assert len(comparisons) == 2
+    assert comparisons[0]["new_contribution_key"] != comparisons[1][
+        "new_contribution_key"
+    ]

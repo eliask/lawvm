@@ -51,6 +51,10 @@ FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1 = (
     "fi_enactment_genesis_interpretation_observation_v1"
 )
 
+# Bounded plain direct-section content profile (unplaced IRNode bank; not a
+# LegalStateValue / cut-3 construction profile; distinct from observation-v1).
+FI_PLAIN_DIRECT_SECTION_CONTENT_V1 = "fi_plain_direct_section_content_v1"
+
 
 class PredecessorObservationKind(StrEnum):
     BASE_IR_LOCUS = "base_ir_locus"
@@ -112,6 +116,7 @@ class FinlandEnactmentGenesisRequest:
     exact_negative_absence_rule_ids: tuple[str, ...]
     allow_collapse_rule_ids: tuple[str, ...]
     interpretation_observation_policy_id: str
+    plain_direct_section_content_profile_id: str
     request_root: str
 
 
@@ -218,6 +223,7 @@ def enactment_genesis_request_root(
     exact_negative_absence_rule_ids: tuple[str, ...],
     allow_collapse_rule_ids: tuple[str, ...],
     interpretation_observation_policy_id: str,
+    plain_direct_section_content_profile_id: str,
 ) -> str:
     return leaf_hash(
         "fi.enactment_genesis.request",
@@ -275,6 +281,9 @@ def enactment_genesis_request_root(
             "interpretation_observation_policy_id": (
                 interpretation_observation_policy_id
             ),
+            "plain_direct_section_content_profile_id": (
+                plain_direct_section_content_profile_id
+            ),
             "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
         },
     )
@@ -291,6 +300,9 @@ def make_enactment_genesis_request(
     profile_id: str = FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     interpretation_observation_policy_id: str = (
         FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1
+    ),
+    plain_direct_section_content_profile_id: str = (
+        FI_PLAIN_DIRECT_SECTION_CONTENT_V1
     ),
     revision_syntax_bindings: tuple[FinlandRevisionSyntaxBinding, ...] | None = None,
 ) -> FinlandEnactmentGenesisRequest:
@@ -328,6 +340,9 @@ def make_enactment_genesis_request(
         exact_negative_absence_rule_ids=exact_negative_absence_rule_ids,
         allow_collapse_rule_ids=allow_collapse_rule_ids,
         interpretation_observation_policy_id=interpretation_observation_policy_id,
+        plain_direct_section_content_profile_id=(
+            plain_direct_section_content_profile_id
+        ),
     )
     return FinlandEnactmentGenesisRequest(
         profile_id=profile_id,
@@ -349,6 +364,9 @@ def make_enactment_genesis_request(
         exact_negative_absence_rule_ids=exact_negative_absence_rule_ids,
         allow_collapse_rule_ids=allow_collapse_rule_ids,
         interpretation_observation_policy_id=interpretation_observation_policy_id,
+        plain_direct_section_content_profile_id=(
+            plain_direct_section_content_profile_id
+        ),
         request_root=request_root,
     )
 
@@ -358,4 +376,7 @@ SUPPORTED_TOPOLOGY_PROFILE_ID = FI_EXACT_SOURCE_TOPOLOGY_ORIGINAL_ENACTMENT_AKN_
 SUPPORTED_PARSER_FREEZE_POLICY_ID = FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0
 SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID = (
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1
+)
+SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_ID = (
+    FI_PLAIN_DIRECT_SECTION_CONTENT_V1
 )

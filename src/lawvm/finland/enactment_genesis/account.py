@@ -11,11 +11,13 @@ distinct denominators; roles are not collapsed into provisions.
 from dataclasses import dataclass
 from enum import StrEnum
 
+from lawvm.core.ir import IRNode
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.roles import BaseSourceRole
 from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
+    FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
     FinlandEnactmentGenesisRequest,
 )
 from lawvm.finland.exact_source_topology.population import (
@@ -304,6 +306,169 @@ class InterpretationObservationFacet:
     observation_root: str
 
 
+
+class PlainSectionContentDispositionKind(StrEnum):
+    """Per-occurrence disposition under the plain-section content profile."""
+
+    EMITTED_SECTION_CONTENT = "emitted_section_content"
+    MAPPED_COMPONENT = "mapped_component"
+    TRANSPARENT_CARRIER = "transparent_carrier"
+    UNSUPPORTED_SHAPE = "unsupported_shape"
+    OUT_OF_CONTENT_SCOPE = "out_of_content_scope"
+    RETAINED_EVIDENCE = "retained_evidence"
+    DUPLICATE_IDENTIFIER_BLOCKED = "duplicate_identifier_blocked"
+    UNSUPPORTED_PROFILE = "unsupported_profile"
+
+
+class PlainSectionComponentRole(StrEnum):
+    SECTION = "section"
+    NUM = "num"
+    HEADING = "heading"
+    SUBSECTION = "subsection"
+    CONTENT_TEXT = "content_text"
+    TRANSPARENT_CONTENT_CARRIER = "transparent_content_carrier"
+    TRANSPARENT_WRAPPER_CONTEXT = "transparent_wrapper_context"
+
+
+class PlainSectionResidualRuleId(StrEnum):
+    """Named non-positive reasons for the plain-section content profile."""
+
+    UNSUPPORTED_PROFILE = (
+        "fi.enactment_genesis.plain_section.unsupported_profile"
+    )
+    UNSUPPORTED_SHAPE = (
+        "fi.enactment_genesis.plain_section.unsupported_shape"
+    )
+    IDENTIFIER_CONFLICT = (
+        "fi.enactment_genesis.plain_section.identifier_conflict"
+    )
+    DUPLICATE_EID = (
+        "fi.enactment_genesis.plain_section.duplicate_eid"
+    )
+    OUT_OF_CONTENT_SCOPE = (
+        "fi.enactment_genesis.plain_section.out_of_content_scope"
+    )
+    EMPTY_AFTER_BOUNDARY_TRIM = (
+        "fi.enactment_genesis.plain_section.empty_after_boundary_trim"
+    )
+    UNRESOLVED_EXTERNAL_PLACEMENT = (
+        "fi.enactment_genesis.plain_section.unresolved_external_placement"
+    )
+    UNRESOLVED_TEMPORAL_APPLICABILITY = (
+        "fi.enactment_genesis.plain_section.unresolved_temporal_applicability"
+    )
+
+
+class PlainSectionNormalizationRuleId(StrEnum):
+    """transport_cleanup family — XML boundary whitespace only."""
+
+    XML_BOUNDARY_WHITESPACE = (
+        "fi.enactment_genesis.transport_cleanup.xml_boundary_whitespace_v1"
+    )
+
+
+class BoundedContentBankClaim(StrEnum):
+    """Nominal bank claim — never full-state / checked-origin / programme-complete."""
+
+    BOUNDED_UNPLACED_CONTENT_ONLY = "BoundedUnplacedContentOnly"
+    REFUSED = "BoundedContentBankRefused"
+    EMPTY = "BoundedContentBankEmpty"
+
+
+@dataclass(frozen=True, slots=True)
+class PlainSectionNormalizationWitness:
+    """Before/after witness for a named boundary-whitespace normalization."""
+
+    rule_id: PlainSectionNormalizationRuleId
+    source_occurrence_id: str
+    revision_id: str
+    before_text: str
+    after_text: str
+    witness_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlainSectionMappingRow:
+    """Source occurrence → contribution component or transparent carrier."""
+
+    mapping_id: str
+    revision_id: str
+    source_occurrence_id: str
+    contribution_key: str | None
+    component_role: PlainSectionComponentRole
+    mapping_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlainSectionResolutionWitness:
+    """Explicit resolution of a prior unsupported structural terminal."""
+
+    revision_id: str
+    occurrence_id: str
+    old_terminal: str
+    old_terminal_root: str
+    rule_id: str
+    new_disposition: PlainSectionContentDispositionKind
+    contribution_key: str | None
+    resolution_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlainSectionContentDispositionRow:
+    revision_id: str
+    occurrence_id: str
+    disposition_kind: PlainSectionContentDispositionKind
+    residual_rule_id: PlainSectionResidualRuleId | None
+    contribution_key: str | None
+    disposition_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlainSectionContentContribution:
+    """Unplaced section IRNode with complete support under the content profile."""
+
+    contribution_key: str
+    profile_id: str
+    work_id: str
+    revision_id: str
+    source_section_eid: str
+    source_section_occurrence_id: str
+    section_value: IRNode
+    content_value_root: str
+    support_root: str
+    evidence_root: str
+    unresolved_external_placement: bool
+    unresolved_temporal_applicability: bool
+    contribution_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlainSectionContentAccount:
+    """Total disposition account over topology occurrences for plain sections."""
+
+    profile_id: str
+    dispositions: tuple[PlainSectionContentDispositionRow, ...]
+    contributions: tuple[PlainSectionContentContribution, ...]
+    mappings: tuple[PlainSectionMappingRow, ...]
+    normalizations: tuple[PlainSectionNormalizationWitness, ...]
+    resolutions: tuple[PlainSectionResolutionWitness, ...]
+    declared_disposition_count: int
+    contribution_count: int
+    unsupported_count: int
+    account_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class BoundedPlainSectionContentBank:
+    """Immediate compute receiver for unplaced plain-section contributions."""
+
+    profile_id: str
+    claim: BoundedContentBankClaim
+    contributions: tuple[PlainSectionContentContribution, ...]
+    content_account_root: str
+    bank_root: str
+
+
 @dataclass(frozen=True, slots=True)
 class LegalContentContributionRow:
     """Legal-content contribution derived from frozen BSS compartments."""
@@ -352,6 +517,7 @@ class FinlandBaseElaborationAccount:
     structural_occurrence_rows: tuple[StructuralSourceOccurrenceRow, ...]
     legal_content_rows: tuple[LegalContentContributionRow, ...]
     interpretation_observation: InterpretationObservationFacet
+    plain_section_content: PlainSectionContentAccount
     frontier_terminal: EnactmentGenesisFrontierTerminal
     declared_occurrence_count: int
     declared_structural_count: int
@@ -407,6 +573,7 @@ class FinlandEnactmentGenesisComputation:
     account: FinlandEnactmentGenesisAccount
     programme_root: str | None
     claim_root: str
+    bounded_plain_section_content_bank: BoundedPlainSectionContentBank
 
 
 def source_occurrence_row_leaf(row: SourceOccurrenceRow) -> str:
@@ -708,6 +875,331 @@ def interpretation_observation_root_for(
     )
 
 
+
+def plain_section_ir_value_root(node: IRNode) -> str:
+    """Content-value root over kind/label/text/children — attrs excluded."""
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.ir_node",
+        {
+            "kind": node.kind.value,
+            "label": node.label,
+            "text": node.text,
+            "children": [plain_section_ir_value_root(child) for child in node.children],
+        },
+    )
+
+
+def plain_section_normalization_witness_leaf(
+    row: PlainSectionNormalizationWitness,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.normalization_witness",
+        {
+            "rule_id": str(row.rule_id),
+            "source_occurrence_id": row.source_occurrence_id,
+            "revision_id": row.revision_id,
+            "before_text": row.before_text,
+            "after_text": row.after_text,
+            "witness_root": row.witness_root,
+        },
+    )
+
+
+def plain_section_mapping_row_leaf(row: PlainSectionMappingRow) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.mapping",
+        {
+            "mapping_id": row.mapping_id,
+            "revision_id": row.revision_id,
+            "source_occurrence_id": row.source_occurrence_id,
+            "contribution_key": row.contribution_key,
+            "component_role": str(row.component_role),
+            "mapping_root": row.mapping_root,
+        },
+    )
+
+
+def plain_section_resolution_witness_leaf(
+    row: PlainSectionResolutionWitness,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.resolution",
+        {
+            "revision_id": row.revision_id,
+            "occurrence_id": row.occurrence_id,
+            "old_terminal": row.old_terminal,
+            "old_terminal_root": row.old_terminal_root,
+            "rule_id": row.rule_id,
+            "new_disposition": str(row.new_disposition),
+            "contribution_key": row.contribution_key,
+            "resolution_root": row.resolution_root,
+        },
+    )
+
+
+def plain_section_disposition_row_leaf(
+    row: PlainSectionContentDispositionRow,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.disposition",
+        {
+            "revision_id": row.revision_id,
+            "occurrence_id": row.occurrence_id,
+            "disposition_kind": str(row.disposition_kind),
+            "residual_rule_id": (
+                None if row.residual_rule_id is None else str(row.residual_rule_id)
+            ),
+            "contribution_key": row.contribution_key,
+            "disposition_root": row.disposition_root,
+        },
+    )
+
+
+def plain_section_contribution_leaf(row: PlainSectionContentContribution) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.contribution",
+        {
+            "contribution_key": row.contribution_key,
+            "profile_id": row.profile_id,
+            "work_id": row.work_id,
+            "revision_id": row.revision_id,
+            "source_section_eid": row.source_section_eid,
+            "source_section_occurrence_id": row.source_section_occurrence_id,
+            "content_value_root": row.content_value_root,
+            "support_root": row.support_root,
+            "evidence_root": row.evidence_root,
+            "unresolved_external_placement": row.unresolved_external_placement,
+            "unresolved_temporal_applicability": (
+                row.unresolved_temporal_applicability
+            ),
+            "contribution_root": row.contribution_root,
+        },
+    )
+
+
+def plain_section_normalization_witness_root_for(
+    *,
+    rule_id: PlainSectionNormalizationRuleId,
+    source_occurrence_id: str,
+    revision_id: str,
+    before_text: str,
+    after_text: str,
+    profile_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.normalization_value",
+        {
+            "rule_id": str(rule_id),
+            "source_occurrence_id": source_occurrence_id,
+            "revision_id": revision_id,
+            "before_text": before_text,
+            "after_text": after_text,
+            "profile_id": profile_id,
+        },
+    )
+
+
+def plain_section_mapping_root_for(
+    *,
+    mapping_id: str,
+    revision_id: str,
+    source_occurrence_id: str,
+    contribution_key: str | None,
+    component_role: PlainSectionComponentRole,
+    profile_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.mapping_value",
+        {
+            "mapping_id": mapping_id,
+            "revision_id": revision_id,
+            "source_occurrence_id": source_occurrence_id,
+            "contribution_key": contribution_key,
+            "component_role": str(component_role),
+            "profile_id": profile_id,
+        },
+    )
+
+
+def plain_section_resolution_root_for(
+    *,
+    revision_id: str,
+    occurrence_id: str,
+    old_terminal: str,
+    old_terminal_root: str,
+    rule_id: str,
+    new_disposition: PlainSectionContentDispositionKind,
+    contribution_key: str | None,
+    profile_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.resolution_value",
+        {
+            "revision_id": revision_id,
+            "occurrence_id": occurrence_id,
+            "old_terminal": old_terminal,
+            "old_terminal_root": old_terminal_root,
+            "rule_id": rule_id,
+            "new_disposition": str(new_disposition),
+            "contribution_key": contribution_key,
+            "profile_id": profile_id,
+        },
+    )
+
+
+def plain_section_disposition_root_for(
+    *,
+    revision_id: str,
+    occurrence_id: str,
+    disposition_kind: PlainSectionContentDispositionKind,
+    residual_rule_id: PlainSectionResidualRuleId | None,
+    contribution_key: str | None,
+    profile_id: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.disposition_value",
+        {
+            "revision_id": revision_id,
+            "occurrence_id": occurrence_id,
+            "disposition_kind": str(disposition_kind),
+            "residual_rule_id": (
+                None if residual_rule_id is None else str(residual_rule_id)
+            ),
+            "contribution_key": contribution_key,
+            "profile_id": profile_id,
+        },
+    )
+
+
+def plain_section_contribution_root_for(
+    *,
+    contribution_key: str,
+    profile_id: str,
+    work_id: str,
+    revision_id: str,
+    source_section_eid: str,
+    source_section_occurrence_id: str,
+    content_value_root: str,
+    support_root: str,
+    evidence_root: str,
+    unresolved_external_placement: bool,
+    unresolved_temporal_applicability: bool,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.contribution_value",
+        {
+            "contribution_key": contribution_key,
+            "profile_id": profile_id,
+            "work_id": work_id,
+            "revision_id": revision_id,
+            "source_section_eid": source_section_eid,
+            "source_section_occurrence_id": source_section_occurrence_id,
+            "content_value_root": content_value_root,
+            "support_root": support_root,
+            "evidence_root": evidence_root,
+            "unresolved_external_placement": unresolved_external_placement,
+            "unresolved_temporal_applicability": (
+                unresolved_temporal_applicability
+            ),
+        },
+    )
+
+
+def plain_section_support_root_for(
+    *,
+    contribution_key: str,
+    mapping_roots: tuple[str, ...],
+    source_occurrence_leaves: tuple[str, ...],
+    normalization_roots: tuple[str, ...],
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.support",
+        {
+            "contribution_key": contribution_key,
+            "mapping_roots": list(mapping_roots),
+            "source_occurrence_leaves": list(source_occurrence_leaves),
+            "normalization_roots": list(normalization_roots),
+        },
+    )
+
+
+def plain_section_evidence_root_for(
+    *,
+    contribution_key: str,
+    source_section_eid: str,
+    syntax_subtree_evidence_root: str,
+    resolution_roots: tuple[str, ...],
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.evidence",
+        {
+            "contribution_key": contribution_key,
+            "source_section_eid": source_section_eid,
+            "syntax_subtree_evidence_root": syntax_subtree_evidence_root,
+            "resolution_roots": list(resolution_roots),
+        },
+    )
+
+
+def plain_section_content_account_root_for(
+    *,
+    profile_id: str,
+    dispositions: tuple[PlainSectionContentDispositionRow, ...],
+    contributions: tuple[PlainSectionContentContribution, ...],
+    mappings: tuple[PlainSectionMappingRow, ...],
+    normalizations: tuple[PlainSectionNormalizationWitness, ...],
+    resolutions: tuple[PlainSectionResolutionWitness, ...],
+    declared_disposition_count: int,
+    contribution_count: int,
+    unsupported_count: int,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.content_account",
+        {
+            "profile_id": profile_id,
+            "dispositions": [
+                plain_section_disposition_row_leaf(row) for row in dispositions
+            ],
+            "contributions": [
+                plain_section_contribution_leaf(row) for row in contributions
+            ],
+            "mappings": [plain_section_mapping_row_leaf(row) for row in mappings],
+            "normalizations": [
+                plain_section_normalization_witness_leaf(row)
+                for row in normalizations
+            ],
+            "resolutions": [
+                plain_section_resolution_witness_leaf(row) for row in resolutions
+            ],
+            "declared_disposition_count": declared_disposition_count,
+            "contribution_count": contribution_count,
+            "unsupported_count": unsupported_count,
+            "default_profile": FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+        },
+    )
+
+
+def bounded_plain_section_content_bank_root_for(
+    *,
+    profile_id: str,
+    claim: BoundedContentBankClaim,
+    contributions: tuple[PlainSectionContentContribution, ...],
+    content_account_root: str,
+) -> str:
+    return leaf_hash(
+        "fi.enactment_genesis.plain_section.bounded_bank",
+        {
+            "profile_id": profile_id,
+            "claim": str(claim),
+            "contributions": [
+                plain_section_contribution_leaf(row) for row in contributions
+            ],
+            "content_account_root": content_account_root,
+            "default_profile": FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+        },
+    )
+
+
 def legal_content_row_leaf(row: LegalContentContributionRow) -> str:
     return leaf_hash(
         "fi.enactment_genesis.legal_content",
@@ -902,6 +1394,7 @@ def elaboration_account_root_for(
     structural_occurrence_rows: tuple[StructuralSourceOccurrenceRow, ...],
     legal_content_rows: tuple[LegalContentContributionRow, ...],
     interpretation_observation: InterpretationObservationFacet,
+    plain_section_content: PlainSectionContentAccount,
     frontier_terminal: EnactmentGenesisFrontierTerminal,
     declared_occurrence_count: int,
     declared_structural_count: int,
@@ -1042,6 +1535,7 @@ def programme_root_for(
     bss_source_set_root: str | None,
     bss_claim_root: str,
     interpretation_observation_root: str,
+    bounded_content_bank_root: str,
 ) -> str:
     members_root = set_root(
         "fi.enactment_genesis.programme.members",
@@ -1069,6 +1563,7 @@ def genesis_claim_root_for(
     account_root: str,
     programme_root: str | None,
     interpretation_observation_root: str,
+    bounded_content_bank_root: str,
     full_work_claim: EnactmentGenesisFullWorkClaim,
 ) -> str:
     """Outer genesis claim; always binds the returned observation result.
@@ -1085,6 +1580,7 @@ def genesis_claim_root_for(
             "account_root": account_root,
             "programme_root": programme_root,
             "interpretation_observation_root": interpretation_observation_root,
+            "bounded_content_bank_root": bounded_content_bank_root,
             "full_work_claim": str(full_work_claim),
             "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
         },

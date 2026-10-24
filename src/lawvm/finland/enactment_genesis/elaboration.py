@@ -25,6 +25,7 @@ from lawvm.finland.enactment_genesis.account import (
     FinlandBaseElaborationComputation,
     InterpretationObservationFacet,
     LegalContentContributionRow,
+    PlainSectionContentAccount,
     SourceOccurrenceRow,
     SourceOccurrenceTerminal,
     StructuralDispositionRuleId,
@@ -38,6 +39,7 @@ from lawvm.finland.enactment_genesis.account import (
 )
 from lawvm.finland.enactment_genesis.interpretation import (
     propose_interpretation_observation,
+    propose_plain_direct_section_content,
 )
 from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 from lawvm.finland.exact_source_topology.account import (
@@ -139,6 +141,10 @@ def compute_finland_base_elaboration(
     }
     structural_rows = _structural_rows_from_topology(request)
     interpretation_observation = propose_interpretation_observation(request)
+    plain_section_content = propose_plain_direct_section_content(
+        request,
+        structural_occurrence_rows=structural_rows,
+    )
     topology = request.exact_source_topology
 
     # Non-Produced BSS: withhold elaboration; do not re-decide roles.
@@ -202,6 +208,7 @@ def compute_finland_base_elaboration(
             structural_rows=structural_rows,
             legal_content_rows=(),
             interpretation_observation=interpretation_observation,
+            plain_section_content=plain_section_content,
             frontier_terminal=frontier,
             topology=topology,
         )
@@ -369,6 +376,7 @@ def compute_finland_base_elaboration(
         structural_rows=structural_rows,
         legal_content_rows=legal_content_rows,
         interpretation_observation=interpretation_observation,
+        plain_section_content=plain_section_content,
         frontier_terminal=frontier,
         topology=topology,
     )
@@ -401,6 +409,7 @@ def _build_elaboration_account(
     structural_rows: tuple[StructuralSourceOccurrenceRow, ...],
     legal_content_rows: tuple[LegalContentContributionRow, ...],
     interpretation_observation: InterpretationObservationFacet,
+    plain_section_content: PlainSectionContentAccount,
     frontier_terminal: EnactmentGenesisFrontierTerminal,
     topology: FinlandExactSourceTopologyComputation,
 ) -> FinlandBaseElaborationAccount:
@@ -428,6 +437,7 @@ def _build_elaboration_account(
         structural_occurrence_rows=structural_rows,
         legal_content_rows=legal_content_rows,
         interpretation_observation=interpretation_observation,
+        plain_section_content=plain_section_content,
         frontier_terminal=frontier_terminal,
         declared_occurrence_count=len(source_rows),
         declared_structural_count=len(structural_rows),
@@ -474,6 +484,7 @@ def _build_elaboration_account(
             structural_occurrence_rows=structural_rows,
             legal_content_rows=legal_content_rows,
             interpretation_observation=interpretation_observation,
+            plain_section_content=plain_section_content,
             frontier_terminal=frontier_terminal,
             declared_occurrence_count=len(source_rows),
             declared_structural_count=len(structural_rows),

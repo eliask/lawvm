@@ -2,7 +2,8 @@
 
 Implements ``notes/LAWVM_BASE_ORIGIN_PROGRAM.md`` §14 step 3 shadow: consume a
 frozen Produced base-source-set and a checked exact source-topology
-computation, elaborate role-level and structural observation terminals, build
+computation, elaborate role-level and structural observation terminals, qualify bounded
+plain direct-section content into an unplaced content bank, build
 a genesis programme observation, and independently check it. Emission remains
 BANK; no ``CheckedFinlandBaseOrigin`` mint, no serving ``initial_state``
 cutover, no chapter-seed / replay / timeline / PIT / oracle wiring.
@@ -14,6 +15,18 @@ from lawvm.finland.enactment_genesis.account import (
     EnactmentGenesisOutcome,
     FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0,
     FinlandBaseElaborationAccount,
+    BoundedContentBankClaim,
+    BoundedPlainSectionContentBank,
+    PlainSectionComponentRole,
+    PlainSectionContentAccount,
+    PlainSectionContentContribution,
+    PlainSectionContentDispositionKind,
+    PlainSectionContentDispositionRow,
+    PlainSectionMappingRow,
+    PlainSectionNormalizationRuleId,
+    PlainSectionNormalizationWitness,
+    PlainSectionResidualRuleId,
+    PlainSectionResolutionWitness,
     FinlandBaseElaborationComputation,
     FinlandEnactmentGenesisAccount,
     FinlandEnactmentGenesisComputation,
@@ -55,11 +68,15 @@ from lawvm.finland.enactment_genesis.elaboration import (
 )
 from lawvm.finland.enactment_genesis.interpretation_check import (
     InterpretationObservationCheckViolation,
+    PlainSectionContentCheckViolation,
+    check_bounded_plain_section_content_bank,
     check_interpretation_observation,
+    check_plain_direct_section_content,
 )
 from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0,
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
+    FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FinlandEnactmentGenesisRequest,
     FinlandRevisionSyntaxBinding,
@@ -76,9 +93,22 @@ __all__ = (
     "EnactmentGenesisOutcome",
     "FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V0",
     "FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1",
+    "FI_PLAIN_DIRECT_SECTION_CONTENT_V1",
     "FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0",
     "FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0",
+    "BoundedContentBankClaim",
+    "BoundedPlainSectionContentBank",
     "FinlandBaseElaborationAccount",
+    "PlainSectionComponentRole",
+    "PlainSectionContentAccount",
+    "PlainSectionContentContribution",
+    "PlainSectionContentDispositionKind",
+    "PlainSectionContentDispositionRow",
+    "PlainSectionMappingRow",
+    "PlainSectionNormalizationRuleId",
+    "PlainSectionNormalizationWitness",
+    "PlainSectionResidualRuleId",
+    "PlainSectionResolutionWitness",
     "FinlandBaseElaborationComputation",
     "FinlandEnactmentGenesisAccount",
     "FinlandEnactmentGenesisComputation",
@@ -90,6 +120,7 @@ __all__ = (
     "InterpretationDispositionKind",
     "InterpretationDispositionRow",
     "InterpretationObservationCheckViolation",
+    "PlainSectionContentCheckViolation",
     "InterpretationObservationFacet",
     "InterpretationResidualDecision",
     "InterpretationResidualRuleId",
@@ -110,7 +141,9 @@ __all__ = (
     "TransparentCarrierProposalRow",
     "check_finland_base_elaboration",
     "check_finland_enactment_genesis",
+    "check_bounded_plain_section_content_bank",
     "check_interpretation_observation",
+    "check_plain_direct_section_content",
     "classify_predecessor_deltas",
     "compute_finland_base_elaboration",
     "compute_finland_enactment_genesis",
