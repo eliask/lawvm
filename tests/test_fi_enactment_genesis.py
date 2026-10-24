@@ -3355,6 +3355,108 @@ def test_snippet_exposes_significant_tail_after_leading_whitespace() -> None:
     assert check_finland_enactment_genesis(request, computation) == ()
 
 
+@pytest.mark.parametrize("significant_len", (119, 120, 121))
+@pytest.mark.parametrize("leading_spaces", (0, 1, 119))
+def test_significant_field_excerpt_marks_right_edge_after_marker_cost(
+    significant_len: int, leading_spaces: int
+) -> None:
+    """Omission flags must match the final displayed slice after marker costs.
+
+    When a left marker shrinks the body window, a previously unmarked right-edge
+    character must still produce a trailing ``…`` (Astra rework3 CE).
+    """
+    from lawvm.finland.enactment_genesis.interpretation import (
+        _SNIPPET_TAIL_BUDGET,
+        _SNIPPET_TRUNCATION_MARKER,
+        _significant_field_excerpt,
+    )
+
+    budget = _SNIPPET_TAIL_BUDGET
+    value = (" " * leading_spaces) + ("A" * (significant_len - 1)) + "Z"
+    excerpt = _significant_field_excerpt(value, budget)
+    assert len(excerpt) <= budget
+    if leading_spaces + significant_len <= budget:
+        assert excerpt == value
+        return
+    # Significant content is reached; trailing omission must be marked when
+    # the final displayed body ends before ``Z``.
+    body = excerpt.strip(_SNIPPET_TRUNCATION_MARKER)
+    assert "A" in body
+    displayed_start = value.find(body)
+    assert displayed_start >= 0
+    displayed_end = displayed_start + len(body)
+    if displayed_start > 0:
+        assert excerpt.startswith(_SNIPPET_TRUNCATION_MARKER)
+    if displayed_end < len(value):
+        assert excerpt.endswith(_SNIPPET_TRUNCATION_MARKER)
+
+
+@pytest.mark.parametrize("significant_len", (119, 120, 121))
+@pytest.mark.parametrize("field", ("tail", "text"))
+def test_snippet_right_edge_truncation_marks_omission_through_receivers(
+    significant_len: int, field: str
+) -> None:
+    """Full-path residual diagnostics mark right-edge omission after marker cost."""
+    from lawvm.finland.enactment_genesis.check import check_finland_base_elaboration
+    from lawvm.finland.enactment_genesis.interpretation import (
+        _SNIPPET_TRUNCATION_MARKER,
+        index_syntax_units,
+    )
+
+    pad = " " * 119
+    significant = ("A" * (significant_len - 1)) + "Z"
+    if field == "tail":
+        wrapper = (
+            '<hcontainer name="statuteProvisionsWrapper">'
+            "<section><p>x</p></section>"
+            "</hcontainer>"
+        )
+        payload = _akn_act(wrapper + pad + significant)
+        bss, raw, rev = _closed_bss(payload=payload)
+        request = _genesis_request(bss, raw, rev)
+        computation = compute_finland_enactment_genesis(request)
+        facet = computation.elaboration.account.interpretation_observation
+        assert facet.positive_carrier_count == 0
+        row = next(
+            residual
+            for residual in facet.residual_witnesses
+            if residual.residual_rule_id
+            is InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+        )
+        assert row.witness_snippet is not None
+        assert "|tail:" in row.witness_snippet
+        tail_excerpt = row.witness_snippet.split("|tail:", 1)[1]
+        assert len(tail_excerpt) <= 120
+        if not tail_excerpt.endswith("Z"):
+            assert tail_excerpt.endswith(_SNIPPET_TRUNCATION_MARKER)
+        assert check_finland_enactment_genesis(request, computation) == ()
+        assert check_finland_base_elaboration(
+            request, computation.elaboration
+        ) == ()
+        return
+
+    nested = _wrapper_payload(f"<p>{pad}{significant}</p>")
+    bss, raw, rev = _closed_bss(payload=nested)
+    request = _genesis_request(bss, raw, rev)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    units = index_syntax_units(request.revision_syntax_bindings[0].syntax)
+    row = next(
+        residual
+        for residual in facet.residual_witnesses
+        if residual.syntax_unit_id
+        and units[residual.syntax_unit_id].local_name == "p"
+        and (units[residual.syntax_unit_id].text or "").endswith("Z")
+    )
+    assert row.witness_snippet is not None
+    # Text excerpt is after the open tag; when Z is not in the snippet, a
+    # truncation marker must appear somewhere in the reserved field window.
+    if "Z" not in row.witness_snippet:
+        assert _SNIPPET_TRUNCATION_MARKER in row.witness_snippet
+    assert check_finland_enactment_genesis(request, computation) == ()
+    assert check_finland_base_elaboration(request, computation.elaboration) == ()
+
+
 @pytest.mark.parametrize("leading_spaces", (108, 109, 118, 119, 120, 130))
 @pytest.mark.parametrize("field", ("tail", "text"))
 def test_snippet_budget_boundary_exposes_significant_content(

@@ -237,8 +237,9 @@ def _significant_field_excerpt(value: str, budget: int) -> str:
     inside a prefix window. Whenever leading whitespace would crowd out
     significant content near the budget edge, the excerpt slides so a useful
     significant window is displayed. Omitted prefix/suffix bytes are marked
-    with ``…`` inside the budget. Exact frozen text/tail bytes remain
-    untouched in ``local_syntax_evidence_root``.
+    with ``…`` inside the budget; omission flags always agree with the final
+    displayed source slice after marker costs are reserved. Exact frozen
+    text/tail bytes remain untouched in ``local_syntax_evidence_root``.
     """
     if budget <= 0 or not value:
         return ""
@@ -252,18 +253,30 @@ def _significant_field_excerpt(value: str, budget: int) -> str:
     # When start stays 0, leading whitespace in a short value is preserved.
     end = min(len(value), significant_at + budget)
     start = max(0, end - budget)
-    omitted_left = start > 0
-    omitted_right = end < len(value)
-    if not omitted_left and not omitted_right:
+    if start == 0 and end == len(value):
         return value[start:end]
 
     marker = _SNIPPET_TRUNCATION_MARKER
-    marker_cost = int(omitted_left) + int(omitted_right)
-    if budget <= marker_cost:
-        return marker * min(budget, marker_cost)
-    body_budget = budget - marker_cost
-    body_end = min(len(value), significant_at + body_budget)
-    body_start = max(0, body_end - body_budget)
+    # Marker cost and body bounds are interdependent: shrinking the body to
+    # reserve a left marker can newly omit a right-edge character. Refit until
+    # the displayed slice and the omission flags agree.
+    omitted_left = start > 0
+    omitted_right = end < len(value)
+    body_start = start
+    body_end = end
+    for _ in range(4):
+        marker_cost = int(omitted_left) + int(omitted_right)
+        if budget <= marker_cost:
+            return marker * min(budget, marker_cost)
+        body_budget = budget - marker_cost
+        body_end = min(len(value), significant_at + body_budget)
+        body_start = max(0, body_end - body_budget)
+        next_left = body_start > 0
+        next_right = body_end < len(value)
+        if next_left == omitted_left and next_right == omitted_right:
+            break
+        omitted_left = next_left
+        omitted_right = next_right
     body = value[body_start:body_end]
     return (
         (marker if omitted_left else "")
