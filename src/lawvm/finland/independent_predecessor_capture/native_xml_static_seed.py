@@ -14,9 +14,14 @@ from typing import Literal
 
 from lxml import etree
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.ir import IRStatute
 from lawvm.core.ir_helpers import irnode_content_hash
-from lawvm.core.source_read_result import SourceReadProduced
+from lawvm.core.source_read_result import (
+    SourceReadProduced,
+    SourceReadResult,
+)
+from lawvm.core.stage_result import Residual
 from lawvm.core.timeline_identity import timeline_identity_hash
 from lawvm.core.timeline_occurrence import (
     _iter_timeline_base_seed_nodes,
@@ -38,11 +43,14 @@ from lawvm.finland.independent_predecessor_capture.carriers import (
     InvocationRecord,
     OldBaseProduct,
     OldSeedProduct,
+    RetainedByteCustody,
     SeedDateState,
     SeedProductKind,
     SourceBasisKind,
     SourceBasisRecord,
     SourceToOldAnchor,
+    SourceUseBinding,
+    UpstreamSourceReadProjection,
 )
 from lawvm.finland.independent_predecessor_capture.constants import (
     ARTIFACT_DIGEST_RECIPE,
@@ -105,6 +113,229 @@ def _expected_digest_for(
 
 def _revision_alias(work_id: str, digest: str) -> str:
     return f"rev:farchive:{work_id}:{digest[:16]}"
+
+
+def _cast_json(value: object) -> JsonValue:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, list):
+        return [_cast_json(item) for item in value]
+    if isinstance(value, dict):
+        return {str(k): _cast_json(v) for k, v in value.items()}
+    raise TypeError(f"non-jsonable projection value: {type(value).__name__}")
+
+
+def _as_json_dict(value: object) -> dict[str, JsonValue]:
+    wired = to_wire_jsonable(value)
+    if not isinstance(wired, dict):
+        raise TypeError(f"expected mapping projection, got {type(wired).__name__}")
+    return {str(k): _cast_json(v) for k, v in wired.items()}
+
+
+def _residual_to_json(residual: Residual) -> dict[str, JsonValue]:
+    return {
+        "kind": residual.kind,
+        "reason": residual.reason,
+        "scope": residual.scope,
+        "source_unit_id": residual.source_unit_id,
+        "char_start": residual.char_start,
+        "char_end": residual.char_end,
+        "text": residual.text,
+        "blocking": residual.blocking,
+    }
+
+
+def project_upstream_source_read(
+    staged: SourceReadResult,
+) -> UpstreamSourceReadProjection:
+    """Conserve the upstream source-read result/account as a checked projection."""
+
+    claim = {
+        "request_id": staged.claim.request_id,
+        "source_role": staged.claim.source_role,
+        "provider_profile_id": staged.claim.provider_profile_id,
+        "locator": staged.claim.locator,
+        "source_lane": staged.claim.source_lane,
+    }
+    evidence_witnesses = tuple(
+        _as_json_dict(witness.to_dict())
+        for witness in staged.account.evidence.witnesses
+    )
+    residuals = tuple(_residual_to_json(item) for item in staged.account.residuals)
+    findings = tuple(
+        {
+            "kind": finding.kind,
+            "role": str(finding.role),
+            "stage": finding.stage,
+            "detail": dict(finding.detail),
+            "source_statute": finding.source_statute,
+            "blocking": finding.blocking,
+        }
+        for finding in staged.account.findings
+    )
+    coverage = {
+        "unit": staged.account.coverage.unit,
+        "total": staged.account.coverage.total,
+        "owned": staged.account.coverage.owned,
+        "benign": staged.account.coverage.benign,
+        "residual": staged.account.coverage.residual,
+        "violation": staged.account.coverage.violation,
+        "totality_claimed": staged.account.coverage.totality_claimed,
+        "assertion_state": str(staged.account.coverage.assertion_state),
+        "universe_identity": staged.account.coverage.universe_identity,
+        "universe_enumeration_root": (
+            staged.account.coverage.universe_enumeration_root
+        ),
+    }
+    admission = staged.account.authority.source_admission
+    admission_proj: dict[str, JsonValue] | None
+    if admission is None:
+        admission_proj = None
+    else:
+        admission_proj = _as_json_dict(admission.to_dict())
+    produced_digest: str | None
+    if isinstance(staged.value, SourceReadProduced):
+        produced_digest = sha256_hex(staged.value.data)
+    else:
+        produced_digest = None
+    return UpstreamSourceReadProjection(
+        kind="retained",
+        producer_id=staged.producer.producer_id,
+        producer_revision=staged.producer.producer_revision,
+        claim=claim,
+        terminal_disposition=str(staged.account.terminal_disposition),
+        evidence_witnesses=evidence_witnesses,
+        residuals=residuals,
+        findings=findings,
+        coverage=coverage,
+        authority_source_admission=admission_proj,
+        produced_content_digest=produced_digest,
+    )
+
+
+def unavailable_upstream_source_read(
+    reason: str,
+) -> UpstreamSourceReadProjection:
+    return UpstreamSourceReadProjection(
+        kind="unavailable",
+        producer_id=None,
+        producer_revision=None,
+        claim=None,
+        terminal_disposition=None,
+        evidence_witnesses=(),
+        residuals=(),
+        findings=(),
+        coverage=None,
+        authority_source_admission=None,
+        produced_content_digest=None,
+        unavailable_reason=reason,
+    )
+
+
+def project_retained_byte_custody(
+    store: object,
+    *,
+    locator: str | None,
+    retained_byte_digest: str,
+) -> RetainedByteCustody | None:
+    """Bind archive/member custody when the store exposes a resolvable locator."""
+
+    if not locator:
+        return None
+    archive = getattr(store, "_archive", None)
+    if archive is None:
+        return None
+    archive_path = str(getattr(archive, "_db_path", "") or "")
+    if not archive_path:
+        return None
+    entry_name: str | None = None
+    try:
+        resolved = archive.resolve(locator)
+    except Exception:  # noqa: BLE001 — custody observation only
+        resolved = None
+    if resolved is not None:
+        metadata = getattr(resolved, "last_metadata", None) or {}
+        if isinstance(metadata, Mapping):
+            raw_entry = metadata.get("entry_name")
+            if isinstance(raw_entry, str) and raw_entry:
+                entry_name = raw_entry
+    # Digests bind the bytes actually retained for this capture, not a possibly
+    # divergent archive tip observation under a synthetic/store seam.
+    return RetainedByteCustody(
+        archive_path=archive_path,
+        member_locator=locator,
+        member_content_digest=retained_byte_digest,
+        archive_entry_name=entry_name,
+        retained_byte_digest=retained_byte_digest,
+    )
+
+
+def project_source_use_bindings(
+    *,
+    content_digest: str,
+    locator: str | None,
+) -> tuple[SourceUseBinding, ...]:
+    """Bind metadata/body-structure/body-text uses to the retained native bytes.
+
+    This profile invokes ``StatuteContext.from_xml`` over one native XML document;
+    the three uses share that digest and do not invent a separated body source.
+    """
+
+    note = (
+        "fi_native_xml_static_seed_capture_v1 binds metadata, body_structure, "
+        "and body_text to the same retained native XML digest; "
+        "from_xml_with_body_source is not_invoked_by_profile"
+    )
+    return tuple(
+        SourceUseBinding(
+            use_kind=use_kind,
+            content_digest=content_digest,
+            locator=locator,
+            binding_note=note,
+        )
+        for use_kind in ("metadata", "body_structure", "body_text")
+    )
+
+
+def _basis(
+    *,
+    work_id: str,
+    revision_alias: str,
+    expected_digest: str,
+    observed_digest: str | None,
+    read_disposition: str,
+    provider_profile_id: str | None,
+    source_role: str | None,
+    locator: str | None,
+    source_lane: str | None,
+    bytes_retained: bool,
+    retained_byte_custody: RetainedByteCustody | None,
+    source_use_bindings: tuple[SourceUseBinding, ...],
+    extra_obligations: tuple[str, ...] = (),
+) -> SourceBasisRecord:
+    obligations = (
+        "no_maintained_base_use_binding_for_this_work",
+        "capture_uses_supplied_exact_source_request_only",
+        *extra_obligations,
+    )
+    return SourceBasisRecord(
+        basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
+        work_id=work_id,
+        claimed_revision_id=revision_alias,
+        revision_label_origin=REVISION_LABEL_ORIGIN,
+        expected_content_digest=expected_digest,
+        observed_content_digest=observed_digest,
+        read_owner=ENTRYPOINT_READ_STAGED,
+        read_disposition=read_disposition,
+        provider_profile_id=provider_profile_id,
+        source_role_observed=source_role,
+        locator=locator,
+        source_lane=source_lane,
+        bytes_retained=bytes_retained,
+        retained_byte_custody=retained_byte_custody,
+        source_use_bindings=source_use_bindings,
+        missing_selection_obligations=obligations,
+    )
 
 
 def _norm_fact_projection(fact: object) -> dict[str, JsonValue]:
@@ -452,10 +683,13 @@ def capture_native_xml_static_seed(
         ),
         "capture_run_identity": request_identity,
         "precommit_record_reference": precommit_ref,
+        "precommit_digest": expected_digest,
         "retained_source_bytes_binding": (
-            "observed_content_digest binds the bytes read for this capture; "
-            "source_basis.locator retains the store member claim when present; "
-            "archive member bytes are not separately re-emitted in the envelope"
+            "source_basis.retained_byte_custody binds archive path, member "
+            "locator/digest, and retained_byte_digest; "
+            "source_basis.source_use_bindings bind metadata/body_structure/"
+            "body_text uses to that digest; upstream_source_read conserves "
+            "the staged SourceReadResult account"
         ),
     }
 
@@ -469,6 +703,7 @@ def capture_native_xml_static_seed(
         expression_role_premise=EXPRESSION_ROLE_PREMISE,
         revision_alias=revision_alias,
         precommit_record_reference=precommit_ref,
+        precommit_digest=expected_digest,
         digest_provenance=digest_provenance,
         transparent_cache_only=True,
         corpus_readonly=True,
@@ -517,25 +752,21 @@ def capture_native_xml_static_seed(
             horizon=horizon,
             phases=phases,
             overall=CaptureOverallDisposition.FAILED,
-            basis=SourceBasisRecord(
-                basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
+            basis=_basis(
                 work_id=work_id,
-                claimed_revision_id=revision_alias,
-                revision_label_origin=REVISION_LABEL_ORIGIN,
-                expected_content_digest=expected_digest,
-                observed_content_digest=None,
-                read_owner=ENTRYPOINT_READ_STAGED,
+                revision_alias=revision_alias,
+                expected_digest=expected_digest,
+                observed_digest=None,
                 read_disposition="corpus_store_open_failed",
                 provider_profile_id=None,
-                source_role_observed=None,
+                source_role=None,
                 locator=None,
                 source_lane=None,
                 bytes_retained=False,
-                missing_selection_obligations=(
-                    "no_maintained_base_use_binding_for_this_work",
-                    "capture_uses_supplied_exact_source_request_only",
-                ),
+                retained_byte_custody=None,
+                source_use_bindings=(),
             ),
+            upstream_source_read=unavailable_upstream_source_read(snippet),
             unavailable_reason=snippet,
         )
     phases.append(
@@ -569,27 +800,24 @@ def capture_native_xml_static_seed(
             horizon=horizon,
             phases=phases,
             overall=CaptureOverallDisposition.FAILED,
-            basis=SourceBasisRecord(
-                basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
+            basis=_basis(
                 work_id=work_id,
-                claimed_revision_id=revision_alias,
-                revision_label_origin=REVISION_LABEL_ORIGIN,
-                expected_content_digest=expected_digest,
-                observed_content_digest=None,
-                read_owner=ENTRYPOINT_READ_STAGED,
+                revision_alias=revision_alias,
+                expected_digest=expected_digest,
+                observed_digest=None,
                 read_disposition="read_source_staged_raised",
                 provider_profile_id=None,
-                source_role_observed=None,
+                source_role=None,
                 locator=None,
                 source_lane=None,
                 bytes_retained=False,
-                missing_selection_obligations=(
-                    "no_maintained_base_use_binding_for_this_work",
-                    "capture_uses_supplied_exact_source_request_only",
-                ),
+                retained_byte_custody=None,
+                source_use_bindings=(),
             ),
+            upstream_source_read=unavailable_upstream_source_read(snippet),
             unavailable_reason=snippet,
         )
+    upstream = project_upstream_source_read(staged)
     claim = staged.claim
     disposition = str(staged.account.terminal_disposition)
     provider_profile_id = claim.provider_profile_id
@@ -619,30 +847,35 @@ def capture_native_xml_static_seed(
             horizon=horizon,
             phases=phases,
             overall=CaptureOverallDisposition.MISSING,
-            basis=SourceBasisRecord(
-                basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
+            basis=_basis(
                 work_id=work_id,
-                claimed_revision_id=revision_alias,
-                revision_label_origin=REVISION_LABEL_ORIGIN,
-                expected_content_digest=expected_digest,
-                observed_content_digest=None,
-                read_owner=ENTRYPOINT_READ_STAGED,
+                revision_alias=revision_alias,
+                expected_digest=expected_digest,
+                observed_digest=None,
                 read_disposition=disposition,
                 provider_profile_id=provider_profile_id,
-                source_role_observed=source_role,
+                source_role=source_role,
                 locator=locator,
                 source_lane=source_lane,
                 bytes_retained=False,
-                missing_selection_obligations=(
-                    "no_maintained_base_use_binding_for_this_work",
-                    "capture_uses_supplied_exact_source_request_only",
-                ),
+                retained_byte_custody=None,
+                source_use_bindings=(),
             ),
+            upstream_source_read=upstream,
             unavailable_reason=snippet,
         )
 
     raw_bytes = staged.value.data
     observed_digest = sha256_hex(raw_bytes)
+    custody = project_retained_byte_custody(
+        store,
+        locator=locator,
+        retained_byte_digest=observed_digest,
+    )
+    use_bindings = project_source_use_bindings(
+        content_digest=observed_digest,
+        locator=locator,
+    )
     language_mismatch = bind_expression_language_to_source(
         raw_bytes,
         claimed_language=expression_language,
@@ -667,26 +900,24 @@ def capture_native_xml_static_seed(
             horizon=horizon,
             phases=phases,
             overall=CaptureOverallDisposition.MISMATCHED,
-            basis=SourceBasisRecord(
-                basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
+            basis=_basis(
                 work_id=work_id,
-                claimed_revision_id=revision_alias,
-                revision_label_origin=REVISION_LABEL_ORIGIN,
-                expected_content_digest=expected_digest,
-                observed_content_digest=observed_digest,
-                read_owner=ENTRYPOINT_READ_STAGED,
+                revision_alias=revision_alias,
+                expected_digest=expected_digest,
+                observed_digest=observed_digest,
                 read_disposition=disposition,
                 provider_profile_id=provider_profile_id,
-                source_role_observed=source_role,
+                source_role=source_role,
                 locator=locator,
                 source_lane=source_lane,
                 bytes_retained=True,
-                missing_selection_obligations=(
-                    "no_maintained_base_use_binding_for_this_work",
-                    "capture_uses_supplied_exact_source_request_only",
+                retained_byte_custody=custody,
+                source_use_bindings=use_bindings,
+                extra_obligations=(
                     "observed_source_role_is_store_label_not_base_selection_evidence",
                 ),
             ),
+            upstream_source_read=upstream,
             unavailable_reason=(
                 "expression_language does not match frozen source FRBR language"
             ),
@@ -699,23 +930,20 @@ def capture_native_xml_static_seed(
         )
     )
 
-    basis = SourceBasisRecord(
-        basis_kind=SourceBasisKind.SUPPLIED_EXACT_SOURCE,
+    basis = _basis(
         work_id=work_id,
-        claimed_revision_id=revision_alias,
-        revision_label_origin=REVISION_LABEL_ORIGIN,
-        expected_content_digest=expected_digest,
-        observed_content_digest=observed_digest,
-        read_owner=ENTRYPOINT_READ_STAGED,
+        revision_alias=revision_alias,
+        expected_digest=expected_digest,
+        observed_digest=observed_digest,
         read_disposition=disposition,
         provider_profile_id=provider_profile_id,
-        source_role_observed=source_role,
+        source_role=source_role,
         locator=locator,
         source_lane=source_lane,
         bytes_retained=True,
-        missing_selection_obligations=(
-            "no_maintained_base_use_binding_for_this_work",
-            "capture_uses_supplied_exact_source_request_only",
+        retained_byte_custody=custody,
+        source_use_bindings=use_bindings,
+        extra_obligations=(
             "observed_source_role_is_store_label_not_base_selection_evidence",
         ),
     )
@@ -745,6 +973,7 @@ def capture_native_xml_static_seed(
             phases=phases,
             overall=CaptureOverallDisposition.MISMATCHED,
             basis=basis,
+            upstream_source_read=upstream,
             unavailable_reason=(
                 "observed digest contradicts frozen expected digest; "
                 "products not constructed"
@@ -787,6 +1016,7 @@ def capture_native_xml_static_seed(
             phases=phases,
             overall=CaptureOverallDisposition.FAILED,
             basis=basis,
+            upstream_source_read=upstream,
             unavailable_reason=snippet,
         )
 
@@ -850,6 +1080,7 @@ def capture_native_xml_static_seed(
             phases=phases,
             overall=CaptureOverallDisposition.FAILED,
             basis=basis,
+            upstream_source_read=upstream,
             unavailable_reason=snippet,
             base_product=base_product,
         )
@@ -910,6 +1141,7 @@ def capture_native_xml_static_seed(
             phases=phases,
             overall=CaptureOverallDisposition.FAILED,
             basis=basis,
+            upstream_source_read=upstream,
             unavailable_reason=snippet,
             base_product=base_product,
         )
@@ -936,6 +1168,7 @@ def capture_native_xml_static_seed(
             phases=phases,
             overall=CaptureOverallDisposition.FAILED,
             basis=basis,
+            upstream_source_read=upstream,
             unavailable_reason="seed row/node multiplicity mismatch",
             base_product=base_product,
         )
@@ -977,6 +1210,7 @@ def capture_native_xml_static_seed(
                 phases=phases,
                 overall=CaptureOverallDisposition.FAILED,
                 basis=basis,
+                upstream_source_read=upstream,
                 unavailable_reason=f"non-object seed row at {index}",
                 base_product=base_product,
             )
@@ -1006,6 +1240,7 @@ def capture_native_xml_static_seed(
                 phases=phases,
                 overall=CaptureOverallDisposition.FAILED,
                 basis=basis,
+                upstream_source_read=upstream,
                 unavailable_reason="seed content_root != node hash",
                 base_product=base_product,
             )
@@ -1078,6 +1313,7 @@ def capture_native_xml_static_seed(
             phases=phases,
             overall=CaptureOverallDisposition.FAILED,
             basis=basis,
+            upstream_source_read=upstream,
             unavailable_reason=snippet,
             base_product=base_product,
         )
@@ -1176,6 +1412,7 @@ def capture_native_xml_static_seed(
         four_a=FOUR_A_NOT_CLEARED,
         frozen_input_manifest=manifest,
         source_basis=basis,
+        upstream_source_read=upstream,
         horizon_assessment=horizon,
         invocation=invocation,
         old_base_product=base_product,
@@ -1222,6 +1459,7 @@ def _finalize_failure(
     phases: list[CapturePhaseResult],
     overall: CaptureOverallDisposition,
     basis: SourceBasisRecord,
+    upstream_source_read: UpstreamSourceReadProjection,
     unavailable_reason: str,
     base_product: OldBaseProduct | None = None,
 ) -> IndependentPredecessorCapture:
@@ -1283,6 +1521,7 @@ def _finalize_failure(
         four_a=FOUR_A_NOT_CLEARED,
         frozen_input_manifest=manifest,
         source_basis=basis,
+        upstream_source_read=upstream_source_read,
         horizon_assessment=horizon,
         invocation=_empty_invocation(work_id),
         old_base_product=base_product,

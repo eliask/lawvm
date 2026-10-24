@@ -8,11 +8,10 @@ from typing import Final
 
 SCHEMA_ID: Final[str] = "fi.independent_predecessor_capture.internal.v1"
 CAPTURE_PROFILE_ID: Final[str] = "fi_native_xml_static_seed_capture_v1"
-# v1.1: bounded internal amendment — identifying artifact recipe is substrate
-# leaf_hash/seq_root over domain-tagged canonical JSON (not the design-doc
-# UTF-8 domain-field concatenation preimage). Digests are not compatible with
-# an unamended v1 promise; recipe field is mandatory.
-CAPTURE_PROFILE_VERSION: Final[str] = "1.1"
+# v1.2: conserve upstream SourceReadResult account + archive/member custody and
+# separate metadata/body-structure/body-text source-use bindings. Continues the
+# v1.1 substrate leaf_hash/seq_root artifact recipe.
+CAPTURE_PROFILE_VERSION: Final[str] = "1.2"
 
 # Explicit scoped root recipe for this internal schema version: substrate
 # ``leaf_hash`` / ``seq_root`` over domain-tagged canonical JSON payloads

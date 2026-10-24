@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Literal, cast
 
 from lawvm.finland.independent_predecessor_capture.carriers import (
+    AssessedSourceHorizon,
     CaptureAccounting,
     CaptureOverallDisposition,
     CapturePhaseDisposition,
@@ -22,12 +23,14 @@ from lawvm.finland.independent_predecessor_capture.carriers import (
     InvocationRecord,
     OldBaseProduct,
     OldSeedProduct,
-    AssessedSourceHorizon,
+    RetainedByteCustody,
     SeedDateState,
     SeedProductKind,
     SourceBasisKind,
     SourceBasisRecord,
     SourceToOldAnchor,
+    SourceUseBinding,
+    UpstreamSourceReadProjection,
 )
 from lawvm.finland.independent_predecessor_capture.constants import (
     DOMAIN_ARTIFACT,
@@ -81,9 +84,27 @@ _MANIFEST_KEYS = frozenset(
         "expression_role_premise",
         "revision_alias",
         "precommit_record_reference",
+        "precommit_digest",
         "digest_provenance",
         "transparent_cache_only",
         "corpus_readonly",
+    }
+)
+_CUSTODY_KEYS = frozenset(
+    {
+        "archive_path",
+        "member_locator",
+        "member_content_digest",
+        "archive_entry_name",
+        "retained_byte_digest",
+    }
+)
+_SOURCE_USE_KEYS = frozenset(
+    {
+        "use_kind",
+        "content_digest",
+        "locator",
+        "binding_note",
     }
 )
 _BASIS_KEYS = frozenset(
@@ -101,7 +122,25 @@ _BASIS_KEYS = frozenset(
         "locator",
         "source_lane",
         "bytes_retained",
+        "retained_byte_custody",
+        "source_use_bindings",
         "missing_selection_obligations",
+    }
+)
+_UPSTREAM_KEYS = frozenset(
+    {
+        "kind",
+        "producer_id",
+        "producer_revision",
+        "claim",
+        "terminal_disposition",
+        "evidence_witnesses",
+        "residuals",
+        "findings",
+        "coverage",
+        "authority_source_admission",
+        "produced_content_digest",
+        "unavailable_reason",
     }
 )
 _HORIZON_KEYS = frozenset(
@@ -218,6 +257,7 @@ _ENVELOPE_KEYS = frozenset(
         "four_a",
         "frozen_input_manifest",
         "source_basis",
+        "upstream_source_read",
         "horizon_assessment",
         "invocation",
         "old_base_product",
@@ -247,13 +287,38 @@ def _manifest_to_json(manifest: FrozenInputManifest) -> dict[str, JsonValue]:
         "expression_role_premise": manifest.expression_role_premise,
         "revision_alias": manifest.revision_alias,
         "precommit_record_reference": manifest.precommit_record_reference,
+        "precommit_digest": manifest.precommit_digest,
         "digest_provenance": manifest.digest_provenance,
         "transparent_cache_only": manifest.transparent_cache_only,
         "corpus_readonly": manifest.corpus_readonly,
     }
 
 
+def _custody_to_json(custody: RetainedByteCustody) -> dict[str, JsonValue]:
+    return {
+        "archive_path": custody.archive_path,
+        "member_locator": custody.member_locator,
+        "member_content_digest": custody.member_content_digest,
+        "archive_entry_name": custody.archive_entry_name,
+        "retained_byte_digest": custody.retained_byte_digest,
+    }
+
+
+def _source_use_to_json(binding: SourceUseBinding) -> dict[str, JsonValue]:
+    return {
+        "use_kind": binding.use_kind,
+        "content_digest": binding.content_digest,
+        "locator": binding.locator,
+        "binding_note": binding.binding_note,
+    }
+
+
 def _source_basis_to_json(basis: SourceBasisRecord) -> dict[str, JsonValue]:
+    custody: JsonValue
+    if basis.retained_byte_custody is None:
+        custody = None
+    else:
+        custody = _custody_to_json(basis.retained_byte_custody)
     return {
         "basis_kind": str(basis.basis_kind),
         "work_id": basis.work_id,
@@ -268,7 +333,30 @@ def _source_basis_to_json(basis: SourceBasisRecord) -> dict[str, JsonValue]:
         "locator": basis.locator,
         "source_lane": basis.source_lane,
         "bytes_retained": basis.bytes_retained,
+        "retained_byte_custody": custody,
+        "source_use_bindings": [
+            _source_use_to_json(item) for item in basis.source_use_bindings
+        ],
         "missing_selection_obligations": list(basis.missing_selection_obligations),
+    }
+
+
+def _upstream_to_json(
+    upstream: UpstreamSourceReadProjection,
+) -> dict[str, JsonValue]:
+    return {
+        "kind": upstream.kind,
+        "producer_id": upstream.producer_id,
+        "producer_revision": upstream.producer_revision,
+        "claim": upstream.claim,
+        "terminal_disposition": upstream.terminal_disposition,
+        "evidence_witnesses": list(upstream.evidence_witnesses),
+        "residuals": list(upstream.residuals),
+        "findings": list(upstream.findings),
+        "coverage": upstream.coverage,
+        "authority_source_admission": upstream.authority_source_admission,
+        "produced_content_digest": upstream.produced_content_digest,
+        "unavailable_reason": upstream.unavailable_reason,
     }
 
 
@@ -403,6 +491,7 @@ def capture_body_without_artifact_digest(
         "four_a": capture.four_a,
         "frozen_input_manifest": _manifest_to_json(capture.frozen_input_manifest),
         "source_basis": _source_basis_to_json(capture.source_basis),
+        "upstream_source_read": _upstream_to_json(capture.upstream_source_read),
         "horizon_assessment": _horizon_to_json(capture.horizon_assessment),
         "invocation": _invocation_to_json(capture.invocation),
         "old_base_product": _base_to_json(capture.old_base_product),
@@ -480,6 +569,10 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
     _reject_unknown_keys(manifest_raw, _MANIFEST_KEYS, "frozen_input_manifest")
     basis_raw = _require_mapping(data["source_basis"], "source_basis")
     _reject_unknown_keys(basis_raw, _BASIS_KEYS, "source_basis")
+    upstream_raw = _require_mapping(
+        data["upstream_source_read"], "upstream_source_read"
+    )
+    _reject_unknown_keys(upstream_raw, _UPSTREAM_KEYS, "upstream_source_read")
     horizon_raw = _require_mapping(data["horizon_assessment"], "horizon_assessment")
     _reject_unknown_keys(horizon_raw, _HORIZON_KEYS, "horizon_assessment")
     invocation_raw = _require_mapping(data["invocation"], "invocation")
@@ -611,6 +704,121 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
     if base_kind not in ("captured", "unavailable"):
         raise ValueError("unknown old_base_product.kind")
 
+    custody_raw = basis_raw.get("retained_byte_custody")
+    retained_custody: RetainedByteCustody | None
+    if custody_raw is None:
+        retained_custody = None
+    else:
+        custody_map = _require_mapping(custody_raw, "retained_byte_custody")
+        _reject_unknown_keys(custody_map, _CUSTODY_KEYS, "retained_byte_custody")
+        retained_custody = RetainedByteCustody(
+            archive_path=_require_str(custody_map["archive_path"], "archive_path"),
+            member_locator=_require_str(
+                custody_map["member_locator"], "member_locator"
+            ),
+            member_content_digest=_require_str(
+                custody_map["member_content_digest"], "member_content_digest"
+            ),
+            archive_entry_name=_optional_str(
+                custody_map.get("archive_entry_name"), "archive_entry_name"
+            ),
+            retained_byte_digest=_require_str(
+                custody_map["retained_byte_digest"], "retained_byte_digest"
+            ),
+        )
+
+    use_bindings_raw = basis_raw["source_use_bindings"]
+    if not isinstance(use_bindings_raw, list):
+        raise ValueError("source_use_bindings must be an array")
+    use_bindings: list[SourceUseBinding] = []
+    for i, item in enumerate(use_bindings_raw):
+        use_map = _require_mapping(item, f"source_use_bindings[{i}]")
+        _reject_unknown_keys(use_map, _SOURCE_USE_KEYS, f"source_use_bindings[{i}]")
+        use_kind = _require_str(use_map["use_kind"], "use_kind")
+        if use_kind not in ("metadata", "body_structure", "body_text"):
+            raise ValueError(f"unknown source_use_bindings[{i}].use_kind")
+        use_bindings.append(
+            SourceUseBinding(
+                use_kind=cast(
+                    Literal["metadata", "body_structure", "body_text"],
+                    use_kind,
+                ),
+                content_digest=_require_str(
+                    use_map["content_digest"], "content_digest"
+                ),
+                locator=_optional_str(use_map.get("locator"), "locator"),
+                binding_note=_require_str(use_map["binding_note"], "binding_note"),
+            )
+        )
+
+    upstream_kind = _require_str(upstream_raw["kind"], "upstream_source_read.kind")
+    if upstream_kind not in ("retained", "unavailable"):
+        raise ValueError("unknown upstream_source_read.kind")
+    claim_raw = upstream_raw.get("claim")
+    claim_dict: dict[str, JsonValue] | None
+    if claim_raw is None:
+        claim_dict = None
+    else:
+        claim_dict = _require_mapping(claim_raw, "upstream_source_read.claim")
+    evidence_raw = upstream_raw["evidence_witnesses"]
+    if not isinstance(evidence_raw, list):
+        raise ValueError("upstream_source_read.evidence_witnesses must be an array")
+    evidence_witnesses = tuple(
+        _require_mapping(item, f"evidence_witnesses[{i}]")
+        for i, item in enumerate(evidence_raw)
+    )
+    residuals_raw = upstream_raw["residuals"]
+    if not isinstance(residuals_raw, list):
+        raise ValueError("upstream_source_read.residuals must be an array")
+    residuals = tuple(
+        _require_mapping(item, f"residuals[{i}]")
+        for i, item in enumerate(residuals_raw)
+    )
+    findings_raw = upstream_raw["findings"]
+    if not isinstance(findings_raw, list):
+        raise ValueError("upstream_source_read.findings must be an array")
+    findings = tuple(
+        _require_mapping(item, f"findings[{i}]")
+        for i, item in enumerate(findings_raw)
+    )
+    coverage_up_raw = upstream_raw.get("coverage")
+    coverage_up: dict[str, JsonValue] | None
+    if coverage_up_raw is None:
+        coverage_up = None
+    else:
+        coverage_up = _require_mapping(coverage_up_raw, "upstream_source_read.coverage")
+    admission_raw = upstream_raw.get("authority_source_admission")
+    admission: dict[str, JsonValue] | None
+    if admission_raw is None:
+        admission = None
+    else:
+        admission = _require_mapping(
+            admission_raw, "upstream_source_read.authority_source_admission"
+        )
+    upstream = UpstreamSourceReadProjection(
+        kind=cast(Literal["retained", "unavailable"], upstream_kind),
+        producer_id=_optional_str(upstream_raw.get("producer_id"), "producer_id"),
+        producer_revision=_optional_str(
+            upstream_raw.get("producer_revision"), "producer_revision"
+        ),
+        claim=claim_dict,
+        terminal_disposition=_optional_str(
+            upstream_raw.get("terminal_disposition"), "terminal_disposition"
+        ),
+        evidence_witnesses=evidence_witnesses,
+        residuals=residuals,
+        findings=findings,
+        coverage=coverage_up,
+        authority_source_admission=admission,
+        produced_content_digest=_optional_str(
+            upstream_raw.get("produced_content_digest"),
+            "produced_content_digest",
+        ),
+        unavailable_reason=_require_str(
+            upstream_raw.get("unavailable_reason", ""), "unavailable_reason"
+        ),
+    )
+
     capture = IndependentPredecessorCapture(
         schema=_require_str(data["schema"], "schema"),
         capture_profile=_require_str(data["capture_profile"], "capture_profile"),
@@ -655,6 +863,9 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
             precommit_record_reference=_require_str(
                 manifest_raw["precommit_record_reference"],
                 "precommit_record_reference",
+            ),
+            precommit_digest=_require_str(
+                manifest_raw["precommit_digest"], "precommit_digest"
             ),
             digest_provenance=cast(
                 Literal[
@@ -703,11 +914,14 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
             bytes_retained=_require_bool(
                 basis_raw["bytes_retained"], "bytes_retained"
             ),
+            retained_byte_custody=retained_custody,
+            source_use_bindings=tuple(use_bindings),
             missing_selection_obligations=_str_tuple(
                 basis_raw["missing_selection_obligations"],
                 "missing_selection_obligations",
             ),
         ),
+        upstream_source_read=upstream,
         horizon_assessment=HorizonAssessment(
             original_request_horizon=_require_str(
                 horizon_raw["original_request_horizon"],

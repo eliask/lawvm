@@ -76,6 +76,50 @@ class CapturePhaseResult:
 
 
 @dataclass(frozen=True, slots=True)
+class RetainedByteCustody:
+    """Content-bound archive/member custody for retained source bytes."""
+
+    archive_path: str
+    member_locator: str
+    member_content_digest: str
+    archive_entry_name: str | None
+    retained_byte_digest: str
+
+
+@dataclass(frozen=True, slots=True)
+class SourceUseBinding:
+    """One source-use reference bound to retained bytes (not a selector)."""
+
+    use_kind: Literal["metadata", "body_structure", "body_text"]
+    content_digest: str
+    locator: str | None
+    binding_note: str
+
+
+@dataclass(frozen=True, slots=True)
+class UpstreamSourceReadProjection:
+    """Checked projection of the upstream ``SourceReadResult`` account.
+
+    Conserves producer/claim/account evidence without granting replay authority.
+    Unavailable means no staged result was obtained; it must not invent an empty
+    successful account.
+    """
+
+    kind: Literal["retained", "unavailable"]
+    producer_id: str | None
+    producer_revision: str | None
+    claim: dict[str, JsonValue] | None
+    terminal_disposition: str | None
+    evidence_witnesses: tuple[dict[str, JsonValue], ...]
+    residuals: tuple[dict[str, JsonValue], ...]
+    findings: tuple[dict[str, JsonValue], ...]
+    coverage: dict[str, JsonValue] | None
+    authority_source_admission: dict[str, JsonValue] | None
+    produced_content_digest: str | None
+    unavailable_reason: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class FrozenInputManifest:
     purpose: str
     work_id: str
@@ -84,6 +128,7 @@ class FrozenInputManifest:
     expression_role_premise: str
     revision_alias: str
     precommit_record_reference: str
+    precommit_digest: str
     digest_provenance: Literal[
         "int_p_review_precommit",
         "supplied_exact_source_premise",
@@ -107,6 +152,8 @@ class SourceBasisRecord:
     locator: str | None
     source_lane: str | None
     bytes_retained: bool
+    retained_byte_custody: RetainedByteCustody | None
+    source_use_bindings: tuple[SourceUseBinding, ...]
     missing_selection_obligations: tuple[str, ...]
 
 
@@ -226,6 +273,7 @@ class IndependentPredecessorCapture:
     four_a: str
     frozen_input_manifest: FrozenInputManifest
     source_basis: SourceBasisRecord
+    upstream_source_read: UpstreamSourceReadProjection
     horizon_assessment: HorizonAssessment
     invocation: InvocationRecord
     old_base_product: OldBaseProduct

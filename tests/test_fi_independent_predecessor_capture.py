@@ -336,28 +336,22 @@ def test_missing_work_retains_named_phase_failure(monkeypatch: pytest.MonkeyPatc
     _require_cache_only()
     os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
 
-    class _FakeUnavailable:
-        disposition = "source_not_present"
-        reason = "synthetic missing source for capture falsifier"
-
-    class _FakeAccount:
-        terminal_disposition = "source_not_present"
-
-    class _FakeClaim:
-        provider_profile_id = "test.fake"
-        source_role = "amendment_source_xml"
-        locator = None
-        source_lane = None
-
-    class _FakeResult:
-        value = _FakeUnavailable()
-        account = _FakeAccount()
-        claim = _FakeClaim()
+    from lawvm.core.source_read_result import (
+        SourceReadDisposition,
+        SourceReadResult,
+    )
 
     class _FakeStore:
-        def read_source_staged(self, sid: str) -> _FakeResult:
+        def read_source_staged(self, sid: str) -> SourceReadResult:
             assert sid == "2099/1"
-            return _FakeResult()
+            return SourceReadResult.unavailable_for(
+                request_id=sid,
+                disposition=SourceReadDisposition.SOURCE_NOT_PRESENT,
+                reason="synthetic missing source for capture falsifier",
+                provider_profile_id="test.fake",
+                producer_id="test.fake.store",
+                producer_revision="test.fake.v0",
+            )
 
     monkeypatch.setattr(
         "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
@@ -607,6 +601,8 @@ def test_duplicate_source_eid_refuses_exact_anchor_at_capture(
     _require_cache_only()
     os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
     banked = read_banked_capture(PRIMARY_WORK_ID)
+    from dataclasses import replace as dc_replace
+
     from lawvm.corpus_store import get_corpus_store
     from lawvm.core.source_read_result import SourceReadProduced
 
@@ -620,16 +616,17 @@ def test_duplicate_source_eid_refuses_exact_anchor_at_capture(
         synthetic = text.replace('eId="sec_1"', 'eId="sec_2"', 1).encode("utf-8")
     else:
         pytest.skip("primary XML lacks unique sec_1/sec_2 eIds for duplicate probe")
-
-    class _Result:
-        value = SourceReadProduced(data=synthetic)
-        account = staged.account
-        claim = staged.claim
+    synthetic_result = dc_replace(
+        staged,
+        value=SourceReadProduced(data=synthetic),
+    )
 
     class _Store:
-        def read_source_staged(self, sid: str) -> _Result:
+        _archive = getattr(store, "_archive", None)
+
+        def read_source_staged(self, sid: str) -> object:
             assert sid == PRIMARY_WORK_ID
-            return _Result()
+            return synthetic_result
 
     from lawvm.finland.independent_predecessor_capture.project import sha256_hex
 
@@ -1263,6 +1260,300 @@ def test_banked_captures_bind_adapter_source_digest() -> None:
     assert "capture_adapter_source_digest_mismatch" in codes
 
 
+def test_reader_rejects_unavailable_tag_with_retained_corrupted_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Astra HIGH: unavailable tag must not exempt a retained payload."""
+
+    partial = _honest_enumeration_partial(monkeypatch)
+    assert partial.old_base_product.kind == "captured"
+    assert partial.old_base_product.payload is not None
+    payload = dict(partial.old_base_product.payload)
+    attrs = dict(payload.get("attrs") or {})
+    attrs["unwitnessed_attribute"] = "injected"
+    payload["attrs"] = attrs
+    dig = base_payload_digest(payload)
+    mutated = replace(
+        partial,
+        old_base_product=replace(
+            partial.old_base_product,
+            kind="unavailable",
+            payload=payload,
+            payload_digest=dig,
+            unavailable_reason="tag_flip_probe",
+        ),
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "unavailable_base_retains_payload" in str(exc.value)
+    comparison = compare_capture_base_to_payload(mutated, payload)
+    assert comparison.equal is False
+    assert scoped_comparison_is_clear(comparison) is False
+
+
+def test_reader_rejects_deleted_retain_phase_with_retained_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    partial = _honest_enumeration_partial(monkeypatch)
+    phases = tuple(
+        p
+        for p in partial.accounting.phase_results
+        if p.phase != "retain_base_ir_jsonable"
+    )
+    mutated = replace(
+        partial,
+        accounting=replace(partial.accounting, phase_results=phases),
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "retained_base_missing_retention_phase" in str(exc.value)
+
+
+def test_reader_rejects_deleted_retain_phase_and_erased_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    partial = _honest_enumeration_partial(monkeypatch)
+    phases = tuple(
+        p
+        for p in partial.accounting.phase_results
+        if p.phase != "retain_base_ir_jsonable"
+    )
+    mutated = replace(
+        partial,
+        accounting=replace(partial.accounting, phase_results=phases),
+        old_base_product=replace(
+            partial.old_base_product,
+            base_observations=(),
+            ingest_observations=(),
+            ingest_coverage=None,
+            normalization_facts=(),
+        ),
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "retained_base_missing_retention_phase" in str(exc.value)
+
+
+def test_reader_rejects_invented_evidence_after_deleting_retain_phase(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    partial = _honest_enumeration_partial(monkeypatch)
+    phases = tuple(
+        p
+        for p in partial.accounting.phase_results
+        if p.phase != "retain_base_ir_jsonable"
+    )
+    mutated = replace(
+        partial,
+        accounting=replace(partial.accounting, phase_results=phases),
+        old_base_product=replace(
+            partial.old_base_product,
+            base_observations=({"kind": "invented"},),
+            ingest_observations=({"kind": "invented"},),
+            normalization_facts=({"kind": "invented"},),
+            ingest_coverage={"invented": True},
+        ),
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    message = str(exc.value)
+    assert "retained_base_missing_retention_phase" in message or (
+        "base_observations_mismatch" in message
+        or "ingest_observations_mismatch" in message
+    )
+
+
+def test_reader_rejects_mismatched_retain_with_erased_evidence() -> None:
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            accounting=replace(
+                p.accounting,
+                overall_disposition=CaptureOverallDisposition.MISMATCHED,
+                phase_results=tuple(
+                    replace(
+                        phase,
+                        disposition=CapturePhaseDisposition.MISMATCHED,
+                    )
+                    if phase.phase == "retain_base_ir_jsonable"
+                    else phase
+                    for phase in p.accounting.phase_results
+                ),
+            ),
+            old_base_product=replace(
+                p.old_base_product,
+                base_observations=(),
+                ingest_observations=(),
+                normalization_facts=(),
+                ingest_coverage=None,
+            ),
+        )
+    )
+    assert (
+        "base_observations_mismatch" in codes
+        or "ingest_observations_mismatch" in codes
+    )
+
+
+def test_reader_rejects_invented_ingest_on_malformed_projection_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+
+    def _bad_ingest(_ctx: object) -> tuple[dict[str, object], ...]:
+        raise TypeError(
+            "xml_ingest_observations[1] has unsupported element type "
+            "object; refuse silent filter"
+        )
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.project_ingest_observations",
+        _bad_ingest,
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert capture.accounting.overall_disposition is CaptureOverallDisposition.FAILED
+    invented = replace(
+        capture,
+        old_base_product=replace(
+            capture.old_base_product,
+            ingest_observations=({"kind": "invented"},),
+        ),
+    )
+    with _read_capture_from_wire(invented) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "ingest_observations_mismatch" in str(exc.value)
+
+
+def test_upstream_account_change_cannot_disappear(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Astra MEDIUM: mutated upstream account must alter the capture digest."""
+
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.source_read_result import SourceReadProduced
+    from lawvm.core.stage_result import Residual
+    from lawvm.corpus_store import get_corpus_store
+
+    real_store = get_corpus_store(readonly=True)
+    original = real_store.read_source_staged(PRIMARY_WORK_ID)
+    assert isinstance(original.value, SourceReadProduced)
+    mutated_result = dc_replace(
+        original,
+        producer=dc_replace(
+            original.producer,
+            producer_revision="synthetic.upstream.account.probe.v0",
+        ),
+        account=dc_replace(
+            original.account,
+            residuals=original.account.residuals
+            + (
+                Residual(
+                    kind="typed_residual",
+                    reason="synthetic upstream residual must remain visible",
+                    blocking=True,
+                ),
+            ),
+        ),
+    )
+
+    class _Store:
+        _archive = getattr(real_store, "_archive", None)
+
+        def read_source_staged(self, sid: str) -> object:
+            assert sid == PRIMARY_WORK_ID
+            return mutated_result
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _Store(),
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert capture.artifact_digest != banked.artifact_digest
+    assert capture.upstream_source_read.kind == "retained"
+    assert (
+        capture.upstream_source_read.producer_revision
+        == "synthetic.upstream.account.probe.v0"
+    )
+    assert any(
+        residual.get("reason")
+        == "synthetic upstream residual must remain visible"
+        for residual in capture.upstream_source_read.residuals
+    )
+    with _read_capture_from_wire(capture) as path:
+        loaded = read_capture(path, validate=True)
+    assert any(
+        residual.get("reason")
+        == "synthetic upstream residual must remain visible"
+        for residual in loaded.upstream_source_read.residuals
+    )
+
+
+def test_reader_rejects_erased_upstream_account() -> None:
+    from lawvm.finland.independent_predecessor_capture.carriers import (
+        UpstreamSourceReadProjection,
+    )
+
+    codes = _reader_rejects(
+        lambda p, _r: replace(
+            p,
+            upstream_source_read=UpstreamSourceReadProjection(
+                kind="unavailable",
+                producer_id=None,
+                producer_revision=None,
+                claim=None,
+                terminal_disposition=None,
+                evidence_witnesses=(),
+                residuals=(),
+                findings=(),
+                coverage=None,
+                authority_source_admission=None,
+                produced_content_digest=None,
+                unavailable_reason="erased",
+            ),
+        )
+    )
+    assert "upstream_source_read_missing" in codes
+
+
+def test_banked_captures_retain_custody_and_source_uses() -> None:
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    assert primary.frozen_input_manifest.precommit_digest == (
+        primary.frozen_input_manifest.expected_content_digest
+    )
+    custody = primary.source_basis.retained_byte_custody
+    assert custody is not None
+    assert custody.retained_byte_digest == (
+        primary.source_basis.observed_content_digest
+    )
+    assert {b.use_kind for b in primary.source_basis.source_use_bindings} == {
+        "metadata",
+        "body_structure",
+        "body_text",
+    }
+    assert primary.upstream_source_read.kind == "retained"
+    assert primary.upstream_source_read.producer_id
+    assert primary.upstream_source_read.evidence_witnesses
+
+
 def test_inline_duplicate_source_eid_refuses_exact_anchor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1273,6 +1564,8 @@ def test_inline_duplicate_source_eid_refuses_exact_anchor(
     banked = read_banked_capture(PRIMARY_WORK_ID)
     from lawvm.corpus_store import get_corpus_store
     from lawvm.core.source_read_result import SourceReadProduced
+
+    from dataclasses import replace as dc_replace
 
     store = get_corpus_store(readonly=True)
     staged = store.read_source_staged(PRIMARY_WORK_ID)
@@ -1290,16 +1583,17 @@ def test_inline_duplicate_source_eid_refuses_exact_anchor(
     synthetic = (
         text[: gt + 1] + '<b eId="sec_1">witness</b>' + text[gt + 1 :]
     ).encode("utf-8")
-
-    class _Result:
-        value = SourceReadProduced(data=synthetic)
-        account = staged.account
-        claim = staged.claim
+    synthetic_result = dc_replace(
+        staged,
+        value=SourceReadProduced(data=synthetic),
+    )
 
     class _Store:
-        def read_source_staged(self, sid: str) -> _Result:
+        _archive = getattr(store, "_archive", None)
+
+        def read_source_staged(self, sid: str) -> object:
             assert sid == PRIMARY_WORK_ID
-            return _Result()
+            return synthetic_result
 
     from lawvm.finland.independent_predecessor_capture.project import sha256_hex
 

@@ -339,9 +339,12 @@ def validate_independent_predecessor_capture(
         )
 
     _validate_source_basis_variant(violations, capture)
+    _validate_source_custody_and_uses(violations, capture)
+    _validate_upstream_source_read(violations, capture)
     _validate_horizon(violations, capture)
     _validate_invocation(violations, capture)
     _validate_phase_population(violations, capture)
+    _validate_product_variant_consistency(violations, capture)
 
     forbidden_claim_keys = (
         "full_prepare_replay_plan",
@@ -370,9 +373,16 @@ def validate_independent_predecessor_capture(
     base = capture.old_base_product
     seed = capture.old_seed_product
     overall = capture.accounting.overall_disposition
-    base_retained = base.kind == "captured" and base.payload is not None
-    seed_retained = seed.kind is SeedProductKind.STATIC_POPULATION
-    products_retained = base_retained and seed_retained
+    # Payload presence drives validation, not the availability tag alone.
+    base_payload_retained = base.payload is not None
+    seed_retained = (
+        seed.kind is SeedProductKind.STATIC_POPULATION and bool(seed.rows)
+    )
+    products_retained = (
+        base.kind == "captured"
+        and base_payload_retained
+        and seed_retained
+    )
 
     if overall is CaptureOverallDisposition.COMPLETE:
         if not products_retained:
@@ -409,7 +419,7 @@ def validate_independent_predecessor_capture(
             bind_frozen_source=bind_frozen_source,
             require_complete_products=False,
         )
-    elif base_retained:
+    elif base.kind == "captured" and base_payload_retained:
         # Partial retention (e.g. enumeration failure): validate the surviving
         # base independently of seed sibling availability.
         _validate_retained_base_independently(
@@ -420,6 +430,275 @@ def validate_independent_predecessor_capture(
         )
 
     return tuple(violations)
+
+
+def _base_retains_product_fields(base: OldBaseProduct) -> bool:
+    return (
+        base.payload is not None
+        or base.payload_digest is not None
+        or base.irnode_content_hash is not None
+        or bool(base.normalization_facts)
+        or bool(base.ingest_observations)
+        or base.ingest_coverage is not None
+        or bool(base.base_observations)
+    )
+
+
+def _seed_retains_product_fields(seed: OldSeedProduct) -> bool:
+    return (
+        bool(seed.rows)
+        or bool(seed.row_identity_roots)
+        or seed.vector_digest is not None
+        or seed.row_count != 0
+        or seed.linked_ir_statute_id is not None
+        or seed.linked_base_payload_digest is not None
+    )
+
+
+def _validate_product_variant_consistency(
+    violations: list[CaptureValidationViolation],
+    capture: IndependentPredecessorCapture,
+) -> None:
+    """Refuse unavailable tags that retain products, and captured without payload."""
+
+    base = capture.old_base_product
+    seed = capture.old_seed_product
+    if base.kind == "unavailable" and _base_retains_product_fields(base):
+        _fail(
+            violations,
+            "unavailable_base_retains_payload",
+            "old_base_product",
+            (
+                "unavailable base must not retain payload/digest/evidence; "
+                "flip the variant or clear the retained product"
+            ),
+        )
+    if base.kind == "captured" and base.payload is None:
+        _fail(
+            violations,
+            "captured_base_missing_payload",
+            "old_base_product.payload",
+            "captured base requires a retained payload",
+        )
+    if (
+        seed.kind is SeedProductKind.UNAVAILABLE
+        and _seed_retains_product_fields(seed)
+    ):
+        _fail(
+            violations,
+            "unavailable_seed_retains_rows",
+            "old_seed_product",
+            "unavailable seed must not retain rows/vector roots",
+        )
+    if seed.kind is SeedProductKind.STATIC_POPULATION and not seed.rows:
+        _fail(
+            violations,
+            "static_seed_missing_rows",
+            "old_seed_product.rows",
+            "static_population requires retained rows",
+        )
+
+
+def _validate_source_custody_and_uses(
+    violations: list[CaptureValidationViolation],
+    capture: IndependentPredecessorCapture,
+) -> None:
+    manifest = capture.frozen_input_manifest
+    basis = capture.source_basis
+    if manifest.precommit_digest != manifest.expected_content_digest:
+        _fail(
+            violations,
+            "precommit_digest_mismatch",
+            "frozen_input_manifest.precommit_digest",
+            (
+                f"precommit={manifest.precommit_digest} "
+                f"expected={manifest.expected_content_digest}"
+            ),
+        )
+    if basis.bytes_retained:
+        if basis.observed_content_digest is None:
+            _fail(
+                violations,
+                "bytes_retained_without_observed_digest",
+                "source_basis.observed_content_digest",
+                "null",
+            )
+        if basis.retained_byte_custody is None:
+            _fail(
+                violations,
+                "retained_byte_custody_missing",
+                "source_basis.retained_byte_custody",
+                "bytes_retained requires archive/member custody",
+            )
+        else:
+            custody = basis.retained_byte_custody
+            if custody.retained_byte_digest != basis.observed_content_digest:
+                _fail(
+                    violations,
+                    "retained_byte_custody_digest_unlink",
+                    "source_basis.retained_byte_custody.retained_byte_digest",
+                    (
+                        f"custody={custody.retained_byte_digest} "
+                        f"observed={basis.observed_content_digest}"
+                    ),
+                )
+            if custody.member_content_digest != basis.observed_content_digest:
+                _fail(
+                    violations,
+                    "member_content_digest_unlink",
+                    "source_basis.retained_byte_custody.member_content_digest",
+                    (
+                        f"member={custody.member_content_digest} "
+                        f"observed={basis.observed_content_digest}"
+                    ),
+                )
+            if basis.locator and custody.member_locator != basis.locator:
+                _fail(
+                    violations,
+                    "member_locator_unlink",
+                    "source_basis.retained_byte_custody.member_locator",
+                    (
+                        f"custody={custody.member_locator!r} "
+                        f"basis={basis.locator!r}"
+                    ),
+                )
+        required_uses = {"metadata", "body_structure", "body_text"}
+        got_uses = {binding.use_kind for binding in basis.source_use_bindings}
+        if got_uses != required_uses:
+            _fail(
+                violations,
+                "source_use_bindings_incomplete",
+                "source_basis.source_use_bindings",
+                f"got={sorted(got_uses)} want={sorted(required_uses)}",
+            )
+        for binding in basis.source_use_bindings:
+            if binding.content_digest != basis.observed_content_digest:
+                _fail(
+                    violations,
+                    "source_use_digest_unlink",
+                    f"source_basis.source_use_bindings.{binding.use_kind}",
+                    (
+                        f"use={binding.content_digest} "
+                        f"observed={basis.observed_content_digest}"
+                    ),
+                )
+    elif basis.retained_byte_custody is not None:
+        _fail(
+            violations,
+            "custody_without_bytes_retained",
+            "source_basis.retained_byte_custody",
+            "custody requires bytes_retained=true",
+        )
+
+
+def _validate_upstream_source_read(
+    violations: list[CaptureValidationViolation],
+    capture: IndependentPredecessorCapture,
+) -> None:
+    upstream = capture.upstream_source_read
+    read_complete = any(
+        phase.phase == "read_source_staged"
+        and phase.disposition is CapturePhaseDisposition.COMPLETE
+        for phase in capture.accounting.phase_results
+    )
+    if read_complete and upstream.kind != "retained":
+        _fail(
+            violations,
+            "upstream_source_read_missing",
+            "upstream_source_read",
+            "completed read_source_staged requires a retained upstream account",
+        )
+        return
+    if upstream.kind == "unavailable":
+        if (
+            upstream.producer_id is not None
+            or upstream.claim is not None
+            or upstream.residuals
+            or upstream.evidence_witnesses
+            or upstream.coverage is not None
+        ):
+            _fail(
+                violations,
+                "unavailable_upstream_retains_account",
+                "upstream_source_read",
+                "unavailable upstream must not retain account products",
+            )
+        return
+    if upstream.producer_id is None or upstream.producer_revision is None:
+        _fail(
+            violations,
+            "upstream_producer_missing",
+            "upstream_source_read.producer_id",
+            "retained upstream requires producer identity",
+        )
+    if upstream.claim is None:
+        _fail(
+            violations,
+            "upstream_claim_missing",
+            "upstream_source_read.claim",
+            "retained upstream requires claim projection",
+        )
+    if upstream.terminal_disposition is None:
+        _fail(
+            violations,
+            "upstream_terminal_disposition_missing",
+            "upstream_source_read.terminal_disposition",
+            "null",
+        )
+    elif (
+        capture.source_basis.bytes_retained
+        and capture.source_basis.read_disposition
+        != upstream.terminal_disposition
+    ):
+        _fail(
+            violations,
+            "upstream_disposition_basis_unlink",
+            "upstream_source_read.terminal_disposition",
+            (
+                f"upstream={upstream.terminal_disposition!r} "
+                f"basis={capture.source_basis.read_disposition!r}"
+            ),
+        )
+    if (
+        capture.source_basis.bytes_retained
+        and upstream.produced_content_digest
+        != capture.source_basis.observed_content_digest
+    ):
+        _fail(
+            violations,
+            "upstream_produced_digest_unlink",
+            "upstream_source_read.produced_content_digest",
+            (
+                f"upstream={upstream.produced_content_digest!r} "
+                f"observed={capture.source_basis.observed_content_digest!r}"
+            ),
+        )
+    if capture.source_basis.locator and upstream.claim is not None:
+        claim_locator = upstream.claim.get("locator")
+        if claim_locator != capture.source_basis.locator:
+            _fail(
+                violations,
+                "upstream_claim_locator_unlink",
+                "upstream_source_read.claim.locator",
+                f"claim={claim_locator!r} basis={capture.source_basis.locator!r}",
+            )
+    for i, residual in enumerate(upstream.residuals):
+        kind = residual.get("kind")
+        reason = residual.get("reason")
+        if not isinstance(kind, str) or not kind:
+            _fail(
+                violations,
+                "upstream_residual_malformed",
+                f"upstream_source_read.residuals[{i}].kind",
+                str(kind),
+            )
+        if not isinstance(reason, str) or not reason:
+            _fail(
+                violations,
+                "upstream_residual_malformed",
+                f"upstream_source_read.residuals[{i}].reason",
+                str(reason),
+            )
 
 
 def _validate_source_basis_variant(
@@ -700,7 +979,35 @@ def _validate_phase_population(
                     f"accounting.phase_results.{required}",
                     str(getattr(phase, "disposition", None)),
                 )
-    elif overall is CaptureOverallDisposition.MISMATCHED:
+    else:
+        # Retained products require their retention/enumeration phase rows even
+        # when overall is failed/mismatched; absence may not silently exempt
+        # retained evidence from integrity checks.
+        base = capture.old_base_product
+        seed = capture.old_seed_product
+        if base.kind == "captured" and base.payload is not None:
+            retain_phase = by_name.get("retain_base_ir_jsonable")
+            if retain_phase is None:
+                _fail(
+                    violations,
+                    "retained_base_missing_retention_phase",
+                    "accounting.phase_results.retain_base_ir_jsonable",
+                    "retained base payload requires a retention phase account",
+                )
+        if (
+            seed.kind is SeedProductKind.STATIC_POPULATION
+            and seed.rows
+        ):
+            enum_phase = by_name.get("enumerate_static_seed_rows")
+            if enum_phase is None:
+                _fail(
+                    violations,
+                    "retained_seed_missing_enumeration_phase",
+                    "accounting.phase_results.enumerate_static_seed_rows",
+                    "retained seed rows require an enumeration phase account",
+                )
+
+    if overall is CaptureOverallDisposition.MISMATCHED:
         if not any(
             p.disposition is CapturePhaseDisposition.MISMATCHED for p in phases
         ):
@@ -748,15 +1055,22 @@ def _validate_base_payload_integrity(
         )
 
 
-def _base_evidence_claimed(
+def _retain_base_phase_disposition(
     capture: IndependentPredecessorCapture,
-) -> bool:
-    """True when retain_base completed and evidence rows are claimed."""
-
+) -> CapturePhaseDisposition | None:
     for phase in capture.accounting.phase_results:
         if phase.phase == "retain_base_ir_jsonable":
-            return phase.disposition is CapturePhaseDisposition.COMPLETE
-    return False
+            return phase.disposition
+    return None
+
+
+def _base_evidence_present(base: OldBaseProduct) -> bool:
+    return bool(
+        base.base_observations
+        or base.ingest_observations
+        or base.normalization_facts
+        or base.ingest_coverage is not None
+    )
 
 
 def _validate_retained_base_independently(
@@ -800,8 +1114,33 @@ def _validate_retained_base_independently(
             violations,
             capture,
             base,
-            require_evidence_rebind=_base_evidence_claimed(capture),
+            require_evidence_rebind=_require_evidence_rebind(capture, base),
         )
+
+
+def _require_evidence_rebind(
+    capture: IndependentPredecessorCapture,
+    base: OldBaseProduct,
+) -> bool:
+    """Whether retained base evidence must rebind against frozen source.
+
+    A FAILED/MISSING/UNSUPPORTED retention phase may explain empty evidence
+    units. Present evidence is always checked. A COMPLETE or MISMATCHED
+    retention (or missing phase account) cannot skip evidence integrity.
+    """
+
+    if _base_evidence_present(base):
+        return True
+    retain_disp = _retain_base_phase_disposition(capture)
+    if retain_disp is None:
+        return True
+    if retain_disp in (
+        CapturePhaseDisposition.FAILED,
+        CapturePhaseDisposition.MISSING,
+        CapturePhaseDisposition.UNSUPPORTED,
+    ):
+        return False
+    return True
 
 
 def _validate_retained_products(
@@ -979,7 +1318,7 @@ def _validate_retained_products(
             violations,
             capture,
             base,
-            require_evidence_rebind=_base_evidence_claimed(capture),
+            require_evidence_rebind=_require_evidence_rebind(capture, base),
         )
 
 
@@ -1671,8 +2010,10 @@ def compare_capture_base_to_payload(
 ) -> BasePayloadComparison:
     """Compare a banked capture's retained base payload to another subject."""
 
-    base = capture.old_base_product.payload
-    if base is None:
+    product = capture.old_base_product
+    # Unavailable-tagged bases are not comparison subjects even if a payload
+    # was inconsistently retained; variant consistency is the reader gate.
+    if product.kind != "captured" or product.payload is None:
         return BasePayloadComparison(
             scope=scope,
             equal=False,
@@ -1686,7 +2027,9 @@ def compare_capture_base_to_payload(
                 ),
             ),
         )
-    return compare_ir_payloads_field_level(base, other_payload, scope=scope)
+    return compare_ir_payloads_field_level(
+        product.payload, other_payload, scope=scope
+    )
 
 
 _SCOPED_BLOCKING_DIFF_CLASSES = frozenset(
