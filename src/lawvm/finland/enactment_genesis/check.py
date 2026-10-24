@@ -180,7 +180,9 @@ def check_finland_base_elaboration(
             EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION
         )
     content_violations = check_plain_direct_section_content(
-        request, account.plain_section_content
+        request,
+        account.plain_section_content,
+        structural_occurrence_rows=account.structural_occurrence_rows,
     )
     violations.extend(content_violations)
     if content_violations:
@@ -663,6 +665,9 @@ def check_finland_enactment_genesis(
         request,
         computation.elaboration.account.plain_section_content,
         computation.bounded_plain_section_content_bank,
+        structural_occurrence_rows=(
+            computation.elaboration.account.structural_occurrence_rows
+        ),
     )
     violations.extend(bank_violations)
     if bank_violations:

@@ -619,13 +619,14 @@ def test_native_plain_section_content_bank_primary_and_replication() -> None:
 
 
 def test_independent_incumbent_predecessor_comparison_labeled_capture() -> None:
-    """Consume banked independent capture + unique eId anchors for every bank row.
+    """Compare banked capture base/seed values through unique source anchors.
 
     Not fingerprints from new members. Declared capture method:
-    ``fi_native_xml_static_seed_capture_v1`` (StatuteContext.from_xml +
-    ``_timeline_base_seed_rows``). Source-selection/horizon qualification
-    remains unproved (residual labeled).
+    ``fi_native_xml_static_seed_capture_v1``. Source-selection/horizon
+    qualification remains unproved (residual labeled).
     """
+    from lawvm.core.ir import IRNode
+    from lawvm.core.ir_helpers import irnode_from_dict
     from lawvm.core.semantic_types import IRNodeKind
     from lawvm.finland.independent_predecessor_capture import (
         CorrespondenceStatus,
@@ -638,10 +639,10 @@ def test_independent_incumbent_predecessor_comparison_labeled_capture() -> None:
         "supplied_exact_source_request_not_maintained_selector_horizon_binding"
     )
 
-    def _sections_by_unique_eid(node) -> dict[str, object]:
-        found: dict[str, list] = {}
+    def _sections_by_unique_eid(node: IRNode) -> dict[str, IRNode]:
+        found: dict[str, list[IRNode]] = {}
 
-        def walk(cur) -> None:
+        def walk(cur: IRNode) -> None:
             eid = cur.attrs.get("eId") if cur.attrs else None
             if cur.kind is IRNodeKind.SECTION and eid:
                 found.setdefault(eid, []).append(cur)
@@ -649,52 +650,47 @@ def test_independent_incumbent_predecessor_comparison_labeled_capture() -> None:
                 walk(child)
 
         walk(node)
-        unique: dict[str, object] = {}
-        for eid, nodes in found.items():
-            if len(nodes) == 1:
-                unique[eid] = nodes[0]
-            # Ambiguous eId crosswalk stays unresolved (not first-match).
-        return unique
+        return {eid: nodes[0] for eid, nodes in found.items() if len(nodes) == 1}
 
-    def _classify_section_delta(*, old_section, new_contribution) -> dict:
-        new_value = new_contribution.section_value
+    def _attrs_map(node: IRNode) -> dict[str, str]:
+        return dict(node.attrs) if node.attrs else {}
+
+    def _classify_subtree_delta(*, old_node: IRNode, new_node: IRNode) -> list[str]:
+        """Complete bounded-subtree classification (not selected fields only)."""
         deltas: list[str] = []
-        if (old_section.attrs or {}).get("eId") != new_contribution.source_section_eid:
-            deltas.append("source_attribute_eid")
-        if old_section.label != new_value.label:
+        if old_node.kind is not new_node.kind:
+            deltas.append("kind")
+        if old_node.label != new_node.label:
             deltas.append("label")
-        old_heading = next(
-            (c.text for c in old_section.children if c.kind is IRNodeKind.HEADING),
-            None,
-        )
-        new_heading = next(
-            (c.text for c in new_value.children if c.kind is IRNodeKind.HEADING),
-            None,
-        )
-        if old_heading != new_heading:
-            deltas.append("heading_text")
-        old_num = next(
-            (c.text for c in old_section.children if c.kind is IRNodeKind.NUM),
-            None,
-        )
-        new_num = next(
-            (c.text for c in new_value.children if c.kind is IRNodeKind.NUM),
-            None,
-        )
-        if old_num != new_num:
-            deltas.append("num_text")
-        old_subs = [c for c in old_section.children if c.kind is IRNodeKind.SUBSECTION]
-        new_subs = [c for c in new_value.children if c.kind is IRNodeKind.SUBSECTION]
-        if len(old_subs) != len(new_subs):
-            deltas.append("subsection_multiplicity")
-        for old_sub, new_sub in zip(old_subs, new_subs, strict=False):
-            if old_sub.label != new_sub.label:
-                deltas.append("subsection_label")
-            old_text = old_sub.children[0].text if old_sub.children else None
-            new_text = new_sub.children[0].text if new_sub.children else None
-            # Exact comparison — no broad strip that conceals boundary deltas.
-            if old_text != new_text:
-                deltas.append("paragraph_text")
+        if old_node.text != new_node.text:
+            deltas.append("text")
+        if _attrs_map(old_node) != _attrs_map(new_node):
+            deltas.append("attributes")
+        if len(old_node.children) != len(new_node.children):
+            deltas.append("child_multiplicity")
+        # Ordered structure: compare kinds/labels at each index, then recurse.
+        for index, (old_child, new_child) in enumerate(
+            zip(old_node.children, new_node.children, strict=False)
+        ):
+            if old_child.kind is not new_child.kind:
+                deltas.append(f"ordered_kind@{index}")
+            if old_child.label != new_child.label:
+                deltas.append(f"ordered_label@{index}")
+            deltas.extend(
+                _classify_subtree_delta(old_node=old_child, new_node=new_child)
+            )
+        if len(old_node.children) > len(new_node.children):
+            deltas.append("old_only_children")
+        if len(new_node.children) > len(old_node.children):
+            deltas.append("new_only_children")
+        return deltas
+
+    def _classify_section_delta(*, old_section: IRNode, new_contribution) -> dict:
+        new_value = new_contribution.section_value
+        deltas = _classify_subtree_delta(old_node=old_section, new_node=new_value)
+        # Source eId correspondence is deliberate attribute evidence.
+        if _attrs_map(old_section).get("eId") != new_contribution.source_section_eid:
+            deltas.append("source_attribute_eid")
         return {
             "contribution_key": new_contribution.contribution_key,
             "source_section_eid": new_contribution.source_section_eid,
@@ -709,19 +705,22 @@ def test_independent_incumbent_predecessor_comparison_labeled_capture() -> None:
         bank = computation.bounded_plain_section_content_bank
         assert bank.contributions
 
-        # Banked independent capture (not manufactured from new members).
         capture = read_banked_capture(work_id)
         assert capture.capture_profile == CAPTURE_PROFILE
         assert capture.old_base_product.kind == "captured"
+        assert capture.old_base_product.payload is not None
         assert capture.old_seed_product.row_count == len(capture.old_seed_product.rows)
         assert capture.old_seed_product.row_count > 0
 
-        # Live incumbent IR from the same exact bytes; cross-check banked digest.
-        ctx = StatuteContext.from_xml(payload)
-        old_ir = ctx.base_ir
-        old_by_eid = _sections_by_unique_eid(old_ir)
+        # Compare against actual captured base payload (not an unbound live read).
+        captured_ir = irnode_from_dict(capture.old_base_product.payload)
+        # Any separate live value must match the captured base before use.
+        live_ir = StatuteContext.from_xml(payload).base_ir
+        assert live_ir.to_jsonable_dict() == capture.old_base_product.payload
+        assert live_ir == captured_ir
+        old_by_eid = _sections_by_unique_eid(captured_ir)
 
-        # Unique witnessed source anchors from the capture correspondence.
+        # Bind seed-row content_root / identity_root through unique anchors.
         section_anchors = [
             anchor
             for anchor in capture.correspondence.anchors
@@ -736,19 +735,29 @@ def test_independent_incumbent_predecessor_comparison_labeled_capture() -> None:
         unique_anchor_eids = {
             eid for eid, count in eid_anchor_counts.items() if count == 1
         }
-        seed_eids = {
-            anchor.source_eid
-            for anchor in section_anchors
-            if anchor.source_eid in unique_anchor_eids
-            and anchor.anchor_status is CorrespondenceStatus.EXACT_ANCHOR
-        }
+        seed_by_eid: dict[str, object] = {}
+        for anchor in section_anchors:
+            assert anchor.source_eid is not None
+            if (
+                anchor.source_eid not in unique_anchor_eids
+                or anchor.anchor_status is not CorrespondenceStatus.EXACT_ANCHOR
+            ):
+                continue
+            seed_row = capture.old_seed_product.rows[anchor.seed_row_index]
+            assert isinstance(seed_row, dict)
+            assert seed_row.get("content_root") == anchor.content_root
+            assert (
+                capture.old_seed_product.row_identity_roots[anchor.seed_row_index]
+                == anchor.identity_root
+            )
+            seed_by_eid[anchor.source_eid] = seed_row
 
         contribution_deltas = []
         for row in bank.contributions:
             eid = row.source_section_eid
             assert eid in unique_anchor_eids, f"non-unique or missing anchor for {eid}"
-            assert eid in seed_eids
-            assert eid in old_by_eid, f"old IR missing unique eId {eid}"
+            assert eid in seed_by_eid
+            assert eid in old_by_eid, f"captured IR missing unique eId {eid}"
             contribution_deltas.append(
                 _classify_section_delta(
                     old_section=old_by_eid[eid],
@@ -760,6 +769,21 @@ def test_independent_incumbent_predecessor_comparison_labeled_capture() -> None:
         new_eids = {row.source_section_eid for row in bank.contributions}
         old_only = old_section_eids - new_eids
         assert old_only  # unsupported siblings / attachments outside bank scope
+
+        # Adversarial completeness: injected attrs + extra CONTENT must classify.
+        poisoned = {
+            eid: _replace_section_with_injection(section)
+            for eid, section in old_by_eid.items()
+        }
+        poisoned_deltas = [
+            _classify_section_delta(
+                old_section=poisoned[row.source_section_eid],
+                new_contribution=row,
+            )
+            for row in bank.contributions
+        ]
+        assert poisoned_deltas
+        assert any(delta["delta_classes"] for delta in poisoned_deltas)
 
         comparisons.append(
             {
@@ -775,10 +799,32 @@ def test_independent_incumbent_predecessor_comparison_labeled_capture() -> None:
 
     assert len(comparisons) == 2
     assert comparisons[0]["seed_row_count"] != comparisons[1]["seed_row_count"]
-    # Every in-scope bank contribution classified (match or named delta).
     for comparison in comparisons:
         assert len(comparison["contribution_deltas"]) == comparison[
             "bank_contribution_count"
         ]
         for delta in comparison["contribution_deltas"]:
             assert isinstance(delta["delta_classes"], tuple)
+
+
+def _replace_section_with_injection(section):
+    """Astra probe helper: inject unwitnessed attr + extra CONTENT child."""
+    from dataclasses import replace
+
+    from lawvm.core.frozen_values import FrozenDict
+    from lawvm.core.ir import IRNode
+    from lawvm.core.semantic_types import IRNodeKind
+
+    attrs = dict(section.attrs) if section.attrs else {}
+    attrs["unwitnessed_attribute"] = "injected"
+    return replace(
+        section,
+        attrs=FrozenDict(attrs),
+        children=(
+            *section.children,
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                text="UNCLASSIFIED EXTRA CONTENT",
+            ),
+        ),
+    )

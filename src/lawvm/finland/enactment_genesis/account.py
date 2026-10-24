@@ -482,6 +482,52 @@ class PlainSectionBuildPackage:
 
 
 @dataclass(frozen=True, slots=True)
+class ExpectedPlainSectionNormalization:
+    """Checker-derived expected boundary-whitespace normalization witness."""
+
+    occurrence_id: str
+    revision_id: str
+    before_text: str
+    after_text: str
+    rule_id: PlainSectionNormalizationRuleId
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectedPlainSectionMapping:
+    """Checker-derived expected mapping row (positive component or wrapper)."""
+
+    mapping_id: str
+    revision_id: str
+    source_occurrence_id: str
+    contribution_key: str | None
+    component_role: PlainSectionComponentRole
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectedPlainSectionResolution:
+    """Checker-derived expected resolution of a prior structural terminal."""
+
+    revision_id: str
+    occurrence_id: str
+    old_terminal: str
+    old_terminal_root: str
+    rule_id: str
+    new_disposition: PlainSectionContentDispositionKind
+    contribution_key: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectedPlainSectionDisposition:
+    """Checker-derived expected per-occurrence content disposition."""
+
+    revision_id: str
+    occurrence_id: str
+    disposition_kind: PlainSectionContentDispositionKind
+    residual_rule_id: PlainSectionResidualRuleId | None
+    contribution_key: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class ExpectedPlainSectionContribution:
     """Checker-derived expected positive contribution (no producer re-entry)."""
 
@@ -495,9 +541,19 @@ class ExpectedPlainSectionContribution:
     section_value: IRNode
     owned_occurrence_ids: frozenset[str]
     mapping_roles: tuple[tuple[str, PlainSectionComponentRole], ...]
-    normalization_specs: tuple[
-        tuple[str, str, str], ...
-    ]  # (occurrence_id, before, after)
+    normalization_expectations: tuple[ExpectedPlainSectionNormalization, ...]
+    syntax_subtree_evidence_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectedPlainSectionRelation:
+    """Complete checker-derived support / disposition / resolution relation."""
+
+    contributions: tuple[ExpectedPlainSectionContribution, ...]
+    mappings: tuple[ExpectedPlainSectionMapping, ...]
+    normalizations: tuple[ExpectedPlainSectionNormalization, ...]
+    resolutions: tuple[ExpectedPlainSectionResolution, ...]
+    dispositions: tuple[ExpectedPlainSectionDisposition, ...]
 
 
 @dataclass(frozen=True, slots=True)

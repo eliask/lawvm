@@ -4236,8 +4236,14 @@ def test_plain_section_checker_independent_of_poisoned_proposer() -> None:
     request = _genesis_request(bss, raw, revision_id)
     computation = compute_finland_enactment_genesis(request)
     content = computation.elaboration.account.plain_section_content
+    structural = computation.elaboration.account.structural_occurrence_rows
     assert content.contribution_count == 1
-    assert check_plain_direct_section_content(request, content) == ()
+    assert (
+        check_plain_direct_section_content(
+            request, content, structural_occurrence_rows=structural
+        )
+        == ()
+    )
 
     def _boom(*_a, **_k):
         raise AssertionError("proposer re-entered from checker")
@@ -4246,7 +4252,12 @@ def test_plain_section_checker_independent_of_poisoned_proposer() -> None:
         "lawvm.finland.enactment_genesis.interpretation.propose_plain_direct_section_content",
         _boom,
     ):
-        assert check_plain_direct_section_content(request, content) == ()
+        assert (
+            check_plain_direct_section_content(
+                request, content, structural_occurrence_rows=structural
+            )
+            == ()
+        )
 
 
 def test_plain_section_public_receivers_survive_poisoned_producer_helpers() -> None:
@@ -4254,6 +4265,7 @@ def test_plain_section_public_receivers_survive_poisoned_producer_helpers() -> N
     from unittest.mock import patch
 
     from lawvm.finland.enactment_genesis import interpretation as producer
+    from lawvm.finland.enactment_genesis import interpretation_check as checker
     from lawvm.finland.enactment_genesis.account import (
         plain_section_content_account_root_for,
     )
@@ -4267,6 +4279,7 @@ def test_plain_section_public_receivers_survive_poisoned_producer_helpers() -> N
     request = _genesis_request(bss, raw, revision_id)
     computation = compute_finland_enactment_genesis(request)
     content = computation.elaboration.account.plain_section_content
+    structural = computation.elaboration.account.structural_occurrence_rows
     assert check_finland_enactment_genesis(request, computation) == ()
 
     def _poison_parse(_eid: str):
@@ -4278,14 +4291,25 @@ def test_plain_section_public_receivers_survive_poisoned_producer_helpers() -> N
     def _poison_profile(_request):
         raise AssertionError("producer eligibility reentered")
 
+    def _poison_interp(_request):
+        raise AssertionError("producer eligibility reentered")
+
     with (
         patch.object(producer, "parse_section_eid_number", _poison_parse),
         patch.object(producer, "trim_xml_boundary_whitespace", _poison_trim),
         patch.object(
             producer, "plain_section_content_profile_compatible", _poison_profile
         ),
+        patch.object(producer, "interpretation_policy_compatible", _poison_interp),
     ):
-        assert check_plain_direct_section_content(request, content) == ()
+        # Poison producer eligibility definitions; checker uses declarative constants.
+        assert not hasattr(checker, "interpretation_policy_compatible")
+        assert (
+            check_plain_direct_section_content(
+                request, content, structural_occurrence_rows=structural
+            )
+            == ()
+        )
         assert check_finland_enactment_genesis(request, computation) == ()
         forged = replace(
             content,
@@ -4305,7 +4329,9 @@ def test_plain_section_public_receivers_survive_poisoned_producer_helpers() -> N
         )
         assert (
             PlainSectionContentCheckViolation.CONTRIBUTION_MISMATCH
-            in check_plain_direct_section_content(request, forged)
+            in check_plain_direct_section_content(
+                request, forged, structural_occurrence_rows=structural
+            )
         )
 
 
@@ -4464,11 +4490,333 @@ def test_empty_support_ledger_fails_after_reseal() -> None:
             unsupported_count=forged.unsupported_count,
         ),
     )
-    leaf = check_plain_direct_section_content(request, forged)
+    structural = honest.elaboration.account.structural_occurrence_rows
+    leaf = check_plain_direct_section_content(
+        request, forged, structural_occurrence_rows=structural
+    )
     assert PlainSectionContentCheckViolation.SUPPORT_MISMATCH in leaf
     forged_computation = _rehash_elaboration(honest, plain_section_content=forged)
     assert check_finland_enactment_genesis(request, forged_computation)
     assert check_finland_base_elaboration(request, forged_computation.elaboration)
+
+
+def _attachment_sibling_payload() -> bytes:
+    return _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_1"><num>1 §</num><heading> H </heading>'
+        '<subsection eId="sec_1__subsec_1"><content>'
+        "<p>  must not pay 10  </p>"
+        "</content></subsection></section></hcontainer>"
+        '<hcontainer name="attachments">'
+        '<section eId="att_1"><num>A</num></section>'
+        "</hcontainer>"
+    )
+
+
+def _reseal_plain_content(content, **changes):
+    from lawvm.finland.enactment_genesis.account import (
+        PlainSectionContentDispositionKind,
+        plain_section_content_account_root_for,
+    )
+
+    updated = replace(content, **changes)
+    unsupported = sum(
+        1
+        for row in updated.dispositions
+        if row.disposition_kind
+        not in (
+            PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT,
+            PlainSectionContentDispositionKind.MAPPED_COMPONENT,
+            PlainSectionContentDispositionKind.TRANSPARENT_CARRIER,
+        )
+    )
+    updated = replace(
+        updated,
+        unsupported_count=unsupported,
+        declared_disposition_count=len(updated.dispositions),
+        contribution_count=len(updated.contributions),
+    )
+    return replace(
+        updated,
+        account_root=plain_section_content_account_root_for(
+            profile_id=updated.profile_id,
+            dispositions=updated.dispositions,
+            contributions=updated.contributions,
+            mappings=updated.mappings,
+            normalizations=updated.normalizations,
+            resolutions=updated.resolutions,
+            declared_disposition_count=updated.declared_disposition_count,
+            contribution_count=updated.contribution_count,
+            unsupported_count=updated.unsupported_count,
+        ),
+    )
+
+
+def _public_refuse_forged_plain_content(honest, forged_content) -> None:
+    """Reseal elaboration + bank + genesis and assert both public checkers refuse."""
+    from lawvm.finland.enactment_genesis import BoundedContentBankClaim
+    from lawvm.finland.enactment_genesis.check import check_finland_base_elaboration
+    from lawvm.finland.enactment_genesis.interpretation import (
+        receive_bounded_plain_section_content_bank,
+    )
+
+    request = honest.request
+    structural = honest.elaboration.account.structural_occurrence_rows
+    forged_computation = _rehash_elaboration(
+        honest, plain_section_content=forged_content
+    )
+    bank = receive_bounded_plain_section_content_bank(
+        request,
+        forged_content,
+        structural_occurrence_rows=structural,
+    )
+    forged_computation = replace(
+        forged_computation, bounded_plain_section_content_bank=bank
+    )
+    if forged_computation.programme_root is not None:
+        forged_computation = _rehash_genesis(forged_computation)
+    assert check_finland_base_elaboration(
+        request, forged_computation.elaboration
+    )
+    assert check_finland_enactment_genesis(request, forged_computation)
+    assert bank.claim is BoundedContentBankClaim.REFUSED
+
+
+def test_selective_residual_erasure_fails_public_receivers() -> None:
+    from lawvm.finland.enactment_genesis.account import (
+        PlainSectionContentDispositionKind,
+        plain_section_disposition_root_for,
+    )
+
+    payload = _attachment_sibling_payload()
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    content = honest.elaboration.account.plain_section_content
+    assert content.unsupported_count > 0
+    new_disps = []
+    for row in content.dispositions:
+        if row.disposition_kind in (
+            PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT,
+            PlainSectionContentDispositionKind.MAPPED_COMPONENT,
+            PlainSectionContentDispositionKind.TRANSPARENT_CARRIER,
+        ):
+            new_disps.append(row)
+            continue
+        new_disps.append(
+            replace(
+                row,
+                disposition_kind=PlainSectionContentDispositionKind.TRANSPARENT_CARRIER,
+                residual_rule_id=None,
+                contribution_key=None,
+                disposition_root=plain_section_disposition_root_for(
+                    revision_id=row.revision_id,
+                    occurrence_id=row.occurrence_id,
+                    disposition_kind=(
+                        PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
+                    ),
+                    residual_rule_id=None,
+                    contribution_key=None,
+                    profile_id=content.profile_id,
+                ),
+            )
+        )
+    forged = _reseal_plain_content(content, dispositions=tuple(new_disps))
+    _public_refuse_forged_plain_content(honest, forged)
+
+
+def test_orphan_null_mapping_and_wrong_revision_resolution_fail() -> None:
+    from lawvm.finland.enactment_genesis.account import (
+        PlainSectionComponentRole,
+        PlainSectionContentDispositionKind,
+        PlainSectionMappingRow,
+        PlainSectionResolutionWitness,
+        plain_section_mapping_root_for,
+        plain_section_resolution_root_for,
+    )
+
+    payload = _attachment_sibling_payload()
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    content = honest.elaboration.account.plain_section_content
+    orphan_map = PlainSectionMappingRow(
+        mapping_id="map:orphan-unique",
+        revision_id="unadmitted-revision",
+        source_occurrence_id="nonexistent",
+        contribution_key=None,
+        component_role=PlainSectionComponentRole.TRANSPARENT_WRAPPER_CONTEXT,
+        mapping_root=plain_section_mapping_root_for(
+            mapping_id="map:orphan-unique",
+            revision_id="unadmitted-revision",
+            source_occurrence_id="nonexistent",
+            contribution_key=None,
+            component_role=PlainSectionComponentRole.TRANSPARENT_WRAPPER_CONTEXT,
+            profile_id=content.profile_id,
+        ),
+    )
+    orphan_res = PlainSectionResolutionWitness(
+        revision_id="unadmitted-revision",
+        occurrence_id="nonexistent",
+        old_terminal=SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE.value,
+        old_terminal_root="",
+        rule_id=content.profile_id,
+        new_disposition=PlainSectionContentDispositionKind.TRANSPARENT_CARRIER,
+        contribution_key=None,
+        resolution_root=plain_section_resolution_root_for(
+            revision_id="unadmitted-revision",
+            occurrence_id="nonexistent",
+            old_terminal=SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE.value,
+            old_terminal_root="",
+            rule_id=content.profile_id,
+            new_disposition=PlainSectionContentDispositionKind.TRANSPARENT_CARRIER,
+            contribution_key=None,
+            profile_id=content.profile_id,
+        ),
+    )
+    forged_map = _reseal_plain_content(
+        content, mappings=content.mappings + (orphan_map,)
+    )
+    _public_refuse_forged_plain_content(honest, forged_map)
+    forged_res = _reseal_plain_content(
+        content, resolutions=content.resolutions + (orphan_res,)
+    )
+    _public_refuse_forged_plain_content(honest, forged_res)
+
+
+def test_invented_resolution_terminals_and_rules_fail() -> None:
+    from lawvm.finland.enactment_genesis.account import (
+        plain_section_resolution_root_for,
+    )
+
+    payload = _attachment_sibling_payload()
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    content = honest.elaboration.account.plain_section_content
+    forged_res = tuple(
+        replace(
+            row,
+            old_terminal="invented-old-terminal",
+            old_terminal_root="a" * 64,
+            rule_id="invented-rule",
+            resolution_root=plain_section_resolution_root_for(
+                revision_id=row.revision_id,
+                occurrence_id=row.occurrence_id,
+                old_terminal="invented-old-terminal",
+                old_terminal_root="a" * 64,
+                rule_id="invented-rule",
+                new_disposition=row.new_disposition,
+                contribution_key=row.contribution_key,
+                profile_id=content.profile_id,
+            ),
+        )
+        for row in content.resolutions
+    )
+    forged = _reseal_plain_content(content, resolutions=forged_res)
+    _public_refuse_forged_plain_content(honest, forged)
+
+
+def test_unregistered_normalization_rule_fails() -> None:
+    from typing import cast
+
+    from lawvm.finland.enactment_genesis.account import (
+        PlainSectionNormalizationRuleId,
+        plain_section_normalization_witness_root_for,
+    )
+
+    payload = _attachment_sibling_payload()
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    content = honest.elaboration.account.plain_section_content
+    assert content.normalizations
+    forged_norms = tuple(
+        replace(
+            row,
+            rule_id=cast(PlainSectionNormalizationRuleId, "unregistered-normalization"),
+            witness_root=plain_section_normalization_witness_root_for(
+                rule_id=PlainSectionNormalizationRuleId.XML_BOUNDARY_WHITESPACE,
+                source_occurrence_id=row.source_occurrence_id,
+                revision_id=row.revision_id,
+                before_text=row.before_text,
+                after_text=row.after_text,
+                profile_id=content.profile_id,
+            ),
+        )
+        for row in content.normalizations
+    )
+    # Keep before/after text honest; only the rule id is invented.
+    forged = _reseal_plain_content(content, normalizations=forged_norms)
+    _public_refuse_forged_plain_content(honest, forged)
+
+
+def test_arbitrary_contribution_dependency_roots_fail() -> None:
+    from lawvm.finland.enactment_genesis.account import (
+        plain_section_contribution_root_for,
+    )
+
+    payload = _attachment_sibling_payload()
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    content = honest.elaboration.account.plain_section_content
+    contrib = content.contributions[0]
+    forged_contrib = replace(
+        contrib,
+        support_root="0" * 64,
+        evidence_root="1" * 64,
+        contribution_root=plain_section_contribution_root_for(
+            contribution_key=contrib.contribution_key,
+            profile_id=contrib.profile_id,
+            work_id=contrib.work_id,
+            revision_id=contrib.revision_id,
+            source_section_eid=contrib.source_section_eid,
+            source_section_occurrence_id=contrib.source_section_occurrence_id,
+            content_value_root=contrib.content_value_root,
+            support_root="0" * 64,
+            evidence_root="1" * 64,
+            unresolved_external_placement=contrib.unresolved_external_placement,
+            unresolved_temporal_applicability=(
+                contrib.unresolved_temporal_applicability
+            ),
+        ),
+    )
+    forged = _reseal_plain_content(content, contributions=(forged_contrib,))
+    _public_refuse_forged_plain_content(honest, forged)
+
+
+def test_removed_transparent_wrapper_support_fails() -> None:
+    from lawvm.finland.enactment_genesis.account import PlainSectionComponentRole
+
+    payload = _attachment_sibling_payload()
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    content = honest.elaboration.account.plain_section_content
+    wrapper_maps = [
+        row
+        for row in content.mappings
+        if row.component_role is PlainSectionComponentRole.TRANSPARENT_WRAPPER_CONTEXT
+    ]
+    assert wrapper_maps
+    wrapper_keys = {
+        (row.revision_id, row.source_occurrence_id) for row in wrapper_maps
+    }
+    forged_maps = tuple(
+        row
+        for row in content.mappings
+        if (row.revision_id, row.source_occurrence_id) not in wrapper_keys
+    )
+    forged_res = tuple(
+        row
+        for row in content.resolutions
+        if (row.revision_id, row.occurrence_id) not in wrapper_keys
+    )
+    forged = _reseal_plain_content(
+        content, mappings=forged_maps, resolutions=forged_res
+    )
+    _public_refuse_forged_plain_content(honest, forged)
 
 
 def test_boundary_whitespace_normalization_preserves_internal_nbsp() -> None:

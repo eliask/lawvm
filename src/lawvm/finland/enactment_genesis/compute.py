@@ -41,7 +41,9 @@ def compute_finland_enactment_genesis(
     """Compute an observation enactment-genesis programme for ``request``."""
     elaboration = compute_finland_base_elaboration(request)
     bounded_bank = receive_bounded_plain_section_content_bank(
-        request, elaboration.account.plain_section_content
+        request,
+        elaboration.account.plain_section_content,
+        structural_occurrence_rows=elaboration.account.structural_occurrence_rows,
     )
     bss = request.base_source_set
 

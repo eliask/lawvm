@@ -101,8 +101,9 @@ from lawvm.finland.exact_source_topology.syntax import (
 from lawvm.substrate.roots import leaf_hash, seq_root
 
 # Re-export declarative constants for observation-checker imports.
-# Content-profile eligibility/normalization decisions stay in this module;
-# the independent content checker must not import those decision helpers.
+# Content-profile and interpretation eligibility decisions stay in this module;
+# the independent checker evaluates the same declarative constants locally and
+# must not import these decision helpers.
 UNSUPPORTED_POLICY_SNIPPET = (
     "unsupported interpretation observation policy or consumer binding"
 )
@@ -1899,6 +1900,8 @@ def _seal_plain_section_content_account(
 def receive_bounded_plain_section_content_bank(
     request: FinlandEnactmentGenesisRequest,
     content_account: PlainSectionContentAccount,
+    *,
+    structural_occurrence_rows: tuple[StructuralSourceOccurrenceRow, ...] = (),
 ) -> BoundedPlainSectionContentBank:
     """Phase-local bank receiver — request-bound; refuses forged values."""
     # Lazy import: checker must not import producer decision helpers; receiver
@@ -1908,7 +1911,11 @@ def receive_bounded_plain_section_content_bank(
     )
 
     profile_id = content_account.profile_id
-    content_violations = check_plain_direct_section_content(request, content_account)
+    content_violations = check_plain_direct_section_content(
+        request,
+        content_account,
+        structural_occurrence_rows=structural_occurrence_rows,
+    )
     contributions = content_account.contributions
     if (
         content_violations
