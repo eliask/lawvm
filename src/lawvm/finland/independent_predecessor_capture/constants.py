@@ -9,9 +9,11 @@ from typing import Final
 SCHEMA_ID: Final[str] = "fi.independent_predecessor_capture.internal.v1"
 CAPTURE_PROFILE_ID: Final[str] = "fi_native_xml_static_seed_capture_v1"
 # v1.3: bind precommit_digest to the recoverable precommit *record* (not the
-# native XML digest); validate archive/member custody and source-use locators
-# against the archive owner; validate upstream projection via SourceReadClaim /
-# SourceReadAccount / witness / coverage owners. Continues the v1.1 substrate
+# native XML digest); validate archive/member custody bytes and source-use
+# locators against the archive owner; bind precommit reference to the work's
+# digest premise; validate upstream projection via SourceReadProducer /
+# SourceReadClaim / SourceReadAccount / Finding / SourceBundleAdmission owners
+# with exact field types (no coercion). Continues the v1.1 substrate
 # leaf_hash/seq_root artifact recipe.
 CAPTURE_PROFILE_VERSION: Final[str] = "1.3"
 
@@ -77,9 +79,17 @@ PROFILE_NOT_INVOKED_STAGES: Final[tuple[str, ...]] = (
     "from_xml_with_body_source",
 )
 
+# Owned custody-bind phase: emitted on the failure path after a staged read
+# returns, so a custody check failure cannot rewrite the read receipt into
+# "no result obtained". Successful captures bind custody inside the read path
+# without a separate COMPLETE row (bank digests unchanged).
+PHASE_BIND_RETAINED_BYTE_CUSTODY: Final[str] = "bind_retained_byte_custody"
+
 # Closed phase vocabulary for this profile. Undeclared phase names are refused.
 PERMITTED_CAPTURE_PHASES: Final[frozenset[str]] = frozenset(
-    REQUIRED_COMPLETE_PHASES + PROFILE_NOT_INVOKED_STAGES
+    REQUIRED_COMPLETE_PHASES
+    + PROFILE_NOT_INVOKED_STAGES
+    + (PHASE_BIND_RETAINED_BYTE_CUSTODY,)
 )
 
 # Exact incumbent entrypoint symbols for this profile (src/lawvm/-relative).

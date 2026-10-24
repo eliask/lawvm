@@ -71,6 +71,7 @@ from lawvm.finland.independent_predecessor_capture.constants import (
     ENTRYPOINT_SEED_ROWS,
     EXPRESSION_ROLE_PREMISE,
     FOUR_A_NOT_CLEARED,
+    PHASE_BIND_RETAINED_BYTE_CUSTODY,
     PRECOMMIT_RECORD_DIGESTS,
     PRECOMMITTED_NATIVE_DIGESTS,
     PROFILE_NOT_INVOKED_STAGES,
@@ -367,14 +368,25 @@ def project_retained_byte_custody(
             "custody_entry_name_missing",
             f"locator={locator!r}",
         )
-    # member_content_digest / retained_byte_digest bind the bytes retained for
-    # this capture (exact retained-byte reference). Archive resolve establishes
-    # that the locator/entry exist; tip span.digest may differ under a
-    # synthetic store seam and is not silently equated here.
+    archive_digest = getattr(resolved, "digest", None)
+    if not isinstance(archive_digest, str) or not archive_digest:
+        return CustodyBindFailure(
+            "custody_member_digest_missing",
+            f"locator={locator!r} archive_path={archive_path!r}",
+        )
+    if archive_digest != retained_byte_digest:
+        return CustodyBindFailure(
+            "custody_member_content_digest_mismatch",
+            (
+                f"archive_member={archive_digest} "
+                f"retained={retained_byte_digest} "
+                f"locator={locator!r}"
+            ),
+        )
     return RetainedByteCustody(
         archive_path=archive_path,
         member_locator=locator,
-        member_content_digest=retained_byte_digest,
+        member_content_digest=archive_digest,
         archive_entry_name=entry_name,
         retained_byte_digest=retained_byte_digest,
     )
@@ -442,6 +454,31 @@ def verify_retained_byte_custody(
             (
                 f"custody={custody.archive_entry_name!r} "
                 f"archive={raw_entry!r}"
+            ),
+        )
+    archive_digest = getattr(resolved, "digest", None)
+    if not isinstance(archive_digest, str) or not archive_digest:
+        return CustodyBindFailure(
+            "custody_member_digest_missing",
+            (
+                f"locator={custody.member_locator!r} "
+                f"archive_path={custody.archive_path!r}"
+            ),
+        )
+    if archive_digest != custody.member_content_digest:
+        return CustodyBindFailure(
+            "custody_member_content_digest_mismatch",
+            (
+                f"archive_member={archive_digest} "
+                f"custody={custody.member_content_digest}"
+            ),
+        )
+    if archive_digest != expected_byte_digest:
+        return CustodyBindFailure(
+            "custody_member_content_digest_mismatch",
+            (
+                f"archive_member={archive_digest} "
+                f"expected={expected_byte_digest}"
             ),
         )
     return None
@@ -1105,9 +1142,17 @@ def capture_native_xml_static_seed(
     )
     if isinstance(custody_bind, CustodyBindFailure):
         snippet = f"{custody_bind.code}: {custody_bind.detail}"[:400]
+        # Conserve the returned staged-read receipt separately from custody.
         phases.append(
             CapturePhaseResult(
                 phase="read_source_staged",
+                disposition=CapturePhaseDisposition.COMPLETE,
+                detail=f"bytes={len(raw_bytes)}",
+            )
+        )
+        phases.append(
+            CapturePhaseResult(
+                phase=PHASE_BIND_RETAINED_BYTE_CUSTODY,
                 disposition=CapturePhaseDisposition.FAILED,
                 detail=custody_bind.code,
                 diagnostic_snippet=snippet,

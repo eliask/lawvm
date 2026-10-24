@@ -11,6 +11,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -102,6 +103,36 @@ def _reader_rejects(
         if token:
             codes.add(token)
     return codes
+
+
+
+def _store_archive(store: object) -> Any:
+    """CorpusStore keeps the archive owner on a private attribute."""
+
+    return cast(Any, store)._archive
+
+
+def _archive_with_member_digest(real_archive: object, *, digest: str) -> object:
+    """Honest synthetic custody: same archive/entry, digest matching retained bytes."""
+
+    class _Span:
+        def __init__(self, real: object) -> None:
+            self.digest = digest
+            self.last_metadata = getattr(real, "last_metadata", None)
+            self.locator = getattr(real, "locator", None)
+
+    class _Archive:
+        def __init__(self, real: object) -> None:
+            self._real = real
+            self._db_path = getattr(real, "_db_path", None)
+
+        def resolve(self, locator: str) -> object:
+            resolved = cast(Any, self._real).resolve(locator)
+            if resolved is None:
+                return None
+            return _Span(resolved)
+
+    return _Archive(real_archive)
 
 
 def test_banked_primary_and_replication_load_and_validate() -> None:
@@ -643,16 +674,19 @@ def test_duplicate_source_eid_refuses_exact_anchor_at_capture(
         value=SourceReadProduced(data=synthetic),
     )
 
+    from lawvm.finland.independent_predecessor_capture.project import sha256_hex
+
+    digest = sha256_hex(synthetic)
+
     class _Store:
-        _archive = getattr(store, "_archive", None)
+        _archive = _archive_with_member_digest(
+            _store_archive(store), digest=digest
+        )
 
         def read_source_staged(self, sid: str) -> object:
             assert sid == PRIMARY_WORK_ID
             return synthetic_result
 
-    from lawvm.finland.independent_predecessor_capture.project import sha256_hex
-
-    digest = sha256_hex(synthetic)
     monkeypatch.setattr(
         "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
         lambda *, readonly=True: _Store(),
@@ -1590,7 +1624,7 @@ def test_banked_captures_retain_custody_and_source_uses() -> None:
 
 
 def test_reader_rejects_nonexistent_custody_archive_member() -> None:
-    """Astra REWORK5: nonexistent archive/member must not ACCEPT."""
+    """Nonexistent archive/member custody must not ACCEPT."""
 
     from lawvm.finland.independent_predecessor_capture.carriers import (
         RetainedByteCustody,
@@ -1617,7 +1651,7 @@ def test_reader_rejects_nonexistent_custody_archive_member() -> None:
 
 
 def test_reader_rejects_wrong_source_use_locators() -> None:
-    """Astra REWORK5: source-use locators must bind the retained source record."""
+    """Source-use locators must bind the retained source record."""
 
     from lawvm.finland.independent_predecessor_capture.carriers import (
         SourceUseBinding,
@@ -1647,7 +1681,7 @@ def test_reader_rejects_wrong_source_use_locators() -> None:
 
 
 def test_reader_rejects_nonexistent_precommit_reference() -> None:
-    """Astra REWORK5: nonexistent precommit reference must not ACCEPT."""
+    """Nonexistent precommit reference must not ACCEPT."""
 
     codes = _reader_rejects(
         lambda p, _r: replace(
@@ -1664,7 +1698,7 @@ def test_reader_rejects_nonexistent_precommit_reference() -> None:
 
 
 def test_reader_rejects_erased_upstream_witnesses_and_coverage() -> None:
-    """Astra REWORK5: erased witnesses + null coverage must not ACCEPT."""
+    """Erased upstream witnesses and null coverage must not ACCEPT."""
 
     codes = _reader_rejects(
         lambda p, _r: replace(
@@ -1680,7 +1714,7 @@ def test_reader_rejects_erased_upstream_witnesses_and_coverage() -> None:
 
 
 def test_reader_rejects_wrong_upstream_request_id() -> None:
-    """Astra REWORK5: upstream claim request_id must bind the capture subject."""
+    """Upstream claim request_id must bind the capture subject."""
 
     codes = _reader_rejects(
         lambda p, _r: replace(
@@ -1698,7 +1732,7 @@ def test_reader_rejects_wrong_upstream_request_id() -> None:
 
 
 def test_reader_rejects_invented_upstream_witness() -> None:
-    """Astra REWORK5: invented evidence witness must not ACCEPT."""
+    """Invented evidence witness projection must not ACCEPT."""
 
     codes = _reader_rejects(
         lambda p, _r: replace(
@@ -1715,7 +1749,7 @@ def test_reader_rejects_invented_upstream_witness() -> None:
 def test_reader_rejects_unavailable_erasure_of_returned_missing_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Astra REWORK5: returned unavailable terminal must not become kind=unavailable."""
+    """Returned unavailable terminal must not become kind=unavailable."""
 
     from dataclasses import replace as dc_replace
 
@@ -1785,6 +1819,278 @@ def test_reader_rejects_unavailable_erasure_of_returned_missing_account(
     assert "upstream_source_read_missing" in str(exc.value)
 
 
+
+def test_reader_rejects_coherent_wrong_member_custody() -> None:
+    """Replication member locator/entry must not satisfy primary digest custody."""
+
+    from lawvm.finland.independent_predecessor_capture.carriers import (
+        RetainedByteCustody,
+        SourceUseBinding,
+    )
+
+    codes = _reader_rejects(
+        lambda p, r: replace(
+            p,
+            source_basis=replace(
+                p.source_basis,
+                locator=r.source_basis.locator,
+                retained_byte_custody=RetainedByteCustody(
+                    archive_path=r.source_basis.retained_byte_custody.archive_path
+                    if r.source_basis.retained_byte_custody
+                    else "",
+                    member_locator=r.source_basis.locator or "",
+                    member_content_digest=p.source_basis.observed_content_digest
+                    or "",
+                    archive_entry_name=(
+                        r.source_basis.retained_byte_custody.archive_entry_name
+                        if r.source_basis.retained_byte_custody
+                        else None
+                    ),
+                    retained_byte_digest=p.source_basis.observed_content_digest
+                    or "",
+                ),
+                source_use_bindings=tuple(
+                    SourceUseBinding(
+                        use_kind=b.use_kind,
+                        content_digest=b.content_digest,
+                        locator=r.source_basis.locator,
+                        binding_note=b.binding_note,
+                    )
+                    for b in p.source_basis.source_use_bindings
+                ),
+            ),
+            upstream_source_read=replace(
+                p.upstream_source_read,
+                claim={
+                    **dict(p.upstream_source_read.claim or {}),
+                    "locator": r.source_basis.locator,
+                },
+            ),
+        )
+    )
+    assert "custody_member_content_digest_mismatch" in codes
+
+
+def test_reader_rejects_wrong_subject_precommit_record() -> None:
+    """Precommit record must bind the capture subject's digest premise."""
+
+    from lawvm.finland.independent_predecessor_capture.constants import (
+        DIGEST_PRECOMMIT_REF,
+        PRECOMMIT_RECORD_DIGESTS,
+    )
+
+    primary_ref = DIGEST_PRECOMMIT_REF[PRIMARY_WORK_ID]
+    primary_rel = primary_ref.split("#", 1)[0]
+    primary_digest = PRECOMMIT_RECORD_DIGESTS[primary_rel]
+    slice_b = read_banked_capture("1990/1295")
+    mutated = replace(
+        slice_b,
+        frozen_input_manifest=replace(
+            slice_b.frozen_input_manifest,
+            precommit_record_reference=primary_ref,
+            precommit_digest=primary_digest,
+        ),
+        execution_receipt={
+            **dict(slice_b.execution_receipt),
+            "precommit_record_reference": primary_ref,
+            "precommit_digest": primary_digest,
+        },
+    )
+    with _read_capture_from_wire(mutated) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "precommit_record_subject_unlink" in str(exc.value)
+
+
+def test_custody_failure_conserves_returned_upstream_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Post-return custody failure must not authorize upstream account erasure."""
+
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.source_read_result import SourceReadProduced
+    from lawvm.core.stage_result import Residual
+    from lawvm.corpus_store import get_corpus_store
+    from lawvm.finland.independent_predecessor_capture.constants import (
+        PHASE_BIND_RETAINED_BYTE_CUSTODY,
+    )
+    from lawvm.finland.independent_predecessor_capture.native_xml_static_seed import (
+        unavailable_upstream_source_read,
+    )
+
+    _require_cache_only()
+    os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = "1"
+    banked = read_banked_capture(PRIMARY_WORK_ID)
+    real_store = get_corpus_store(readonly=True)
+    original = real_store.read_source_staged(PRIMARY_WORK_ID)
+    assert isinstance(original.value, SourceReadProduced)
+    mutated_result = dc_replace(
+        original,
+        producer=dc_replace(
+            original.producer,
+            producer_revision="independent-review-changed-producer",
+        ),
+        account=dc_replace(
+            original.account,
+            residuals=original.account.residuals
+            + (
+                Residual(
+                    kind="typed_residual",
+                    reason="blocking residual after returned staged read",
+                    blocking=True,
+                ),
+            ),
+        ),
+    )
+
+    class _ArchiveProxy:
+        def __init__(self, real: object) -> None:
+            self._real = real
+            self._db_path = getattr(real, "_db_path", None)
+
+        def resolve(self, locator: str) -> object:
+            raise RuntimeError("independent review custody resolution failure")
+
+    class _Store:
+        def __init__(self) -> None:
+            self._archive = _ArchiveProxy(_store_archive(real_store))
+
+        def read_source_staged(self, sid: str) -> object:
+            assert sid == PRIMARY_WORK_ID
+            return mutated_result
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
+        lambda *, readonly=True: _Store(),
+    )
+    capture = capture_native_xml_static_seed(
+        PRIMARY_WORK_ID,
+        code_commit=banked.code_commit,
+        dependency_lockfile_identity=banked.dependency_lockfile_identity,
+    )
+    assert capture.accounting.overall_disposition is CaptureOverallDisposition.FAILED
+    phase_by_name = {p.phase: p for p in capture.accounting.phase_results}
+    assert phase_by_name["read_source_staged"].disposition is (
+        CapturePhaseDisposition.COMPLETE
+    )
+    assert phase_by_name[PHASE_BIND_RETAINED_BYTE_CUSTODY].disposition is (
+        CapturePhaseDisposition.FAILED
+    )
+    assert capture.upstream_source_read.kind == "retained"
+    assert (
+        capture.upstream_source_read.producer_revision
+        == "independent-review-changed-producer"
+    )
+    assert any(
+        r.get("reason") == "blocking residual after returned staged read"
+        for r in capture.upstream_source_read.residuals
+    )
+    with _read_capture_from_wire(capture) as path:
+        loaded = read_capture(path, validate=True)
+    assert loaded.upstream_source_read.kind == "retained"
+    erased = replace(
+        capture,
+        upstream_source_read=unavailable_upstream_source_read("erased"),
+    )
+    with _read_capture_from_wire(erased) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "upstream_source_read_missing" in str(exc.value)
+
+
+def test_reader_rejects_coerced_upstream_account_fields() -> None:
+    """Canonical account types must refuse coerced/unchecked field shapes."""
+
+    cases = (
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    producer_id="",
+                    producer_revision="",
+                ),
+            ),
+            "upstream_producer_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    claim={
+                        **dict(p.upstream_source_read.claim or {}),
+                        "source_role": None,
+                    },
+                ),
+            ),
+            "upstream_claim_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    coverage={
+                        **dict(p.upstream_source_read.coverage or {}),
+                        "totality_claimed": "false",
+                    },
+                ),
+            ),
+            "upstream_coverage_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    coverage={
+                        **dict(p.upstream_source_read.coverage or {}),
+                        "total": True,
+                    },
+                ),
+            ),
+            "upstream_coverage_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    residuals=(
+                        {"kind": None, "reason": None, "blocking": False},
+                    ),
+                ),
+            ),
+            "upstream_residual_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    findings=({"invented": True},),
+                ),
+            ),
+            "upstream_finding_malformed",
+        ),
+        (
+            lambda p: replace(
+                p,
+                upstream_source_read=replace(
+                    p.upstream_source_read,
+                    authority_source_admission={"invented": True},
+                ),
+            ),
+            "upstream_authority_admission_malformed",
+        ),
+    )
+    for mutate, expected in cases:
+        codes = _reader_rejects(lambda p, _r, m=mutate: m(p))
+        assert expected in codes, (expected, codes)
+
+
 def test_inline_duplicate_source_eid_refuses_exact_anchor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1819,16 +2125,19 @@ def test_inline_duplicate_source_eid_refuses_exact_anchor(
         value=SourceReadProduced(data=synthetic),
     )
 
+    from lawvm.finland.independent_predecessor_capture.project import sha256_hex
+
+    digest = sha256_hex(synthetic)
+
     class _Store:
-        _archive = getattr(store, "_archive", None)
+        _archive = _archive_with_member_digest(
+            _store_archive(store), digest=digest
+        )
 
         def read_source_staged(self, sid: str) -> object:
             assert sid == PRIMARY_WORK_ID
             return synthetic_result
 
-    from lawvm.finland.independent_predecessor_capture.project import sha256_hex
-
-    digest = sha256_hex(synthetic)
     monkeypatch.setattr(
         "lawvm.finland.independent_predecessor_capture.native_xml_static_seed.get_corpus_store",
         lambda *, readonly=True: _Store(),
@@ -1836,6 +2145,13 @@ def test_inline_duplicate_source_eid_refuses_exact_anchor(
     monkeypatch.setattr(
         "lawvm.finland.independent_predecessor_capture.validate.get_corpus_store",
         lambda *, readonly=True: _Store(),
+    )
+    # Reader re-opens the archive path via Farchive; keep member digest honest.
+    monkeypatch.setattr(
+        "farchive.Farchive",
+        lambda path, readonly=True: _archive_with_member_digest(
+            _store_archive(store), digest=digest
+        ),
     )
     monkeypatch.setitem(
         __import__(

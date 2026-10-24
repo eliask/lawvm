@@ -8,10 +8,15 @@ from typing import cast
 
 from lawvm.core.ir import IRStatute
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_from_dict
+from lawvm.core.observation_registry import FindingRole
+from lawvm.core.phase_result import Finding
+from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_read_result import (
+    SourceReadAccount,
     SourceReadClaim,
     SourceReadDisposition,
     SourceReadProduced,
+    SourceReadProducer,
 )
 from lawvm.core.source_witness import (
     DigestWitness,
@@ -19,6 +24,7 @@ from lawvm.core.source_witness import (
     source_witness_from_mapping,
 )
 from lawvm.core.stage_result import (
+    AuthoritySurface,
     CoverageAssertionState,
     CoverageCertificate,
     EvidenceBundle,
@@ -50,6 +56,7 @@ from lawvm.finland.independent_predecessor_capture.constants import (
     CAPTURE_PROFILE_ID,
     CAPTURE_PROFILE_VERSION,
     CHECKED_ORIGIN_NOT_MINTED,
+    DIGEST_PRECOMMIT_REF,
     EMISSION_BANK,
     ENTRYPOINT_CORPUS_STORE,
     ENTRYPOINT_FROM_XML,
@@ -63,6 +70,7 @@ from lawvm.finland.independent_predecessor_capture.constants import (
     FOUR_A_NOT_CLEARED,
     NORMALIZATION_PROFILE_VALUE,
     PERMITTED_CAPTURE_PHASES,
+    PHASE_BIND_RETAINED_BYTE_CUSTODY,
     PRECOMMIT_RECORD_DIGESTS,
     PROFILE_NOT_INVOKED_STAGES,
     REQUIRED_COMPLETE_PHASES,
@@ -526,6 +534,20 @@ def _validate_source_custody_and_uses(
 ) -> None:
     manifest = capture.frozen_input_manifest
     basis = capture.source_basis
+    subject_ref = DIGEST_PRECOMMIT_REF.get(capture.work_id)
+    if (
+        subject_ref is not None
+        and manifest.precommit_record_reference != subject_ref
+    ):
+        _fail(
+            violations,
+            "precommit_record_subject_unlink",
+            "frozen_input_manifest.precommit_record_reference",
+            (
+                f"reference={manifest.precommit_record_reference!r} "
+                f"subject={subject_ref!r} work_id={capture.work_id!r}"
+            ),
+        )
     relative = precommit_record_relative_path(manifest.precommit_record_reference)
     pinned = PRECOMMIT_RECORD_DIGESTS.get(relative)
     if pinned is None:
@@ -567,7 +589,7 @@ def _validate_source_custody_and_uses(
                 )
     if manifest.precommit_digest == manifest.expected_content_digest:
         # The precommit *record* digest must not be silently equated to the
-        # native XML expected digest (REWORK5 Astra witness class).
+        # native XML expected digest.
         _fail(
             violations,
             "precommit_digest_equals_native_digest",
@@ -703,25 +725,86 @@ def _validate_source_custody_and_uses(
         )
 
 
+def _exact_str_field(
+    raw: Mapping[str, JsonValue],
+    key: str,
+    *,
+    path: str,
+    required: bool = True,
+) -> str | None:
+    if key not in raw or raw[key] is None:
+        if required:
+            raise KeyError(f"{path}.{key} is required")
+        return None
+    value = raw[key]
+    if type(value) is not str:
+        raise TypeError(f"{path}.{key} must be str, got {type(value).__name__}")
+    return value
+
+
+def _exact_bool_field(
+    raw: Mapping[str, JsonValue],
+    key: str,
+    *,
+    path: str,
+    default: bool | None = None,
+) -> bool:
+    if key not in raw:
+        if default is None:
+            raise KeyError(f"{path}.{key} is required")
+        return default
+    value = raw[key]
+    if type(value) is not bool:
+        raise TypeError(f"{path}.{key} must be bool, got {type(value).__name__}")
+    return value
+
+
+def _exact_nonneg_int_field(
+    raw: Mapping[str, JsonValue],
+    key: str,
+    *,
+    path: str,
+) -> int:
+    if key not in raw:
+        raise KeyError(f"{path}.{key} is required")
+    value = raw[key]
+    # bool is a subclass of int; refuse it before int acceptance.
+    if type(value) is not int:
+        raise TypeError(f"{path}.{key} must be int, got {type(value).__name__}")
+    if value < 0:
+        raise ValueError(f"{path}.{key} must be non-negative")
+    return value
+
+
 def _coverage_from_upstream_projection(
-    coverage: dict[str, JsonValue],
+    coverage: Mapping[str, JsonValue],
 ) -> CoverageCertificate:
+    path = "upstream_source_read.coverage"
     assertion_raw = coverage.get("assertion_state", "not_asserted")
-    if not isinstance(assertion_raw, str):
-        raise TypeError("coverage.assertion_state must be a string")
+    if type(assertion_raw) is not str:
+        raise TypeError(f"{path}.assertion_state must be str")
+    unit = coverage.get("unit", "")
+    if type(unit) is not str:
+        raise TypeError(f"{path}.unit must be str")
+    universe_identity = coverage.get("universe_identity", "")
+    if type(universe_identity) is not str:
+        raise TypeError(f"{path}.universe_identity must be str")
+    universe_enumeration_root = coverage.get("universe_enumeration_root", "")
+    if type(universe_enumeration_root) is not str:
+        raise TypeError(f"{path}.universe_enumeration_root must be str")
     return CoverageCertificate(
-        unit=str(coverage.get("unit") or ""),
-        total=int(coverage["total"]),  # type: ignore[arg-type]
-        owned=int(coverage["owned"]),  # type: ignore[arg-type]
-        benign=int(coverage["benign"]),  # type: ignore[arg-type]
-        residual=int(coverage["residual"]),  # type: ignore[arg-type]
-        violation=int(coverage["violation"]),  # type: ignore[arg-type]
-        totality_claimed=bool(coverage["totality_claimed"]),
-        assertion_state=CoverageAssertionState(assertion_raw),
-        universe_identity=str(coverage.get("universe_identity") or ""),
-        universe_enumeration_root=str(
-            coverage.get("universe_enumeration_root") or ""
+        unit=unit,
+        total=_exact_nonneg_int_field(coverage, "total", path=path),
+        owned=_exact_nonneg_int_field(coverage, "owned", path=path),
+        benign=_exact_nonneg_int_field(coverage, "benign", path=path),
+        residual=_exact_nonneg_int_field(coverage, "residual", path=path),
+        violation=_exact_nonneg_int_field(coverage, "violation", path=path),
+        totality_claimed=_exact_bool_field(
+            coverage, "totality_claimed", path=path
         ),
+        assertion_state=CoverageAssertionState(assertion_raw),
+        universe_identity=universe_identity,
+        universe_enumeration_root=universe_enumeration_root,
     )
 
 
@@ -761,27 +844,149 @@ def _residual_from_upstream_projection(
     *,
     index: int,
 ) -> Residual:
+    path = f"upstream_source_read.residuals[{index}]"
     try:
+        kind = _exact_str_field(raw, "kind", path=path)
+        reason = _exact_str_field(raw, "reason", path=path)
+        assert kind is not None and reason is not None
+        scope = raw.get("scope", "")
+        if type(scope) is not str:
+            raise TypeError(f"{path}.scope must be str")
+        source_unit_id = raw.get("source_unit_id", "")
+        if type(source_unit_id) is not str:
+            raise TypeError(f"{path}.source_unit_id must be str")
+        text = raw.get("text", "")
+        if type(text) is not str:
+            raise TypeError(f"{path}.text must be str")
         char_start = raw.get("char_start")
         char_end = raw.get("char_end")
         if char_start is not None and type(char_start) is not int:
-            raise TypeError(f"residuals[{index}].char_start must be int|None")
+            raise TypeError(f"{path}.char_start must be int|None")
         if char_end is not None and type(char_end) is not int:
-            raise TypeError(f"residuals[{index}].char_end must be int|None")
+            raise TypeError(f"{path}.char_end must be int|None")
+        blocking = _exact_bool_field(raw, "blocking", path=path, default=True)
         return Residual(
-            kind=str(raw["kind"]),
-            reason=str(raw["reason"]),
-            scope=str(raw.get("scope") or ""),
-            source_unit_id=str(raw.get("source_unit_id") or ""),
+            kind=kind,
+            reason=reason,
+            scope=scope,
+            source_unit_id=source_unit_id,
             char_start=cast(int | None, char_start),
             char_end=cast(int | None, char_end),
-            text=str(raw.get("text") or ""),
-            blocking=bool(raw.get("blocking", True)),
+            text=text,
+            blocking=blocking,
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError(
-            f"residuals[{index}] is not a Residual projection: {exc}"
+            f"{path} is not a Residual projection: {exc}"
         ) from exc
+
+
+def _finding_from_upstream_projection(
+    raw: Mapping[str, JsonValue],
+    *,
+    index: int,
+) -> Finding:
+    path = f"upstream_source_read.findings[{index}]"
+    if not isinstance(raw, Mapping):
+        raise TypeError(f"{path} must be a mapping")
+    kind = _exact_str_field(raw, "kind", path=path)
+    role_raw = _exact_str_field(raw, "role", path=path)
+    stage = _exact_str_field(raw, "stage", path=path)
+    assert kind is not None and role_raw is not None and stage is not None
+    if role_raw not in ("observation", "obligation", "violation"):
+        raise ValueError(f"{path}.role is not a FindingRole: {role_raw!r}")
+    role = cast(FindingRole, role_raw)
+    detail_raw = raw.get("detail")
+    if not isinstance(detail_raw, Mapping):
+        raise TypeError(f"{path}.detail must be a mapping")
+    source_statute = raw.get("source_statute", "")
+    if type(source_statute) is not str:
+        raise TypeError(f"{path}.source_statute must be str")
+    blocking = _exact_bool_field(raw, "blocking", path=path, default=False)
+    return Finding(
+        kind=kind,
+        role=role,
+        stage=stage,
+        detail=dict(detail_raw),
+        source_statute=source_statute,
+        blocking=blocking,
+    )
+
+
+def _admission_from_upstream_projection(
+    raw: Mapping[str, JsonValue],
+) -> SourceBundleAdmission:
+    path = "upstream_source_read.authority_source_admission"
+    assertion_id = _exact_str_field(raw, "assertion_id", path=path)
+    admission_status = _exact_str_field(raw, "admission_status", path=path)
+    policy_id = _exact_str_field(raw, "policy_id", path=path)
+    source_lane = _exact_str_field(raw, "source_lane", path=path)
+    assert (
+        assertion_id is not None
+        and admission_status is not None
+        and policy_id is not None
+        and source_lane is not None
+    )
+    admitted = _exact_bool_field(raw, "admitted", path=path)
+    safe_default = raw.get(
+        "safe_default",
+        "exclude_source_from_bundle_until_policy_is_satisfied",
+    )
+    if type(safe_default) is not str:
+        raise TypeError(f"{path}.safe_default must be str")
+    missing_raw = raw.get("missing_attestation_kinds", [])
+    blocking_raw = raw.get("blocking_attestation_ids", [])
+    forbidden_raw = raw.get("forbidden_shortcuts", ())
+    if not isinstance(missing_raw, list) or not all(
+        type(item) is str for item in missing_raw
+    ):
+        raise TypeError(f"{path}.missing_attestation_kinds must be list[str]")
+    if not isinstance(blocking_raw, list) or not all(
+        type(item) is str for item in blocking_raw
+    ):
+        raise TypeError(f"{path}.blocking_attestation_ids must be list[str]")
+    if not isinstance(forbidden_raw, (list, tuple)) or not all(
+        type(item) is str for item in forbidden_raw
+    ):
+        raise TypeError(f"{path}.forbidden_shortcuts must be list[str]")
+    detail_raw = raw.get("detail", {})
+    if not isinstance(detail_raw, Mapping):
+        raise TypeError(f"{path}.detail must be a mapping")
+    return SourceBundleAdmission(
+        assertion_id=assertion_id,
+        admitted=admitted,
+        admission_status=admission_status,
+        policy_id=policy_id,
+        source_lane=source_lane,
+        missing_attestation_kinds=tuple(missing_raw),
+        blocking_attestation_ids=tuple(blocking_raw),
+        safe_default=safe_default,
+        forbidden_shortcuts=tuple(forbidden_raw),
+        detail=dict(detail_raw),
+    )
+
+
+def _claim_from_upstream_projection(
+    raw: Mapping[str, JsonValue],
+) -> SourceReadClaim:
+    path = "upstream_source_read.claim"
+    request_id = _exact_str_field(raw, "request_id", path=path)
+    source_role = _exact_str_field(raw, "source_role", path=path)
+    provider_profile_id = _exact_str_field(raw, "provider_profile_id", path=path)
+    assert (
+        request_id is not None
+        and source_role is not None
+        and provider_profile_id is not None
+    )
+    locator = _exact_str_field(raw, "locator", path=path, required=False)
+    source_lane = _exact_str_field(raw, "source_lane", path=path, required=False)
+    return SourceReadClaim(
+        request_id=request_id,
+        source_role=source_role,
+        provider_profile_id=provider_profile_id,
+        locator=locator,
+        source_lane=source_lane,
+    )
 
 
 def _validate_upstream_source_read(
@@ -797,14 +1002,33 @@ def _validate_upstream_source_read(
         ),
         None,
     )
+    custody_phase = next(
+        (
+            phase
+            for phase in capture.accounting.phase_results
+            if phase.phase == PHASE_BIND_RETAINED_BYTE_CUSTODY
+        ),
+        None,
+    )
     # COMPLETE / MISSING / MISMATCHED mean a SourceReadResult was returned
-    # (including an unavailable terminal). FAILED means the read raised and no
-    # result was obtained — only then may kind be "unavailable".
-    result_obtained = read_phase is not None and read_phase.disposition in {
-        CapturePhaseDisposition.COMPLETE,
-        CapturePhaseDisposition.MISSING,
-        CapturePhaseDisposition.MISMATCHED,
-    }
+    # (including an unavailable terminal). A later custody-bind failure keeps
+    # the read receipt COMPLETE and emits a separate custody phase — that is
+    # still a returned account. Observed bytes also prove a produced return.
+    # Only a raised read (FAILED read, no custody phase, no observed digest)
+    # may use kind="unavailable".
+    result_obtained = (
+        (
+            read_phase is not None
+            and read_phase.disposition
+            in {
+                CapturePhaseDisposition.COMPLETE,
+                CapturePhaseDisposition.MISSING,
+                CapturePhaseDisposition.MISMATCHED,
+            }
+        )
+        or custody_phase is not None
+        or capture.source_basis.observed_content_digest is not None
+    )
     if result_obtained and upstream.kind != "retained":
         _fail(
             violations,
@@ -813,18 +1037,21 @@ def _validate_upstream_source_read(
             (
                 "a returned staged SourceReadResult must be conserved as a "
                 "retained upstream account (including unavailable terminals); "
-                f"read disposition={read_phase.disposition.value if read_phase else None}"
+                f"read disposition="
+                f"{read_phase.disposition.value if read_phase else None}"
             ),
         )
         return
     if upstream.kind == "unavailable":
         if (
             upstream.producer_id is not None
+            or upstream.producer_revision is not None
             or upstream.claim is not None
             or upstream.residuals
             or upstream.evidence_witnesses
             or upstream.findings
             or upstream.coverage is not None
+            or upstream.authority_source_admission is not None
         ):
             _fail(
                 violations,
@@ -833,12 +1060,21 @@ def _validate_upstream_source_read(
                 "unavailable upstream must not retain account products",
             )
         return
-    if upstream.producer_id is None or upstream.producer_revision is None:
+    try:
+        if type(upstream.producer_id) is not str:
+            raise TypeError("producer_id must be str")
+        if type(upstream.producer_revision) is not str:
+            raise TypeError("producer_revision must be str")
+        SourceReadProducer(
+            producer_id=upstream.producer_id,
+            producer_revision=upstream.producer_revision,
+        )
+    except (TypeError, ValueError) as exc:
         _fail(
             violations,
-            "upstream_producer_missing",
+            "upstream_producer_malformed",
             "upstream_source_read.producer_id",
-            "retained upstream requires producer identity",
+            str(exc)[:400],
         )
     if upstream.claim is None:
         _fail(
@@ -849,21 +1085,7 @@ def _validate_upstream_source_read(
         )
         return
     try:
-        claim = SourceReadClaim(
-            request_id=str(upstream.claim["request_id"]),
-            source_role=str(upstream.claim["source_role"]),
-            provider_profile_id=str(upstream.claim["provider_profile_id"]),
-            locator=(
-                None
-                if upstream.claim.get("locator") is None
-                else str(upstream.claim["locator"])
-            ),
-            source_lane=(
-                None
-                if upstream.claim.get("source_lane") is None
-                else str(upstream.claim["source_lane"])
-            ),
-        )
+        claim = _claim_from_upstream_projection(upstream.claim)
     except (KeyError, TypeError, ValueError) as exc:
         _fail(
             violations,
@@ -885,6 +1107,14 @@ def _validate_upstream_source_read(
             "upstream_terminal_disposition_missing",
             "upstream_source_read.terminal_disposition",
             "null",
+        )
+        return
+    if type(upstream.terminal_disposition) is not str:
+        _fail(
+            violations,
+            "upstream_terminal_disposition_unknown",
+            "upstream_source_read.terminal_disposition",
+            f"type={type(upstream.terminal_disposition).__name__}",
         )
         return
     try:
@@ -950,28 +1180,12 @@ def _validate_upstream_source_read(
             str(exc)[:400],
         )
         return
-    account_coverage_ok = (
-        coverage.unit == "source_request"
-        and coverage.total == 1
-        and coverage.owned == 1
-        and coverage.benign == 0
-        and coverage.residual == 0
-        and coverage.violation == 0
-        and coverage.totality_claimed is True
-    )
-    if not account_coverage_ok:
-        _fail(
-            violations,
-            "upstream_coverage_account_mismatch",
-            "upstream_source_read.coverage",
-            "coverage must totalize exactly one terminal source request",
-        )
     try:
         witnesses = tuple(
             _witness_from_upstream_projection(item, index=i)
             for i, item in enumerate(upstream.evidence_witnesses)
         )
-        EvidenceBundle(witnesses=witnesses)
+        evidence = EvidenceBundle(witnesses=witnesses)
     except (TypeError, ValueError) as exc:
         _fail(
             violations,
@@ -979,9 +1193,13 @@ def _validate_upstream_source_read(
             "upstream_source_read.evidence_witnesses",
             str(exc)[:400],
         )
+        return
+    residuals: list[Residual] = []
     for i, residual_raw in enumerate(upstream.residuals):
         try:
-            _residual_from_upstream_projection(residual_raw, index=i)
+            residuals.append(
+                _residual_from_upstream_projection(residual_raw, index=i)
+            )
         except (TypeError, ValueError) as exc:
             _fail(
                 violations,
@@ -989,6 +1207,55 @@ def _validate_upstream_source_read(
                 f"upstream_source_read.residuals[{i}]",
                 str(exc)[:400],
             )
+            return
+    findings: list[Finding] = []
+    for i, finding_raw in enumerate(upstream.findings):
+        try:
+            findings.append(
+                _finding_from_upstream_projection(finding_raw, index=i)
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            _fail(
+                violations,
+                "upstream_finding_malformed",
+                f"upstream_source_read.findings[{i}]",
+                str(exc)[:400],
+            )
+            return
+    admission: SourceBundleAdmission | None
+    if upstream.authority_source_admission is None:
+        admission = None
+    else:
+        try:
+            admission = _admission_from_upstream_projection(
+                upstream.authority_source_admission
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            _fail(
+                violations,
+                "upstream_authority_admission_malformed",
+                "upstream_source_read.authority_source_admission",
+                str(exc)[:400],
+            )
+            return
+    try:
+        SourceReadAccount(
+            request_population_id=claim.request_population_id,
+            terminal_disposition=terminal,
+            evidence=evidence,
+            residuals=tuple(residuals),
+            findings=tuple(findings),
+            coverage=coverage,
+            authority=AuthoritySurface(source_admission=admission),
+        )
+    except (TypeError, ValueError) as exc:
+        _fail(
+            violations,
+            "upstream_account_malformed",
+            "upstream_source_read",
+            str(exc)[:400],
+        )
+        return
     if terminal is SourceReadDisposition.PRODUCED:
         if upstream.produced_content_digest is None:
             _fail(
@@ -1007,6 +1274,7 @@ def _validate_upstream_source_read(
                 f"produced_content_digest={upstream.produced_content_digest!r}"
             ),
         )
+
 
 
 def _validate_source_basis_variant(
