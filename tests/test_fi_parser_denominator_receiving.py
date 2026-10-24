@@ -14,7 +14,13 @@ from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_fi
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.temporal import TemporalEvent, TemporalScope
-from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+from lawvm.finland.process_result_builder import (
+    FinlandProcessPhaseResult,
+    ProcessAmendmentSinks,
+    ProcessCompatSinks,
+    ProcessResultBuilder,
+    ProcessSignalBuffers,
+)
 from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import StageResult
@@ -29,13 +35,19 @@ from lawvm.finland.fi_candidate_qualification import (
 from lawvm.finland.fi_dry_run_admission_assessment import (
     FiAuthorizationAssessmentRejected,
 )
+from lawvm.finland.fi_dry_run_shadow import (
+    FiRepeatedShadowRejected,
+    FiRepeatedShadowRejectionCode,
+)
 from lawvm.finland.frontend_compile import (
     FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND,
     FiOriginalOperationCaptureDenominatorHashUnbound,
     FiOriginalOperationCaptureRefusalCustody,
+    _LegalOperationProduct,
     _capture_legal_operation_product,
     normalize_and_compile_ops,
 )
+from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.johtolause import extract_law_level_text_patch_los
 from lawvm.finland.johtolause.api import (
@@ -73,7 +85,6 @@ from lawvm.finland.parser_denominator_receiving_check import (
 )
 from lawvm.finland.process_call import resolve_process_amendment_call
 from lawvm.finland.process_request import ProcessAmendmentRequest
-from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.process_temporal_postprocessing import (
     ProcessTemporalPostprocessContext,
 )
@@ -124,6 +135,7 @@ _ACTIONABLE_COMMENCEMENT_WITH_UNSUPPORTED_META_JOHTO = (
 _LAW_LEVEL_PATCH_JOHTO = (
     'sana "lupaviranomainen" korvataan sanalla "Lupa- ja valvontavirasto"'
 )
+_SYNTHETIC_PARSE_FINDING_RULE_ID = "SYNTHETIC_PARSE_FINDING_WITNESS"
 _COMMENCEMENT_EXPIRY_OVERRIDE_XML = """
     <akomaNtoso>
       <act>
@@ -144,6 +156,8 @@ _COMMENCEMENT_EXPIRY_OVERRIDE_XML = """
 
 def _install_foreign_account_parse(
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    inject_synthetic_parse_finding: bool = False,
 ) -> None:
     original_parse = process_pipeline.parse_clause
 
@@ -153,6 +167,23 @@ def _install_foreign_account_parse(
         other_account = other.source_expression_denominator
         assert type(other_account) is SourceExpressionDenominatorAccount
         result.source_expression_denominator = other_account
+        if inject_synthetic_parse_finding:
+            synthetic = Finding(
+                kind="ELAB.SOURCE_PATHOLOGY",
+                role="observation",
+                stage="test_synthetic_parse_finding",
+                source_statute="2026/87",
+                blocking=False,
+                detail={
+                    "rule_id": _SYNTHETIC_PARSE_FINDING_RULE_ID,
+                    "message": "registered parse finding for refusal custody",
+                },
+            )
+            object.__setattr__(
+                result,
+                "findings",
+                (*result.findings, synthetic),
+            )
         return result
 
     monkeypatch.setattr(process_pipeline, "parse_clause", substitute_account)
@@ -248,6 +279,7 @@ def _run_process(
     draft_candidate_accounts_out: list[Any] | None = None,
     draft_candidate_population_qualifications_out: list[Any] | None = None,
     draft_authorization_assessments_out: list[Any] | None = None,
+    draft_repeated_shadows_out: list[Any] | None = None,
     state: ReplayState | None = None,
 ) -> _ProcessRun:
     corpus = get_corpus()
@@ -285,6 +317,7 @@ def _run_process(
         draft_authorization_assessments_out=(
             draft_authorization_assessments_out
         ),
+        draft_repeated_shadows_out=draft_repeated_shadows_out,
     )
     process_call = resolve_process_amendment_call(
         ProcessAmendmentRequest(
@@ -1035,23 +1068,62 @@ def test_receiving_capture_rejects_source_formula_sink_alias() -> None:
 def test_wrong_received_account_hash_refusal_without_receiving_sink(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from lawvm.finland import frontend_compile
+
     ordinary = _run_process("2026/87", "2023/127", receiving_sink_present=False)
     assert type(ordinary.surface.result) is FinlandProcessPhaseResult
     assert ordinary.surface.result.original_operation_capture_refusal_accounts == ()
-    _install_foreign_account_parse(monkeypatch)
+
+    # Observe real capture inputs without replacing capture. Meta johto +
+    # synthetic parse finding supply nonempty ops/diagnostics/findings so
+    # truncation or erasure fails these exact-population assertions.
+    capture_inputs: list[dict[str, Any]] = []
+    original_capture = frontend_compile._capture_legal_operation_product
+
+    def observe_capture(**kwargs: Any) -> object:
+        capture_inputs.append(
+            {
+                "parse_result": kwargs["parse_result"],
+                "operations": kwargs["operations"],
+                "lowering_diagnostics": kwargs["lowering_diagnostics"],
+            }
+        )
+        return original_capture(**kwargs)
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_capture_legal_operation_product",
+        observe_capture,
+    )
+    _install_foreign_account_parse(
+        monkeypatch,
+        inject_synthetic_parse_finding=True,
+    )
+    _install_commencement_with_unsupported_meta_johto(monkeypatch)
     run = _run_process(
         "2026/87",
         "2023/127",
         receiving_sink_present=False,
     )
     custody = _assert_capture_refusal_result(run, expect_receiving_rows=0)
-    # Sink-absent returned custody (REWORK2 §2): recover exact populations
-    # from the returned result alone — no exception locals; distinguish from
-    # ordinary zero-ops / Absence (`refusal_accounts == ()`).
-    assert len(custody.operations) >= 1
+    assert len(capture_inputs) == 1
+    presented = capture_inputs[0]
+    assert len(presented["operations"]) >= 1
+    assert len(presented["lowering_diagnostics"]) >= 1
+    assert len(presented["parse_result"].findings) >= 1
+    assert any(
+        finding.detail.get("rule_id") == _SYNTHETIC_PARSE_FINDING_RULE_ID
+        for finding in presented["parse_result"].findings
+    )
+    # Exact population + canonical parse/receiving identity from returned
+    # sink-absent custody alone (no exception locals).
+    assert custody.operations == presented["operations"]
+    assert custody.lowering_diagnostics == presented["lowering_diagnostics"]
+    assert custody.parse_result is presented["parse_result"]
+    assert custody.parse_result.findings == presented["parse_result"].findings
     assert type(custody.operations) is tuple
-    assert all(type(op) is LegalOperation for op in custody.operations)
     assert type(custody.lowering_diagnostics) is tuple
+    assert all(type(op) is LegalOperation for op in custody.operations)
     assert type(custody.parse_result.source_expression_denominator) is (
         SourceExpressionDenominatorAccount
     )
@@ -1071,7 +1143,26 @@ def test_wrong_received_account_hash_refusal_without_receiving_sink(
     )
     assert custody.parser_input_hash == parser_input_hash
     assert custody.account_source_hash == foreign_account.source_hash
+    assert custody.account_root == foreign_account.account_root
     assert run.receiving == ()
+    # Projected findings conserve capture Finding, synthetic parse observation,
+    # and nonempty lowering diagnostics.
+    ledger = run.surface.result.findings()
+    assert any(
+        finding.kind == FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+        for finding in ledger
+    )
+    assert any(
+        finding.detail.get("rule_id") == _SYNTHETIC_PARSE_FINDING_RULE_ID
+        for finding in ledger
+    )
+    projected_lowering = [
+        finding
+        for finding in ledger
+        if finding.kind
+        == "LOWER.CLAUSE_AST_NODE_UNSUPPORTED_GENERIC_LOWERING"
+    ]
+    assert len(projected_lowering) == len(custody.lowering_diagnostics)
 
 
 def test_capture_denominator_hash_unbound_finding_is_constructible() -> None:
@@ -1461,11 +1552,15 @@ def test_other_account_check_hostiles_still_bind_matching_hash(
 ) -> None:
     # Hash-bound Account with substituted emitted checker still captures;
     # do not divert into original-operation capture refusal. Prove successful
-    # capture binding: received Account source_hash equals parser-input hash.
+    # capture binding on the *returned product*, not only the receiving input.
+    from lawvm.finland import frontend_compile
+
     baseline = _run_process("2026/87", "2023/127")
     assert type(baseline.surface.result) is FinlandProcessPhaseResult
     assert baseline.surface.result.original_operation_capture_refusal_accounts == ()
     original_check = process_pipeline.check_source_expression_denominator
+    original_capture = frontend_compile._capture_legal_operation_product
+    captured_products: list[_LegalOperationProduct] = []
 
     def substitute_check(*args: Any, **kwargs: Any) -> object:
         agreement = original_check(*args, **kwargs)
@@ -1475,10 +1570,21 @@ def test_other_account_check_hostiles_still_bind_matching_hash(
             account_root="sha256:" + "0" * 64,
         )
 
+    def observe_capture(**kwargs: Any) -> _LegalOperationProduct:
+        product = original_capture(**kwargs)
+        assert type(product) is _LegalOperationProduct
+        captured_products.append(product)
+        return product
+
     monkeypatch.setattr(
         process_pipeline,
         "check_source_expression_denominator",
         substitute_check,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_capture_legal_operation_product",
+        observe_capture,
     )
     run = _run_process("2026/87", "2023/127")
     assert type(run.surface.result) is FinlandProcessPhaseResult
@@ -1507,6 +1613,18 @@ def test_other_account_check_hostiles_still_bind_matching_hash(
     assert result.relation.emitted_account_check.account_root != (
         received.account_root
     )
+    # Product postcondition: hostile capture returns a bound product whose
+    # denominator hash/root match the parser input (clearing them must fail).
+    assert len(captured_products) >= 1
+    product = captured_products[-1]
+    assert type(product) is _LegalOperationProduct
+    assert product.parser_input_hash == parser_input_hash
+    assert product.denominator_source_hash == parser_input_hash
+    assert product.denominator_source_hash == received.source_hash
+    assert product.denominator_account_root == received.account_root
+    assert product.denominator_account_root is not None
+    assert len(product.operations) >= 1
+    assert type(product.lowering_diagnostics) is tuple
 
 
 def test_capture_mismatch_with_disagreement_without_account_check_stays_loud(
@@ -1643,16 +1761,35 @@ def test_precomputed_product_recapture_rejects_foreign_and_stale_binding() -> No
 def test_refusal_observer_sinks_receive_nonpositive_terminals(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import lawvm.finland.fi_candidate_account as fi_candidate_account
+
     _install_foreign_account_parse(monkeypatch)
     candidate_accounts: list[Any] = []
     qualifications: list[Any] = []
     assessments: list[Any] = []
+    repeated_shadows: list[Any] = []
+    # Arm repeated-shadow output so process_pipeline uses a distinct internal
+    # assessment sink and mirrors onto the caller assessment output sink.
+    positive_builder_calls = {"n": 0}
+
+    def refuse_positive_builder(*_args: Any, **_kwargs: Any) -> object:
+        positive_builder_calls["n"] += 1
+        raise AssertionError(
+            "positive candidate builder must not run under capture refusal"
+        )
+
+    monkeypatch.setattr(
+        fi_candidate_account,
+        "build_fi_2000_1021_candidate_account",
+        refuse_positive_builder,
+    )
     run = _run_process(
         "2000/1021",
         "1995/283",
         draft_candidate_accounts_out=candidate_accounts,
         draft_candidate_population_qualifications_out=qualifications,
         draft_authorization_assessments_out=assessments,
+        draft_repeated_shadows_out=repeated_shadows,
     )
     _assert_capture_refusal_result(run)
     assert len(candidate_accounts) == 1
@@ -1661,3 +1798,133 @@ def test_refusal_observer_sinks_receive_nonpositive_terminals(
     assert type(qualifications[0]) is FiCandidatePopulationQualificationRejection
     assert len(assessments) == 1
     assert type(assessments[0]) is FiAuthorizationAssessmentRejected
+    assert assessments[0].rejection_code == (
+        "fi_original_operation_capture_refusal_"
+        "authorization_assessment_unavailable"
+    )
+    assert len(repeated_shadows) == 1
+    assert type(repeated_shadows[0]) is FiRepeatedShadowRejected
+    assert repeated_shadows[0].code is (
+        FiRepeatedShadowRejectionCode.INPUT_MISMATCH
+    )
+    assert positive_builder_calls["n"] == 0
+
+
+def test_refusal_only_builder_merge_and_reconstruction_forward_custody(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refusal-only FI constructor/builder, merge, and reconstruction forwarding."""
+
+    _install_foreign_account_parse(monkeypatch)
+    run = _run_process("2026/87", "2023/127")
+    custody = _assert_capture_refusal_result(run)
+    assert type(run.surface.result) is FinlandProcessPhaseResult
+
+    # Refusal-only constructor: nonempty custody alone retains FI result species.
+    refusal_only = FinlandProcessPhaseResult(
+        output=run.surface.result.output,
+        findings=(custody.capture_finding,),
+        expected_source_waves=(),
+        checked_transition_history_evidence=(),
+        original_operation_capture_refusal_accounts=(custody,),
+    )
+    assert refusal_only.original_operation_capture_refusal_accounts == (custody,)
+    with pytest.raises(ValueError, match="requires retained"):
+        FinlandProcessPhaseResult(
+            output=run.surface.result.output,
+            expected_source_waves=(),
+            checked_transition_history_evidence=(),
+        )
+
+    # Builder selection: refusal accounts alone mint FinlandProcessPhaseResult.
+    builder = ProcessResultBuilder(
+        amendment_id="2026/87",
+        buffers=ProcessSignalBuffers.empty(),
+        migration_ledger=MigrationLedger(),
+        migration_ledger_initial_len=0,
+        sinks=ProcessCompatSinks(
+            None, None, None, None, None, None, None, None
+        ),
+        original_operation_capture_refusal_accounts=(custody,),
+    )
+    built = builder.build(run.surface.result.output)
+    assert type(built) is FinlandProcessPhaseResult
+    assert built.original_operation_capture_refusal_accounts == (custody,)
+
+    # Merge conserves custody: FI/FI concatenates; plain PhaseResult contributes ().
+    merged_fi = refusal_only.merge(refusal_only)
+    assert merged_fi.original_operation_capture_refusal_accounts == (
+        custody,
+        custody,
+    )
+    plain_partner = PhaseResult(output=run.surface.result.output, findings=())
+    merged_plain = refusal_only.merge(plain_partner)
+    assert type(merged_plain) is FinlandProcessPhaseResult
+    assert merged_plain.original_operation_capture_refusal_accounts == (custody,)
+
+    # Reconstruction forwarding: source-formula cleanup preserves custody.
+    cleaned_phase = process_pipeline._record_source_formula_cleanup_failure(
+        refusal_only,
+        error=RuntimeError("synthetic source-formula cleanup failure"),
+        amendment_id="2026/87",
+    )
+    assert type(cleaned_phase) is FinlandProcessPhaseResult
+    cleaned = cast(FinlandProcessPhaseResult, cleaned_phase)
+    assert cleaned.original_operation_capture_refusal_accounts == (custody,)
+    assert cleaned.original_operation_capture_refusal_accounts[0] is custody
+    assert any(
+        finding.detail.get("rule_id") == "FI_SOURCE_FORMULA_CLEANUP_FAILURE"
+        for finding in cleaned.findings()
+    )
+
+    # Selected-account reconstruction site (process_muutoslaki ~2282) must
+    # forward the same field; pin the production source shape.
+    from pathlib import Path
+
+    process_source = Path(process_pipeline.__file__).read_text(encoding="utf-8")
+    assert (
+        process_source.count("original_operation_capture_refusal_accounts=(")
+        >= 2
+    )
+    selected_block_start = process_source.index(
+        "if not result.selected_compiler_source_compilation_accounts:"
+    )
+    selected_block = process_source[
+        selected_block_start : selected_block_start + 2500
+    ]
+    assert "original_operation_capture_refusal_accounts=(" in selected_block
+    assert (
+        "result.original_operation_capture_refusal_accounts" in selected_block
+    )
+    # Drive the same constructor shape the selected-account site uses.
+    reconstructed = FinlandProcessPhaseResult(
+        output=refusal_only.output,
+        findings=refusal_only.findings(),
+        temporal_events=refusal_only.temporal_events,
+        migration_events=refusal_only.migration_events,
+        source_effects=refusal_only.source_effects,
+        effect_relations=refusal_only.effect_relations,
+        effect_lifecycle_events=refusal_only.effect_lifecycle_events,
+        expected_source_waves=refusal_only.expected_source_waves,
+        checked_transition_history_evidence=(
+            refusal_only.checked_transition_history_evidence
+        ),
+        composition_process_evidence=refusal_only.composition_process_evidence,
+        source_formula_construction_accounts=(
+            refusal_only.source_formula_construction_accounts
+        ),
+        selected_compiler_source_compilation_accounts=(),
+        parser_operation_partition_results=(
+            refusal_only.parser_operation_partition_results
+        ),
+        original_operation_capture_refusal_accounts=(
+            refusal_only.original_operation_capture_refusal_accounts
+        ),
+        parent_source_slots=refusal_only.parent_source_slots,
+        source_compilation_history_accounts=(
+            refusal_only.source_compilation_history_accounts
+        ),
+    )
+    assert reconstructed.original_operation_capture_refusal_accounts == (
+        custody,
+    )
