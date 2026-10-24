@@ -904,6 +904,8 @@ def test_omit_structural_occurrence_fails_totality() -> None:
 
 
 def test_promote_structural_unsupported_to_emitted_fails() -> None:
+    from lawvm.finland.enactment_genesis.check import check_finland_base_elaboration
+
     request, honest = _produced_observation_pair()
     rows = list(honest.elaboration.account.structural_occurrence_rows)
     target = next(
@@ -947,8 +949,12 @@ def test_promote_structural_unsupported_to_emitted_fails() -> None:
             }
         ),
     )
-    violations = check_finland_enactment_genesis(request, forged)
-    assert EnactmentGenesisCheckViolation.STRUCTURAL_TERMINAL_FORBIDDEN in violations
+    # Structural-terminal forge: elaboration + genesis named failure; not an
+    # interpretation-facet diagnostic (mutation is outside that facet).
+    elaboration = check_finland_base_elaboration(request, forged.elaboration)
+    genesis = check_finland_enactment_genesis(request, forged)
+    assert EnactmentGenesisCheckViolation.STRUCTURAL_TERMINAL_FORBIDDEN in elaboration
+    assert EnactmentGenesisCheckViolation.STRUCTURAL_TERMINAL_FORBIDDEN in genesis
     # Role ledger remains intact under this structural-only forge.
     assert forged.elaboration.account.source_occurrence_rows == (
         honest.elaboration.account.source_occurrence_rows
@@ -1478,20 +1484,45 @@ def test_substitute_section_subtree_evidence_fails_check() -> None:
 
 
 def test_nested_wrapper_does_not_inherit_transparency() -> None:
+    """READY: body → qualified wrapper → candidate section → nested wrapper."""
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
+
     payload = _akn_act(
         '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="s1"><num>1</num><p>x</p>'
         '<hcontainer name="statuteProvisionsWrapper">'
-        '<section eId="s1"><num>1</num><p>x</p></section>'
+        '<section eId="nested"><num>1a</num><p>inner</p></section>'
         "</hcontainer>"
+        "</section>"
         "</hcontainer>"
     )
     bss, raw, revision_id = _closed_bss(payload=payload)
     request = _genesis_request(bss, raw, revision_id)
     computation = compute_finland_enactment_genesis(request)
     facet = computation.elaboration.account.interpretation_observation
-    assert facet.positive_carrier_count == 0
-    assert facet.positive_section_count == 0
-    assert check_finland_enactment_genesis(request, computation) == ()
+    assert facet.positive_carrier_count == 1
+    assert facet.positive_section_count == 1
+    outer_section = facet.section_candidates[0]
+    units = index_syntax_units(request.revision_syntax_bindings[0].syntax)
+    nested_wrapper = next(
+        residual
+        for residual in facet.residual_witnesses
+        if residual.residual_rule_id
+        is InterpretationResidualRuleId.NESTED_OR_FOREIGN_WRAPPER
+        and residual.syntax_unit_id is not None
+        and units[residual.syntax_unit_id].local_name == "hcontainer"
+    )
+    assert (
+        nested_wrapper.scope_kind
+        is InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+    )
+    assert nested_wrapper.section_candidate_id == outer_section.candidate_id
+    assert (
+        nested_wrapper.section_source_occurrence_id
+        == outer_section.source_occurrence_id
+    )
+    assert _interpretation_check_triple(request, computation) == ((), (), ())
 
 
 def test_meaningful_carrier_text_withholds_transparency() -> None:
@@ -1760,7 +1791,6 @@ def test_attachment_residual_invent_and_witness_erase_fails_receivers() -> None:
     )
     from lawvm.finland.enactment_genesis.interpretation_check import (
         InterpretationObservationCheckViolation,
-        check_interpretation_observation,
     )
 
     request, honest = _wrapper_with_attachments_pair()
@@ -1772,6 +1802,7 @@ def test_attachment_residual_invent_and_witness_erase_fails_receivers() -> None:
         is InterpretationResidualRuleId.ATTACHMENTS_OR_REGION_UNRESOLVED
     )
     # Unregistered reason string + erased witness — must not reseal as accepted.
+    # Covers READY absence-promotion alternative (invented proved_legal_absence).
     invented = cast(InterpretationResidualRuleId, "proved_legal_absence")
     forged_residual = replace(
         residual,
@@ -1827,15 +1858,11 @@ def test_attachment_residual_invent_and_witness_erase_fails_receivers() -> None:
             for row in facet.residual_witnesses
         ),
     )
-    assert (
-        InterpretationObservationCheckViolation.RESIDUAL_MISMATCH
-        in check_interpretation_observation(request, forged_facet)
-    )
-    forged = _rehash_genesis(
-        _rehash_elaboration(honest, interpretation_observation=forged_facet)
-    )
-    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
-        check_finland_enactment_genesis(request, forged)
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.RESIDUAL_MISMATCH,
     )
 
 
@@ -1941,6 +1968,145 @@ def test_nonproduced_observation_change_invalidates_unresealed_genesis_claim() -
     assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
         check_finland_enactment_genesis(request, resealed)
     )
+
+
+def test_nonproduced_scope_witness_change_fails_claim_and_receivers() -> None:
+    """READY: change residual scope/witness in a non-produced result."""
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.account import elaboration_claim_root_for
+    from lawvm.finland.enactment_genesis.check import check_finland_base_elaboration
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    payload = _wrapper_payload("<p>gap</p>")
+    bss, raw, revision_id = _closed_bss(payload=payload, abridged_gap=True)
+    request = _genesis_request(bss, raw, revision_id)
+    honest = compute_finland_enactment_genesis(request)
+    assert honest.outcome is not EnactmentGenesisOutcome.PRODUCED
+    assert honest.programme_root is None
+    facet = honest.elaboration.account.interpretation_observation
+    target = next(
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is not InterpretationResidualScopeKind.SCOPE_UNAVAILABLE_OR_UNSUPPORTED
+        and row.local_syntax_evidence_root is not None
+    )
+    wrong_scope = InterpretationResidualScopeKind.SCOPE_UNAVAILABLE_OR_UNSUPPORTED
+    mutated = _reseal_residual(
+        target,
+        policy_id=facet.policy_id,
+        scope_kind=wrong_scope,
+        section_candidate_id=None,
+        section_source_occurrence_id=None,
+        source_region_root_occurrence_id=None,
+        source_body_occurrence_id=None,
+        local_syntax_evidence_root="forged-local-syntax-evidence",
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        residual_witnesses=tuple(
+            mutated if row is target else row for row in facet.residual_witnesses
+        ),
+    )
+    assert forged_facet.observation_root != facet.observation_root
+    # Reseal inner elaboration commitments; leave outer genesis claim stale.
+    forged = _rehash_elaboration(
+        honest, interpretation_observation=forged_facet
+    )
+    elab = forged.elaboration
+    elab = replace(
+        elab,
+        elaboration_root=None,
+        claim_root=elaboration_claim_root_for(
+            request_root=request.request_root,
+            outcome=elab.outcome,
+            account_root=elab.account.account_root,
+            elaboration_root=None,
+        ),
+    )
+    forged = replace(forged, elaboration=elab)
+    assert forged.claim_root == honest.claim_root
+    assert EnactmentGenesisCheckViolation.CLAIM_ROOT_MISMATCH in (
+        check_finland_enactment_genesis(request, forged)
+    )
+    # Full reseal moves the claim but cannot make the wrong relation pass.
+    resealed = _rehash_genesis(forged)
+    assert resealed.claim_root != honest.claim_root
+    relation = check_interpretation_observation(request, forged_facet)
+    elaboration = check_finland_base_elaboration(request, resealed.elaboration)
+    genesis = check_finland_enactment_genesis(request, resealed)
+    assert InterpretationObservationCheckViolation.SCOPE_MISMATCH in relation or (
+        InterpretationObservationCheckViolation.EVIDENCE_MISMATCH in relation
+    )
+    assert (
+        InterpretationObservationCheckViolation.SCOPE_MISMATCH in elaboration
+        or InterpretationObservationCheckViolation.EVIDENCE_MISMATCH in elaboration
+        or EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION
+        in elaboration
+    )
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        genesis
+    )
+
+
+def test_refused_and_missing_syntax_remain_nonpositive_at_interpretation_receivers() -> (
+    None
+):
+    """READY: refused admission / missing syntax — no fictional anchors."""
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.check import check_finland_base_elaboration
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        check_interpretation_observation,
+    )
+    from lawvm.finland.exact_source_topology import SourceTopologyOutcome
+    from lawvm.finland.exact_source_topology.syntax import FrozenSyntaxAdmissionKind
+
+    cases = (
+        (
+            b"<act><body>" + b"<x>" * 300 + b"</x>" * 300 + b"</body></act>",
+            "lab/capacity-refused",
+            SourceTopologyOutcome.UNAVAILABLE,
+            FrozenSyntaxAdmissionKind.UNAVAILABLE_RESOURCE,
+        ),
+        (
+            b"<act><body>",
+            "lab/malformed-refused",
+            SourceTopologyOutcome.WITHHELD,
+            FrozenSyntaxAdmissionKind.WITHHELD_MALFORMED,
+        ),
+    )
+    for raw, work_id, topo_outcome, admission_kind in cases:
+        bss, payload, revision_id = _closed_bss(payload=raw, work_id=work_id)
+        request = _genesis_request(bss, payload, revision_id)
+        assert request.exact_source_topology.outcome is topo_outcome
+        binding = request.revision_syntax_bindings[0]
+        assert binding.syntax is None
+        assert binding.admission.kind is admission_kind
+        assert binding.admission.diagnostic is not None
+        computation = compute_finland_enactment_genesis(request)
+        facet = computation.elaboration.account.interpretation_observation
+        assert facet.positive_carrier_count == 0
+        assert facet.positive_section_count == 0
+        assert facet.section_candidates == ()
+        assert facet.transparent_carriers == ()
+        assert all(
+            row.section_candidate_id is None
+            and row.source_region_root_occurrence_id is None
+            and row.source_body_occurrence_id is None
+            for row in facet.residual_witnesses
+        )
+        assert all(
+            row.scope_kind
+            is InterpretationResidualScopeKind.SCOPE_UNAVAILABLE_OR_UNSUPPORTED
+            for row in facet.residual_witnesses
+        )
+        # Empty residual rows do not invent a positive empty document.
+        assert check_interpretation_observation(request, facet) == ()
+        assert check_finland_base_elaboration(request, computation.elaboration) == ()
+        assert check_finland_enactment_genesis(request, computation) == ()
 
 
 def _rejected_unknown_outline_wrapper_pair():
@@ -2085,7 +2251,7 @@ def _deep_nested_section_payload() -> bytes:
         '<table><tr><td><ref href="#x">cell</ref></td></tr></table>'
         "</content></subsection>"
         "<!-- note -->"
-        "<?obs-r1 data?>"
+        "<?nested-residual-scope data?>"
         '<p xmlns="urn:foreign-obs">same-local-name</p>'
         "<unknownThing>x</unknownThing>"
         "<section eId=\"nested\"><num>1a</num><p>inner</p></section>",
@@ -3189,6 +3355,109 @@ def test_snippet_exposes_significant_tail_after_leading_whitespace() -> None:
     assert check_finland_enactment_genesis(request, computation) == ()
 
 
+@pytest.mark.parametrize("leading_spaces", (108, 109, 118, 119, 120, 130))
+@pytest.mark.parametrize("field", ("tail", "text"))
+def test_snippet_budget_boundary_exposes_significant_content(
+    leading_spaces: int, field: str
+) -> None:
+    """Budget-edge whitespace must not crowd out TAIL_WITNESS / TEXT_WITNESS."""
+    from lawvm.finland.enactment_genesis.interpretation import (
+        _SNIPPET_TRUNCATION_MARKER,
+        index_syntax_units,
+    )
+
+    witness = "TAIL_WITNESS" if field == "tail" else "TEXT_WITNESS"
+    pad = " " * leading_spaces
+    if field == "tail":
+        wrapper = (
+            '<hcontainer name="statuteProvisionsWrapper">'
+            "<section><p>x</p></section>"
+            "</hcontainer>"
+        )
+        control_payload = _akn_act(wrapper + pad)
+        tailed_payload = _akn_act(wrapper + pad + witness)
+        bss, raw, rev = _closed_bss(payload=control_payload)
+        control_req = _genesis_request(bss, raw, rev)
+        control = compute_finland_enactment_genesis(control_req)
+        assert (
+            control.elaboration.account.interpretation_observation.positive_carrier_count
+            == 1
+        )
+        bss, raw, rev = _closed_bss(payload=tailed_payload)
+        request = _genesis_request(bss, raw, rev)
+        computation = compute_finland_enactment_genesis(request)
+        facet = computation.elaboration.account.interpretation_observation
+        assert facet.positive_carrier_count == 0
+        row = next(
+            residual
+            for residual in facet.residual_witnesses
+            if residual.residual_rule_id
+            is InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+        )
+        assert row.witness_snippet is not None
+        assert "|tail:" in row.witness_snippet
+        assert witness in row.witness_snippet
+        if leading_spaces >= 120:
+            assert _SNIPPET_TRUNCATION_MARKER in row.witness_snippet
+        assert check_finland_enactment_genesis(request, computation) == ()
+        return
+
+    # Significant text under a nested element: whitespace prefix + witness.
+    nested = _wrapper_payload(f"<p>{pad}{witness}</p>")
+    bss, raw, rev = _closed_bss(payload=nested)
+    request = _genesis_request(bss, raw, rev)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    units = index_syntax_units(request.revision_syntax_bindings[0].syntax)
+    row = next(
+        residual
+        for residual in facet.residual_witnesses
+        if residual.syntax_unit_id
+        and units[residual.syntax_unit_id].local_name == "p"
+        and (units[residual.syntax_unit_id].text or "").endswith(witness)
+    )
+    assert row.witness_snippet is not None
+    assert witness in row.witness_snippet
+    assert len(row.witness_snippet) <= 400
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_snippet_combined_long_name_attr_text_tail_keeps_significant_fields() -> None:
+    """Long name + attr + whitespace text/tail: reserved fields stay visible."""
+    from lawvm.finland.enactment_genesis.interpretation import (
+        _SNIPPET_TRUNCATION_MARKER,
+        index_syntax_units,
+    )
+
+    name = "n" * 410
+    payload = _wrapper_payload(
+        f'<{name} x="' + ("A" * 200) + '">'
+        + (" " * 119)
+        + "TEXT_WITNESS"
+        + f"</{name}>"
+        + (" " * 119)
+        + "TAIL_WITNESS"
+    )
+    bss, raw, rev = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, rev)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    units = index_syntax_units(request.revision_syntax_bindings[0].syntax)
+    row = next(
+        residual
+        for residual in facet.residual_witnesses
+        if residual.syntax_unit_id
+        and units[residual.syntax_unit_id].local_name == name
+    )
+    assert row.witness_snippet is not None
+    assert len(row.witness_snippet) <= 400
+    assert _SNIPPET_TRUNCATION_MARKER in row.witness_snippet
+    assert "TEXT_WITNESS" in row.witness_snippet
+    assert "|tail:" in row.witness_snippet
+    assert "TAIL_WITNESS" in row.witness_snippet
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
 def test_snippet_retains_tail_behind_long_element_name() -> None:
     """410-char local name + immediate TAIL_WITNESS: snippet keeps |tail:."""
     name = "x" * 410
@@ -3197,7 +3466,10 @@ def test_snippet_retains_tail_behind_long_element_name() -> None:
     request = _genesis_request(bss, raw, rev)
     computation = compute_finland_enactment_genesis(request)
     facet = computation.elaboration.account.interpretation_observation
-    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
+    from lawvm.finland.enactment_genesis.interpretation import (
+        _SNIPPET_TRUNCATION_MARKER,
+        index_syntax_units,
+    )
 
     units = index_syntax_units(request.revision_syntax_bindings[0].syntax)
     row = next(
@@ -3208,6 +3480,7 @@ def test_snippet_retains_tail_behind_long_element_name() -> None:
     )
     assert row.witness_snippet is not None
     assert len(row.witness_snippet) <= 400
+    assert _SNIPPET_TRUNCATION_MARKER in row.witness_snippet
     assert "|tail:" in row.witness_snippet
     assert "TAIL_WITNESS" in row.witness_snippet
     assert check_finland_enactment_genesis(request, computation) == ()

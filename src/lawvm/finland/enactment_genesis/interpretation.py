@@ -215,26 +215,61 @@ _SNIPPET_TEXT_BUDGET = 120
 _SNIPPET_TAIL_BUDGET = 120
 _SNIPPET_NAME_BUDGET = 80
 _SNIPPET_ATTR_COUNT = 6
+_SNIPPET_TRUNCATION_MARKER = "…"
+
+
+def _clip_with_truncation_marker(value: str, budget: int) -> str:
+    """Return ``value`` clipped to ``budget``, marking when content was cut."""
+    if budget <= 0:
+        return ""
+    if len(value) <= budget:
+        return value
+    marker = _SNIPPET_TRUNCATION_MARKER
+    if budget == 1:
+        return marker
+    return value[: budget - len(marker)] + marker
 
 
 def _significant_field_excerpt(value: str, budget: int) -> str:
     """Return up to ``budget`` source chars that reach non-whitespace content.
 
-    Leading whitespace is preserved when significant content already fits in
-    the first ``budget`` characters. When significant content starts beyond
-    that window, the excerpt slides so the motivating field is exposed.
-    Exact frozen text/tail bytes remain untouched in ``local_syntax_evidence_root``.
+    Leading whitespace is preserved when the significant content already fits
+    inside a prefix window. Whenever leading whitespace would crowd out
+    significant content near the budget edge, the excerpt slides so a useful
+    significant window is displayed. Omitted prefix/suffix bytes are marked
+    with ``…`` inside the budget. Exact frozen text/tail bytes remain
+    untouched in ``local_syntax_evidence_root``.
     """
     if budget <= 0 or not value:
         return ""
     significant_at = 0
     while significant_at < len(value) and value[significant_at].isspace():
         significant_at += 1
-    if significant_at >= len(value) or significant_at < budget:
-        return value[:budget]
+    if significant_at >= len(value):
+        return _clip_with_truncation_marker(value, budget)
+
+    # Prefer a window that ends after as much significant content as fits.
+    # When start stays 0, leading whitespace in a short value is preserved.
     end = min(len(value), significant_at + budget)
     start = max(0, end - budget)
-    return value[start:end]
+    omitted_left = start > 0
+    omitted_right = end < len(value)
+    if not omitted_left and not omitted_right:
+        return value[start:end]
+
+    marker = _SNIPPET_TRUNCATION_MARKER
+    marker_cost = int(omitted_left) + int(omitted_right)
+    if budget <= marker_cost:
+        return marker * min(budget, marker_cost)
+    body_budget = budget - marker_cost
+    body_end = min(len(value), significant_at + body_budget)
+    body_start = max(0, body_end - body_budget)
+    body = value[body_start:body_end]
+    return (
+        (marker if omitted_left else "")
+        + body
+        + (marker if omitted_right else "")
+    )
 
 
 def snippet_for_syntax_unit(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
@@ -244,6 +279,7 @@ def snippet_for_syntax_unit(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
     Budget is field-partitioned: the element name/prefix is bounded, and
     significant text/tail (and the ``|tail:`` label) are reserved so long
     names or attributes cannot hide the local field that motivates a residual.
+    Cut names and sliced fields mark omission inside the 400-character bound.
     """
     if unit is None:
         return None
@@ -260,11 +296,10 @@ def snippet_for_syntax_unit(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
     reserved_suffix = f"{text_piece}{tail_piece}"
     # Open-tag budget never consumes the reserved significant-field suffix.
     open_budget = max(0, _SNIPPET_BUDGET - len(reserved_suffix))
-    name = unit.local_name[:_SNIPPET_NAME_BUDGET]
     # "<" + name + ">" consume the minimum open-tag footprint.
     name_room = max(0, open_budget - 2)
-    if len(name) > name_room:
-        name = name[:name_room]
+    name_budget = min(_SNIPPET_NAME_BUDGET, name_room)
+    name = _clip_with_truncation_marker(unit.local_name, name_budget)
     open_prefix = f"<{name}"
     attr_budget = max(0, open_budget - len(open_prefix) - 1)
     attr_parts: list[str] = []
@@ -275,9 +310,9 @@ def snippet_for_syntax_unit(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
         piece = f' {key}="{value}"'
         room = attr_budget - used
         if len(piece) > room:
-            piece = piece[:room]
-            if piece:
-                attr_parts.append(piece)
+            clipped = _clip_with_truncation_marker(piece, room)
+            if clipped:
+                attr_parts.append(clipped)
             break
         attr_parts.append(piece)
         used += len(piece)
