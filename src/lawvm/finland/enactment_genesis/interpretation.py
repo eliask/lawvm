@@ -23,6 +23,7 @@ from lawvm.finland.enactment_genesis.account import (
     InterpretationResidualScopeKind,
     InterpretationResidualWitnessRow,
     InterpretationSupportEdgeRow,
+    PlainSectionBuildPackage,
     PlainSectionComponentRole,
     PlainSectionContentAccount,
     PlainSectionContentContribution,
@@ -54,6 +55,25 @@ from lawvm.finland.enactment_genesis.account import (
     section_node_candidate_root_for,
     transparent_carrier_proposal_root_for,
 )
+from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
+    ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES,
+    ATTACHMENTS_NAME_ATTR,
+    CONTENT_LOCAL_NAME,
+    HEADING_LOCAL_NAME,
+    NUM_LOCAL_NAME,
+    POSITIVE_ELEMENT_NAMESPACES,
+    PROVISIONS_WRAPPER_LOCAL_NAME,
+    PROVISIONS_WRAPPER_NAME_ATTR,
+    P_LOCAL_NAME,
+    SECTION_EID_ATTR,
+    SECTION_LOCAL_NAME,
+    SUBSECTION_LOCAL_NAME,
+    WRAPPER_NAME_ATTR_EXPANDED,
+    XML_BOUNDARY_WHITESPACE,
+    contribution_key_for,
+    exact_attr_value,
+    index_syntax_units,
+)
 from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
@@ -68,8 +88,6 @@ from lawvm.finland.exact_source_topology.account import (
     FinlandSourceTopologyAttempt,
 )
 from lawvm.finland.exact_source_topology.population import (
-    AKN_NS,
-    FINLEX_NS,
     FinlandSourceStructuralOccurrence,
     SourceCarrierMarker,
     SourcePopulationChannel,
@@ -77,31 +95,14 @@ from lawvm.finland.exact_source_topology.population import (
     occurrence_leaf,
 )
 from lawvm.finland.exact_source_topology.syntax import (
-    FinlandFrozenSourceSyntax,
     FinlandFrozenSyntaxUnit,
     FrozenSyntaxUnitKind,
-    expanded_name,
 )
 from lawvm.substrate.roots import leaf_hash, seq_root
 
-# Declarative first-family constants (shared with the independent checker).
-PROVISIONS_WRAPPER_LOCAL_NAME = "hcontainer"
-PROVISIONS_WRAPPER_NAME_ATTR = "statuteProvisionsWrapper"
-SECTION_LOCAL_NAME = "section"
-# Exact expanded attribute names only — no local-name stripping.
-WRAPPER_NAME_ATTR_EXPANDED = "name"
-WRAPPER_EID_ATTR_EXPANDED = "eId"
-WRAPPER_OUTLINE_ATTR_EXPANDED = expanded_name(FINLEX_NS, "outline")
-ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES: frozenset[str] = frozenset(
-    {
-        WRAPPER_NAME_ATTR_EXPANDED,
-        WRAPPER_EID_ATTR_EXPANDED,
-        WRAPPER_OUTLINE_ATTR_EXPANDED,
-    }
-)
-# Positive family is AKN-bound; EMPTY_NS admission upstream is not eligibility.
-POSITIVE_ELEMENT_NAMESPACES: frozenset[str] = frozenset({AKN_NS})
-ATTACHMENTS_NAME_ATTR = "attachments"
+# Re-export declarative constants for observation-checker imports.
+# Content-profile eligibility/normalization decisions stay in this module;
+# the independent content checker must not import those decision helpers.
 UNSUPPORTED_POLICY_SNIPPET = (
     "unsupported interpretation observation policy or consumer binding"
 )
@@ -166,35 +167,6 @@ def local_syntax_evidence_root(unit: FinlandFrozenSyntaxUnit) -> str:
             "ordered_child_unit_ids": [child.unit_id for child in unit.children],
         },
     )
-
-
-def index_syntax_units(
-    syntax: FinlandFrozenSourceSyntax,
-) -> dict[str, FinlandFrozenSyntaxUnit]:
-    index: dict[str, FinlandFrozenSyntaxUnit] = {}
-
-    def walk(unit: FinlandFrozenSyntaxUnit) -> None:
-        index[unit.unit_id] = unit
-        for child in unit.children:
-            walk(child)
-
-    if syntax.document_element is not None:
-        walk(syntax.document_element)
-    for unit in syntax.leading_units:
-        walk(unit)
-    for unit in syntax.trailing_units:
-        walk(unit)
-    return index
-
-
-def exact_attr_value(
-    unit: FinlandFrozenSyntaxUnit, expanded_attr_name: str
-) -> str | None:
-    """Return the value of an exact expanded attribute name, or None."""
-    for key, value in unit.attributes:
-        if key == expanded_attr_name:
-            return value
-    return None
 
 
 def _insignificant_text(value: str | None) -> bool:
@@ -1088,17 +1060,6 @@ def _seal_facet(
     )
 
 
-# Exact AKN local names for the plain-section grammar.
-NUM_LOCAL_NAME = "num"
-HEADING_LOCAL_NAME = "heading"
-SUBSECTION_LOCAL_NAME = "subsection"
-CONTENT_LOCAL_NAME = "content"
-P_LOCAL_NAME = "p"
-SECTION_EID_ATTR = "eId"
-_XML_BOUNDARY_WHITESPACE = frozenset({" ", "\t", "\r", "\n"})
-_CONSTRUCTION_DISCRIMINATOR = "plain_direct_section_content"
-
-
 def plain_section_content_profile_compatible(
     request: FinlandEnactmentGenesisRequest,
 ) -> bool:
@@ -1123,16 +1084,16 @@ def is_xml_boundary_whitespace_only(value: str | None) -> bool:
     """True when value is empty or only U+0020 / tab / CR / LF."""
     if value is None or value == "":
         return True
-    return all(ch in _XML_BOUNDARY_WHITESPACE for ch in value)
+    return all(ch in XML_BOUNDARY_WHITESPACE for ch in value)
 
 
 def trim_xml_boundary_whitespace(raw: str) -> tuple[str, bool]:
     """Strip XML whitespace at boundaries; return (trimmed, changed)."""
     start = 0
     end = len(raw)
-    while start < end and raw[start] in _XML_BOUNDARY_WHITESPACE:
+    while start < end and raw[start] in XML_BOUNDARY_WHITESPACE:
         start += 1
-    while end > start and raw[end - 1] in _XML_BOUNDARY_WHITESPACE:
+    while end > start and raw[end - 1] in XML_BOUNDARY_WHITESPACE:
         end -= 1
     trimmed = raw[start:end]
     return trimmed, trimmed != raw
@@ -1168,18 +1129,6 @@ def parse_section_num_leaf(text: str) -> int | None:
     if len(text) < 3 or text[-1] != "§" or text[-2] != " ":
         return None
     return parse_positive_ascii_decimal(text[:-2])
-
-
-def contribution_key_for(
-    *,
-    work_id: str,
-    revision_id: str,
-    source_section_eid: str,
-) -> str:
-    return (
-        f"{work_id}|{revision_id}|eid:{source_section_eid}|"
-        f"{_CONSTRUCTION_DISCRIMINATOR}"
-    )
 
 
 def _unit_has_only_eid_attr(unit: FinlandFrozenSyntaxUnit) -> bool:
@@ -1221,6 +1170,39 @@ def _collect_eid_duplicate_ids(
     return blocked
 
 
+def _qualify_content_wrapper(
+    *,
+    wrapper: FinlandSourceStructuralOccurrence,
+    wrapper_unit: FinlandFrozenSyntaxUnit,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> bool:
+    """Content-profile wrapper gate: exact attrs + XML-whitespace only."""
+    if not _wrapper_attrs_allowed(wrapper_unit):
+        return False
+    if not (
+        is_xml_boundary_whitespace_only(wrapper_unit.text)
+        and is_xml_boundary_whitespace_only(wrapper_unit.tail)
+    ):
+        return False
+    element_children: list[FinlandSourceStructuralOccurrence] = []
+    for child_id in wrapper.ordered_child_ids:
+        child = by_id.get(child_id)
+        if child is None:
+            return False
+        child_unit = units.get(child.syntax_unit_id)
+        if child_unit is None:
+            return False
+        if child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
+            return False
+        if not is_xml_boundary_whitespace_only(child_unit.tail):
+            return False
+        element_children.append(child)
+    if not element_children:
+        return False
+    return all(_is_section_element(child) for child in element_children)
+
+
 def _try_build_plain_section(
     *,
     section_occ: FinlandSourceStructuralOccurrence,
@@ -1231,17 +1213,7 @@ def _try_build_plain_section(
     profile_id: str,
     duplicate_blocked: set[str],
     structural_by_key: dict[tuple[str, str], StructuralSourceOccurrenceRow],
-) -> (
-    tuple[
-        PlainSectionContentContribution,
-        list[PlainSectionMappingRow],
-        list[PlainSectionNormalizationWitness],
-        list[PlainSectionResolutionWitness],
-        list[PlainSectionContentDispositionRow],
-        set[str],
-    ]
-    | None
-):
+) -> PlainSectionBuildPackage | None:
     """Return contribution package or None when the section is unsupported."""
     if section_occ.occurrence_id in duplicate_blocked:
         return None
@@ -1593,13 +1565,13 @@ def _try_build_plain_section(
         unresolved_temporal_applicability=True,
         contribution_root=contribution_root,
     )
-    return (
-        contribution,
-        mappings,
-        normalizations,
-        resolutions,
-        disposition_rows,
-        owned_occurrence_ids,
+    return PlainSectionBuildPackage(
+        contribution=contribution,
+        mappings=tuple(mappings),
+        normalizations=tuple(normalizations),
+        resolutions=tuple(resolutions),
+        dispositions=tuple(disposition_rows),
+        owned_occurrence_ids=frozenset(owned_occurrence_ids),
     )
 
 
@@ -1659,13 +1631,12 @@ def propose_plain_direct_section_content(
                     continue
                 if child.channel is not SourcePopulationChannel.IN_POPULATION:
                     continue
-                qualified, _reason = _qualify_direct_section_wrapper(
+                if not _qualify_content_wrapper(
                     wrapper=child,
                     wrapper_unit=unit,
                     by_id=by_id,
                     units=units,
-                )
-                if not qualified:
+                ):
                     continue
                 # Wrapper is transparent context (zero own legal nodes).
                 wrapper_disp_root = plain_section_disposition_root_for(
@@ -1773,20 +1744,12 @@ def propose_plain_direct_section_content(
                     )
                     if built is None:
                         continue
-                    (
-                        contribution,
-                        section_mappings,
-                        section_norms,
-                        section_resolutions,
-                        section_disps,
-                        owned_ids,
-                    ) = built
-                    contributions.append(contribution)
-                    mappings.extend(section_mappings)
-                    normalizations.extend(section_norms)
-                    resolutions.extend(section_resolutions)
-                    dispositions.extend(section_disps)
-                    for oid in owned_ids:
+                    contributions.append(built.contribution)
+                    mappings.extend(built.mappings)
+                    normalizations.extend(built.normalizations)
+                    resolutions.extend(built.resolutions)
+                    dispositions.extend(built.dispositions)
+                    for oid in built.owned_occurrence_ids:
                         owned_positive_ids.add((section_occ.revision_id, oid))
 
         # Total disposition over remaining occurrences.
@@ -1934,18 +1897,54 @@ def _seal_plain_section_content_account(
 
 
 def receive_bounded_plain_section_content_bank(
+    request: FinlandEnactmentGenesisRequest,
     content_account: PlainSectionContentAccount,
 ) -> BoundedPlainSectionContentBank:
-    """Phase-local bank receiver — derives claim from the content account."""
+    """Phase-local bank receiver — request-bound; refuses forged values."""
+    # Lazy import: checker must not import producer decision helpers; receiver
+    # may consult the independent checker after that firewall is in place.
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        check_plain_direct_section_content,
+    )
+
     profile_id = content_account.profile_id
+    content_violations = check_plain_direct_section_content(request, content_account)
     contributions = content_account.contributions
-    if content_account.profile_id != FI_PLAIN_DIRECT_SECTION_CONTENT_V1:
+    if (
+        content_violations
+        or content_account.profile_id != FI_PLAIN_DIRECT_SECTION_CONTENT_V1
+        or profile_id != request.plain_direct_section_content_profile_id
+    ):
         claim = BoundedContentBankClaim.REFUSED
         contributions = ()
     elif not contributions:
         claim = BoundedContentBankClaim.EMPTY
     else:
-        claim = BoundedContentBankClaim.BOUNDED_UNPLACED_CONTENT_ONLY
+        # Refuse positive bank when any contribution's actual value diverges
+        # from its committed roots (forged payload with stale commitments).
+        value_ok = True
+        for row in contributions:
+            recomputed = plain_section_ir_value_root(row.section_value)
+            if (
+                recomputed != row.content_value_root
+                or row.work_id != request.work_id
+                or not row.unresolved_external_placement
+                or not row.unresolved_temporal_applicability
+                or bool(row.section_value.attrs)
+            ):
+                value_ok = False
+                break
+            if any(
+                bool(child.attrs) or any(bool(g.attrs) for g in child.children)
+                for child in row.section_value.children
+            ):
+                value_ok = False
+                break
+        if not value_ok:
+            claim = BoundedContentBankClaim.REFUSED
+            contributions = ()
+        else:
+            claim = BoundedContentBankClaim.BOUNDED_UNPLACED_CONTENT_ONLY
     bank_root = bounded_plain_section_content_bank_root_for(
         profile_id=profile_id,
         claim=claim,

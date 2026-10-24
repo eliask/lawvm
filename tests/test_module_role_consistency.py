@@ -1339,6 +1339,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "lawvm.finland.enactment_genesis.elaboration",
             "lawvm.finland.enactment_genesis.interpretation",
             "lawvm.finland.enactment_genesis.interpretation_check",
+            "lawvm.finland.enactment_genesis.plain_section_content_syntax",
             "lawvm.finland.enactment_genesis.request",
         )
     ),

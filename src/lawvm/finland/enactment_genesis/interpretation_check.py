@@ -18,6 +18,7 @@ from lawvm.finland.enactment_genesis.account import (
     FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0,
     BoundedContentBankClaim,
     BoundedPlainSectionContentBank,
+    ExpectedPlainSectionContribution,
     InterpretationCandidateKind,
     InterpretationDispositionKind,
     InterpretationObservationFacet,
@@ -26,7 +27,9 @@ from lawvm.finland.enactment_genesis.account import (
     InterpretationResidualScopeKind,
     InterpretationResidualWitnessRow,
     InterpretationSupportEdgeRow,
+    PlainSectionComponentRole,
     PlainSectionContentAccount,
+    PlainSectionContentContribution,
     PlainSectionContentDispositionKind,
     SectionNodeCandidateRow,
     TransparentCarrierProposalRow,
@@ -36,11 +39,19 @@ from lawvm.finland.enactment_genesis.account import (
     interpretation_residual_root_for,
     interpretation_support_edge_root_for,
     plain_section_content_account_root_for,
+    plain_section_contribution_root_for,
     plain_section_ir_value_root,
     section_node_candidate_root_for,
     transparent_carrier_proposal_root_for,
 )
 from lawvm.finland.enactment_genesis.interpretation import (
+    UNSUPPORTED_POLICY_SNIPPET,
+    interpretation_policy_compatible,
+    local_syntax_evidence_root,
+    snippet_for_syntax_unit,
+    syntax_subtree_evidence_root,
+)
+from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES,
     ATTACHMENTS_NAME_ATTR,
     CONTENT_LOCAL_NAME,
@@ -53,24 +64,18 @@ from lawvm.finland.enactment_genesis.interpretation import (
     SECTION_EID_ATTR,
     SECTION_LOCAL_NAME,
     SUBSECTION_LOCAL_NAME,
-    UNSUPPORTED_POLICY_SNIPPET,
     WRAPPER_NAME_ATTR_EXPANDED,
+    XML_BOUNDARY_WHITESPACE,
     contribution_key_for,
     exact_attr_value,
     index_syntax_units,
-    interpretation_policy_compatible,
-    is_xml_boundary_whitespace_only,
-    local_syntax_evidence_root,
-    parse_section_eid_number,
-    parse_section_num_leaf,
-    parse_subsection_eid_number,
-    plain_section_content_profile_compatible,
-    snippet_for_syntax_unit,
-    syntax_subtree_evidence_root,
-    trim_xml_boundary_whitespace,
 )
 from lawvm.finland.enactment_genesis.request import (
+    FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FinlandEnactmentGenesisRequest,
+    SUPPORTED_PARSER_FREEZE_POLICY_ID,
+    SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_ID,
+    SUPPORTED_TOPOLOGY_PROFILE_ID,
 )
 from lawvm.finland.exact_source_topology.population import (
     FinlandSourceStructuralOccurrence,
@@ -1095,6 +1100,10 @@ class PlainSectionContentCheckViolation(StrEnum):
     BANK_MISMATCH = "plain_section_bank_mismatch"
     BANK_CLAIM_MISMATCH = "plain_section_bank_claim_mismatch"
     PRODUCER_REENTRY = "plain_section_producer_reentry"
+    ATTR_FORBIDDEN = "plain_section_attr_forbidden"
+    MULTIPLICITY_BROKEN = "plain_section_multiplicity_broken"
+    BINDING_MISMATCH = "plain_section_binding_mismatch"
+    DISPOSITION_MISMATCH = "plain_section_disposition_mismatch"
 
 
 def check_plain_direct_section_content(
@@ -1107,7 +1116,7 @@ def check_plain_direct_section_content(
     if account.profile_id != request.plain_direct_section_content_profile_id:
         violations.append(PlainSectionContentCheckViolation.POLICY_MISMATCH)
 
-    compatible = plain_section_content_profile_compatible(request)
+    compatible = _checker_plain_section_profile_compatible(request)
     if not compatible and account.contribution_count > 0:
         violations.append(PlainSectionContentCheckViolation.FORBIDDEN_POSITIVE)
 
@@ -1129,43 +1138,163 @@ def check_plain_direct_section_content(
     ):
         violations.append(PlainSectionContentCheckViolation.TOTALITY_BROKEN)
 
+    # Multiplicity before dict collapse.
+    if len(account.contributions) != len(
+        {row.contribution_key for row in account.contributions}
+    ):
+        violations.append(PlainSectionContentCheckViolation.MULTIPLICITY_BROKEN)
+    if len(account.mappings) != len({row.mapping_id for row in account.mappings}):
+        violations.append(PlainSectionContentCheckViolation.MULTIPLICITY_BROKEN)
+
     expected_contributions = _independently_expected_plain_sections(request)
     actual_by_key = {row.contribution_key: row for row in account.contributions}
-    expected_by_key = {row[0]: row for row in expected_contributions}
+    expected_by_key = {
+        row.contribution_key: row for row in expected_contributions
+    }
+    if len(actual_by_key) != len(account.contributions):
+        violations.append(PlainSectionContentCheckViolation.MULTIPLICITY_BROKEN)
     if set(actual_by_key) != set(expected_by_key):
         violations.append(PlainSectionContentCheckViolation.CONTRIBUTION_MISMATCH)
     else:
         for key, contribution in actual_by_key.items():
-            expected_eid, expected_value_root, expected_n, expected_sub_count = (
-                expected_by_key[key][1],
-                expected_by_key[key][2],
-                expected_by_key[key][3],
-                expected_by_key[key][4],
-            )
-            if contribution.source_section_eid != expected_eid:
-                violations.append(
-                    PlainSectionContentCheckViolation.CONTRIBUTION_MISMATCH
+            expected = expected_by_key[key]
+            violations.extend(
+                _check_one_plain_section_contribution(
+                    request=request,
+                    contribution=contribution,
+                    expected=expected,
+                    account=account,
                 )
-            recomputed_value = plain_section_ir_value_root(contribution.section_value)
-            if (
-                contribution.content_value_root != recomputed_value
-                or recomputed_value != expected_value_root
-            ):
-                violations.append(PlainSectionContentCheckViolation.VALUE_MISMATCH)
-            if contribution.section_value.label != str(expected_n):
-                violations.append(PlainSectionContentCheckViolation.VALUE_MISMATCH)
-            subsections = [
-                child
-                for child in contribution.section_value.children
-                if child.kind.value == "subsection"
+            )
+
+    # Disposition semantics: every expected positive occurrence must not be
+    # classified as unsupported / all-transparent without emission.
+    expected_owned: set[tuple[str, str]] = set()
+    for expected in expected_contributions:
+        for occ_id in expected.owned_occurrence_ids:
+            expected_owned.add((expected.revision_id, occ_id))
+    disp_by_key = {
+        (row.revision_id, row.occurrence_id): row for row in account.dispositions
+    }
+    if len(disp_by_key) != len(account.dispositions):
+        violations.append(PlainSectionContentCheckViolation.MULTIPLICITY_BROKEN)
+    for expected in expected_contributions:
+        for occ_id, role in expected.mapping_roles:
+            row = disp_by_key.get((expected.revision_id, occ_id))
+            if row is None:
+                violations.append(PlainSectionContentCheckViolation.DISPOSITION_MISMATCH)
+                continue
+            if role is PlainSectionComponentRole.SECTION:
+                want = PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT
+            elif role is PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER:
+                want = PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
+            else:
+                want = PlainSectionContentDispositionKind.MAPPED_COMPONENT
+            if row.disposition_kind is not want:
+                violations.append(PlainSectionContentCheckViolation.DISPOSITION_MISMATCH)
+            if row.contribution_key != expected.contribution_key:
+                violations.append(PlainSectionContentCheckViolation.BINDING_MISMATCH)
+
+    # Reject all-transparent forgery when positives are expected: at least one
+    # EMITTED_SECTION_CONTENT disposition must exist per expected contribution.
+    if expected_contributions:
+        emitted_keys = {
+            row.contribution_key
+            for row in account.dispositions
+            if row.disposition_kind
+            is PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT
+            and row.contribution_key is not None
+        }
+        if emitted_keys != set(expected_by_key):
+            violations.append(PlainSectionContentCheckViolation.DISPOSITION_MISMATCH)
+
+    # Support ledger: mappings/normalizations/resolutions must cover expected
+    # owned occurrences; orphans and wrong-revision rows are rejected.
+    mapping_occ_keys = [
+        (row.revision_id, row.source_occurrence_id) for row in account.mappings
+    ]
+    if len(mapping_occ_keys) != len(set(mapping_occ_keys)):
+        violations.append(PlainSectionContentCheckViolation.MULTIPLICITY_BROKEN)
+    for expected in expected_contributions:
+        for occ_id, role in expected.mapping_roles:
+            matches = [
+                row
+                for row in account.mappings
+                if row.revision_id == expected.revision_id
+                and row.source_occurrence_id == occ_id
             ]
-            if len(subsections) != expected_sub_count:
-                violations.append(PlainSectionContentCheckViolation.VALUE_MISMATCH)
+            if len(matches) != 1:
+                violations.append(PlainSectionContentCheckViolation.SUPPORT_MISMATCH)
+                continue
+            row = matches[0]
             if (
-                not contribution.unresolved_external_placement
-                or not contribution.unresolved_temporal_applicability
+                row.component_role is not role
+                or row.contribution_key != expected.contribution_key
             ):
                 violations.append(PlainSectionContentCheckViolation.SUPPORT_MISMATCH)
+    for row in account.mappings:
+        if row.contribution_key is not None and row.contribution_key not in expected_by_key:
+            violations.append(PlainSectionContentCheckViolation.SUPPORT_MISMATCH)
+        if row.contribution_key is not None:
+            expected = expected_by_key.get(row.contribution_key)
+            if expected is not None and row.revision_id != expected.revision_id:
+                violations.append(PlainSectionContentCheckViolation.BINDING_MISMATCH)
+
+    for expected in expected_contributions:
+        for occ_id, before, after in expected.normalization_specs:
+            matches = [
+                row
+                for row in account.normalizations
+                if row.revision_id == expected.revision_id
+                and row.source_occurrence_id == occ_id
+            ]
+            if len(matches) != 1:
+                violations.append(PlainSectionContentCheckViolation.SUPPORT_MISMATCH)
+                continue
+            row = matches[0]
+            if row.before_text != before or row.after_text != after:
+                violations.append(PlainSectionContentCheckViolation.SUPPORT_MISMATCH)
+    for row in account.normalizations:
+        if (row.revision_id, row.source_occurrence_id) not in {
+            (e.revision_id, occ)
+            for e in expected_contributions
+            for occ, _b, _a in e.normalization_specs
+        }:
+            # Orphan normalization not derived from admitted syntax.
+            violations.append(PlainSectionContentCheckViolation.SUPPORT_MISMATCH)
+
+    resolution_keys = [
+        (row.revision_id, row.occurrence_id) for row in account.resolutions
+    ]
+    if len(resolution_keys) != len(set(resolution_keys)):
+        violations.append(PlainSectionContentCheckViolation.MULTIPLICITY_BROKEN)
+    for expected in expected_contributions:
+        for occ_id in expected.owned_occurrence_ids:
+            matches = [
+                row
+                for row in account.resolutions
+                if row.revision_id == expected.revision_id
+                and row.occurrence_id == occ_id
+            ]
+            if len(matches) != 1:
+                violations.append(PlainSectionContentCheckViolation.SUPPORT_MISMATCH)
+                continue
+            row = matches[0]
+            if row.contribution_key != expected.contribution_key:
+                violations.append(PlainSectionContentCheckViolation.BINDING_MISMATCH)
+            if row.new_disposition not in (
+                PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT,
+                PlainSectionContentDispositionKind.MAPPED_COMPONENT,
+                PlainSectionContentDispositionKind.TRANSPARENT_CARRIER,
+            ):
+                violations.append(PlainSectionContentCheckViolation.DISPOSITION_MISMATCH)
+
+    # When positives are expected, support witnesses must be present (empty
+    # mapping/resolution ledgers are not vacuous success).
+    if expected_contributions and (
+        not account.mappings or not account.resolutions
+    ):
+        violations.append(PlainSectionContentCheckViolation.SUPPORT_MISMATCH)
 
     unsupported = sum(
         1
@@ -1198,11 +1327,77 @@ def check_plain_direct_section_content(
     if account.account_root != recomputed_root:
         violations.append(PlainSectionContentCheckViolation.ROOT_MISMATCH)
 
-    # Guard: checker must not have imported the producer entrypoint at call time
-    # via this module's namespace for eligibility — only declarative helpers.
-    # Poison-test contracts assert this separately by monkeypatching proposers.
-
     return tuple(dict.fromkeys(violations))
+
+
+def _check_one_plain_section_contribution(
+    *,
+    request: FinlandEnactmentGenesisRequest,
+    contribution: PlainSectionContentContribution,
+    expected: ExpectedPlainSectionContribution,
+    account: PlainSectionContentAccount,
+) -> list[PlainSectionContentCheckViolation]:
+    violations: list[PlainSectionContentCheckViolation] = []
+    if contribution.source_section_eid != expected.source_section_eid:
+        violations.append(PlainSectionContentCheckViolation.CONTRIBUTION_MISMATCH)
+    if contribution.source_section_occurrence_id != expected.source_section_occurrence_id:
+        violations.append(PlainSectionContentCheckViolation.BINDING_MISMATCH)
+    if contribution.revision_id != expected.revision_id:
+        violations.append(PlainSectionContentCheckViolation.BINDING_MISMATCH)
+    if contribution.work_id != request.work_id:
+        violations.append(PlainSectionContentCheckViolation.BINDING_MISMATCH)
+    if contribution.profile_id != account.profile_id:
+        violations.append(PlainSectionContentCheckViolation.POLICY_MISMATCH)
+
+    recomputed_value = plain_section_ir_value_root(contribution.section_value)
+    expected_value = plain_section_ir_value_root(expected.section_value)
+    if (
+        contribution.content_value_root != recomputed_value
+        or recomputed_value != expected.content_value_root
+        or expected_value != expected.content_value_root
+    ):
+        violations.append(PlainSectionContentCheckViolation.VALUE_MISMATCH)
+    if contribution.section_value.label != str(expected.section_number):
+        violations.append(PlainSectionContentCheckViolation.VALUE_MISMATCH)
+    subsections = [
+        child
+        for child in contribution.section_value.children
+        if child.kind.value == "subsection"
+    ]
+    if len(subsections) != expected.subsection_count:
+        violations.append(PlainSectionContentCheckViolation.VALUE_MISMATCH)
+    if _ir_tree_has_attrs(contribution.section_value):
+        violations.append(PlainSectionContentCheckViolation.ATTR_FORBIDDEN)
+    if (
+        not contribution.unresolved_external_placement
+        or not contribution.unresolved_temporal_applicability
+    ):
+        violations.append(PlainSectionContentCheckViolation.SUPPORT_MISMATCH)
+
+    recomputed_contribution_root = plain_section_contribution_root_for(
+        contribution_key=contribution.contribution_key,
+        profile_id=contribution.profile_id,
+        work_id=contribution.work_id,
+        revision_id=contribution.revision_id,
+        source_section_eid=contribution.source_section_eid,
+        source_section_occurrence_id=contribution.source_section_occurrence_id,
+        content_value_root=recomputed_value,
+        support_root=contribution.support_root,
+        evidence_root=contribution.evidence_root,
+        unresolved_external_placement=contribution.unresolved_external_placement,
+        unresolved_temporal_applicability=(
+            contribution.unresolved_temporal_applicability
+        ),
+    )
+    if contribution.contribution_root != recomputed_contribution_root:
+        violations.append(PlainSectionContentCheckViolation.ROOT_MISMATCH)
+    return violations
+
+
+def _ir_tree_has_attrs(node) -> bool:
+    if node.attrs:
+        return True
+    return any(_ir_tree_has_attrs(child) for child in node.children)
 
 
 def check_bounded_plain_section_content_bank(
@@ -1212,6 +1407,7 @@ def check_bounded_plain_section_content_bank(
 ) -> tuple[PlainSectionContentCheckViolation, ...]:
     """Check bank ↔ content-account correspondence without producer re-entry."""
     violations: list[PlainSectionContentCheckViolation] = []
+    content_violations = check_plain_direct_section_content(request, content_account)
     if bank.profile_id != content_account.profile_id:
         violations.append(PlainSectionContentCheckViolation.BANK_MISMATCH)
     if bank.content_account_root != content_account.account_root:
@@ -1220,7 +1416,10 @@ def check_bounded_plain_section_content_bank(
         violations.append(PlainSectionContentCheckViolation.POLICY_MISMATCH)
 
     expected_claim: BoundedContentBankClaim
-    if content_account.profile_id != request.plain_direct_section_content_profile_id:
+    if (
+        content_violations
+        or content_account.profile_id != request.plain_direct_section_content_profile_id
+    ):
         expected_claim = BoundedContentBankClaim.REFUSED
         expected_contributions = ()
     elif not content_account.contributions:
@@ -1236,11 +1435,66 @@ def check_bounded_plain_section_content_bank(
         row.contribution_key for row in expected_contributions
     ):
         violations.append(PlainSectionContentCheckViolation.BANK_MISMATCH)
-    for left, right in zip(bank.contributions, expected_contributions, strict=False):
-        if left.contribution_root != right.contribution_root:
+
+    # Compare actual values, not only stored commitment strings.
+    content_by_key = {row.contribution_key: row for row in expected_contributions}
+    if len(bank.contributions) != len(
+        {row.contribution_key for row in bank.contributions}
+    ):
+        violations.append(PlainSectionContentCheckViolation.MULTIPLICITY_BROKEN)
+    for bank_row in bank.contributions:
+        content_row = content_by_key.get(bank_row.contribution_key)
+        if content_row is None:
             violations.append(PlainSectionContentCheckViolation.BANK_MISMATCH)
-        if left.content_value_root != right.content_value_root:
+            continue
+        bank_value = plain_section_ir_value_root(bank_row.section_value)
+        content_value = plain_section_ir_value_root(content_row.section_value)
+        if (
+            bank_value != content_value
+            or bank_row.content_value_root != bank_value
+            or bank_row.content_value_root != content_row.content_value_root
+            or bank_row.section_value != content_row.section_value
+        ):
             violations.append(PlainSectionContentCheckViolation.VALUE_MISMATCH)
+        if bank_row.contribution_root != content_row.contribution_root:
+            violations.append(PlainSectionContentCheckViolation.BANK_MISMATCH)
+        if (
+            bank_row.support_root != content_row.support_root
+            or bank_row.evidence_root != content_row.evidence_root
+            or bank_row.source_section_eid != content_row.source_section_eid
+            or bank_row.source_section_occurrence_id
+            != content_row.source_section_occurrence_id
+            or bank_row.revision_id != content_row.revision_id
+            or bank_row.work_id != content_row.work_id
+        ):
+            violations.append(PlainSectionContentCheckViolation.BINDING_MISMATCH)
+        if _ir_tree_has_attrs(bank_row.section_value):
+            violations.append(PlainSectionContentCheckViolation.ATTR_FORBIDDEN)
+        recomputed_root = plain_section_contribution_root_for(
+            contribution_key=bank_row.contribution_key,
+            profile_id=bank_row.profile_id,
+            work_id=bank_row.work_id,
+            revision_id=bank_row.revision_id,
+            source_section_eid=bank_row.source_section_eid,
+            source_section_occurrence_id=bank_row.source_section_occurrence_id,
+            content_value_root=bank_value,
+            support_root=bank_row.support_root,
+            evidence_root=bank_row.evidence_root,
+            unresolved_external_placement=bank_row.unresolved_external_placement,
+            unresolved_temporal_applicability=(
+                bank_row.unresolved_temporal_applicability
+            ),
+        )
+        if bank_row.contribution_root != recomputed_root:
+            violations.append(PlainSectionContentCheckViolation.ROOT_MISMATCH)
+
+    # Positive bank must not survive a violated content account.
+    if content_violations and bank.claim is (
+        BoundedContentBankClaim.BOUNDED_UNPLACED_CONTENT_ONLY
+    ):
+        violations.append(PlainSectionContentCheckViolation.BANK_CLAIM_MISMATCH)
+    if content_violations and bank.contributions:
+        violations.append(PlainSectionContentCheckViolation.BANK_MISMATCH)
 
     expected_bank_root = bounded_plain_section_content_bank_root_for(
         profile_id=bank.profile_id,
@@ -1253,22 +1507,80 @@ def check_bounded_plain_section_content_bank(
     return tuple(dict.fromkeys(violations))
 
 
+def _checker_plain_section_profile_compatible(
+    request: FinlandEnactmentGenesisRequest,
+) -> bool:
+    """Checker-local profile eligibility (not the producer helper)."""
+    if (
+        request.plain_direct_section_content_profile_id
+        != SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_ID
+    ):
+        return False
+    if request.profile_id != FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0:
+        return False
+    topology_request = request.exact_source_topology.request
+    if (
+        topology_request.profile_id != SUPPORTED_TOPOLOGY_PROFILE_ID
+        or topology_request.parser_freeze_policy_id
+        != SUPPORTED_PARSER_FREEZE_POLICY_ID
+    ):
+        return False
+    return interpretation_policy_compatible(request)
+
+
+def _checker_is_xml_ws_only(value: str | None) -> bool:
+    if value is None or value == "":
+        return True
+    return all(ch in XML_BOUNDARY_WHITESPACE for ch in value)
+
+
+def _checker_trim_xml_ws(raw: str) -> tuple[str, bool]:
+    start = 0
+    end = len(raw)
+    while start < end and raw[start] in XML_BOUNDARY_WHITESPACE:
+        start += 1
+    while end > start and raw[end - 1] in XML_BOUNDARY_WHITESPACE:
+        end -= 1
+    trimmed = raw[start:end]
+    return trimmed, trimmed != raw
+
+
+def _checker_parse_positive_ascii_decimal(token: str) -> int | None:
+    if not token or not token.isascii() or not token.isdigit():
+        return None
+    if token[0] == "0":
+        return None
+    return int(token)
+
+
+def _checker_parse_section_eid_number(eid: str) -> int | None:
+    prefix = "sec_"
+    if not eid.startswith(prefix):
+        return None
+    return _checker_parse_positive_ascii_decimal(eid[len(prefix) :])
+
+
+def _checker_parse_subsection_eid_number(eid: str, section_n: int) -> int | None:
+    expected_prefix = f"sec_{section_n}__subsec_"
+    if not eid.startswith(expected_prefix):
+        return None
+    return _checker_parse_positive_ascii_decimal(eid[len(expected_prefix) :])
+
+
+def _checker_parse_section_num_leaf(text: str) -> int | None:
+    if len(text) < 3 or text[-1] != "§" or text[-2] != " ":
+        return None
+    return _checker_parse_positive_ascii_decimal(text[:-2])
+
+
 def _independently_expected_plain_sections(
     request: FinlandEnactmentGenesisRequest,
-) -> list[tuple[str, str, str, int, int]]:
-    """Derive expected (key, eid, value_root, N, subsection_count) without proposer.
-
-    Uses only declarative grammar helpers shared with the producer encoding.
-    """
-    from lawvm.finland.exact_source_topology.population import (
-        SourceCarrierMarker,
-        SourcePopulationChannel,
-    )
-
-    if not plain_section_content_profile_compatible(request):
+) -> list[ExpectedPlainSectionContribution]:
+    """Derive expected positives from admitted syntax/topology only."""
+    if not _checker_plain_section_profile_compatible(request):
         return []
 
-    results: list[tuple[str, str, str, int, int]] = []
+    results: list[ExpectedPlainSectionContribution] = []
     bindings_by_revision = {
         binding.revision_id: binding for binding in request.revision_syntax_bindings
     }
@@ -1282,7 +1594,6 @@ def _independently_expected_plain_sections(
         if syntax is None:
             continue
         units = index_syntax_units(syntax)
-        # Duplicate eId scan.
         eid_counts: dict[str, int] = {}
         for occ in attempt.occurrences:
             unit = units.get(occ.syntax_unit_id)
@@ -1347,12 +1658,9 @@ def _content_checker_wrapper_qualifies(unit, wrapper, by_id, units) -> bool:
     for key, _value in unit.attributes:
         if key not in ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES:
             return False
-    if not is_xml_boundary_whitespace_only(unit.text) or not is_xml_boundary_whitespace_only(
-        unit.tail
-    ):
-        # Prefer XML-ws only; fall back insignificant empty after strip for carrier.
-        if (unit.text or "").strip() or (unit.tail or "").strip():
-            return False
+    # Exact XML-whitespace only — no broad Unicode strip / NBSP fallback.
+    if not _checker_is_xml_ws_only(unit.text) or not _checker_is_xml_ws_only(unit.tail):
+        return False
     element_children = []
     for cid in wrapper.ordered_child_ids:
         child = by_id.get(cid)
@@ -1361,7 +1669,7 @@ def _content_checker_wrapper_qualifies(unit, wrapper, by_id, units) -> bool:
         child_unit = units.get(child.syntax_unit_id)
         if child_unit is None or child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
             return False
-        if (child_unit.tail or "").strip():
+        if not _checker_is_xml_ws_only(child_unit.tail):
             return False
         element_children.append(child)
     if not element_children:
@@ -1381,7 +1689,7 @@ def _content_checker_try_plain_section(
     units,
     work_id: str,
     duplicate_eids: set[str],
-) -> tuple[str, str, str, int, int] | None:
+) -> ExpectedPlainSectionContribution | None:
     from lawvm.core.ir import IRNode
     from lawvm.core.semantic_types import IRNodeKind
 
@@ -1393,14 +1701,14 @@ def _content_checker_try_plain_section(
         return None
     if len(section_unit.attributes) != 1 or section_unit.attributes[0][0] != SECTION_EID_ATTR:
         return None
-    if not is_xml_boundary_whitespace_only(section_unit.text):
+    if not _checker_is_xml_ws_only(section_unit.text):
         return None
-    if not is_xml_boundary_whitespace_only(section_unit.tail):
+    if not _checker_is_xml_ws_only(section_unit.tail):
         return None
     eid = exact_attr_value(section_unit, SECTION_EID_ATTR)
     if eid is None or eid in duplicate_eids:
         return None
-    section_n = parse_section_eid_number(eid)
+    section_n = _checker_parse_section_eid_number(eid)
     if section_n is None:
         return None
 
@@ -1412,7 +1720,7 @@ def _content_checker_try_plain_section(
         child_unit = units.get(child.syntax_unit_id)
         if child_unit is None or child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
             return None
-        if not is_xml_boundary_whitespace_only(child_unit.tail):
+        if not _checker_is_xml_ws_only(child_unit.tail):
             return None
         element_children.append((child, child_unit))
     if len(element_children) < 3:
@@ -1420,32 +1728,55 @@ def _content_checker_try_plain_section(
     num_occ, num_unit = element_children[0]
     heading_occ, heading_unit = element_children[1]
     subsection_pairs = element_children[2:]
-    if num_unit.local_name != NUM_LOCAL_NAME or heading_unit.local_name != HEADING_LOCAL_NAME:
+    # Exact AKN namespace on every grammar node (not local-name alone).
+    if (
+        num_unit.local_name != NUM_LOCAL_NAME
+        or num_unit.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
+        or heading_unit.local_name != HEADING_LOCAL_NAME
+        or heading_unit.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
+    ):
         return None
     if num_unit.attributes or heading_unit.attributes:
         return None
     if num_unit.children or heading_unit.children:
         return None
-    num_text, _ = trim_xml_boundary_whitespace(num_unit.text or "")
-    heading_text, _ = trim_xml_boundary_whitespace(heading_unit.text or "")
+    num_raw = num_unit.text or ""
+    heading_raw = heading_unit.text or ""
+    num_text, num_changed = _checker_trim_xml_ws(num_raw)
+    heading_text, heading_changed = _checker_trim_xml_ws(heading_raw)
     if not num_text or not heading_text:
         return None
-    num_n = parse_section_num_leaf(num_text)
+    num_n = _checker_parse_section_num_leaf(num_text)
     if num_n is None or num_n != section_n:
         return None
 
+    owned: set[str] = {section_occ.occurrence_id, num_occ.occurrence_id, heading_occ.occurrence_id}
+    roles: list[tuple[str, PlainSectionComponentRole]] = [
+        (section_occ.occurrence_id, PlainSectionComponentRole.SECTION),
+        (num_occ.occurrence_id, PlainSectionComponentRole.NUM),
+        (heading_occ.occurrence_id, PlainSectionComponentRole.HEADING),
+    ]
+    norms: list[tuple[str, str, str]] = []
+    if num_changed:
+        norms.append((num_occ.occurrence_id, num_raw, num_text))
+    if heading_changed:
+        norms.append((heading_occ.occurrence_id, heading_raw, heading_text))
+
     subsection_nodes = []
     for ordinal, (sub_occ, sub_unit) in enumerate(subsection_pairs, start=1):
-        if sub_unit.local_name != SUBSECTION_LOCAL_NAME:
+        if (
+            sub_unit.local_name != SUBSECTION_LOCAL_NAME
+            or sub_unit.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
+        ):
             return None
         if len(sub_unit.attributes) != 1 or sub_unit.attributes[0][0] != SECTION_EID_ATTR:
             return None
-        if not is_xml_boundary_whitespace_only(sub_unit.text):
+        if not _checker_is_xml_ws_only(sub_unit.text):
             return None
         sub_eid = exact_attr_value(sub_unit, SECTION_EID_ATTR)
         if sub_eid is None or sub_eid in duplicate_eids:
             return None
-        sub_m = parse_subsection_eid_number(sub_eid, section_n)
+        sub_m = _checker_parse_subsection_eid_number(sub_eid, section_n)
         if sub_m is None or sub_m != ordinal:
             return None
         content_children = []
@@ -1456,15 +1787,19 @@ def _content_checker_try_plain_section(
             child_unit = units.get(child.syntax_unit_id)
             if child_unit is None or child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
                 return None
-            if not is_xml_boundary_whitespace_only(child_unit.tail):
+            if not _checker_is_xml_ws_only(child_unit.tail):
                 return None
             content_children.append((child, child_unit))
         if len(content_children) != 1:
             return None
         content_occ, content_unit = content_children[0]
-        if content_unit.local_name != CONTENT_LOCAL_NAME or content_unit.attributes:
+        if (
+            content_unit.local_name != CONTENT_LOCAL_NAME
+            or content_unit.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
+            or content_unit.attributes
+        ):
             return None
-        if not is_xml_boundary_whitespace_only(content_unit.text):
+        if not _checker_is_xml_ws_only(content_unit.text):
             return None
         p_children = []
         for cid in content_occ.ordered_child_ids:
@@ -1474,17 +1809,42 @@ def _content_checker_try_plain_section(
             child_unit = units.get(child.syntax_unit_id)
             if child_unit is None or child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
                 return None
-            if not is_xml_boundary_whitespace_only(child_unit.tail):
+            if not _checker_is_xml_ws_only(child_unit.tail):
                 return None
             p_children.append((child, child_unit))
         if len(p_children) != 1:
             return None
-        _p_occ, p_unit = p_children[0]
-        if p_unit.local_name != P_LOCAL_NAME or p_unit.attributes or p_unit.children:
+        p_occ, p_unit = p_children[0]
+        if (
+            p_unit.local_name != P_LOCAL_NAME
+            or p_unit.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
+            or p_unit.attributes
+            or p_unit.children
+        ):
             return None
-        p_text, _ = trim_xml_boundary_whitespace(p_unit.text or "")
+        p_raw = p_unit.text or ""
+        p_text, p_changed = _checker_trim_xml_ws(p_raw)
         if not p_text:
             return None
+        if p_changed:
+            norms.append((p_occ.occurrence_id, p_raw, p_text))
+        owned.update(
+            {
+                sub_occ.occurrence_id,
+                content_occ.occurrence_id,
+                p_occ.occurrence_id,
+            }
+        )
+        roles.extend(
+            (
+                (sub_occ.occurrence_id, PlainSectionComponentRole.SUBSECTION),
+                (
+                    content_occ.occurrence_id,
+                    PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER,
+                ),
+                (p_occ.occurrence_id, PlainSectionComponentRole.CONTENT_TEXT),
+            )
+        )
         subsection_nodes.append(
             IRNode(
                 kind=IRNodeKind.SUBSECTION,
@@ -1507,10 +1867,16 @@ def _content_checker_try_plain_section(
         revision_id=section_occ.revision_id,
         source_section_eid=eid,
     )
-    return (
-        key,
-        eid,
-        plain_section_ir_value_root(section_value),
-        section_n,
-        len(subsection_nodes),
+    return ExpectedPlainSectionContribution(
+        contribution_key=key,
+        source_section_eid=eid,
+        source_section_occurrence_id=section_occ.occurrence_id,
+        revision_id=section_occ.revision_id,
+        content_value_root=plain_section_ir_value_root(section_value),
+        section_number=section_n,
+        subsection_count=len(subsection_nodes),
+        section_value=section_value,
+        owned_occurrence_ids=frozenset(owned),
+        mapping_roles=tuple(roles),
+        normalization_specs=tuple(norms),
     )

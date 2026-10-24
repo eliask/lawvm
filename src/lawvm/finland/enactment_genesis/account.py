@@ -470,6 +470,37 @@ class BoundedPlainSectionContentBank:
 
 
 @dataclass(frozen=True, slots=True)
+class PlainSectionBuildPackage:
+    """Named carrier for one successfully built plain-section contribution."""
+
+    contribution: PlainSectionContentContribution
+    mappings: tuple[PlainSectionMappingRow, ...]
+    normalizations: tuple[PlainSectionNormalizationWitness, ...]
+    resolutions: tuple[PlainSectionResolutionWitness, ...]
+    dispositions: tuple[PlainSectionContentDispositionRow, ...]
+    owned_occurrence_ids: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectedPlainSectionContribution:
+    """Checker-derived expected positive contribution (no producer re-entry)."""
+
+    contribution_key: str
+    source_section_eid: str
+    source_section_occurrence_id: str
+    revision_id: str
+    content_value_root: str
+    section_number: int
+    subsection_count: int
+    section_value: IRNode
+    owned_occurrence_ids: frozenset[str]
+    mapping_roles: tuple[tuple[str, PlainSectionComponentRole], ...]
+    normalization_specs: tuple[
+        tuple[str, str, str], ...
+    ]  # (occurrence_id, before, after)
+
+
+@dataclass(frozen=True, slots=True)
 class LegalContentContributionRow:
     """Legal-content contribution derived from frozen BSS compartments."""
 
@@ -1433,6 +1464,7 @@ def elaboration_account_root_for(
             "interpretation_observation_root": (
                 interpretation_observation.observation_root
             ),
+            "plain_section_content_root": plain_section_content.account_root,
             "frontier_terminal": str(frontier_terminal),
             "declared_occurrence_count": declared_occurrence_count,
             "declared_structural_count": declared_structural_count,
@@ -1551,6 +1583,7 @@ def programme_root_for(
             "bss_source_set_root": bss_source_set_root,
             "bss_claim_root": bss_claim_root,
             "interpretation_observation_root": interpretation_observation_root,
+            "bounded_content_bank_root": bounded_content_bank_root,
             "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
         },
     )
