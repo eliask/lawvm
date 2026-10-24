@@ -4,6 +4,8 @@ import ast
 from dataclasses import fields, replace
 from pathlib import Path
 
+import pytest
+
 from lawvm.finland.base_source_set import (
     BaseSourceRole,
     BaseSourceSetOutcome,
@@ -2083,6 +2085,9 @@ def _deep_nested_section_payload() -> bytes:
         '<table><tr><td><ref href="#x">cell</ref></td></tr></table>'
         "</content></subsection>"
         "<!-- note -->"
+        "<?obs-r1 data?>"
+        '<p xmlns="urn:foreign-obs">same-local-name</p>'
+        "<unknownThing>x</unknownThing>"
         "<section eId=\"nested\"><num>1a</num><p>inner</p></section>",
         "<p>sibling-section</p>",
         extra_body=(
@@ -2090,6 +2095,43 @@ def _deep_nested_section_payload() -> bytes:
             '<hcontainer name="conclusions"><p>end</p></hcontainer>'
         ),
     )
+
+
+def _assert_interp_rejected_by_public_receivers(
+    request,
+    honest,
+    forged_facet,
+    *,
+    relation_violation,
+):
+    """Resealed mutant must fail relation + both public receivers."""
+    from lawvm.finland.enactment_genesis.check import (
+        check_finland_base_elaboration,
+    )
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+        check_interpretation_observation,
+    )
+
+    relation = check_interpretation_observation(request, forged_facet)
+    assert relation_violation in relation
+    forged = _rehash_genesis(
+        _rehash_elaboration(honest, interpretation_observation=forged_facet)
+    )
+    elaboration = check_finland_base_elaboration(request, forged.elaboration)
+    genesis = check_finland_enactment_genesis(request, forged)
+    assert relation_violation in elaboration
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        elaboration
+    )
+    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+        genesis
+    )
+    # Named scope diagnostic must survive into the public aggregate when that
+    # is the relation failure class.
+    if relation_violation is InterpretationObservationCheckViolation.SCOPE_MISMATCH:
+        assert InterpretationObservationCheckViolation.SCOPE_MISMATCH in genesis
+    return relation, elaboration, genesis
 
 
 def _nested_scope_pair():
@@ -2206,33 +2248,52 @@ def test_nested_residual_scopes_bind_section_candidates_and_sibling_regions() ->
     )
 
 
-def test_omit_nested_table_residual_fails_despite_section_subtree_hash() -> None:
+def _section_descendant_residual_by_local_name(request, facet, local_name: str):
     from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
+
+    bindings = {b.revision_id: b for b in request.revision_syntax_bindings}
+    for row in facet.residual_witnesses:
+        if row.scope_kind is not (
+            InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+        ):
+            continue
+        if row.syntax_unit_id is None:
+            continue
+        binding = bindings.get(row.revision_id)
+        if binding is None or binding.syntax is None:
+            continue
+        unit = index_syntax_units(binding.syntax).get(row.syntax_unit_id)
+        if unit is not None and unit.local_name == local_name:
+            return row, unit
+    raise AssertionError(f"no section-descendant residual with local_name={local_name}")
+
+
+@pytest.mark.parametrize(
+    "local_name",
+    ("td", "ref", "unknownThing", "section"),
+)
+def test_omit_deep_nested_residual_fails_despite_section_subtree_hash(
+    local_name: str,
+) -> None:
     from lawvm.finland.enactment_genesis.interpretation_check import (
         InterpretationObservationCheckViolation,
-        check_interpretation_observation,
     )
 
     request, honest = _nested_scope_pair()
     facet = honest.elaboration.account.interpretation_observation
-    tableish = next(
-        row
-        for row in facet.residual_witnesses
-        if row.scope_kind
-        is InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
-        and row.witness_snippet is not None
-        and ("<td" in row.witness_snippet or "<table" in row.witness_snippet
-             or "<ref" in row.witness_snippet)
+    target, _unit = _section_descendant_residual_by_local_name(
+        request, facet, local_name
     )
     omitted_residuals = tuple(
-        row for row in facet.residual_witnesses if row is not tableish
+        row for row in facet.residual_witnesses if row is not target
     )
     omitted_dispositions = tuple(
         row
         for row in facet.dispositions
         if not (
-            row.revision_id == tableish.revision_id
-            and row.occurrence_id == tableish.occurrence_id
+            row.revision_id == target.revision_id
+            and row.occurrence_id == target.occurrence_id
         )
     )
     forged_facet = _seal_interpretation_facet(
@@ -2249,13 +2310,11 @@ def test_omit_nested_table_residual_fails_despite_section_subtree_hash() -> None
     )
     # Section subtree evidence roots unchanged — ancestor hash must not absorb.
     assert forged_facet.section_candidates == facet.section_candidates
-    violations = check_interpretation_observation(request, forged_facet)
-    assert InterpretationObservationCheckViolation.TOTALITY_BROKEN in violations
-    forged = _rehash_genesis(
-        _rehash_elaboration(honest, interpretation_observation=forged_facet)
-    )
-    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
-        check_finland_enactment_genesis(request, forged)
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.TOTALITY_BROKEN,
     )
 
 
@@ -2263,7 +2322,6 @@ def test_swap_section_residual_anchors_fails_scope_check() -> None:
     from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
     from lawvm.finland.enactment_genesis.interpretation_check import (
         InterpretationObservationCheckViolation,
-        check_interpretation_observation,
     )
 
     request, honest = _nested_scope_pair()
@@ -2290,15 +2348,11 @@ def test_swap_section_residual_anchors_fails_scope_check() -> None:
             swapped if row is target else row for row in facet.residual_witnesses
         ),
     )
-    assert (
-        InterpretationObservationCheckViolation.SCOPE_MISMATCH
-        in check_interpretation_observation(request, forged_facet)
-    )
-    forged = _rehash_genesis(
-        _rehash_elaboration(honest, interpretation_observation=forged_facet)
-    )
-    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
-        check_finland_enactment_genesis(request, forged)
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.SCOPE_MISMATCH,
     )
 
 
@@ -2369,7 +2423,6 @@ def test_drop_sibling_descendant_fails_totality() -> None:
     from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
     from lawvm.finland.enactment_genesis.interpretation_check import (
         InterpretationObservationCheckViolation,
-        check_interpretation_observation,
     )
 
     request, honest = _nested_scope_pair()
@@ -2399,9 +2452,120 @@ def test_drop_sibling_descendant_fails_totality() -> None:
         declared_disposition_count=len(omitted_dispositions),
         residual_count=len(omitted_residuals),
     )
-    assert (
-        InterpretationObservationCheckViolation.TOTALITY_BROKEN
-        in check_interpretation_observation(request, forged_facet)
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.TOTALITY_BROKEN,
+    )
+
+
+def test_sibling_anchor_moved_to_another_body_fails_scope() -> None:
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+    )
+
+    request, honest = _nested_scope_pair()
+    facet = honest.elaboration.account.interpretation_observation
+    sibling = next(
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+    )
+    # Wrong body occurrence — not the checked primary-body parent of the region.
+    moved = _reseal_residual(
+        sibling,
+        policy_id=facet.policy_id,
+        source_body_occurrence_id="occ:wrong-body",
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        residual_witnesses=tuple(
+            moved if row is sibling else row for row in facet.residual_witnesses
+        ),
+    )
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.SCOPE_MISMATCH,
+    )
+
+
+def test_sibling_anchor_moved_to_another_region_root_fails_scope() -> None:
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+    )
+
+    request, honest = _nested_scope_pair()
+    facet = honest.elaboration.account.interpretation_observation
+    sibling = next(
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+        and row.occurrence_id != row.source_region_root_occurrence_id
+    )
+    other_root = next(
+        row.source_region_root_occurrence_id
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+        and row.source_region_root_occurrence_id
+        != sibling.source_region_root_occurrence_id
+    )
+    moved = _reseal_residual(
+        sibling,
+        policy_id=facet.policy_id,
+        source_region_root_occurrence_id=other_root,
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        residual_witnesses=tuple(
+            moved if row is sibling else row for row in facet.residual_witnesses
+        ),
+    )
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.SCOPE_MISMATCH,
+    )
+
+
+def test_sibling_anchor_moved_to_another_revision_fails_scope() -> None:
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+    )
+
+    request, honest = _nested_scope_pair()
+    facet = honest.elaboration.account.interpretation_observation
+    sibling = next(
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+    )
+    moved = _reseal_residual(
+        sibling,
+        policy_id=facet.policy_id,
+        revision_id="rev:other-revision",
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        residual_witnesses=tuple(
+            moved if row is sibling else row for row in facet.residual_witnesses
+        ),
+    )
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.TOTALITY_BROKEN,
     )
 
 
@@ -2449,7 +2613,6 @@ def _forge_local_evidence(unit, **field_overrides) -> str:
 def test_local_syntax_witness_rejects_isolated_tail_only_mutation() -> None:
     from lawvm.finland.enactment_genesis.interpretation_check import (
         InterpretationObservationCheckViolation,
-        check_interpretation_observation,
     )
 
     request, honest = _nested_scope_pair()
@@ -2472,16 +2635,11 @@ def test_local_syntax_witness_rejects_isolated_tail_only_mutation() -> None:
             for row in facet.residual_witnesses
         ),
     )
-    assert (
-        InterpretationObservationCheckViolation.SCOPE_MISMATCH
-        in check_interpretation_observation(request, forged_facet)
-    )
-    forged = _rehash_genesis(
-        _rehash_elaboration(honest, interpretation_observation=forged_facet)
-    )
-    assert forged.claim_root != honest.claim_root
-    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
-        check_finland_enactment_genesis(request, forged)
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.SCOPE_MISMATCH,
     )
 
 
@@ -2490,7 +2648,6 @@ def test_local_syntax_witness_rejects_isolated_seventh_attribute_mutation() -> N
     from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
     from lawvm.finland.enactment_genesis.interpretation_check import (
         InterpretationObservationCheckViolation,
-        check_interpretation_observation,
     )
 
     # Six snippet-visible attrs plus a seventh beyond the diagnostic attr count.
@@ -2533,22 +2690,17 @@ def test_local_syntax_witness_rejects_isolated_seventh_attribute_mutation() -> N
             for row in facet.residual_witnesses
         ),
     )
-    assert (
-        InterpretationObservationCheckViolation.SCOPE_MISMATCH
-        in check_interpretation_observation(request, forged_facet)
-    )
-    assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
-        check_finland_enactment_genesis(
-            request,
-            _rehash_genesis(
-                _rehash_elaboration(honest, interpretation_observation=forged_facet)
-            ),
-        )
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.SCOPE_MISMATCH,
     )
 
 
-def test_comment_under_section_keeps_nonpositive_source_kind_witness() -> None:
+def test_comment_pi_and_foreign_same_local_name_under_candidate() -> None:
     from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
     from lawvm.finland.exact_source_topology.syntax import FrozenSyntaxUnitKind
 
     request, computation = _nested_scope_pair()
@@ -2556,7 +2708,7 @@ def test_comment_under_section_keeps_nonpositive_source_kind_witness() -> None:
     bindings = {
         b.revision_id: b for b in request.revision_syntax_bindings
     }
-    comment_residuals = []
+    found: dict[str, tuple] = {}
     for row in facet.residual_witnesses:
         if row.scope_kind is not (
             InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
@@ -2565,31 +2717,34 @@ def test_comment_under_section_keeps_nonpositive_source_kind_witness() -> None:
         binding = bindings.get(row.revision_id)
         if binding is None or binding.syntax is None or row.syntax_unit_id is None:
             continue
-        from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
-
-        units = index_syntax_units(binding.syntax)
-        unit = units.get(row.syntax_unit_id)
-        if unit is not None and unit.kind is FrozenSyntaxUnitKind.COMMENT:
-            comment_residuals.append(row)
-    assert comment_residuals
-    # Comments keep source-kind footing and stay non-positive (often out-of-population).
-    assert all(
-        row.scope_kind
-        is InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
-        and row.local_syntax_evidence_root is not None
-        for row in comment_residuals
-    )
-    assert all(
-        d.disposition_kind is not InterpretationDispositionKind.POSITIVE_CANDIDATE
-        for d in facet.dispositions
-        if d.occurrence_id in {r.occurrence_id for r in comment_residuals}
-    )
+        unit = index_syntax_units(binding.syntax).get(row.syntax_unit_id)
+        if unit is None:
+            continue
+        if unit.kind is FrozenSyntaxUnitKind.COMMENT:
+            found["comment"] = (row, unit)
+        elif unit.kind is FrozenSyntaxUnitKind.PROCESSING_INSTRUCTION:
+            found["pi"] = (row, unit)
+        elif (
+            unit.kind is FrozenSyntaxUnitKind.ELEMENT
+            and unit.local_name == "p"
+            and unit.namespace_uri == "urn:foreign-obs"
+        ):
+            found["foreign_p"] = (row, unit)
+    assert {"comment", "pi", "foreign_p"} <= set(found)
+    for label, (row, unit) in found.items():
+        assert row.local_syntax_evidence_root is not None, label
+        assert row.syntax_unit_id == unit.unit_id, label
+        assert all(
+            d.disposition_kind is not InterpretationDispositionKind.POSITIVE_CANDIDATE
+            for d in facet.dispositions
+            if d.occurrence_id == row.occurrence_id and d.revision_id == row.revision_id
+        ), label
+    assert check_finland_enactment_genesis(request, computation) == ()
 
 
 def test_duplicate_residual_scope_row_fails_totality() -> None:
     from lawvm.finland.enactment_genesis.interpretation_check import (
         InterpretationObservationCheckViolation,
-        check_interpretation_observation,
     )
 
     request, honest = _nested_scope_pair()
@@ -2600,9 +2755,72 @@ def test_duplicate_residual_scope_row_fails_totality() -> None:
         residual_witnesses=dup,
         residual_count=len(dup),
     )
-    assert (
-        InterpretationObservationCheckViolation.TOTALITY_BROKEN
-        in check_interpretation_observation(request, forged_facet)
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.TOTALITY_BROKEN,
+    )
+
+
+def test_orphan_residual_scope_row_fails_totality() -> None:
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+    )
+
+    request, honest = _nested_scope_pair()
+    facet = honest.elaboration.account.interpretation_observation
+    orphan = _reseal_residual(
+        facet.residual_witnesses[0],
+        policy_id=facet.policy_id,
+        occurrence_id="occ:orphan-scope",
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        residual_witnesses=facet.residual_witnesses + (orphan,),
+        residual_count=facet.residual_count + 1,
+    )
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.TOTALITY_BROKEN,
+    )
+
+
+def test_conflicting_second_scope_fields_fail_scope() -> None:
+    from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+    )
+
+    request, honest = _nested_scope_pair()
+    facet = honest.elaboration.account.interpretation_observation
+    target = next(
+        row
+        for row in facet.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+    )
+    # Section scope plus sibling-region fields — ill-formed second scope claim.
+    conflicting = _reseal_residual(
+        target,
+        policy_id=facet.policy_id,
+        source_region_root_occurrence_id="occ:conflict-region",
+        source_body_occurrence_id="occ:conflict-body",
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        residual_witnesses=tuple(
+            conflicting if row is target else row
+            for row in facet.residual_witnesses
+        ),
+    )
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.SCOPE_MISMATCH,
     )
 
 
@@ -2724,7 +2942,6 @@ def test_promote_section_residual_to_legal_component_fails() -> None:
     )
     from lawvm.finland.enactment_genesis.interpretation_check import (
         InterpretationObservationCheckViolation,
-        check_interpretation_observation,
     )
 
     request, honest = _nested_scope_pair()
@@ -2767,9 +2984,11 @@ def test_promote_section_residual_to_legal_component_fails() -> None:
         ),
         residual_count=facet.residual_count - 1,
     )
-    assert (
-        InterpretationObservationCheckViolation.CANDIDATE_MISMATCH
-        in check_interpretation_observation(request, forged_facet)
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.CANDIDATE_MISMATCH,
     )
 
 
@@ -2938,6 +3157,128 @@ def test_field_budgeted_snippet_exposes_tail_behind_long_attribute() -> None:
     assert "TAIL_WITNESS" in nested_row.witness_snippet
 
 
+def test_snippet_exposes_significant_tail_after_leading_whitespace() -> None:
+    """130 spaces then TAIL_WITNESS: diagnostic reaches the significant tail."""
+    wrapper = (
+        '<hcontainer name="statuteProvisionsWrapper">'
+        "<section><p>x</p></section>"
+        "</hcontainer>"
+    )
+    control_payload = _akn_act(wrapper + (" " * 130))
+    bss, raw, rev = _closed_bss(payload=control_payload)
+    control_req = _genesis_request(bss, raw, rev)
+    control = compute_finland_enactment_genesis(control_req)
+    assert control.elaboration.account.interpretation_observation.positive_carrier_count == 1
+    assert check_finland_enactment_genesis(control_req, control) == ()
+
+    tailed_payload = _akn_act(wrapper + (" " * 130) + "TAIL_WITNESS")
+    bss, raw, rev = _closed_bss(payload=tailed_payload)
+    request = _genesis_request(bss, raw, rev)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    assert facet.positive_carrier_count == 0
+    row = next(
+        residual
+        for residual in facet.residual_witnesses
+        if residual.residual_rule_id
+        is InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE
+    )
+    assert row.witness_snippet is not None
+    assert "|tail:" in row.witness_snippet
+    assert "TAIL_WITNESS" in row.witness_snippet
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_snippet_retains_tail_behind_long_element_name() -> None:
+    """410-char local name + immediate TAIL_WITNESS: snippet keeps |tail:."""
+    name = "x" * 410
+    payload = _wrapper_payload(f"<{name}/>TAIL_WITNESS")
+    bss, raw, rev = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, rev)
+    computation = compute_finland_enactment_genesis(request)
+    facet = computation.elaboration.account.interpretation_observation
+    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
+
+    units = index_syntax_units(request.revision_syntax_bindings[0].syntax)
+    row = next(
+        residual
+        for residual in facet.residual_witnesses
+        if residual.syntax_unit_id
+        and units[residual.syntax_unit_id].tail == "TAIL_WITNESS"
+    )
+    assert row.witness_snippet is not None
+    assert len(row.witness_snippet) <= 400
+    assert "|tail:" in row.witness_snippet
+    assert "TAIL_WITNESS" in row.witness_snippet
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+@pytest.mark.parametrize("field", ("text", "attribute", "tail"))
+def test_beyond_snippet_long_value_equal_snippet_different_roots(field: str) -> None:
+    """Admitted long-value pairs share snippets but distinct local witnesses."""
+    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+    )
+
+    comps = []
+    snippets = []
+    roots = []
+    observation_roots = []
+    for suffix in ("LEFT", "RIGHT"):
+        if field == "text":
+            inner = "<p>" + "A" * 450 + suffix + "</p>"
+        elif field == "attribute":
+            inner = '<p x="' + "A" * 450 + suffix + '">body</p>'
+        else:
+            inner = "<p/>" + "A" * 450 + suffix
+        bss, raw, rev = _closed_bss(payload=_wrapper_payload(inner))
+        request = _genesis_request(bss, raw, rev)
+        computation = compute_finland_enactment_genesis(request)
+        assert _interpretation_check_triple(request, computation) == ((), (), ())
+        facet = computation.elaboration.account.interpretation_observation
+        units = index_syntax_units(request.revision_syntax_bindings[0].syntax)
+        row = next(
+            residual
+            for residual in facet.residual_witnesses
+            if residual.syntax_unit_id is not None
+            and units[residual.syntax_unit_id].local_name == "p"
+        )
+        assert row.syntax_unit_id is not None
+        unit = units[row.syntax_unit_id]
+        snippets.append(row.witness_snippet)
+        roots.append(row.local_syntax_evidence_root)
+        observation_roots.append(facet.observation_root)
+        comps.append((request, computation, facet, row, unit))
+    assert snippets[0] == snippets[1]
+    assert roots[0] != roots[1]
+    assert observation_roots[0] != observation_roots[1]
+    request, honest, facet, row, unit = comps[0]
+    assert _forge_local_evidence(unit) == row.local_syntax_evidence_root
+    if field == "attribute":
+        overrides = {"attributes": [[k, v + "X"] for k, v in unit.attributes]}
+    else:
+        overrides = {field: getattr(unit, field) + "X"}
+    changed = _reseal_residual(
+        row,
+        policy_id=facet.policy_id,
+        local_syntax_evidence_root=_forge_local_evidence(unit, **overrides),
+    )
+    forged_facet = _seal_interpretation_facet(
+        facet,
+        residual_witnesses=tuple(
+            changed if residual is row else residual
+            for residual in facet.residual_witnesses
+        ),
+    )
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.SCOPE_MISMATCH,
+    )
+
+
 def test_two_qualified_wrappers_share_sibling_regions_once() -> None:
     from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
 
@@ -2977,7 +3318,6 @@ def test_cross_revision_section_anchor_swap_fails_scope() -> None:
     )
     from lawvm.finland.enactment_genesis.interpretation_check import (
         InterpretationObservationCheckViolation,
-        check_interpretation_observation,
     )
 
     payload = _deep_nested_section_payload()
@@ -3052,9 +3392,11 @@ def test_cross_revision_section_anchor_swap_fails_scope() -> None:
             swapped if row is left else row for row in facet.residual_witnesses
         ),
     )
-    assert (
-        InterpretationObservationCheckViolation.SCOPE_MISMATCH
-        in check_interpretation_observation(request, forged_facet)
+    _assert_interp_rejected_by_public_receivers(
+        request,
+        honest,
+        forged_facet,
+        relation_violation=InterpretationObservationCheckViolation.SCOPE_MISMATCH,
     )
 
 
@@ -3154,6 +3496,9 @@ def test_scope_fault_rejected_while_producer_fault_active() -> None:
 
     from lawvm.finland.enactment_genesis import InterpretationResidualScopeKind
     from lawvm.finland.enactment_genesis import interpretation as producer
+    from lawvm.finland.enactment_genesis.interpretation_check import (
+        InterpretationObservationCheckViolation,
+    )
 
     request, _honest = _nested_scope_pair()
     original = producer._residual_scope_for_occurrence
@@ -3175,8 +3520,13 @@ def test_scope_fault_rejected_while_producer_fault_active() -> None:
         mutant = compute_finland_enactment_genesis(request)
         active = _interpretation_check_triple(request, mutant)
     restored = _interpretation_check_triple(request, mutant)
-    assert all(findings for findings in active)
-    assert all(findings for findings in restored)
+    for findings in (*active, *restored):
+        assert InterpretationObservationCheckViolation.SCOPE_MISMATCH in findings
+    # Public receivers carry the named scope diagnostic plus the aggregate.
+    for findings in (active[1], active[2], restored[1], restored[2]):
+        assert EnactmentGenesisCheckViolation.INTERPRETATION_OBSERVATION_VIOLATION in (
+            findings
+        )
 
 
 def test_poisoned_topology_producer_and_all_scope_helpers_do_not_reach_checkers() -> None:

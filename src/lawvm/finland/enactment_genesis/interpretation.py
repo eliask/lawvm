@@ -213,33 +213,60 @@ def _edge_id(parent_candidate_id: str, ordinal: int, child_occurrence_id: str) -
 _SNIPPET_BUDGET = 400
 _SNIPPET_TEXT_BUDGET = 120
 _SNIPPET_TAIL_BUDGET = 120
+_SNIPPET_NAME_BUDGET = 80
 _SNIPPET_ATTR_COUNT = 6
+
+
+def _significant_field_excerpt(value: str, budget: int) -> str:
+    """Return up to ``budget`` source chars that reach non-whitespace content.
+
+    Leading whitespace is preserved when significant content already fits in
+    the first ``budget`` characters. When significant content starts beyond
+    that window, the excerpt slides so the motivating field is exposed.
+    Exact frozen text/tail bytes remain untouched in ``local_syntax_evidence_root``.
+    """
+    if budget <= 0 or not value:
+        return ""
+    significant_at = 0
+    while significant_at < len(value) and value[significant_at].isspace():
+        significant_at += 1
+    if significant_at >= len(value) or significant_at < budget:
+        return value[:budget]
+    end = min(len(value), significant_at + budget)
+    start = max(0, end - budget)
+    return value[start:end]
 
 
 def snippet_for_syntax_unit(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
     """Source-derived residual witness snippet (declarative evidence encoding).
 
     Bounded diagnostic only — exact coverage is ``local_syntax_evidence_root``.
-    Budget is field-partitioned: significant text/tail (and the ``|tail:``
-    label) are reserved so long attributes cannot hide the local field that
-    motivates a residual.
+    Budget is field-partitioned: the element name/prefix is bounded, and
+    significant text/tail (and the ``|tail:`` label) are reserved so long
+    names or attributes cannot hide the local field that motivates a residual.
     """
     if unit is None:
         return None
     text = unit.text or ""
-    text_piece = text[:_SNIPPET_TEXT_BUDGET] if text else ""
+    text_piece = (
+        _significant_field_excerpt(text, _SNIPPET_TEXT_BUDGET) if text else ""
+    )
     tail = unit.tail or ""
     tail_piece = (
-        f"|tail:{tail[:_SNIPPET_TAIL_BUDGET]}"
+        f"|tail:{_significant_field_excerpt(tail, _SNIPPET_TAIL_BUDGET)}"
         if not _insignificant_text(tail)
         else ""
     )
     reserved_suffix = f"{text_piece}{tail_piece}"
-    open_prefix = f"<{unit.local_name}"
-    # Remaining budget for attributes + closing ">" before the reserved suffix.
-    attr_budget = max(
-        0, _SNIPPET_BUDGET - len(open_prefix) - 1 - len(reserved_suffix)
-    )
+    # Open-tag budget never consumes the reserved significant-field suffix.
+    open_budget = max(0, _SNIPPET_BUDGET - len(reserved_suffix))
+    name = unit.local_name[:_SNIPPET_NAME_BUDGET]
+    # "<" + name + ">" consume the minimum open-tag footprint.
+    name_room = max(0, open_budget - 2)
+    if len(name) > name_room:
+        name = name[:name_room]
+    open_prefix = f"<{name}"
+    attr_budget = max(0, open_budget - len(open_prefix) - 1)
     attr_parts: list[str] = []
     used = 0
     for key, value in unit.attributes[:_SNIPPET_ATTR_COUNT]:
@@ -254,9 +281,7 @@ def snippet_for_syntax_unit(unit: FinlandFrozenSyntaxUnit | None) -> str | None:
             break
         attr_parts.append(piece)
         used += len(piece)
-    return f"{open_prefix}{''.join(attr_parts)}>{reserved_suffix}"[
-        :_SNIPPET_BUDGET
-    ]
+    return f"{open_prefix}{''.join(attr_parts)}>{reserved_suffix}"
 
 
 def _canonical_topology_attempts(

@@ -154,18 +154,40 @@ def _genesis_for_produced_bss(bss, payload: bytes, revision_id: str):
 
 def _exact_scoped_occurrence_sets(request, facet):
     """Independently derive expected section-descendant and sibling occurrence keys."""
-    from lawvm.finland.enactment_genesis.interpretation import index_syntax_units
+    expected_section, expected_sibling, table_names, sibling_root_names, _ = (
+        _assert_independent_residual_row_anchors(request, facet)
+    )
+    return expected_section, expected_sibling, table_names, sibling_root_names
+
+
+def _assert_independent_residual_row_anchors(request, facet):
+    """Assert each residual row's candidate/region/body anchor and local witness.
+
+    Derives expected scope independently from admitted topology + facet
+    candidate/carrier sets, then checks every residual against that derivation
+    rather than trusting the production checker alone.
+    """
+    from lawvm.finland.enactment_genesis.interpretation import (
+        index_syntax_units,
+        local_syntax_evidence_root,
+    )
+    from lawvm.finland.exact_source_topology.population import occurrence_leaf
 
     section_keys = {
         (row.revision_id, row.source_occurrence_id): row
         for row in facet.section_candidates
     }
     carrier_keys = {
-        (row.revision_id, row.source_occurrence_id)
+        (row.revision_id, row.source_occurrence_id): row
         for row in facet.transparent_carriers
     }
+    residuals = {
+        (row.revision_id, row.occurrence_id): row for row in facet.residual_witnesses
+    }
+    assert len(residuals) == len(facet.residual_witnesses)
     expected_section: set[tuple[str, str]] = set()
     expected_sibling: set[tuple[str, str]] = set()
+    expected_keys: set[tuple[str, str]] = set()
     table_names: list[str] = []
     sibling_root_names: set[str] = set()
     syntax_by_rev = {
@@ -184,13 +206,21 @@ def _exact_scoped_occurrence_sets(request, facet):
         for occurrence in attempt.occurrences:
             key = (attempt.revision_id, occurrence.occurrence_id)
             if key in section_keys or key in carrier_keys:
+                assert key not in residuals
                 continue
+            expected_keys.add(key)
+            row = residuals[key]
+            unit = units[occurrence.syntax_unit_id]
+            assert row.syntax_unit_id == unit.unit_id
+            assert row.source_occurrence_leaf == occurrence_leaf(occurrence)
+            assert row.local_syntax_evidence_root == local_syntax_evidence_root(unit)
             ancestor = occurrence
             section = None
             region = None
             while ancestor is not None:
                 ancestor_key = (attempt.revision_id, ancestor.occurrence_id)
                 if ancestor is not occurrence and ancestor_key in section_keys:
+                    assert section is None
                     section = section_keys[ancestor_key]
                 if (
                     ancestor.parent_occurrence_id in carrier_bodies
@@ -200,17 +230,37 @@ def _exact_scoped_occurrence_sets(request, facet):
                 ancestor = by_id.get(ancestor.parent_occurrence_id)
             if section is not None:
                 expected_section.add(key)
-                unit = units.get(occurrence.syntax_unit_id)
-                if unit is not None:
-                    table_names.append(unit.local_name)
+                assert row.scope_kind is (
+                    InterpretationResidualScopeKind.SECTION_CANDIDATE_DESCENDANT
+                )
+                assert row.section_candidate_id == section.candidate_id
+                assert row.section_source_occurrence_id == section.source_occurrence_id
+                table_names.append(unit.local_name)
             elif region is not None:
                 expected_sibling.add(key)
+                assert row.scope_kind is (
+                    InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+                )
+                assert row.source_region_root_occurrence_id == region.occurrence_id
+                assert row.source_body_occurrence_id == region.parent_occurrence_id
+                assert row.section_candidate_id is None
                 root_unit = units.get(region.syntax_unit_id)
                 if root_unit is not None:
                     sibling_root_names.add(
                         dict(root_unit.attributes).get("name", root_unit.local_name)
                     )
-    return expected_section, expected_sibling, table_names, sibling_root_names
+            else:
+                assert row.scope_kind is (
+                    InterpretationResidualScopeKind.OTHER_RETAINED_SOURCE_SCOPE
+                )
+    assert set(residuals) == expected_keys
+    return (
+        expected_section,
+        expected_sibling,
+        table_names,
+        sibling_root_names,
+        residuals,
+    )
 
 
 def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> None:
