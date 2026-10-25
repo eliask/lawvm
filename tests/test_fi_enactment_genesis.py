@@ -5112,9 +5112,13 @@ def test_removed_structural_rows_with_fallback_resolutions_refuse_bank() -> None
 
 
 def _plain_section_composition_pair():
-    """Lab single-carrier plain-section subject → green fragment composition."""
+    """Lab single-carrier subject → cut-2/3 Produced; cut-4 withholds without temporal owner."""
     from lawvm.finland.enactment_genesis import (
+        ContributionConstructionOutcome,
         FragmentCompositionOutcome,
+        FragmentElaborationOutcome,
+        FragmentTemporalClaimKind,
+        ProgrammeClosureOutcome,
         check_finland_body_fragment_composition,
         compute_finland_body_fragment_composition,
     )
@@ -5137,7 +5141,15 @@ def _plain_section_composition_pair():
     composition = compute_finland_body_fragment_composition(
         request, observation_genesis=genesis
     )
-    assert composition.outcome is FragmentCompositionOutcome.PRODUCED
+    assert composition.cut2.outcome is FragmentElaborationOutcome.PRODUCED
+    assert composition.cut3.outcome is ContributionConstructionOutcome.PRODUCED
+    assert composition.cut4.outcome is ProgrammeClosureOutcome.WITHHELD
+    assert composition.outcome is FragmentCompositionOutcome.WITHHELD
+    assert composition.cut4.commitment is not None
+    assert all(
+        row.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS
+        for row in composition.cut4.commitment.temporal_claims
+    )
     assert check_finland_body_fragment_composition(request, composition) == ()
     return request, genesis, composition
 
@@ -5156,6 +5168,8 @@ def test_lab_body_fragment_composition_positive_before_hostiles() -> None:
     assert composition.cut2.account.unresolved_external_placement_cleared
     assert composition.cut3.product is not None
     assert composition.cut3.product.unresolved_external_placement is False
+    assert composition.composition_root is None
+    assert composition.account.checked_fragment_reference is None
 
 
 def test_multi_carrier_fragment_composition_withholds() -> None:
@@ -5456,7 +5470,7 @@ def test_foreign_work_cut3_result_splice_rejected() -> None:
 
 
 def test_coherent_foreign_cut3_reseal_rejected() -> None:
-    """R1: resealed foreign cut-3 subject/result must not join-CLEAR."""
+    """Resealed foreign cut-3 subject/result must not join-CLEAR."""
     from dataclasses import replace
 
     from lawvm.finland.enactment_genesis import (
@@ -5465,12 +5479,11 @@ def test_coherent_foreign_cut3_reseal_rejected() -> None:
     )
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         body_fragment_composition_claim_root_for,
-        body_fragment_composition_root_for,
+        contribution_construction_root_for,
         cut_check_result_root_for,
         cut_checker_subject_root_for,
         _seal_cut4,
     )
-    from lawvm.substrate.roots import leaf_hash
 
     request, genesis, honest = _plain_section_composition_pair()
     assert honest.cut3.product is not None
@@ -5492,39 +5505,25 @@ def test_coherent_foreign_cut3_reseal_rejected() -> None:
         profile_id="foreign_profile",
         checker_subject_root=foreign_subject,
         check_result_root=foreign_result,
-        construction_root=leaf_hash(
-            "fi.body_fragment.contribution_construction",
-            {
-                "request_root": request.request_root,
-                "legal_value_root": honest.cut3.product.legal_value_root,
-                "binding_root": honest.cut3.product.binding_root,
-                "check_result_root": foreign_result,
-                "outcome": str(honest.cut3.outcome),
-            },
+        construction_root=contribution_construction_root_for(
+            request_root=request.request_root,
+            legal_value_root=honest.cut3.product.legal_value_root,
+            binding_root=honest.cut3.product.binding_root,
+            check_result_root=foreign_result,
+            outcome=honest.cut3.outcome,
         ),
     )
     cut4 = _seal_cut4(request, genesis, honest.cut2, cut3)
-    root = body_fragment_composition_root_for(
-        request_root=request.request_root,
-        account_root=honest.account.account_root,
-        outcome=honest.outcome,
-        cut2_elaboration_root=honest.cut2.elaboration_root,
-        cut3_construction_root=cut3.construction_root,
-        cut4_closure_root=cut4.closure_root,
-        cut2_check_result_root=honest.cut2.check_result_root,
-        cut3_check_result_root=cut3.check_result_root,
-        cut4_check_result_root=cut4.check_result_root,
-    )
     forged = replace(
         honest,
         cut3=cut3,
         cut4=cut4,
-        composition_root=root,
+        composition_root=None,
         claim_root=body_fragment_composition_claim_root_for(
             request_root=request.request_root,
             outcome=honest.outcome,
             account_root=honest.account.account_root,
-            composition_root=root,
+            composition_root=None,
             check_result_root=honest.check_result_root,
         ),
     )
@@ -5534,7 +5533,7 @@ def test_coherent_foreign_cut3_reseal_rejected() -> None:
 
 
 def test_upstream_observation_conservation_not_laundered() -> None:
-    """R2: upstream genesis conservation refusals must reach the join checker."""
+    """Upstream genesis conservation refusals must reach the join checker."""
     from lawvm.finland.enactment_genesis import (
         FragmentCompositionCheckViolation,
         FragmentCompositionOutcome,
@@ -5563,9 +5562,9 @@ def test_upstream_observation_conservation_not_laundered() -> None:
 
 
 def test_revision_only_change_preserves_contribution_legal_value_root() -> None:
-    """R3: W-evidence revision-only change preserves legal-value root."""
+    """W-evidence revision-only change preserves legal-value root."""
     from lawvm.finland.enactment_genesis import (
-        FragmentCompositionOutcome,
+        ContributionConstructionOutcome,
         check_finland_body_fragment_composition,
         compute_finland_body_fragment_composition,
     )
@@ -5587,7 +5586,7 @@ def test_revision_only_change_preserves_contribution_legal_value_root() -> None:
             predecessor_observations=_matching_predecessors(draft.account.members),
         )
         composition = compute_finland_body_fragment_composition(request)
-        assert composition.outcome is FragmentCompositionOutcome.PRODUCED
+        assert composition.cut3.outcome is ContributionConstructionOutcome.PRODUCED
         assert check_finland_body_fragment_composition(request, composition) == ()
         products.append(composition)
     a, b = products
@@ -5613,7 +5612,7 @@ def test_revision_only_change_preserves_contribution_legal_value_root() -> None:
 
 
 def test_unbound_scope_temporal_product_fields_rejected() -> None:
-    """R4: altered scope/temporal/keys on the cut-3 product must violate."""
+    """Altered scope/temporal/keys on the cut-3 product must violate."""
     from dataclasses import replace
 
     from lawvm.finland.enactment_genesis import (
@@ -5710,3 +5709,272 @@ def test_composition_does_not_emit_legal_state_or_history_origin() -> None:
     assert composition.cut3.product is not None
     assert composition.cut3.product.occupancy_asserted is False
     assert "LegalStateValue" not in type(composition).__name__
+
+
+def test_assignment_locus_unbound_rejected() -> None:
+    """Assignment targeting a nonexistent locus must refuse at the public checker."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    assignments = (
+        replace(honest.cut2.account.assignments[0], locus_id="missing:locus"),
+        *honest.cut2.account.assignments[1:],
+    )
+    forged = replace(
+        honest,
+        cut2=replace(
+            honest.cut2,
+            account=replace(honest.cut2.account, assignments=assignments),
+        ),
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert (
+        FragmentCompositionCheckViolation.ASSIGNMENT_LOCUS_UNBOUND in violations
+        or FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH in violations
+        or FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in violations
+    )
+
+
+def test_foreign_cut2_profile_rejected() -> None:
+    """Carried cut-2 profile must bind the elaboration constant."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    forged = replace(
+        honest, cut2=replace(honest.cut2, profile_id="foreign_profile")
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH in violations
+
+
+def test_intermediate_root_reseal_rejected() -> None:
+    """Arbitrary intermediate roots under a resealed outer envelope must refuse."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        body_fragment_composition_claim_root_for,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+
+    def envelope(candidate):
+        return replace(
+            candidate,
+            composition_root=None,
+            claim_root=body_fragment_composition_claim_root_for(
+                request_root=request.request_root,
+                outcome=candidate.outcome,
+                account_root=candidate.account.account_root,
+                composition_root=None,
+                check_result_root=candidate.check_result_root,
+            ),
+        )
+
+    for name, field in (
+        ("cut2", "elaboration_root"),
+        ("cut3", "construction_root"),
+    ):
+        forged = envelope(
+            replace(
+                honest,
+                **{name: replace(getattr(honest, name), **{field: "ee" * 32})},
+            )
+        )
+        violations = check_finland_body_fragment_composition(request, forged)
+        assert (
+            FragmentCompositionCheckViolation.INTERMEDIATE_ROOT_MISMATCH in violations
+            or FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in violations
+            or FragmentCompositionCheckViolation.CUT3_CHECK_FAILED in violations
+        )
+
+
+def test_foreign_composition_subject_result_rejected() -> None:
+    """Foreign outer composition subject/result must not join-CLEAR."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        body_fragment_composition_claim_root_for,
+        cut_check_result_root_for,
+        cut_checker_subject_root_for,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    subject = cut_checker_subject_root_for(
+        cut="composition",
+        profile_id=honest.composition_profile_id,
+        request_root="bb" * 32,
+        work_id="foreign/work",
+        int_p_bank_root="cc" * 32,
+        claimed_legal_value_root=(
+            None if honest.cut3.product is None else honest.cut3.product.legal_value_root
+        ),
+        claimed_binding_root=(
+            None if honest.cut3.product is None else honest.cut3.product.binding_root
+        ),
+        claimed_elaboration_account_root=honest.cut2.account.account_root,
+    )
+    result = cut_check_result_root_for(
+        subject_root=subject, verdict="pass", violations=()
+    )
+    forged = replace(
+        honest,
+        checker_subject_root=subject,
+        check_result_root=result,
+        check_violations=(),
+        claim_root=body_fragment_composition_claim_root_for(
+            request_root=request.request_root,
+            outcome=honest.outcome,
+            account_root=honest.account.account_root,
+            composition_root=honest.composition_root,
+            check_result_root=result,
+        ),
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in violations
+
+
+def test_unevidenced_empty_temporal_claim_rejected() -> None:
+    """Dangling unevidenced empty/N/A temporal claims must refuse."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        FragmentTemporalClaimKind,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        fragment_temporal_claim_root_for,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    assert honest.cut4.commitment is not None
+    bad_claims = tuple(
+        replace(
+            row,
+            member_id="missing:member",
+            claim_kind=FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA,
+            evidence_root=None,
+            claim_root=fragment_temporal_claim_root_for(
+                member_id="missing:member",
+                claim_kind=FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA,
+                evidence_root=None,
+            ),
+        )
+        for row in honest.cut4.commitment.temporal_claims
+    )
+    forged = replace(
+        honest,
+        cut4=replace(
+            honest.cut4,
+            commitment=replace(honest.cut4.commitment, temporal_claims=bad_claims),
+        ),
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert (
+        FragmentCompositionCheckViolation.TEMPORAL_EMPTY_UNEVIDENCED in violations
+        or FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING in violations
+        or FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in violations
+    )
+
+
+def test_blanket_represented_unresolved_without_source_rejected() -> None:
+    """REPRESENTED_UNRESOLVED without a typed source temporal owner must refuse."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        FragmentTemporalClaimKind,
+        ProgrammeClosureOutcome,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        fragment_temporal_claim_root_for,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    assert honest.cut4.commitment is not None
+    contingent = tuple(
+        replace(
+            row,
+            claim_kind=FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED,
+            evidence_root=None,
+            claim_root=fragment_temporal_claim_root_for(
+                member_id=row.member_id,
+                claim_kind=FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED,
+                evidence_root=None,
+            ),
+        )
+        for row in honest.cut4.commitment.temporal_claims
+    )
+    forged = replace(
+        honest,
+        cut4=replace(
+            honest.cut4,
+            outcome=ProgrammeClosureOutcome.PRODUCED,
+            commitment=replace(honest.cut4.commitment, temporal_claims=contingent),
+            closure_root="dd" * 32,
+        ),
+        outcome=honest.outcome,
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert (
+        FragmentCompositionCheckViolation.TEMPORAL_CONTINGENCY_WITHOUT_SOURCE
+        in violations
+        or FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT in violations
+        or FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in violations
+    )
+
+
+def test_public_checkers_independent_of_semantic_candidate_builders() -> None:
+    """Public checkers must not re-enter cut semantic candidate builders."""
+    import lawvm.finland.enactment_genesis.body_fragment_composition as m
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    assert m.check_finland_body_fragment_composition(request, honest) == ()
+
+    def poison(*_args, **_kwargs):
+        raise RuntimeError("producer_builder_reentered")
+
+    for name in (
+        "_build_expected_cut2_account",
+        "_build_expected_cut3_product",
+        "_build_expected_cut4_commitment",
+    ):
+        saved = getattr(m, name)
+        try:
+            setattr(m, name, poison)
+            assert m.check_finland_body_fragment_composition(request, honest) == ()
+            assert m.check_fragment_elaboration(
+                request, honest.observation_genesis, honest.cut2
+            ) == ()
+            assert m.check_contribution_construction(
+                request, honest.observation_genesis, honest.cut2, honest.cut3
+            ) == ()
+            assert m.check_programme_closure(
+                request,
+                honest.observation_genesis,
+                honest.cut2,
+                honest.cut3,
+                honest.cut4,
+            ) == ()
+        finally:
+            setattr(m, name, saved)
+    assert m.check_finland_body_fragment_composition(request, honest) == ()

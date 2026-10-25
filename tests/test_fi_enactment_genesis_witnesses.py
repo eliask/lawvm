@@ -834,11 +834,12 @@ def _replace_section_with_injection(section):
 
 
 def test_native_body_fragment_composition_primary_and_replica() -> None:
-    """Honest native positive at the composition consumer/checker boundary."""
+    """Honest native subject: cut-2/3 Produced; cut-4 withholds without temporal owner."""
     from lawvm.finland.enactment_genesis import (
         FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
         FragmentCompositionOutcome,
         FragmentElaborationOutcome,
+        FragmentTemporalClaimKind,
         ContributionConstructionOutcome,
         ProgrammeClosureOutcome,
         check_finland_body_fragment_composition,
@@ -854,14 +855,14 @@ def test_native_body_fragment_composition_primary_and_replica() -> None:
         composition = compute_finland_body_fragment_composition(
             request, observation_genesis=genesis
         )
-        assert composition.outcome is FragmentCompositionOutcome.PRODUCED
+        assert composition.outcome is FragmentCompositionOutcome.WITHHELD
         assert composition.cut2.outcome is FragmentElaborationOutcome.PRODUCED
         assert composition.cut3.outcome is ContributionConstructionOutcome.PRODUCED
-        assert composition.cut4.outcome is ProgrammeClosureOutcome.PRODUCED
+        assert composition.cut4.outcome is ProgrammeClosureOutcome.WITHHELD
         assert composition.composition_profile_id == (
             FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
         )
-        assert composition.composition_root is not None
+        assert composition.composition_root is None
         assert composition.account.checked_finland_base_origin is None
         assert composition.account.checked_fragment_reference is None
         assert composition.account.legal_state_value is None
@@ -875,6 +876,10 @@ def test_native_body_fragment_composition_primary_and_replica() -> None:
         assert len(composition.cut4.commitment.members) == len(
             composition.cut2.account.ordered_contribution_keys
         )
+        assert all(
+            row.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS
+            for row in composition.cut4.commitment.temporal_claims
+        )
         # Structural denominator conserved (not shrunk to Int-P successes).
         assert composition.cut2.account.structural_occurrence_count == len(
             genesis.elaboration.account.structural_occurrence_rows
@@ -886,7 +891,6 @@ def test_native_body_fragment_composition_primary_and_replica() -> None:
         results.append(composition)
 
     assert results[0].claim_root != results[1].claim_root
-    assert results[0].composition_root != results[1].composition_root
     product_a = results[0].cut3.product
     product_b = results[1].cut3.product
     assert product_a is not None and product_b is not None
@@ -894,7 +898,7 @@ def test_native_body_fragment_composition_primary_and_replica() -> None:
 
 
 def test_native_unbound_scope_temporal_fields_rejected() -> None:
-    """R4 on native subjects: unbound cut-3 scope/temporal fields refuse."""
+    """Native subjects: unbound cut-3 scope/temporal fields refuse."""
     from dataclasses import replace
 
     from lawvm.finland.enactment_genesis import (
@@ -924,5 +928,58 @@ def test_native_unbound_scope_temporal_fields_rejected() -> None:
         assert (
             FragmentCompositionCheckViolation.CONTRIBUTION_PRODUCT_MISMATCH
             in violations
+        )
+        assert hostile.account.checked_fragment_reference is None
+
+
+def test_native_unevidenced_empty_temporal_claim_rejected() -> None:
+    """Native dangling unevidenced empty/N/A temporal claims must refuse."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        FragmentTemporalClaimKind,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        fragment_temporal_claim_root_for,
+    )
+
+    for work_id in ("2023/127", "2024/716"):
+        bss, payload, revision_id = _bss_and_bytes_for_work(work_id)
+        request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
+        composition = compute_finland_body_fragment_composition(
+            request, observation_genesis=genesis
+        )
+        assert composition.cut4.commitment is not None
+        bad_claims = tuple(
+            replace(
+                row,
+                member_id="missing:member",
+                claim_kind=FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA,
+                evidence_root=None,
+                claim_root=fragment_temporal_claim_root_for(
+                    member_id="missing:member",
+                    claim_kind=FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA,
+                    evidence_root=None,
+                ),
+            )
+            for row in composition.cut4.commitment.temporal_claims
+        )
+        hostile = replace(
+            composition,
+            cut4=replace(
+                composition.cut4,
+                commitment=replace(
+                    composition.cut4.commitment, temporal_claims=bad_claims
+                ),
+            ),
+        )
+        violations = check_finland_body_fragment_composition(request, hostile)
+        assert (
+            FragmentCompositionCheckViolation.TEMPORAL_EMPTY_UNEVIDENCED in violations
+            or FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING in violations
+            or FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in violations
         )
         assert hostile.account.checked_fragment_reference is None
