@@ -65,12 +65,33 @@ FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_ADMISSION_V0 = (
 _TIP_PIN = FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_ADMISSION_V0
 _ABRIDGED_GAP_MARKER = b"Puuttuu luvut"
 
-# Independently established outside-family residual reasons for this strangler.
+# Outside-family residual reasons retained on the refusal/continuation account.
+# Nested/foreign wrapper residuals may appear on unrelated sibling subtrees;
+# they are evidence only and do not by themselves authorize whole-route
+# OUTSIDE_FAMILY continuation (see `_SUBJECT_OUTSIDE_FAMILY_RESIDUALS`).
 _OUTSIDE_FAMILY_RESIDUALS = frozenset(
     {
         InterpretationResidualRuleId.MIXED_OR_NONSECTION_WRAPPER_CHILDREN,
         InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY,
         InterpretationResidualRuleId.NESTED_OR_FOREIGN_WRAPPER,
+    }
+)
+
+# Body-direct provisions-wrapper qualification failures that prove the exact
+# family subject itself is outside. Emitted only for PRIMARY_BODY-direct
+# wrappers by the interpretation residual owner — not for nested siblings.
+_SUBJECT_OUTSIDE_FAMILY_RESIDUALS = frozenset(
+    {
+        InterpretationResidualRuleId.MIXED_OR_NONSECTION_WRAPPER_CHILDREN,
+        InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY,
+    }
+)
+
+# Failed qualification of a body-direct carrier candidate. Dominates unrelated
+# sibling outside-family residuals for whole-route membership.
+_UNRESOLVED_CARRIER_QUALIFICATION_RESIDUALS = frozenset(
+    {
+        InterpretationResidualRuleId.CARRIER_TEXT_TAIL_OR_UNKNOWN_ATTRIBUTE,
     }
 )
 
@@ -376,6 +397,23 @@ def evaluate_transparent_direct_section_family_assembly(
             }
         )
     )
+    # Subject-scoped outside proof only: body-direct wrapper residuals that the
+    # typed owner classifies as outside the first family. Sibling/subtree
+    # NESTED_OR_FOREIGN_WRAPPER rows remain in outside_family_ids as evidence
+    # but do not discharge an unresolved direct-section carrier candidate.
+    subject_outside_family_ids = tuple(
+        sorted(
+            {
+                str(row.residual_rule_id)
+                for row in facet.residual_witnesses
+                if row.residual_rule_id in _SUBJECT_OUTSIDE_FAMILY_RESIDUALS
+            }
+        )
+    )
+    unresolved_carrier_qualification = any(
+        row.residual_rule_id in _UNRESOLVED_CARRIER_QUALIFICATION_RESIDUALS
+        for row in facet.residual_witnesses
+    )
     outside_fragment_residuals = tuple(
         row
         for row in facet.residual_witnesses
@@ -415,11 +453,16 @@ def evaluate_transparent_direct_section_family_assembly(
     # Layer A — route from structural family claim / independent non-membership.
     # Do not treat cut-2 PRODUCED (or its absence) as membership. Zero carriers,
     # unknown attributes, and other failed qualifications are protective
-    # non-positive unless the typed owner proves outside-family membership.
+    # non-positive unless the typed owner proves the exact subject is outside.
+    # Unrelated sibling outside-family residuals never clear an unresolved
+    # direct-section carrier candidate.
     if positive_carrier_count >= 1 and first_family_carriers:
         route = TransparentFamilyRouteMembership.IN_FAMILY
         route_reason = "first_family_transparent_carrier_present"
-    elif outside_family_ids:
+    elif unresolved_carrier_qualification:
+        route = TransparentFamilyRouteMembership.UNKNOWN
+        route_reason = "route_membership_undecidable"
+    elif subject_outside_family_ids:
         route = TransparentFamilyRouteMembership.OUTSIDE_FAMILY
         route_reason = "independent_outside_family_residual"
     else:

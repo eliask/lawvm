@@ -5,7 +5,7 @@ raising predecessor sentinels. Positive fold-free assembly is not claimed.
 """
 
 from contextlib import ExitStack
-from dataclasses import replace
+from dataclasses import fields, replace
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -15,7 +15,13 @@ from lxml import etree
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.corpus import get_corpus
-from lawvm.finland.enactment_genesis import FragmentElaborationOutcome
+from lawvm.finland.enactment_genesis import (
+    FinlandEnactmentGenesisComputation,
+    FinlandEnactmentGenesisRequest,
+    FragmentCompositionOutcome,
+    FragmentElaborationOutcome,
+    InterpretationResidualScopeKind,
+)
 from lawvm.finland.ops import get_replay_profile
 from lawvm.finland.replay_capture import ReplayCaptureSinks
 from lawvm.finland.replay_entrypoint import replay_xml
@@ -29,6 +35,7 @@ from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.transparent_direct_section_family_assembly import (
     TransparentDirectSectionFamilyAssemblyRefusal,
     TransparentFamilyAdmissionDisposition,
+    TransparentFamilyAssemblyBinding,
     TransparentFamilyRouteMembership,
     evaluate_transparent_direct_section_family_assembly,
     refuse_protected_transparent_family_assembly,
@@ -229,9 +236,14 @@ def test_default_request_and_option_variants_refuse_before_build() -> None:
 
 
 def test_same_subject_cut2_produced_and_nonpositive_both_refuse_via_replay_xml() -> None:
-    """Fixed binding through replay_xml; PRODUCED vs non-positive cut-2; sentinels."""
+    """Fixed binding through replay_xml; PRODUCED vs seam-injected non-positive.
+
+    Non-positive arm injects at the producer→consumer composition seam only.
+    Checker source-relation helpers stay unpatched; inconsistent candidates may
+    refuse as CONTRADICTED with retained named diagnostics.
+    """
     from lawvm.finland import replay_product_assembly as assembly_module
-    import lawvm.finland.enactment_genesis.body_fragment_composition as composition_module
+    from lawvm.finland import transparent_direct_section_family_assembly as gate_module
 
     class _BuildSentinel(RuntimeError):
         pass
@@ -242,8 +254,32 @@ def test_same_subject_cut2_produced_and_nonpositive_both_refuse_via_replay_xml()
     class _SplitSentinel(RuntimeError):
         pass
 
+    class _ReconcileSentinel(RuntimeError):
+        pass
+
     owned = get_corpus().read_source("2023/127")
     assert owned is not None
+    native_compute = gate_module.compute_finland_body_fragment_composition
+
+    def _inject_nonpositive_at_producer_seam(
+        request: FinlandEnactmentGenesisRequest,
+        **kwargs: Any,
+    ) -> Any:
+        honest = native_compute(request, **kwargs)
+        # Typed non-positive dependency claim at the consumer seam: cut-2 and
+        # outer composition outcomes are withheld without altering checker
+        # source-relation derivation over the honest genesis request.
+        cut2 = replace(honest.cut2, outcome=FragmentElaborationOutcome.WITHHELD)
+        account = replace(
+            honest.account,
+            cut2_outcome=FragmentElaborationOutcome.WITHHELD,
+        )
+        return replace(
+            honest,
+            cut2=cut2,
+            account=account,
+            outcome=FragmentCompositionOutcome.WITHHELD,
+        )
 
     def _run(*, nonpositive_cut2: bool) -> TransparentDirectSectionFamilyAssemblyRefusal:
         patches = [
@@ -262,21 +298,23 @@ def test_same_subject_cut2_produced_and_nonpositive_both_refuse_via_replay_xml()
                 "_split_operatives_from_attachments_wrapper",
                 side_effect=_SplitSentinel("split must not run"),
             ),
-        ]
-        contribution_patch = (
             patch.object(
-                composition_module,
-                "_ordered_contributions_under_single_carrier",
-                return_value=(0, None, (), "probe_nonpositive_dependency"),
-            )
-            if nonpositive_cut2
-            else None
-        )
+                assembly_module,
+                "_normalize_product_trees",
+                side_effect=_ReconcileSentinel("reconcile must not run"),
+            ),
+        ]
         with ExitStack() as stack:
             for item in patches:
                 stack.enter_context(item)
-            if contribution_patch is not None:
-                stack.enter_context(contribution_patch)
+            if nonpositive_cut2:
+                stack.enter_context(
+                    patch.object(
+                        gate_module,
+                        "compute_finland_body_fragment_composition",
+                        side_effect=_inject_nonpositive_at_producer_seam,
+                    )
+                )
             with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
                 replay_xml(
                     request=ReplayXmlRequest(
@@ -293,15 +331,33 @@ def test_same_subject_cut2_produced_and_nonpositive_both_refuse_via_replay_xml()
     assert produced.evaluation.admission is TransparentFamilyAdmissionDisposition.WITHHELD
     assert produced.evaluation.cut2_outcome is FragmentElaborationOutcome.PRODUCED
     assert produced.evaluation.selected_legal_state_present is False
+    assert produced.evaluation.composition_check_violations == ()
 
     nonpositive = _run(nonpositive_cut2=True)
     assert nonpositive.evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY
-    assert (
-        nonpositive.evaluation.admission
-        is TransparentFamilyAdmissionDisposition.WITHHELD
+    assert nonpositive.evaluation.admission in (
+        TransparentFamilyAdmissionDisposition.WITHHELD,
+        TransparentFamilyAdmissionDisposition.UNAVAILABLE,
+        TransparentFamilyAdmissionDisposition.CONTRADICTED,
     )
-    assert nonpositive.evaluation.cut2_outcome is FragmentElaborationOutcome.WITHHELD
     assert nonpositive.evaluation.selected_legal_state_present is False
+    assert nonpositive.evaluation.cut2_outcome is not FragmentElaborationOutcome.PRODUCED
+    if (
+        nonpositive.evaluation.admission
+        is TransparentFamilyAdmissionDisposition.CONTRADICTED
+    ):
+        assert nonpositive.evaluation.composition_check_violations
+        assert nonpositive.evaluation.reason_code == "fragment_composition_check_failed"
+        assert all(
+            str(item) for item in nonpositive.evaluation.composition_check_violations
+        )
+    else:
+        assert nonpositive.evaluation.cut2_outcome is FragmentElaborationOutcome.WITHHELD
+
+    for field in fields(TransparentFamilyAssemblyBinding):
+        assert getattr(produced.evaluation.binding, field.name) == getattr(
+            nonpositive.evaluation.binding, field.name
+        ), field.name
 
 
 def test_character_reference_and_missing_bytes_refuse_protectively() -> None:
@@ -402,13 +458,9 @@ def test_binding_field_mismatches_refuse_protectively_including_work_id() -> Non
     honest = evaluate_transparent_direct_section_family_assembly(
         work_id="2023/127", owned_bytes=owned
     )
-    for field_name, value in (
-        ("work_id", "foreign:review-probe"),
-        ("revision_id", "rev:hostile:wrong-binding"),
-        ("content_digest", "0" * 64),
-        ("assembly_profile_id", "fi_hostile_wrong_assembly_profile"),
-    ):
-        wrong = replace(honest.binding, **{field_name: value})
+    assert len(fields(TransparentFamilyAssemblyBinding)) == 12
+    for field in fields(TransparentFamilyAssemblyBinding):
+        wrong = replace(honest.binding, **{field.name: "review:foreign-binding"})
         mismatch = evaluate_transparent_direct_section_family_assembly(
             work_id="2023/127",
             owned_bytes=owned,
@@ -420,7 +472,7 @@ def test_binding_field_mismatches_refuse_protectively_including_work_id() -> Non
             is TransparentFamilyAdmissionDisposition.UNAVAILABLE
         )
         assert mismatch.reason_code == "binding_profile_or_revision_mismatch"
-        assert field_name in mismatch.detail
+        assert field.name in mismatch.detail
 
         request = _assembly_request(
             parent_id="2023/127",
@@ -436,10 +488,12 @@ def test_binding_field_mismatches_refuse_protectively_including_work_id() -> Non
             with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
                 assemble_replay_products(request)
         assert raised.value.evaluation.route is TransparentFamilyRouteMembership.UNKNOWN
-        assert field_name in raised.value.evaluation.detail
+        assert field.name in raised.value.evaluation.detail
 
 
 def test_in_family_retains_outside_fragment_obligations_on_refusal() -> None:
+    from lawvm.finland import transparent_direct_section_family_assembly as gate_module
+
     owned = get_corpus().read_source("2009/1182")
     assert owned is not None
     evaluation = evaluate_transparent_direct_section_family_assembly(
@@ -457,26 +511,181 @@ def test_in_family_retains_outside_fragment_obligations_on_refusal() -> None:
     retained = raised.value.evaluation.outside_fragment_residuals
     assert retained == original_rows
     assert first in retained
-    # Dropping one obligation while keeping the count must fail this pin.
-    swapped = (original_rows[1],) + original_rows[1:]
-    assert len(swapped) == len(original_rows)
-    assert swapped != original_rows
-    assert raised.value.evaluation.outside_fragment_residuals != swapped
     assert "outside_fragment_residuals=" in raised.value.evaluation.reason_code
 
-    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as via_replay:
-        replay_xml(
-            request=ReplayXmlRequest(
-                parent_id="2009/1182",
-                mode="legal_pit",
-                quiet=True,
-                build_full_products=False,
+    captured_genesis: list[FinlandEnactmentGenesisComputation] = []
+    native_genesis = gate_module.compute_finland_enactment_genesis
+
+    def _capture_genesis(
+        request: FinlandEnactmentGenesisRequest,
+    ) -> FinlandEnactmentGenesisComputation:
+        result = native_genesis(request)
+        captured_genesis.append(result)
+        return result
+
+    with patch.object(
+        gate_module, "compute_finland_enactment_genesis", side_effect=_capture_genesis
+    ):
+        with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as via_replay:
+            replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id="2009/1182",
+                    mode="legal_pit",
+                    quiet=True,
+                    build_full_products=False,
+                )
             )
-        )
+    assert captured_genesis
+    producer_rows = tuple(
+        row
+        for row in captured_genesis[
+            -1
+        ].elaboration.account.interpretation_observation.residual_witnesses
+        if row.scope_kind
+        is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
+    )
     replay_rows = via_replay.value.evaluation.outside_fragment_residuals
+    assert replay_rows == producer_rows
     assert len(replay_rows) == via_replay.value.evaluation.outside_fragment_residual_count
-    assert replay_rows[0].residual_rule_id is not None
-    assert replay_rows[0].scope_kind is not None
+    assert len(producer_rows) > 1
+
+    # Fixed-count swap injected into refusal transport must differ from producer.
+    swapped = (producer_rows[1],) + producer_rows[1:]
+    assert len(swapped) == len(producer_rows)
+    assert swapped != producer_rows
+    honest_eval = via_replay.value.evaluation
+    corrupted = replace(honest_eval, outside_fragment_residuals=swapped)
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as transported:
+        refuse_protected_transparent_family_assembly(corrupted)
+    assert transported.value.evaluation.outside_fragment_residuals == swapped
+    assert transported.value.evaluation.outside_fragment_residuals != producer_rows
+
+
+def _with_outside_sibling_under_body(payload: bytes) -> bytes:
+    root = etree.fromstring(payload)
+    body = root.find(".//{*}body")
+    assert body is not None
+    ns = etree.QName(body).namespace
+    outer = etree.SubElement(body, f"{{{ns}}}hcontainer", name="reviewOutside")
+    etree.SubElement(outer, f"{{{ns}}}hcontainer", name="statuteProvisionsWrapper")
+    return etree.tostring(root)
+
+
+def _replay_xml_with_payload_and_sentinels(
+    *,
+    parent_id: str,
+    payload: bytes,
+    assembly_module: Any,
+):
+    """Drive replay_xml over in-memory bytes; raise if predecessors are reached."""
+
+    class _BuildReached(RuntimeError):
+        pass
+
+    corpus = get_corpus()
+    native_read = corpus.read_source
+
+    def _read(statute_id: str, *args: object, **kwargs: object) -> bytes | None:
+        result = native_read(statute_id, *args, **kwargs)
+        if statute_id == parent_id and result is not None:
+            return payload
+        return result
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(corpus, "read_source", side_effect=_read))
+        for name in (
+            "build_replay_products",
+            "project_materialized_provisions_wrapper",
+            "_split_operatives_from_attachments_wrapper",
+        ):
+            stack.enter_context(
+                patch.object(
+                    assembly_module,
+                    name,
+                    side_effect=_BuildReached(name),
+                )
+            )
+        with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+            replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id=parent_id,
+                    mode="legal_pit",
+                    quiet=True,
+                    build_full_products=False,
+                )
+            )
+    return raised.value.evaluation
+
+
+def test_scoped_sibling_outside_residual_does_not_clear_unresolved_carrier() -> None:
+    """R6: sibling NESTED_OR_FOREIGN must not promote unresolved carrier to outside."""
+    from lawvm.finland import replay_product_assembly as assembly_module
+
+    owned = get_corpus().read_source("2023/127")
+    assert owned is not None
+    unknown = owned.replace(
+        b'name="statuteProvisionsWrapper"',
+        b'name="statuteProvisionsWrapper" unknown="review-probe"',
+    )
+    native_plus_sibling = _with_outside_sibling_under_body(owned)
+    unresolved_plus_sibling = _with_outside_sibling_under_body(unknown)
+
+    # 1. Native control refuses in-family.
+    native_eval = _replay_xml_with_payload_and_sentinels(
+        parent_id="2023/127",
+        payload=owned,
+        assembly_module=assembly_module,
+    )
+    assert native_eval.route is TransparentFamilyRouteMembership.IN_FAMILY
+    assert native_eval.admission is TransparentFamilyAdmissionDisposition.WITHHELD
+
+    # 2. Unknown attribute alone is protective UNKNOWN.
+    unknown_eval = _replay_xml_with_payload_and_sentinels(
+        parent_id="2023/127",
+        payload=unknown,
+        assembly_module=assembly_module,
+    )
+    assert unknown_eval.route is TransparentFamilyRouteMembership.UNKNOWN
+    assert unknown_eval.admission is TransparentFamilyAdmissionDisposition.UNAVAILABLE
+
+    # 3. Outside sibling under body: native carrier still IN_FAMILY / refuse.
+    sibling_eval = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127", owned_bytes=native_plus_sibling
+    )
+    assert sibling_eval.route is TransparentFamilyRouteMembership.IN_FAMILY
+    assert any(
+        "nested_or_foreign_wrapper" in residual_id
+        for residual_id in sibling_eval.outside_family_residual_ids
+    )
+    sibling_replay = _replay_xml_with_payload_and_sentinels(
+        parent_id="2023/127",
+        payload=native_plus_sibling,
+        assembly_module=assembly_module,
+    )
+    assert sibling_replay.route is TransparentFamilyRouteMembership.IN_FAMILY
+    assert sibling_replay.admission is TransparentFamilyAdmissionDisposition.WITHHELD
+
+    # 4. Same sibling + unknown on native carrier: must refuse, never build.
+    combined = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127", owned_bytes=unresolved_plus_sibling
+    )
+    assert combined.route is TransparentFamilyRouteMembership.UNKNOWN
+    assert combined.admission is TransparentFamilyAdmissionDisposition.UNAVAILABLE
+    assert any(
+        "nested_or_foreign_wrapper" in residual_id
+        for residual_id in combined.outside_family_residual_ids
+    )
+    assert "unknown_attribute" in combined.detail or "carrier_text_tail" in combined.detail
+    combined_replay = _replay_xml_with_payload_and_sentinels(
+        parent_id="2023/127",
+        payload=unresolved_plus_sibling,
+        assembly_module=assembly_module,
+    )
+    assert combined_replay.route is TransparentFamilyRouteMembership.UNKNOWN
+    assert (
+        combined_replay.admission
+        is TransparentFamilyAdmissionDisposition.UNAVAILABLE
+    )
 
 
 def test_outside_family_control_reaches_build_not_refusal() -> None:

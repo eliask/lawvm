@@ -286,7 +286,7 @@ def test_pinned_2011_38_loads_graftable_spine_base() -> None:
         assert len(paths) == 1, f"section {n} not uniquely resolvable"
 
 
-def test_pinned_2011_38_replay_projects_spine_sections() -> None:
+def test_pinned_2011_38_replay_refuses_undecidable_transparent_family_route() -> None:
     cs = _corpus_or_skip()
     if cs.read_source("2011/38") is None:
         pytest.skip("2011/38 not in corpus")
