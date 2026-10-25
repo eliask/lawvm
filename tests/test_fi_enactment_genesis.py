@@ -5870,7 +5870,7 @@ def test_foreign_composition_result_under_honest_subject_rejected() -> None:
     foreign_result = cut_check_result_root_for(
         subject_root=honest.checker_subject_root,
         verdict="pass",
-        violations=("fragment_locus_order",),
+        violations=(FragmentCompositionCheckViolation.LOCUS_ORDER,),
     )
     assert foreign_result != honest.check_result_root
     forged = replace(

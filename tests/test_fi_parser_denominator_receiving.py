@@ -1945,7 +1945,7 @@ def test_refusal_only_builder_merge_and_reconstruction_forward_custody(
         ),
     )
     assert type(honest_selected) is FinlandProcessPhaseResult
-    honest_fi = cast(FinlandProcessPhaseResult, honest_selected)
+    honest_fi = honest_selected
     assert len(honest_fi.selected_compiler_source_compilation_accounts) == 1
     selected_account = honest_fi.selected_compiler_source_compilation_accounts[0]
 

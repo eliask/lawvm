@@ -82,6 +82,11 @@
         "reason": "Added after the pinned full replay artifact as the internal fixed-date closure and planner. Targeted tests exercise one W2A handoff, six terminals, exact-empty first-profile arms, and the closed account; the production route remains unwired until independent checking and 2B-3 schedule installation.",
         "statement_count_method": "coverage.Coverage().analysis2 counted statements; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-09-04"
+      },
+      "lawvm.finland.transparent_direct_section_family_assembly": {
+        "reason": "Added as the W4A transparent direct-section family assembly refusal consumer (route + non-positive only). Wired before build_replay_products; grants no positive assembly, mint, or serving authority. Full replay census not refreshed.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-10-25"
       }
     },
     "post_snapshot_targeted_additions": {

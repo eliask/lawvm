@@ -68,6 +68,10 @@ from lawvm.finland.replay_products import (
     _split_operatives_from_attachments_wrapper,
     build_replay_products,
 )
+from lawvm.finland.transparent_direct_section_family_assembly import (
+    evaluate_transparent_direct_section_family_assembly,
+    refuse_protected_transparent_family_assembly,
+)
 from lawvm.finland.replay_timeline_diagnostics import (
     fi_bench_timeline_invariants_enabled,
     fi_timeline_invariants_opt_in_enabled,
@@ -110,10 +114,23 @@ class ReplayProductAssemblyRequest:
     parent_composition_receiving_input: (
         TimelineParentCompositionReceivingInput | None
     ) = None
+    # Serving remains NO: default False keeps the strangler inactive. When True,
+    # in-family / route-unknown subjects refuse before fold build with no
+    # restore-predecessor escape for that protected subject.
+    transparent_family_assembly_admission: bool = False
 
 
 def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayProducts:
-    """Build, normalize, patch, and optionally validate replay products."""
+    """Build, normalize, patch, and optionally validate replay products.
+
+    When ``transparent_family_assembly_admission`` is enabled, subjects on the
+    transparent direct-section family route (including route-unknown protective
+    non-positive) refuse typed assembly admission before ``build_replay_products``
+    without fold-backed materialization. Independently established outside-family
+    subjects continue on the predecessor path. Default remains inactive (serving
+    NO); enabling admission is not an opt-out that restores fold for a protected
+    subject.
+    """
     if type(request.profile) is not ReplayProfile:
         raise TypeError("parent population requires the exact maintained ReplayProfile")
     plan = request.plan
@@ -237,6 +254,21 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         )
     )
     _project_final_cross_act_commencement_changes(request)
+    # Layer A route + Layer B non-positive admission before any fold reconcile /
+    # projection / split. Active only when admission is enabled (serving still
+    # NO by default). Loss of topology/fragment/state/temporal evidence must not
+    # restore predecessor placement for an already protected subject.
+    if request.transparent_family_assembly_admission:
+        if type(request.transparent_family_assembly_admission) is not bool:
+            raise TypeError(
+                "transparent_family_assembly_admission must be exactly bool"
+            )
+        refuse_protected_transparent_family_assembly(
+            evaluate_transparent_direct_section_family_assembly(
+                work_id=request.parent_id,
+                owned_bytes=plan.ctx.operative_body_xml_bytes,
+            )
+        )
     parent_check_results: list[FinlandParentCompositionReceivingCheckResult] = []
     parent_receiving_inputs: list[TimelineParentCompositionReceivingInput] = []
     parent_expected_population = request.signals.parent_source_population

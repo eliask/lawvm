@@ -147,6 +147,10 @@ class ReplayXmlRequest:
     # Private, exact per-source requests for the existing checked source-formula
     # family. This bounded construction input does not select the parent plan.
     _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = ()
+    # Transparent-family assembly admission switch (serving still NO by default).
+    # False: strangler inactive. True: in-family / route-unknown refuse before
+    # fold build; no restore-predecessor escape for a protected subject.
+    transparent_family_assembly_admission: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,6 +270,7 @@ class ResolvedReplayXmlCall:
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
     _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = ()
+    transparent_family_assembly_admission: bool = False
 
 
 def _callable_accepts_typed_replay_call(fn: Callable[..., Any]) -> bool:
@@ -621,4 +626,7 @@ def resolve_replay_xml_request(
         ),
         checked_transition_history_input=request.checked_transition_history_input,
         _parent_source_formula_routes=routes,
+        transparent_family_assembly_admission=(
+            request.transparent_family_assembly_admission
+        ),
     )
