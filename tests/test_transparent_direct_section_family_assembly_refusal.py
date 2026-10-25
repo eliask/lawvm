@@ -18,6 +18,7 @@ from lawvm.finland.corpus import get_corpus
 from lawvm.finland.enactment_genesis import (
     FinlandEnactmentGenesisComputation,
     FinlandEnactmentGenesisRequest,
+    FragmentCompositionCheckViolation,
     FragmentCompositionOutcome,
     FragmentElaborationOutcome,
     InterpretationResidualScopeKind,
@@ -335,24 +336,18 @@ def test_same_subject_cut2_produced_and_nonpositive_both_refuse_via_replay_xml()
 
     nonpositive = _run(nonpositive_cut2=True)
     assert nonpositive.evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY
-    assert nonpositive.evaluation.admission in (
-        TransparentFamilyAdmissionDisposition.WITHHELD,
-        TransparentFamilyAdmissionDisposition.UNAVAILABLE,
-        TransparentFamilyAdmissionDisposition.CONTRADICTED,
-    )
-    assert nonpositive.evaluation.selected_legal_state_present is False
-    assert nonpositive.evaluation.cut2_outcome is not FragmentElaborationOutcome.PRODUCED
-    if (
+    assert (
         nonpositive.evaluation.admission
         is TransparentFamilyAdmissionDisposition.CONTRADICTED
-    ):
-        assert nonpositive.evaluation.composition_check_violations
-        assert nonpositive.evaluation.reason_code == "fragment_composition_check_failed"
-        assert all(
-            str(item) for item in nonpositive.evaluation.composition_check_violations
-        )
-    else:
-        assert nonpositive.evaluation.cut2_outcome is FragmentElaborationOutcome.WITHHELD
+    )
+    assert nonpositive.evaluation.selected_legal_state_present is False
+    assert nonpositive.evaluation.cut2_outcome is FragmentElaborationOutcome.WITHHELD
+    assert nonpositive.evaluation.reason_code == "fragment_composition_check_failed"
+    # Named diagnostics required for this inconsistent seam inject. Diagnostic
+    # erasure (empty violation tuple) must fail these membership pins.
+    violations = nonpositive.evaluation.composition_check_violations
+    assert FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in violations
+    assert FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT in violations
 
     for field in fields(TransparentFamilyAssemblyBinding):
         assert getattr(produced.evaluation.binding, field.name) == getattr(
@@ -618,7 +613,7 @@ def _replay_xml_with_payload_and_sentinels(
 
 
 def test_scoped_sibling_outside_residual_does_not_clear_unresolved_carrier() -> None:
-    """R6: sibling NESTED_OR_FOREIGN must not promote unresolved carrier to outside."""
+    """Sibling NESTED_OR_FOREIGN must not promote an unresolved carrier to outside."""
     from lawvm.finland import replay_product_assembly as assembly_module
 
     owned = get_corpus().read_source("2023/127")
