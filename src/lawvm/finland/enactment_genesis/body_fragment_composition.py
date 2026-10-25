@@ -2750,19 +2750,26 @@ def check_finland_body_fragment_composition(
     if computation.checker_subject_root != expected_composition_subject:
         violations.append(FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE)
     elif computation.check_result_root and computation.check_violations == ():
-        # A sealed pass-result under the correct subject must not outrank
-        # independent join refusals already found above.
+        # Under the honest subject, the sealed result must be the independent
+        # expected pass when the join finds nothing — a foreign/mismatched
+        # result digest must not CLEAR. A sealed pass must also not outrank
+        # independent join refusals already found above. (Producer provisional
+        # sealing uses pass+() then re-seals after this check.)
         independent = tuple(dict.fromkeys(violations))
+        expected_pass = cut_check_result_root_for(
+            subject_root=expected_composition_subject,
+            verdict="pass",
+            violations=(),
+        )
         if independent:
-            expected_pass = cut_check_result_root_for(
-                subject_root=expected_composition_subject,
-                verdict="pass",
-                violations=(),
-            )
             if computation.check_result_root == expected_pass:
                 violations.append(
                     FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
                 )
+        elif computation.check_result_root != expected_pass:
+            violations.append(
+                FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
+            )
 
     # Subject identity across cuts.
     if computation.cut2.account.int_p_bank_root != (

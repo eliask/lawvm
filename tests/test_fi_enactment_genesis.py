@@ -5851,6 +5851,59 @@ def test_foreign_composition_subject_result_rejected() -> None:
     assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in violations
 
 
+def test_foreign_composition_result_under_honest_subject_rejected() -> None:
+    """Foreign/mismatched outer result under the honest subject must not CLEAR."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        body_fragment_composition_claim_root_for,
+        cut_check_result_root_for,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    assert check_finland_body_fragment_composition(request, honest) == ()
+
+    foreign_result = cut_check_result_root_for(
+        subject_root=honest.checker_subject_root,
+        verdict="pass",
+        violations=("fragment_locus_order",),
+    )
+    assert foreign_result != honest.check_result_root
+    forged = replace(
+        honest,
+        check_result_root=foreign_result,
+        check_violations=(),
+        claim_root=body_fragment_composition_claim_root_for(
+            request_root=request.request_root,
+            outcome=honest.outcome,
+            account_root=honest.account.account_root,
+            composition_root=honest.composition_root,
+            check_result_root=foreign_result,
+        ),
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in violations
+
+    alien = replace(
+        honest,
+        check_result_root="ab" * 32,
+        check_violations=(),
+        claim_root=body_fragment_composition_claim_root_for(
+            request_root=request.request_root,
+            outcome=honest.outcome,
+            account_root=honest.account.account_root,
+            composition_root=honest.composition_root,
+            check_result_root="ab" * 32,
+        ),
+    )
+    alien_v = check_finland_body_fragment_composition(request, alien)
+    assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in alien_v
+
+
 def test_unevidenced_empty_temporal_claim_rejected() -> None:
     """Dangling unevidenced empty/N/A temporal claims must refuse."""
     from dataclasses import replace
