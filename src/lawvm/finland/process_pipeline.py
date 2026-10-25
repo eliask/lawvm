@@ -3184,6 +3184,28 @@ def _process_muutoslaki_resolved_body(
                 complete_open_selected_compilation_account,
             )
 
+            # D3-R4 refusal-plan shadow: construct non-positive plan when bundle retained.
+            if selected_binding.selected_family_handoff_bundle is not None:
+                from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
+                    check_finland_source_compilation_plan,
+                )
+                from lawvm.finland.source_compilation_plan.construct_amendment_vertical_plan import (
+                    construct_finland_amendment_vertical_plan_from_refusal,
+                )
+
+                refusal_plan = construct_finland_amendment_vertical_plan_from_refusal(
+                    bundle=selected_binding.selected_family_handoff_bundle,
+                    refusal=gate,
+                    binding=selected_binding,
+                )
+                selected_binding.amendment_vertical_plan_account = refusal_plan
+                selected_binding.amendment_vertical_plan_check = (
+                    check_finland_source_compilation_plan(
+                        bundle=selected_binding.selected_family_handoff_bundle,
+                        plan_account=refusal_plan,
+                    )
+                )
+
             staged_refusal = complete_open_selected_compilation_account(
                 selected_binding.slot,
                 outcome=gate.outcome,
@@ -3223,6 +3245,28 @@ def _process_muutoslaki_resolved_body(
         if source_read_results_out is not None:
             source_read_results_out.append(source_staged)
         _selected_handoff_ready = True
+        # D1-R2 Ready-path plan construct + check (S0 shadow; incumbent compile retained).
+        if selected_binding.selected_family_handoff_bundle is not None:
+            from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
+                check_finland_source_compilation_plan,
+            )
+            from lawvm.finland.source_compilation_plan.construct_amendment_vertical_plan import (
+                construct_finland_amendment_vertical_plan,
+            )
+
+            ready_plan = construct_finland_amendment_vertical_plan(
+                bundle=selected_binding.selected_family_handoff_bundle,
+                ready=gate,
+                binding=selected_binding,
+            )
+            selected_binding.amendment_vertical_plan_account = ready_plan
+            selected_binding.amendment_vertical_plan_check = (
+                check_finland_source_compilation_plan(
+                    bundle=selected_binding.selected_family_handoff_bundle,
+                    plan_account=ready_plan,
+                )
+            )
+            selected_binding.selected_handoff_ready = gate
 
     # Filled after operative parse / formula route for §13.3 occurrence bind.
     @dataclass(slots=True)
@@ -5292,6 +5336,86 @@ def _process_muutoslaki_resolved_body(
         checked_handoff = _construct_checked_compiled_exact_section_replace(
             population=population,
         )
+        # S0 shadow: unit compile + independent check + ordinary remainder.
+        # Incumbent checked_handoff remains authoritative until S1 redirect.
+        if (
+            selected_binding is not None
+            and selected_binding.amendment_vertical_plan_account is not None
+            and selected_binding.amendment_vertical_plan_check is not None
+            and selected_binding.selected_handoff_ready is not None
+            and selected_binding.selected_family_handoff_bundle is not None
+        ):
+            from lawvm.finland.amendment_source_unit.check_whole_section_replace_compilation import (
+                check_finland_amendment_whole_section_replace_compilation,
+            )
+            from lawvm.finland.amendment_source_unit.compile_whole_section_replace import (
+                FinlandAmendmentUnitCompileRequest,
+                compile_finland_amendment_whole_section_replace,
+            )
+            from lawvm.finland.amendment_source_unit.compilation_value import (
+                label_scope_for_profile,
+            )
+            from lawvm.finland.source_compilation_plan.ordinary_remainder import (
+                check_finland_amendment_vertical_ordinary_remainder_v0,
+            )
+
+            plan_account = selected_binding.amendment_vertical_plan_account
+            plan_check = selected_binding.amendment_vertical_plan_check
+            ready_gate = selected_binding.selected_handoff_ready
+            handoff_bundle = selected_binding.selected_family_handoff_bundle
+            assert plan_account is not None
+            assert plan_check is not None
+            assert ready_gate is not None
+            assert handoff_bundle is not None
+            req_id = (
+                handoff_bundle.selection_computation.requirement_set.requirements[
+                    0
+                ].requirement_id
+            )
+            unit_value, unit_account = compile_finland_amendment_whole_section_replace(
+                FinlandAmendmentUnitCompileRequest(
+                    plan_account=plan_account,
+                    plan_check=plan_check,
+                    selected_input_root=ready_gate.selected_input.input_root,
+                    member_population=population,
+                    requirement_id=req_id,
+                )
+            )
+            from lawvm.core.source_witness import SourceWitness as _SourceWitness
+
+            ready_witness = ready_gate.source_read_witness
+            if type(ready_witness) is not _SourceWitness:
+                raise TypeError(
+                    "selected Ready path requires SourceWitness for unit shadow check"
+                )
+            unit_check = check_finland_amendment_whole_section_replace_compilation(
+                plan_account=plan_account,
+                plan_check=plan_check,
+                ready=ready_gate,
+                input_computation=(
+                    selected_binding.handoff.input_computation
+                ),
+                owned_bytes=ready_gate.xml_bytes,
+                source_witness=ready_witness,
+                producer_value=unit_value,
+                producer_account=unit_account,
+                requirement_id=req_id,
+            )
+            selected_binding.amendment_source_unit_account = unit_account
+            selected_binding.amendment_source_unit_check = unit_check
+            label_scope = label_scope_for_profile(plan_account.subject.profile_id)
+            selected_binding.ordinary_remainder_account = (
+                check_finland_amendment_vertical_ordinary_remainder_v0(
+                    plan_account=plan_account,
+                    label_scope=label_scope,
+                    covered_labels=unit_account.covered_labels,
+                    ordinary_op_count=0,
+                    unit_invoked=True,
+                    unit_accounted=(
+                        set(label_scope).issubset(set(unit_account.covered_labels))
+                    ),
+                )
+            )
         checked_plan = _build_checked_fixed_date_plan(
             checked_handoff=checked_handoff,
             source_model=source_model,

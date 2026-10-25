@@ -5,9 +5,31 @@ invocation and completes one §13.3 selected compilation terminal. Does not
 mint replay authority; CONSUMABLE is not mutation authorization.
 """
 
+
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from lawvm.core.compile_result import StrictProfile
+
+if TYPE_CHECKING:
+    from lawvm.finland.amendment_source_unit.check_whole_section_replace_compilation import (
+        FinlandAmendmentUnitCompilationCheckResult,
+    )
+    from lawvm.finland.amendment_source_unit.compilation_account import (
+        FinlandAmendmentSourceUnitCompilationAccount,
+    )
+    from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
+        FinlandSourceCompilationPlanCheckResult,
+    )
+    from lawvm.finland.source_compilation_plan.handoff_bundle import (
+        FinlandSelectedFamilyProcessHandoffBundle,
+    )
+    from lawvm.finland.source_compilation_plan.ordinary_remainder import (
+        FinlandAmendmentVerticalOrdinaryRemainderAccount,
+    )
+    from lawvm.finland.source_compilation_plan.plan_account import (
+        FinlandAmendmentVerticalPlanAccount,
+    )
 from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_read_result import SourceReadProduced, SourceReadResult
 from lawvm.core.source_witness import DigestWitness, SourceWitness
@@ -87,6 +109,21 @@ class SelectedCompilationAttemptBinding:
     unpublished_terminal: SelectedCompilerSourceCompilationAccount | None = None
     effective_profile: StrictProfile | None = None
     mirror_sink_index: int | None = None
+    # Optional D1-R1 retained selection computation bundle for plan construction.
+    selected_family_handoff_bundle: (
+        "FinlandSelectedFamilyProcessHandoffBundle | None"
+    ) = None
+    # S0 shadow plan / unit / ordinary-remainder retention (evidence only).
+    selected_handoff_ready: "SelectedHandoffReady | None" = None
+    amendment_vertical_plan_account: "FinlandAmendmentVerticalPlanAccount | None" = None
+    amendment_vertical_plan_check: "FinlandSourceCompilationPlanCheckResult | None" = None
+    amendment_source_unit_account: (
+        "FinlandAmendmentSourceUnitCompilationAccount | None"
+    ) = None
+    amendment_source_unit_check: "FinlandAmendmentUnitCompilationCheckResult | None" = None
+    ordinary_remainder_account: (
+        "FinlandAmendmentVerticalOrdinaryRemainderAccount | None"
+    ) = None
 
     @property
     def staged_result(self) -> SourceReadResult:
@@ -159,13 +196,19 @@ class SelectedCompilationAttemptBinding:
 
 
 def seed_selected_compilation_binding(
-    handoff: StagedCompilerSourceAdmission,
+    handoff: "StagedCompilerSourceAdmission | FinlandSelectedFamilyProcessHandoffBundle",
     *,
     amendment_id: str,
     parent_id: str,
 ) -> SelectedCompilationAttemptBinding:
     """Seed the open §13.3 slot from the request handoff (before resolve)."""
-    use = handoff.input_computation.read_account.request.selected_use
+    from lawvm.finland.source_compilation_plan.handoff_bundle import (
+        FinlandSelectedFamilyProcessHandoffBundle,
+        staged_admission_from_selected_family_handoff,
+    )
+
+    admission = staged_admission_from_selected_family_handoff(handoff)
+    use = admission.input_computation.read_account.request.selected_use
     selected_id = use.selected_amendment_id or amendment_id
     affected = use.work_binding_affected or parent_id
     if not selected_id:
@@ -176,10 +219,10 @@ def seed_selected_compilation_binding(
         selected_amendment_id=selected_id,
         parent_id=affected if affected else parent_id or selected_id,
     )
-    read_root = handoff.input_computation.read_account.account_root
+    read_root = admission.input_computation.read_account.account_root
     input_root = (
-        handoff.input_computation.input.input_root
-        if handoff.input_computation.input is not None
+        admission.input_computation.input.input_root
+        if admission.input_computation.input is not None
         else None
     )
     slot = replace(
@@ -188,7 +231,12 @@ def seed_selected_compilation_binding(
         input_root=input_root,
         parent_id=parent_id if parent_id else slot.parent_id,
     )
-    return SelectedCompilationAttemptBinding(handoff=handoff, slot=slot)
+    bundle = handoff if type(handoff) is FinlandSelectedFamilyProcessHandoffBundle else None
+    return SelectedCompilationAttemptBinding(
+        handoff=admission,
+        slot=slot,
+        selected_family_handoff_bundle=bundle,
+    )
 
 
 def raise_selected_compilation_failure(

@@ -268,14 +268,16 @@ def test_requirement_set_lookup_is_profile_claim_not_bare_allowlist() -> None:
 
 
 def test_construct_handoff_primary_consumable() -> None:
-    admission = construct_selected_compiler_source_process_handoff(
+    handoff = construct_selected_compiler_source_process_handoff(
         get_corpus(),
         amendment_id="2026/87",
         parent_id="2023/127",
     )
-    if admission is None:
+    if handoff is None:
         pytest.skip("primary selected-family handoff unavailable")
+    admission = handoff.staged_admission
     assert admission.input_computation.outcome is CompilerSourceInputOutcome.CONSUMABLE
+    assert handoff.selection_computation.selected_set is not None
 
 
 def test_construct_handoff_unbound_returns_none() -> None:

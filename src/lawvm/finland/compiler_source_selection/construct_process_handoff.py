@@ -5,10 +5,12 @@ requirement/profile contract before ``process_muutoslaki``”. Performs one
 pre-process staged admit; does not PAC-acquire and does not resurrect demo
 consume helpers. Unmatched parent/amendment pairs return None so the
 incumbent unbound WAIST #1 path remains available.
+
+Retains ``FinlandCompilerSourceSelectionComputation`` and the pinned universe
+on ``FinlandSelectedFamilyProcessHandoffBundle`` (D1-R1) — no reselection.
 """
 
 from lawvm.finland.compiler_source_selection.admit_staged_input import (
-    StagedCompilerSourceAdmission,
     admit_selected_compiler_source_from_staged_store,
 )
 from lawvm.finland.compiler_source_selection.requirement import (
@@ -28,6 +30,9 @@ from lawvm.finland.compiler_source_selection.universe import (
     PinnedUniverseMember,
     build_pinned_candidate_universe,
     reviewed_farchive_content_commitment,
+)
+from lawvm.finland.source_compilation_plan.handoff_bundle import (
+    FinlandSelectedFamilyProcessHandoffBundle,
 )
 
 # Maintained selected-family profiles. Eligibility is claim match against these
@@ -63,13 +68,13 @@ def construct_selected_compiler_source_process_handoff(
     *,
     amendment_id: str,
     parent_id: str,
-) -> StagedCompilerSourceAdmission | None:
-    """Build the process handoff for a qualified selected-family invocation.
+) -> FinlandSelectedFamilyProcessHandoffBundle | None:
+    """Build the process handoff bundle for a qualified selected-family invocation.
 
     Returns None when the pair is not a maintained selected-family claim
     (caller keeps unbound WAIST #1). For a matched claim, always returns a
-    staged admission (CONSUMABLE or typed refusal) — never silently falls
-    back to id-keyed in-process acquire for that family.
+    bundle with staged admission (CONSUMABLE or typed refusal) — never silently
+    falls back to id-keyed in-process acquire for that family.
     """
     requirement_set = maintained_selected_family_requirement_set(
         amendment_id=amendment_id,
@@ -107,6 +112,11 @@ def construct_selected_compiler_source_process_handoff(
             f"(outcome={selection.outcome})"
         )
     use = primary_selected_use(selection.selected_set)
-    return admit_selected_compiler_source_from_staged_store(
+    admission = admit_selected_compiler_source_from_staged_store(
         store, make_selected_source_read_request(use)
+    )
+    return FinlandSelectedFamilyProcessHandoffBundle(
+        selection_computation=selection,
+        pinned_universe=universe,
+        staged_admission=admission,
     )

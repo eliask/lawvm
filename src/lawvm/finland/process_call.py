@@ -63,6 +63,9 @@ if TYPE_CHECKING:
     from lawvm.finland.compiler_source_selection.admit_staged_input import (
         StagedCompilerSourceAdmission,
     )
+    from lawvm.finland.source_compilation_plan.handoff_bundle import (
+        FinlandSelectedFamilyProcessHandoffBundle,
+    )
     from lawvm.finland.compiler_source_selection.process_handoff import (
         SelectedCompilationAttemptBinding,
     )
@@ -198,7 +201,9 @@ class ResolvedProcessAmendmentCall:
     e2_shadow_histories_out: list["FinlandE2ShadowHistory"] | None = None
     retain_history_composition_process_evidence: bool = False
     parent_source_slot: "FinlandParentSourcePlanSlot | None" = None
-    compiler_source_handoff: "StagedCompilerSourceAdmission | None" = None
+    compiler_source_handoff: (
+        "FinlandSelectedFamilyProcessHandoffBundle | StagedCompilerSourceAdmission | None"
+    ) = None
     # Mutable selected-attempt owner (length 0 unbound; length 1 when seeded).
     # The list object is the private returned-owner / attachment seam so the
     # frozen call can still receive a pre-resolve binding from the wrapper.
