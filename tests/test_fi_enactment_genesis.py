@@ -5978,3 +5978,354 @@ def test_public_checkers_independent_of_semantic_candidate_builders() -> None:
         finally:
             setattr(m, name, saved)
     assert m.check_finland_body_fragment_composition(request, honest) == ()
+
+
+def _reseal_cut4_commitment(commitment):
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        enactment_genesis_programme_exact_root_for,
+    )
+
+    return replace(
+        commitment,
+        enactment_genesis_programme_exact_root=enactment_genesis_programme_exact_root_for(
+            programme_profile_id=commitment.programme_profile_id,
+            member_roots=tuple(row.member_root for row in commitment.members),
+            crosswalk_roots=tuple(
+                row.crosswalk_root for row in commitment.crosswalk
+            ),
+            temporal_claim_roots=tuple(
+                row.claim_root for row in commitment.temporal_claims
+            ),
+            grouping_dependency_disposition=(
+                commitment.grouping_dependency_disposition
+            ),
+            grouping_dependency_evidence_root=(
+                commitment.grouping_dependency_evidence_root
+            ),
+            genesis_contribution_legal_value_root=(
+                commitment.genesis_contribution_legal_value_root
+            ),
+            genesis_contribution_binding_root=(
+                commitment.genesis_contribution_binding_root
+            ),
+            cut3_check_result_root=commitment.cut3_check_result_root,
+            bss_claim_root=commitment.bss_claim_root,
+            bss_source_set_root=commitment.bss_source_set_root,
+            observation_account_root=commitment.observation_account_root,
+        ),
+    )
+
+
+def _cut2_coherent_join_candidate(request, genesis, honest, account):
+    """Reseal cut-2 account + downstream cuts + outer subject/result/claim."""
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        body_fragment_composition_claim_root_for,
+        cut_check_result_root_for,
+        cut_checker_subject_root_for,
+        fragment_elaboration_account_root_for,
+        fragment_elaboration_root_for,
+        _seal_cut3,
+        _seal_cut4,
+    )
+
+    account = replace(
+        account,
+        account_root=fragment_elaboration_account_root_for(
+            profile_id=account.profile_id,
+            locus_order_relation_id=account.locus_order_relation_id,
+            qualifying_carrier_count=account.qualifying_carrier_count,
+            qualifying_carrier_candidate_id=account.qualifying_carrier_candidate_id,
+            withhold_rule_id=account.withhold_rule_id,
+            compartment_rows=account.compartment_rows,
+            loci=account.loci,
+            assignments=account.assignments,
+            ordered_contribution_keys=account.ordered_contribution_keys,
+            structural_occurrence_count=account.structural_occurrence_count,
+            int_p_contribution_count=account.int_p_contribution_count,
+            int_p_bank_root=account.int_p_bank_root,
+            interpretation_observation_root=account.interpretation_observation_root,
+            unresolved_external_placement_cleared=(
+                account.unresolved_external_placement_cleared
+            ),
+            frontier_notes=account.frontier_notes,
+        ),
+    )
+    cut2 = replace(
+        honest.cut2,
+        account=account,
+        elaboration_root=fragment_elaboration_root_for(
+            request_root=request.request_root,
+            account_root=account.account_root,
+            outcome=honest.cut2.outcome,
+        ),
+    )
+    subject = cut_checker_subject_root_for(
+        cut="cut2",
+        profile_id=cut2.profile_id,
+        request_root=request.request_root,
+        work_id=request.work_id,
+        int_p_bank_root=account.int_p_bank_root,
+        claimed_legal_value_root=None,
+        claimed_binding_root=None,
+        claimed_elaboration_account_root=account.account_root,
+    )
+    cut2 = replace(
+        cut2,
+        checker_subject_root=subject,
+        check_result_root=cut_check_result_root_for(
+            subject_root=subject, verdict="pass", violations=()
+        ),
+    )
+    cut3 = _seal_cut3(request, genesis, cut2)
+    cut4 = _seal_cut4(request, genesis, cut2, cut3)
+    assert cut3.product is not None
+    outer_subject = cut_checker_subject_root_for(
+        cut="composition",
+        profile_id=honest.composition_profile_id,
+        request_root=request.request_root,
+        work_id=request.work_id,
+        int_p_bank_root=account.int_p_bank_root,
+        claimed_legal_value_root=cut3.product.legal_value_root,
+        claimed_binding_root=cut3.product.binding_root,
+        claimed_elaboration_account_root=account.account_root,
+    )
+    outer_result = cut_check_result_root_for(
+        subject_root=outer_subject, verdict="pass", violations=()
+    )
+    return replace(
+        honest,
+        cut2=cut2,
+        cut3=cut3,
+        cut4=cut4,
+        checker_subject_root=outer_subject,
+        check_result_root=outer_result,
+        claim_root=body_fragment_composition_claim_root_for(
+            request_root=request.request_root,
+            outcome=honest.outcome,
+            account_root=honest.account.account_root,
+            composition_root=honest.composition_root,
+            check_result_root=outer_result,
+        ),
+    )
+
+
+def test_invented_temporal_evidence_hash_rejected() -> None:
+    """Non-null temporal evidence must resolve to a source owner or refuse."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        FragmentTemporalClaimKind,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        fragment_temporal_claim_root_for,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    assert honest.cut4.commitment is not None
+    claims = tuple(
+        replace(
+            row,
+            claim_kind=FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA,
+            evidence_root="ab" * 32,
+            claim_root=fragment_temporal_claim_root_for(
+                member_id=row.member_id,
+                claim_kind=FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA,
+                evidence_root="ab" * 32,
+            ),
+        )
+        for row in honest.cut4.commitment.temporal_claims
+    )
+    commitment = _reseal_cut4_commitment(
+        replace(honest.cut4.commitment, temporal_claims=claims)
+    )
+    forged = replace(
+        honest, cut4=replace(honest.cut4, commitment=commitment)
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert (
+        FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH in violations
+        or FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in violations
+    )
+
+
+def test_duplicate_temporal_member_coverage_rejected() -> None:
+    """Temporal claims must cover each programme member exactly once."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        FragmentTemporalClaimKind,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        fragment_temporal_claim_root_for,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    assert honest.cut4.commitment is not None
+    first = honest.cut4.commitment.temporal_claims[0]
+    second = honest.cut4.commitment.temporal_claims[1]
+    claims = (
+        first,
+        replace(
+            second,
+            member_id=first.member_id,
+            evidence_root="cd" * 32,
+            claim_root=fragment_temporal_claim_root_for(
+                member_id=first.member_id,
+                claim_kind=FragmentTemporalClaimKind.MISSING_SEMANTICS,
+                evidence_root="cd" * 32,
+            ),
+        ),
+    )
+    commitment = _reseal_cut4_commitment(
+        replace(honest.cut4.commitment, temporal_claims=claims)
+    )
+    forged = replace(
+        honest, cut4=replace(honest.cut4, commitment=commitment)
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert (
+        FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING in violations
+        or FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH in violations
+        or FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in violations
+    )
+
+
+def test_crosswired_programme_crosswalk_rejected() -> None:
+    """Crosswalk rows must bind the corresponding member source/contribution."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        fragment_programme_crosswalk_root_for,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    assert honest.cut4.commitment is not None
+    commitment = honest.cut4.commitment
+    members = commitment.members
+    crosswalk = tuple(
+        replace(
+            row,
+            member_id=members[(index + 1) % len(members)].member_id,
+            crosswalk_root=fragment_programme_crosswalk_root_for(
+                source_section_occurrence_id=row.source_section_occurrence_id,
+                member_id=members[(index + 1) % len(members)].member_id,
+                contribution_key=row.contribution_key,
+            ),
+        )
+        for index, row in enumerate(commitment.crosswalk)
+    )
+    forged_commitment = _reseal_cut4_commitment(
+        replace(commitment, crosswalk=crosswalk)
+    )
+    forged = replace(
+        honest, cut4=replace(honest.cut4, commitment=forged_commitment)
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert (
+        FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK in violations
+        or FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in violations
+    )
+
+
+def test_cut2_source_relation_attacks_refused_on_public_join() -> None:
+    """Join must refuse the four coherent cut-2 source-relation attacks."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        fragment_locus_root_for,
+    )
+
+    request, genesis, honest = _plain_section_composition_pair()
+    account = honest.cut2.account
+
+    foreign_carrier = _cut2_coherent_join_candidate(
+        request,
+        genesis,
+        honest,
+        replace(account, qualifying_carrier_candidate_id="foreign:carrier"),
+    )
+    foreign_v = check_finland_body_fragment_composition(request, foreign_carrier)
+    assert (
+        FragmentCompositionCheckViolation.CARRIER_CARDINALITY in foreign_v
+        or FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in foreign_v
+    )
+
+    erased = _cut2_coherent_join_candidate(
+        request, genesis, honest, replace(account, compartment_rows=())
+    )
+    erased_v = check_finland_body_fragment_composition(request, erased)
+    assert (
+        FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION in erased_v
+        or FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in erased_v
+    )
+
+    false_order_loci = tuple(
+        replace(
+            row,
+            order_ordinal=99 - index,
+            locus_root=fragment_locus_root_for(
+                locus_id=row.locus_id,
+                parent_locus_id=row.parent_locus_id,
+                segment_kind=row.segment_kind,
+                contribution_key=row.contribution_key,
+                source_section_occurrence_id=row.source_section_occurrence_id,
+                order_ordinal=99 - index,
+                relation_id=account.locus_order_relation_id,
+            ),
+        )
+        if row.segment_kind == "section"
+        else row
+        for index, row in enumerate(account.loci)
+    )
+    false_order = _cut2_coherent_join_candidate(
+        request, genesis, honest, replace(account, loci=false_order_loci)
+    )
+    false_order_v = check_finland_body_fragment_composition(request, false_order)
+    assert (
+        FragmentCompositionCheckViolation.LOCUS_ORDER in false_order_v
+        or FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in false_order_v
+    )
+    assert false_order.cut3.product is not None
+    assert honest.cut3.product is not None
+    assert (
+        false_order.cut3.product.legal_value_root
+        != honest.cut3.product.legal_value_root
+    )
+
+    missing_root = _cut2_coherent_join_candidate(
+        request, genesis, honest, replace(account, loci=account.loci[1:])
+    )
+    missing_root_v = check_finland_body_fragment_composition(request, missing_root)
+    assert (
+        FragmentCompositionCheckViolation.LOCUS_POPULATION in missing_root_v
+        or FragmentCompositionCheckViolation.LOCUS_PARENT in missing_root_v
+        or FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in missing_root_v
+    )
+
+
+def test_honest_composition_banks_missing_temporal_grouping_owners() -> None:
+    """Withheld composition records concrete missing-owner relation ids."""
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        MISSING_EMPTY_CLAIM_EVIDENCE,
+        MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION,
+        MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
+    )
+
+    _request, _genesis, honest = _plain_section_composition_pair()
+    assert MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION in honest.account.frontier_notes
+    assert (
+        MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION in honest.account.frontier_notes
+    )
+    assert MISSING_EMPTY_CLAIM_EVIDENCE in honest.account.frontier_notes

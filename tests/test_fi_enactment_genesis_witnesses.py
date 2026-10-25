@@ -983,3 +983,116 @@ def test_native_unevidenced_empty_temporal_claim_rejected() -> None:
             or FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in violations
         )
         assert hostile.account.checked_fragment_reference is None
+
+
+def test_native_invented_temporal_evidence_and_crosswalk_rejected() -> None:
+    """Native: invented evidence hashes and unbound crosswalks refuse at join."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        FragmentTemporalClaimKind,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        enactment_genesis_programme_exact_root_for,
+        fragment_programme_crosswalk_root_for,
+        fragment_temporal_claim_root_for,
+    )
+
+    def _reseal(commitment):
+        return replace(
+            commitment,
+            enactment_genesis_programme_exact_root=enactment_genesis_programme_exact_root_for(
+                programme_profile_id=commitment.programme_profile_id,
+                member_roots=tuple(row.member_root for row in commitment.members),
+                crosswalk_roots=tuple(
+                    row.crosswalk_root for row in commitment.crosswalk
+                ),
+                temporal_claim_roots=tuple(
+                    row.claim_root for row in commitment.temporal_claims
+                ),
+                grouping_dependency_disposition=(
+                    commitment.grouping_dependency_disposition
+                ),
+                grouping_dependency_evidence_root=(
+                    commitment.grouping_dependency_evidence_root
+                ),
+                genesis_contribution_legal_value_root=(
+                    commitment.genesis_contribution_legal_value_root
+                ),
+                genesis_contribution_binding_root=(
+                    commitment.genesis_contribution_binding_root
+                ),
+                cut3_check_result_root=commitment.cut3_check_result_root,
+                bss_claim_root=commitment.bss_claim_root,
+                bss_source_set_root=commitment.bss_source_set_root,
+                observation_account_root=commitment.observation_account_root,
+            ),
+        )
+
+    for work_id in ("2023/127", "2024/716"):
+        bss, payload, revision_id = _bss_and_bytes_for_work(work_id)
+        request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
+        composition = compute_finland_body_fragment_composition(
+            request, observation_genesis=genesis
+        )
+        assert composition.cut4.commitment is not None
+        commitment = composition.cut4.commitment
+
+        invented = tuple(
+            replace(
+                row,
+                claim_kind=FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA,
+                evidence_root="ab" * 32,
+                claim_root=fragment_temporal_claim_root_for(
+                    member_id=row.member_id,
+                    claim_kind=FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA,
+                    evidence_root="ab" * 32,
+                ),
+            )
+            for row in commitment.temporal_claims
+        )
+        invented_hostile = replace(
+            composition,
+            cut4=replace(
+                composition.cut4,
+                commitment=_reseal(replace(commitment, temporal_claims=invented)),
+            ),
+        )
+        invented_v = check_finland_body_fragment_composition(
+            request, invented_hostile
+        )
+        assert (
+            FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH in invented_v
+            or FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in invented_v
+        )
+
+        foreign_row = replace(
+            commitment.crosswalk[0],
+            source_section_occurrence_id="missing:source",
+            contribution_key="missing:contribution",
+            crosswalk_root=fragment_programme_crosswalk_root_for(
+                source_section_occurrence_id="missing:source",
+                member_id=commitment.crosswalk[0].member_id,
+                contribution_key="missing:contribution",
+            ),
+        )
+        foreign_hostile = replace(
+            composition,
+            cut4=replace(
+                composition.cut4,
+                commitment=_reseal(
+                    replace(
+                        commitment,
+                        crosswalk=(foreign_row, *commitment.crosswalk[1:]),
+                    )
+                ),
+            ),
+        )
+        foreign_v = check_finland_body_fragment_composition(request, foreign_hostile)
+        assert (
+            FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK in foreign_v
+            or FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in foreign_v
+        )

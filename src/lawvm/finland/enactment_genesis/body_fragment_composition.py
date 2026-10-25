@@ -1183,7 +1183,7 @@ def check_fragment_elaboration(
     (
         expected_outcome,
         expected_carrier_count,
-        _expected_carrier_id,
+        expected_carrier_id,
         expected_ordered,
         expected_withhold,
     ) = _cut2_outcome_from_source(genesis)
@@ -1191,6 +1191,7 @@ def check_fragment_elaboration(
     contrib_by_key = {
         row.contribution_key: row for row in expected_ordered
     }
+    expected_compartments = _expected_compartment_rows(actual.profile_id)
 
     if actual.profile_id != FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1:
         violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
@@ -1246,13 +1247,48 @@ def check_fragment_elaboration(
             violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
     if actual.qualifying_carrier_count != expected_carrier_count:
         violations.append(FragmentCompositionCheckViolation.CARRIER_CARDINALITY)
+    if actual.qualifying_carrier_candidate_id != expected_carrier_id:
+        violations.append(FragmentCompositionCheckViolation.CARRIER_CARDINALITY)
     if (
         expected_withhold == MULTI_TRANSPARENT_CARRIER_WITHHELD
         and computation.outcome is FragmentElaborationOutcome.PRODUCED
     ):
         violations.append(FragmentCompositionCheckViolation.MULTI_CARRIER_ACCEPTED)
 
+    # Full compartment population/disposition must match the profile table —
+    # a resealed empty or partial compartment set is not source evidence.
+    if len(actual.compartment_rows) != len(expected_compartments):
+        violations.append(FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION)
+    expected_by_compartment = {
+        row.compartment: row for row in expected_compartments
+    }
+    seen_compartments: set[BaseCompartmentKind] = set()
+    for row in actual.compartment_rows:
+        if row.compartment in seen_compartments:
+            violations.append(
+                FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION
+            )
+        seen_compartments.add(row.compartment)
+        expected_row = expected_by_compartment.get(row.compartment)
+        if expected_row is None or row.disposition != expected_row.disposition:
+            violations.append(
+                FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION
+            )
+        recomputed = fragment_compartment_disposition_root_for(
+            compartment=row.compartment,
+            disposition=row.disposition,
+            profile_id=actual.profile_id,
+        )
+        if row.disposition_root != recomputed:
+            violations.append(
+                FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION
+            )
+    if seen_compartments != set(expected_by_compartment):
+        violations.append(FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION)
+
     locus_by_id = {row.locus_id: row for row in actual.loci}
+    if len(locus_by_id) != len(actual.loci):
+        violations.append(FragmentCompositionCheckViolation.LOCUS_POPULATION)
     for row in actual.loci:
         recomputed = fragment_locus_root_for(
             locus_id=row.locus_id,
@@ -1265,6 +1301,12 @@ def check_fragment_elaboration(
         )
         if row.locus_root != recomputed:
             violations.append(FragmentCompositionCheckViolation.LOCUS_SEGMENT)
+        # Parent closure: every non-root parent must be present in the locus set.
+        if (
+            row.parent_locus_id is not None
+            and row.parent_locus_id not in locus_by_id
+        ):
+            violations.append(FragmentCompositionCheckViolation.LOCUS_PARENT)
 
     for row in actual.assignments:
         if row.locus_id not in locus_by_id:
@@ -1304,16 +1346,50 @@ def check_fragment_elaboration(
             violations.append(FragmentCompositionCheckViolation.ASSIGNMENT_COVERAGE)
 
     if computation.outcome is FragmentElaborationOutcome.PRODUCED:
+        root_loci = [
+            row
+            for row in actual.loci
+            if row.locus_id == FRAGMENT_COMPARTMENT_ROOT_ID
+        ]
+        if (
+            len(root_loci) != 1
+            or root_loci[0].parent_locus_id is not None
+            or root_loci[0].segment_kind != "fragment_compartment"
+            or root_loci[0].contribution_key is not None
+            or root_loci[0].source_section_occurrence_id is not None
+            or root_loci[0].order_ordinal is not None
+        ):
+            violations.append(FragmentCompositionCheckViolation.LOCUS_POPULATION)
         section_loci = [
             row for row in actual.loci if row.segment_kind == "section"
         ]
         if len(section_loci) != len(expected_keys):
+            violations.append(FragmentCompositionCheckViolation.LOCUS_POPULATION)
+        if len(actual.loci) != len(expected_keys) + 1:
+            # Root + one section locus per source-ordered contribution.
             violations.append(FragmentCompositionCheckViolation.LOCUS_POPULATION)
         for row in section_loci:
             if row.parent_locus_id != FRAGMENT_COMPARTMENT_ROOT_ID:
                 violations.append(FragmentCompositionCheckViolation.LOCUS_PARENT)
         if actual.ordered_contribution_keys != expected_keys:
             violations.append(FragmentCompositionCheckViolation.LOCUS_ORDER)
+        # Source-owned order is the locus ordinals + contribution keys jointly,
+        # not only the parallel ordered_contribution_keys vector.
+        section_by_key = {
+            row.contribution_key: row for row in section_loci
+        }
+        if len(section_by_key) != len(section_loci):
+            violations.append(FragmentCompositionCheckViolation.LOCUS_ORDER)
+        for ordinal, key in enumerate(expected_keys):
+            locus = section_by_key.get(key)
+            source = contrib_by_key[key]
+            if (
+                locus is None
+                or locus.order_ordinal != ordinal
+                or locus.source_section_occurrence_id
+                != source.source_section_occurrence_id
+            ):
+                violations.append(FragmentCompositionCheckViolation.LOCUS_ORDER)
         if tuple(row.contribution_key for row in actual.assignments) != expected_keys:
             violations.append(FragmentCompositionCheckViolation.ASSIGNMENT_COVERAGE)
         if len(actual.assignments) != len(expected_keys):
@@ -1349,17 +1425,6 @@ def check_fragment_elaboration(
     for row in genesis.elaboration.account.structural_occurrence_rows:
         if row.terminal is SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE:
             violations.append(FragmentCompositionCheckViolation.GAP_AS_ABSENCE)
-
-    for row in actual.compartment_rows:
-        recomputed = fragment_compartment_disposition_root_for(
-            compartment=row.compartment,
-            disposition=row.disposition,
-            profile_id=actual.profile_id,
-        )
-        if row.disposition_root != recomputed:
-            violations.append(
-                FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION
-            )
 
     return tuple(dict.fromkeys(violations))
 
@@ -1619,7 +1684,7 @@ def _source_owned_temporal_claim_available(
 ) -> bool:
     """True only when a typed commencement/applicability owner supplies claims.
 
-    No in-lane typed temporal owner exists yet
+    No typed temporal owner exists yet
     (``missing_source_owned_temporal_claim_relation``). Do not invent contingency.
     """
     return False
@@ -1630,7 +1695,11 @@ def _grouping_dependency_evidence_available(
     _genesis: FinlandEnactmentGenesisComputation,
     _cut2: FragmentElaborationComputation,
 ) -> bool:
-    """True only when grouping/dependency or evidenced-empty is source-owned."""
+    """True only when grouping/dependency or evidenced-empty is source-owned.
+
+    Banked until ``missing_genesis_grouping_dependency_relation`` /
+    ``missing_empty_claim_evidence`` have typed owners.
+    """
     return False
 
 
@@ -1854,14 +1923,27 @@ def check_programme_closure(
                 FragmentCompositionCheckViolation.PROGRAMME_MEMBER_CARDINALITY
             )
 
+    members_by_id = {row.member_id: row for row in commitment.members}
     if len(commitment.crosswalk) != len(commitment.members):
         violations.append(FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK)
     seen_sources: set[str] = set()
+    seen_crosswalk_members: set[str] = set()
     for row in commitment.crosswalk:
         if row.source_section_occurrence_id in seen_sources:
             violations.append(FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK)
         seen_sources.add(row.source_section_occurrence_id)
-        if row.member_id not in member_ids:
+        if row.member_id in seen_crosswalk_members:
+            violations.append(FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK)
+        seen_crosswalk_members.add(row.member_id)
+        member = members_by_id.get(row.member_id)
+        # Crosswalk must bind the corresponding member's source + contribution —
+        # membership alone admits crosswired / foreign source rows.
+        if (
+            member is None
+            or member.source_section_occurrence_id
+            != row.source_section_occurrence_id
+            or member.contribution_key != row.contribution_key
+        ):
             violations.append(FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK)
         recomputed = fragment_programme_crosswalk_root_for(
             source_section_occurrence_id=row.source_section_occurrence_id,
@@ -1870,12 +1952,19 @@ def check_programme_closure(
         )
         if row.crosswalk_root != recomputed:
             violations.append(FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK)
+    if seen_crosswalk_members != member_ids:
+        violations.append(FragmentCompositionCheckViolation.PROGRAMME_CROSSWALK)
 
     if len(commitment.temporal_claims) != len(commitment.members):
         violations.append(FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING)
+    seen_temporal_members: set[str] = set()
     for claim in commitment.temporal_claims:
         if claim.member_id not in member_ids:
             violations.append(FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING)
+        if claim.member_id in seen_temporal_members:
+            # Exact member coverage — substitution/duplication is not totality.
+            violations.append(FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING)
+        seen_temporal_members.add(claim.member_id)
         recomputed = fragment_temporal_claim_root_for(
             member_id=claim.member_id,
             claim_kind=claim.claim_kind,
@@ -1883,6 +1972,27 @@ def check_programme_closure(
         )
         if claim.claim_root != recomputed:
             violations.append(FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING)
+        # Non-null evidence digests must resolve to a typed source-owned
+        # emptiness/N/A or temporal witness. No owner ⇒ refuse invented hashes.
+        if claim.evidence_root is not None:
+            if not temporal_owned and not grouping_owned:
+                violations.append(
+                    FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH
+                )
+            elif claim.claim_kind is FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA:
+                if not grouping_owned:
+                    violations.append(
+                        FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH
+                    )
+            elif claim.claim_kind is FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED:
+                if not temporal_owned:
+                    violations.append(
+                        FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH
+                    )
+            elif claim.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS:
+                violations.append(
+                    FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH
+                )
         if claim.claim_kind is FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA:
             if claim.evidence_root is None:
                 violations.append(
@@ -1900,6 +2010,8 @@ def check_programme_closure(
                 )
         else:
             violations.append(FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING)
+    if seen_temporal_members != member_ids:
+        violations.append(FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING)
 
     if (
         commitment.grouping_dependency_disposition
@@ -2022,7 +2134,7 @@ def _seal_cut2(
         claimed_binding_root=None,
         claimed_elaboration_account_root=account.account_root,
     )
-    # Produce then self-check via independent expected rebuild (same builder).
+    # Seal cut-2, then validate through the independent relational checker.
     provisional = FragmentElaborationComputation(
         profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
         outcome=outcome,
@@ -2232,6 +2344,12 @@ def compute_finland_body_fragment_composition(
         frontier.append(f"cut3:{cut3.outcome}")
     if cut4.outcome is not ProgrammeClosureOutcome.PRODUCED:
         frontier.append(f"cut4:{cut4.outcome}")
+        # Honest withhold: record concrete missing owners (do not invent).
+        if not _source_owned_temporal_claim_available(request, genesis, cut2):
+            frontier.append(MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION)
+        if not _grouping_dependency_evidence_available(request, genesis, cut2):
+            frontier.append(MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION)
+            frontier.append(MISSING_EMPTY_CLAIM_EVIDENCE)
 
     bss_outcome = str(request.base_source_set.outcome)
     if (
