@@ -1273,22 +1273,29 @@ def test_real_1997_746_table_dossier_preserves_mismatch_witness(
 
     Earlier protective refuse is conserved; do not expect parent-composition
     residual evidence after that refuse. Assemble/build sentinels prove no
-    retry into fold-backed product build.
+    retry into fold-backed product build. Persisted JSONL facts are checked
+    against producer evaluation identities captured before export.
     """
-
-    import json
 
     from lawvm.finland import replay_entrypoint
     from lawvm.finland import replay_product_assembly as assembly_module
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+    )
 
     assemble_calls: list[int] = []
     build_calls: list[int] = []
+    captured_evaluations: list[Any] = []
     real_assemble = assembly_module.assemble_replay_products
     real_build = assembly_module.build_replay_products
 
     def counting_assemble(request: Any) -> Any:
         assemble_calls.append(1)
-        return real_assemble(request)
+        try:
+            return real_assemble(request)
+        except TransparentDirectSectionFamilyAssemblyRefusal as exc:
+            captured_evaluations.append(exc.evaluation)
+            raise
 
     def counting_build(**kwargs: Any) -> Any:
         build_calls.append(1)
@@ -1306,6 +1313,13 @@ def test_real_1997_746_table_dossier_preserves_mismatch_witness(
             workers=1,
         )
     row = ledger.statute_rows[0]
+    assert len(captured_evaluations) == 1
+    evaluation = captured_evaluations[0]
+    expected_outside = tuple(evaluation.outside_fragment_residuals)
+    expected_outside_family_ids = tuple(evaluation.outside_family_residual_ids)
+    expected_detail = evaluation.detail
+    expected_binding = evaluation.binding
+    expected_declared_count = evaluation.outside_fragment_residual_count
 
     assert assemble_calls == [1]
     assert build_calls == []
@@ -1324,11 +1338,6 @@ def test_real_1997_746_table_dossier_preserves_mismatch_witness(
     assert terminal.phase == "replay_products"
     assert terminal.blocking is True
     assert terminal.to_dict()["replay_authorized"] is False
-    assert 'stage="terminal"' in terminal.reason
-    assert "route=" in terminal.reason
-    assert "admission=" in terminal.reason
-    assert "detail=" in terminal.reason
-    assert "outside_family_residual_ids=" in terminal.reason
     assert FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID not in {
         residual.rule_id for residual in row.residuals
     }
@@ -1338,20 +1347,8 @@ def test_real_1997_746_table_dossier_preserves_mismatch_witness(
         if residual.rule_id
         == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_OUTSIDE_FRAGMENT_RULE_ID
     ]
-    # Live count only — do not freeze a corpus-specific eleven.
-    declared_token = [
-        part
-        for part in terminal.reason.split(";")
-        if part.startswith("outside_fragment_residual_count=")
-    ][0]
-    projected_token = [
-        part
-        for part in terminal.reason.split(";")
-        if part.startswith("outside_fragment_projected_count=")
-    ][0]
-    declared_count = json.loads(declared_token.split("=", 1)[1])
-    projected_count = json.loads(projected_token.split("=", 1)[1])
-    assert declared_count == projected_count == len(outside_rows)
+    # Live structural count only — do not freeze a corpus-specific eleven.
+    assert expected_declared_count == len(expected_outside) == len(outside_rows)
     assert all(residual.blocking is True for residual in row.residuals)
     assert all(residual.to_dict()["replay_authorized"] is False for residual in row.residuals)
     assert row.coordinate.oracle_manifestation_id.startswith("sha256:")
@@ -1368,25 +1365,39 @@ def test_real_1997_746_table_dossier_preserves_mismatch_witness(
 
     out = tmp_path / "1997_746_assembly_refusal.jsonl"
     write_fi_fi_ledger(ledger, out)
-    parsed_rows = [
-        json.loads(line)
-        for line in out.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    statute_records = [row for row in parsed_rows if row.get("record_type") == "statute"]
-    assert len(statute_records) == 1
-    persisted = statute_records[0]
+    persisted = _read_jsonl_statute_row(out)
     assert persisted["status"] == "DIVERGENCE"
     assert persisted["error_code"] == ""
     assert persisted["event_count"] == 0
-    assert persisted["residuals"]
+    assert persisted["section_count"] == 0
     assert all(
         residual["replay_authorized"] is False for residual in persisted["residuals"]
     )
-    assert persisted["residuals"][0]["rule_id"] == (
-        FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_REFUSED_RULE_ID
+    terminal_tokens = _assert_persisted_terminal_matches_evaluation(
+        persisted["residuals"][0],
+        evaluation,
     )
-    assert "detail=" in persisted["residuals"][0]["reason"]
+    assert terminal_tokens["detail"] == expected_detail
+    for field_name in _ASSEMBLY_BINDING_FIELD_NAMES:
+        assert terminal_tokens[field_name] == getattr(expected_binding, field_name)
+    assert terminal_tokens["outside_family_residual_ids"] == list(
+        expected_outside_family_ids
+    )
+    assert (
+        terminal_tokens["outside_fragment_residual_count"]
+        == terminal_tokens["outside_fragment_projected_count"]
+        == len(expected_outside)
+    )
+    _assert_persisted_outside_fragments_match_witnesses(
+        persisted["residuals"],
+        expected_outside,
+    )
+    _assert_persisted_checker_channels_match(
+        persisted["residuals"],
+        topology=evaluation.topology_check_violations,
+        genesis=evaluation.genesis_check_violations,
+        composition=evaluation.composition_check_violations,
+    )
 
 
 @pytest.mark.parametrize("statute_id", ("2006/395", "2017/320"))
@@ -2045,8 +2056,240 @@ def _ledger_from_replay_raise(
         return build_fi_fi_ledger((statute_id,), workers=1)
 
 
+_ASSEMBLY_BINDING_FIELD_NAMES: tuple[str, ...] = (
+    "revision_id",
+    "work_id",
+    "content_digest",
+    "topology_profile_id",
+    "parser_freeze_policy_id",
+    "genesis_profile_id",
+    "interpretation_policy_id",
+    "plain_content_profile_id",
+    "fragment_elaboration_profile_id",
+    "composition_profile_id",
+    "assembly_profile_id",
+    "fragment_profile_pairing_id",
+)
+
+_OUTSIDE_FRAGMENT_IDENTITY_FIELDS: tuple[str, ...] = (
+    "revision_id",
+    "occurrence_id",
+    "residual_rule_id",
+    "residual_root",
+    "scope_kind",
+    "section_candidate_id",
+    "section_source_occurrence_id",
+    "source_region_root_occurrence_id",
+    "source_body_occurrence_id",
+    "syntax_unit_id",
+    "source_occurrence_leaf",
+    "local_syntax_evidence_root",
+)
+
+
+def _test_diagnostic_token(name: str, value: object) -> str:
+    """Test-only escaped token matching the production diagnostic formatter."""
+
+    import json
+
+    return f"{name}={json.dumps(value, ensure_ascii=False)}"
+
+
+def _parse_diagnostic_reason_tokens(reason: str) -> dict[str, object]:
+    """Test-only reader for ``name=json.dumps(value)`` tokens joined by ``;``.
+
+    Starts at the first ``stage=`` token so a leading ``str(exc)`` prefix is
+    skipped, then advances with ``JSONDecoder.raw_decode`` so separators inside
+    JSON string values cannot spawn false tokens.
+    """
+
+    import json
+    import re
+
+    decoder = json.JSONDecoder()
+    stage_at = reason.find("stage=")
+    assert stage_at >= 0, "diagnostic reason missing stage token"
+    cursor = stage_at
+    tokens: dict[str, object] = {}
+    while cursor < len(reason):
+        if cursor > stage_at:
+            assert reason[cursor] == ";", (
+                f"diagnostic tokens must be ';' separated near {reason[cursor:cursor+40]!r}"
+            )
+            cursor += 1
+        match = re.match(r"[a-z][a-z0-9_]*", reason[cursor:])
+        assert match is not None, f"expected diagnostic token name at {reason[cursor:cursor+40]!r}"
+        name = match.group(0)
+        cursor += len(name)
+        assert reason[cursor : cursor + 1] == "=", f"expected '=' after {name}"
+        value, next_cursor = decoder.raw_decode(reason, cursor + 1)
+        tokens[name] = value
+        cursor = next_cursor
+    return tokens
+
+
+def _read_jsonl_statute_row(path: Path) -> dict[str, Any]:
+    """Parse the statute record from a real ``write_fi_fi_ledger`` JSONL file."""
+
+    import json
+
+    statute_records: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        if record.get("record_type") == "statute":
+            statute_records.append(record)
+    assert len(statute_records) == 1
+    return statute_records[0]
+
+
+def _expected_outside_fragment_identity(witness: Any) -> dict[str, object]:
+    return {
+        "revision_id": witness.revision_id,
+        "occurrence_id": witness.occurrence_id,
+        "residual_rule_id": str(witness.residual_rule_id),
+        "residual_root": witness.residual_root,
+        "scope_kind": str(witness.scope_kind),
+        "section_candidate_id": witness.section_candidate_id,
+        "section_source_occurrence_id": witness.section_source_occurrence_id,
+        "source_region_root_occurrence_id": witness.source_region_root_occurrence_id,
+        "source_body_occurrence_id": witness.source_body_occurrence_id,
+        "syntax_unit_id": witness.syntax_unit_id,
+        "source_occurrence_leaf": witness.source_occurrence_leaf,
+        "local_syntax_evidence_root": witness.local_syntax_evidence_root,
+    }
+
+
+def _assert_persisted_terminal_matches_evaluation(
+    persisted_terminal: dict[str, Any],
+    evaluation: Any,
+    *,
+    expect_summary_truncated: bool | None = None,
+) -> dict[str, object]:
+    """Assert terminal JSONL reason conserves producer evaluation facts."""
+
+    assert persisted_terminal["rule_id"] == (
+        FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_REFUSED_RULE_ID
+    )
+    assert persisted_terminal["replay_authorized"] is False
+    tokens = _parse_diagnostic_reason_tokens(persisted_terminal["reason"])
+    binding = evaluation.binding
+    assert tokens["stage"] == "terminal"
+    assert tokens["route"] == evaluation.route.value
+    assert tokens["admission"] == evaluation.admission.value
+    assert tokens["reason_code"] == evaluation.reason_code
+    assert tokens["detail"] == evaluation.detail
+    assert _test_diagnostic_token("detail", evaluation.detail) in persisted_terminal[
+        "reason"
+    ]
+    for field_name in _ASSEMBLY_BINDING_FIELD_NAMES:
+        assert tokens[field_name] == getattr(binding, field_name)
+    assert tokens["outside_family_residual_ids"] == list(
+        evaluation.outside_family_residual_ids
+    )
+    assert tokens["positive_carrier_count"] == evaluation.positive_carrier_count
+    assert (
+        tokens["outside_fragment_residual_count"]
+        == evaluation.outside_fragment_residual_count
+    )
+    assert tokens["outside_fragment_projected_count"] == len(
+        evaluation.outside_fragment_residuals
+    )
+    assert tokens["topology_n"] == len(evaluation.topology_check_violations)
+    assert tokens["genesis_n"] == len(evaluation.genesis_check_violations)
+    assert tokens["composition_n"] == len(evaluation.composition_check_violations)
+    assert tokens["selected_legal_state_present"] is (
+        evaluation.selected_legal_state_present
+    )
+    cut2 = None if evaluation.cut2_outcome is None else evaluation.cut2_outcome.value
+    composition = (
+        None
+        if evaluation.composition_outcome is None
+        else evaluation.composition_outcome.value
+    )
+    assert tokens["cut2"] == cut2
+    assert tokens["composition"] == composition
+    if expect_summary_truncated is not None:
+        assert tokens["summary_truncated"] is expect_summary_truncated
+    return tokens
+
+
+def _assert_persisted_outside_fragments_match_witnesses(
+    persisted_residuals: list[dict[str, Any]],
+    witnesses: tuple[Any, ...],
+) -> None:
+    """Assert outside-fragment JSONL rows conserve producer witness identities."""
+
+    outside_rows = [
+        residual
+        for residual in persisted_residuals
+        if residual["rule_id"]
+        == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_OUTSIDE_FRAGMENT_RULE_ID
+    ]
+    assert len(outside_rows) == len(witnesses)
+    for residual, witness in zip(outside_rows, witnesses, strict=True):
+        assert residual["replay_authorized"] is False
+        tokens = _parse_diagnostic_reason_tokens(residual["reason"])
+        assert tokens["stage"] == "outside_fragment"
+        expected = _expected_outside_fragment_identity(witness)
+        for field_name in _OUTSIDE_FRAGMENT_IDENTITY_FIELDS:
+            assert tokens[field_name] == expected[field_name]
+        raw_snippet = witness.witness_snippet
+        if raw_snippet is None:
+            assert residual["source_snippet"] == ""
+            assert tokens["snippet_truncated"] is False
+        elif len(raw_snippet) <= 400:
+            assert residual["source_snippet"] == raw_snippet
+            assert tokens["snippet_truncated"] is False
+        else:
+            assert tokens["snippet_truncated"] is True
+            assert residual["source_snippet"].endswith("…[truncated]")
+            assert len(residual["source_snippet"]) <= 400
+
+
+def _assert_persisted_checker_channels_match(
+    persisted_residuals: list[dict[str, Any]],
+    *,
+    topology: tuple[Any, ...],
+    genesis: tuple[Any, ...],
+    composition: tuple[Any, ...],
+) -> None:
+    """Assert checker JSONL rows conserve stage/owner/value multiplicity."""
+
+    checker_rows = [
+        residual
+        for residual in persisted_residuals
+        if residual["rule_id"]
+        == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_CHECK_VIOLATION_RULE_ID
+    ]
+    by_stage: dict[str, list[tuple[str, str]]] = {
+        "check_topology": [],
+        "check_genesis": [],
+        "check_composition": [],
+    }
+    for residual in checker_rows:
+        assert residual["replay_authorized"] is False
+        tokens = _parse_diagnostic_reason_tokens(residual["reason"])
+        stage = tokens["stage"]
+        assert type(stage) is str
+        assert stage in by_stage
+        owner = tokens["owner"]
+        value = tokens["value"]
+        assert type(owner) is str and type(value) is str
+        by_stage[stage].append((owner, value))
+
+    def _expected(members: tuple[Any, ...]) -> list[tuple[str, str]]:
+        return [(type(member).__name__, member.value) for member in members]
+
+    assert by_stage["check_topology"] == _expected(topology)
+    assert by_stage["check_genesis"] == _expected(genesis)
+    assert by_stage["check_composition"] == _expected(composition)
+    assert len(checker_rows) == len(topology) + len(genesis) + len(composition)
+
+
 def test_typed_assembly_refusal_vs_lookalike_value_error_accounting() -> None:
-    """Q3#2 — typed refusal and equal-message ValueError must diverge."""
+    """Typed refusal and equal-message ValueError must diverge at the consumer."""
 
     from lawvm.finland.transparent_direct_section_family_assembly import (
         TransparentDirectSectionFamilyAssemblyRefusal,
@@ -2117,7 +2360,7 @@ def test_synthetic_protected_route_admission_cells_project_tokens(
     route_member: str,
     admission_member: str,
 ) -> None:
-    """Q3#3 — six protected route/admission cells retain diagnostic tokens."""
+    """Six protected route/admission cells retain diagnostic tokens."""
 
     from lawvm.finland.transparent_direct_section_family_assembly import (
         TransparentDirectSectionFamilyAssemblyRefusal,
@@ -2146,7 +2389,7 @@ def test_synthetic_protected_route_admission_cells_project_tokens(
 
 
 def test_not_applicable_rewrite_and_outside_family_continuation_control() -> None:
-    """Q3#3 — NOT_APPLICABLE rewrites; OUTSIDE_FAMILY continues without raise."""
+    """NOT_APPLICABLE rewrites; OUTSIDE_FAMILY continues without raise."""
 
     from lawvm.finland import replay_product_assembly as assembly_module
     from lawvm.finland.transparent_direct_section_family_assembly import (
@@ -2239,9 +2482,7 @@ def test_not_applicable_rewrite_and_outside_family_continuation_control() -> Non
 def test_synthetic_three_channel_checker_transport_preserves_owners(
     tmp_path: Path,
 ) -> None:
-    """Q3#4 — nonempty topology/genesis/composition rows keep owner+value+stage."""
-
-    import json
+    """Nonempty topology/genesis/composition rows keep owner+value+stage."""
 
     from lawvm.finland.enactment_genesis import (
         EnactmentGenesisCheckViolation,
@@ -2258,81 +2499,58 @@ def test_synthetic_three_channel_checker_transport_preserves_owners(
     assert ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH.value == shared
     assert EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH.value == shared
 
+    topology = (
+        ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH,
+        ExactSourceTopologyCheckViolation.REQUEST_CONTENT_MISMATCH,
+    )
+    genesis = (
+        EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH,
+        ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH,
+        EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH,
+    )
+    composition = (FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH,)
     evaluation = _synthetic_assembly_evaluation(
         route=TransparentFamilyRouteMembership.IN_FAMILY,
         admission=TransparentFamilyAdmissionDisposition.CONTRADICTED,
         reason_code="synthetic_checker_transport",
         detail="three-channel checkers",
-        topology_check_violations=(
-            ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH,
-            ExactSourceTopologyCheckViolation.REQUEST_CONTENT_MISMATCH,
-        ),
-        genesis_check_violations=(
-            EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH,
-            ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH,
-            EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH,
-        ),
-        composition_check_violations=(
-            FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH,
-        ),
+        topology_check_violations=topology,
+        genesis_check_violations=genesis,
+        composition_check_violations=composition,
     )
+    expected_detail = evaluation.detail
+    expected_binding = evaluation.binding
     ledger = _ledger_from_replay_raise(
         TransparentDirectSectionFamilyAssemblyRefusal(evaluation=evaluation)
     )
     row = ledger.statute_rows[0]
-    checker_rows = [
-        residual
-        for residual in row.residuals
-        if residual.rule_id
-        == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_CHECK_VIOLATION_RULE_ID
-    ]
-    by_stage: dict[str, list[tuple[str, str]]] = {
-        "check_topology": [],
-        "check_genesis": [],
-        "check_composition": [],
-    }
-    for residual in checker_rows:
-        parts = dict(part.split("=", 1) for part in residual.reason.split(";"))
-        stage = json.loads(parts["stage"])
-        owner = json.loads(parts["owner"])
-        value = json.loads(parts["value"])
-        by_stage[stage].append((owner, value))
-
-    assert by_stage["check_topology"] == [
-        ("ExactSourceTopologyCheckViolation", shared),
-        ("ExactSourceTopologyCheckViolation", "request_content_mismatch"),
-    ]
-    assert by_stage["check_genesis"] == [
-        ("EnactmentGenesisCheckViolation", shared),
-        ("ExactSourceTopologyCheckViolation", shared),
-        ("EnactmentGenesisCheckViolation", shared),
-    ]
-    assert by_stage["check_composition"] == [
-        ("FragmentCompositionCheckViolation", "fragment_profile_pairing_mismatch")
-    ]
+    assert row.status is FiFiStatuteStatus.DIVERGENCE
 
     out = tmp_path / "checker_transport.jsonl"
     write_fi_fi_ledger(ledger, out)
-    persisted = []
-    for line in out.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        record = json.loads(line)
-        if record.get("record_type") == "statute":
-            persisted.append(record)
-    assert len(persisted) == 1
-    persisted_checkers = [
-        residual
-        for residual in persisted[0]["residuals"]
-        if residual["rule_id"]
-        == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_CHECK_VIOLATION_RULE_ID
-    ]
-    assert len(persisted_checkers) == 6
-    assert all(residual["replay_authorized"] is False for residual in persisted[0]["residuals"])
+    persisted = _read_jsonl_statute_row(out)
+    assert all(
+        residual["replay_authorized"] is False for residual in persisted["residuals"]
+    )
+    terminal_tokens = _assert_persisted_terminal_matches_evaluation(
+        persisted["residuals"][0],
+        evaluation,
+    )
+    assert terminal_tokens["detail"] == expected_detail
+    for field_name in _ASSEMBLY_BINDING_FIELD_NAMES:
+        assert terminal_tokens[field_name] == getattr(expected_binding, field_name)
+    _assert_persisted_checker_channels_match(
+        persisted["residuals"],
+        topology=topology,
+        genesis=genesis,
+        composition=composition,
+    )
 
 
-def test_binding_mismatch_detail_and_outside_family_ids_retained() -> None:
-    """Q3#5 — detail discriminates binding fields; outside-family ids retained."""
+def test_binding_mismatch_detail_and_outside_family_ids_retained(
+    tmp_path: Path,
+) -> None:
+    """Full detail discriminates binding fields; outside-family ids retain order."""
 
     from lawvm.finland.corpus import get_corpus
     from lawvm.finland.transparent_direct_section_family_assembly import (
@@ -2362,16 +2580,39 @@ def test_binding_mismatch_detail_and_outside_family_ids_retained() -> None:
     work_refusal = _refuse_for("work_id")
     topology_refusal = _refuse_for("topology_profile_id")
     assert str(work_refusal) == str(topology_refusal)
-    assert "work_id" in work_refusal.evaluation.detail
-    assert "topology_profile_id" in topology_refusal.evaluation.detail
+    work_detail = work_refusal.evaluation.detail
+    topology_detail = topology_refusal.evaluation.detail
+    assert work_detail != topology_detail
+    assert "work_id" in work_detail
+    assert "topology_profile_id" in topology_detail
 
-    work_row = _ledger_from_replay_raise(work_refusal, statute_id="2023/127").statute_rows[0]
-    topology_row = _ledger_from_replay_raise(
+    work_ledger = _ledger_from_replay_raise(work_refusal, statute_id="2023/127")
+    topology_ledger = _ledger_from_replay_raise(
         topology_refusal, statute_id="2023/127"
-    ).statute_rows[0]
-    assert "work_id" in work_row.residuals[0].reason
-    assert "topology_profile_id" in topology_row.residuals[0].reason
-    assert work_row.residuals[0].reason != topology_row.residuals[0].reason
+    )
+    work_out = tmp_path / "binding_work_id.jsonl"
+    topology_out = tmp_path / "binding_topology_profile_id.jsonl"
+    write_fi_fi_ledger(work_ledger, work_out)
+    write_fi_fi_ledger(topology_ledger, topology_out)
+    work_persisted = _read_jsonl_statute_row(work_out)
+    topology_persisted = _read_jsonl_statute_row(topology_out)
+    work_tokens = _assert_persisted_terminal_matches_evaluation(
+        work_persisted["residuals"][0],
+        work_refusal.evaluation,
+    )
+    topology_tokens = _assert_persisted_terminal_matches_evaluation(
+        topology_persisted["residuals"][0],
+        topology_refusal.evaluation,
+    )
+    assert work_tokens["detail"] == work_detail
+    assert topology_tokens["detail"] == topology_detail
+    assert work_tokens["detail"] != topology_tokens["detail"]
+    assert _test_diagnostic_token("detail", work_detail) in work_persisted["residuals"][
+        0
+    ]["reason"]
+    assert _test_diagnostic_token("detail", topology_detail) in topology_persisted[
+        "residuals"
+    ][0]["reason"]
 
     unknown = owned.replace(
         b'name="statuteProvisionsWrapper"',
@@ -2386,21 +2627,39 @@ def test_binding_mismatch_detail_and_outside_family_ids_retained() -> None:
     combined = evaluate_transparent_direct_section_family_assembly(
         work_id="2023/127", owned_bytes=unresolved_plus_sibling
     )
-    assert combined.outside_family_residual_ids
+    expected_outside_family_ids = tuple(combined.outside_family_residual_ids)
+    assert expected_outside_family_ids
     with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
         refuse_protected_transparent_family_assembly(combined)
-    projected = _ledger_from_replay_raise(raised.value, statute_id="2023/127").statute_rows[0]
-    terminal = projected.residuals[0]
-    for residual_id in combined.outside_family_residual_ids:
-        assert residual_id in terminal.reason
-    assert projected.status is FiFiStatuteStatus.DIVERGENCE
+    combined_refusal = raised.value
+    combined_ledger = _ledger_from_replay_raise(
+        combined_refusal, statute_id="2023/127"
+    )
+    assert combined_ledger.statute_rows[0].status is FiFiStatuteStatus.DIVERGENCE
+    combined_out = tmp_path / "outside_family_ids.jsonl"
+    write_fi_fi_ledger(combined_ledger, combined_out)
+    combined_persisted = _read_jsonl_statute_row(combined_out)
+    combined_tokens = _assert_persisted_terminal_matches_evaluation(
+        combined_persisted["residuals"][0],
+        combined_refusal.evaluation,
+    )
+    assert combined_tokens["outside_family_residual_ids"] == list(
+        expected_outside_family_ids
+    )
+    assert _test_diagnostic_token(
+        "outside_family_residual_ids", list(expected_outside_family_ids)
+    ) in combined_persisted["residuals"][0]["reason"]
+    _assert_persisted_outside_fragments_match_witnesses(
+        combined_persisted["residuals"],
+        combined_refusal.evaluation.outside_fragment_residuals,
+    )
     assert type(honest.binding) is TransparentFamilyAssemblyBinding
 
 
 def test_summary_and_snippet_bounds_and_count_mismatch_fail_projector(
     tmp_path: Path,
 ) -> None:
-    """Q3#6 — overflow stays valid JSON; count mismatch fails the projector."""
+    """Overflow stays valid JSON; count mismatch fails the projector."""
 
     import json
 
@@ -2415,30 +2674,37 @@ def test_summary_and_snippet_bounds_and_count_mismatch_fail_projector(
     )
 
     long_digest = "d" * 500
+    overflow_detail = (
+        'overflow detail retained with "quotes"; semicolons\\backslashes\nand '
+        "Unicode åäö"
+    )
+    outside_witness = _synthetic_outside_fragment_witness(
+        occurrence_id="occ:synthetic:overflow",
+        snippet="x" * 450,
+    )
+    outside_family_ids = ("fi.outside.one", "fi.outside.two", "fi.outside.one")
     overflow_eval = _synthetic_assembly_evaluation(
         route=TransparentFamilyRouteMembership.IN_FAMILY,
         admission=TransparentFamilyAdmissionDisposition.WITHHELD,
         reason_code="synthetic_summary_overflow",
-        detail="overflow detail retained",
+        detail=overflow_detail,
         binding=_synthetic_assembly_binding(content_digest=long_digest),
         cut2_outcome=FragmentElaborationOutcome.PRODUCED,
         composition_outcome=FragmentCompositionOutcome.WITHHELD,
         selected_legal_state_present=True,
         positive_carrier_count=3,
-        outside_fragment_residuals=(
-            _synthetic_outside_fragment_witness(snippet="x" * 450),
-        ),
-        outside_family_residual_ids=("fi.outside.one", "fi.outside.two"),
+        outside_fragment_residuals=(outside_witness,),
+        outside_family_residual_ids=outside_family_ids,
     )
+    expected_binding = overflow_eval.binding
+    expected_detail = overflow_eval.detail
+    expected_outside_family_ids = tuple(overflow_eval.outside_family_residual_ids)
     ledger = _ledger_from_replay_raise(
         TransparentDirectSectionFamilyAssemblyRefusal(evaluation=overflow_eval)
     )
     row = ledger.statute_rows[0]
     terminal = row.residuals[0]
     assert "summary_truncated=true" in terminal.reason
-    assert 'detail="overflow detail retained"' in terminal.reason
-    assert "outside_family_residual_ids=" in terminal.reason
-    assert "positive_carrier_count=3" in terminal.reason
     assert json.loads(terminal.source_snippet)
     assert len(terminal.source_snippet) <= 400
     summary = json.loads(terminal.source_snippet)
@@ -2446,27 +2712,38 @@ def test_summary_and_snippet_bounds_and_count_mismatch_fail_projector(
     assert summary["composition"] == FragmentCompositionOutcome.WITHHELD.value
     assert summary["selected_legal_state_present"] is True
 
-    outside = [
-        residual
-        for residual in row.residuals
-        if residual.rule_id
-        == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_OUTSIDE_FRAGMENT_RULE_ID
-    ][0]
-    assert "snippet_truncated=true" in outside.reason
-    assert outside.source_snippet.endswith("…[truncated]")
-    assert len(outside.source_snippet) <= 400
-
     out = tmp_path / "bounds.jsonl"
     write_fi_fi_ledger(ledger, out)
-    persisted = json.loads(
-        [
-            line
-            for line in out.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ][0]
+    persisted = _read_jsonl_statute_row(out)
+    assert all(
+        residual["replay_authorized"] is False for residual in persisted["residuals"]
     )
-    assert persisted["record_type"] == "statute"
-    assert all(residual["replay_authorized"] is False for residual in persisted["residuals"])
+    terminal_tokens = _assert_persisted_terminal_matches_evaluation(
+        persisted["residuals"][0],
+        overflow_eval,
+        expect_summary_truncated=True,
+    )
+    assert terminal_tokens["detail"] == expected_detail
+    assert _test_diagnostic_token("detail", expected_detail) in persisted["residuals"][
+        0
+    ]["reason"]
+    for field_name in _ASSEMBLY_BINDING_FIELD_NAMES:
+        assert terminal_tokens[field_name] == getattr(expected_binding, field_name)
+    assert terminal_tokens["content_digest"] == long_digest
+    assert terminal_tokens["outside_family_residual_ids"] == list(
+        expected_outside_family_ids
+    )
+    assert terminal_tokens["positive_carrier_count"] == 3
+    assert terminal_tokens["outside_fragment_residual_count"] == 1
+    assert terminal_tokens["outside_fragment_projected_count"] == 1
+    assert terminal_tokens["summary_truncated"] is True
+    persisted_summary = json.loads(persisted["residuals"][0]["source_snippet"])
+    assert len(persisted["residuals"][0]["source_snippet"]) <= 400
+    assert persisted_summary["selected_legal_state_present"] is True
+    _assert_persisted_outside_fragments_match_witnesses(
+        persisted["residuals"],
+        (outside_witness,),
+    )
 
     mismatched = _synthetic_assembly_evaluation(
         route=TransparentFamilyRouteMembership.IN_FAMILY,
