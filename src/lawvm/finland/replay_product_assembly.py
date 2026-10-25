@@ -69,6 +69,7 @@ from lawvm.finland.replay_products import (
     build_replay_products,
 )
 from lawvm.finland.transparent_direct_section_family_assembly import (
+    TransparentFamilyAssemblyBinding,
     evaluate_transparent_direct_section_family_assembly,
     refuse_protected_transparent_family_assembly,
 )
@@ -114,22 +115,23 @@ class ReplayProductAssemblyRequest:
     parent_composition_receiving_input: (
         TimelineParentCompositionReceivingInput | None
     ) = None
-    # Serving remains NO: default False keeps the strangler inactive. When True,
-    # in-family / route-unknown subjects refuse before fold build with no
-    # restore-predecessor escape for that protected subject.
-    transparent_family_assembly_admission: bool = False
+    # Exact expected route footing for the transparent-family refusal gate.
+    # Absence means compare against the declared binding from owned bytes only.
+    # Mismatch refuses protectively; it never becomes outside-family.
+    transparent_family_expected_binding: TransparentFamilyAssemblyBinding | None = None
 
 
 def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayProducts:
     """Build, normalize, patch, and optionally validate replay products.
 
-    When ``transparent_family_assembly_admission`` is enabled, subjects on the
-    transparent direct-section family route (including route-unknown protective
-    non-positive) refuse typed assembly admission before ``build_replay_products``
-    without fold-backed materialization. Independently established outside-family
-    subjects continue on the predecessor path. Default remains inactive (serving
-    NO); enabling admission is not an opt-out that restores fold for a protected
-    subject.
+    Subjects on the transparent direct-section family route (including
+    route-unknown protective non-positive) refuse typed assembly admission
+    before ``build_replay_products`` without fold-backed materialization.
+    Protection is owned by the exact typed route: there is no caller
+    enable/disable escape that restores predecessors for a protected subject.
+    Independently established outside-family subjects continue on the
+    predecessor path. Serving activation and positive assembly remain
+    unauthorized.
     """
     if type(request.profile) is not ReplayProfile:
         raise TypeError("parent population requires the exact maintained ReplayProfile")
@@ -255,20 +257,22 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
     )
     _project_final_cross_act_commencement_changes(request)
     # Layer A route + Layer B non-positive admission before any fold reconcile /
-    # projection / split. Active only when admission is enabled (serving still
-    # NO by default). Loss of topology/fragment/state/temporal evidence must not
-    # restore predecessor placement for an already protected subject.
-    if request.transparent_family_assembly_admission:
-        if type(request.transparent_family_assembly_admission) is not bool:
-            raise TypeError(
-                "transparent_family_assembly_admission must be exactly bool"
-            )
-        refuse_protected_transparent_family_assembly(
-            evaluate_transparent_direct_section_family_assembly(
-                work_id=request.parent_id,
-                owned_bytes=plan.ctx.operative_body_xml_bytes,
-            )
+    # projection / split. Owned by the typed route: loss of
+    # topology/fragment/state/temporal evidence must not restore predecessor
+    # placement for an already protected subject.
+    expected_binding = request.transparent_family_expected_binding
+    if expected_binding is not None and type(expected_binding) is not TransparentFamilyAssemblyBinding:
+        raise TypeError(
+            "transparent_family_expected_binding must be "
+            "TransparentFamilyAssemblyBinding or None"
         )
+    refuse_protected_transparent_family_assembly(
+        evaluate_transparent_direct_section_family_assembly(
+            work_id=request.parent_id,
+            owned_bytes=plan.ctx.operative_body_xml_bytes,
+            require_profiles=expected_binding,
+        )
+    )
     parent_check_results: list[FinlandParentCompositionReceivingCheckResult] = []
     parent_receiving_inputs: list[TimelineParentCompositionReceivingInput] = []
     parent_expected_population = request.signals.parent_source_population

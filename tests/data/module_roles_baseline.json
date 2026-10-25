@@ -682,7 +682,7 @@
         "added_on": "2026-09-04"
       },
       "lawvm.finland.transparent_direct_section_family_assembly": {
-        "reason": "Added as the W4A transparent direct-section family assembly refusal consumer (route + non-positive only). Wired before build_replay_products; grants no positive assembly, mint, or serving authority. Full replay census not refreshed.",
+        "reason": "Added as the transparent direct-section family assembly refusal consumer (route + non-positive only). Wired before build_replay_products; grants no positive assembly, mint, or serving authority. Full replay census not refreshed.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-10-25"
       }

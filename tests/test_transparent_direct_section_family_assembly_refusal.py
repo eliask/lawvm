@@ -1,0 +1,572 @@
+"""Transparent direct-section family assembly: route + non-positive refusal.
+
+Drives the enclosing ``assemble_replay_products`` / ``replay_xml`` path with
+raising predecessor sentinels. Positive fold-free assembly is not claimed.
+"""
+
+from contextlib import ExitStack
+from dataclasses import replace
+from typing import Any, cast
+from unittest.mock import patch
+
+import pytest
+from lxml import etree
+
+from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.finland.corpus import get_corpus
+from lawvm.finland.enactment_genesis import FragmentElaborationOutcome
+from lawvm.finland.ops import get_replay_profile
+from lawvm.finland.replay_capture import ReplayCaptureSinks
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_pipeline import ReplayPlan, ReplaySignalBuffers
+from lawvm.finland.replay_product_assembly import (
+    ReplayProductAssemblyRequest,
+    assemble_replay_products,
+)
+from lawvm.finland.replay_request import ReplayXmlRequest
+from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.transparent_direct_section_family_assembly import (
+    TransparentDirectSectionFamilyAssemblyRefusal,
+    TransparentFamilyAdmissionDisposition,
+    TransparentFamilyRouteMembership,
+    evaluate_transparent_direct_section_family_assembly,
+    refuse_protected_transparent_family_assembly,
+)
+
+
+def _assembly_request(
+    *,
+    parent_id: str,
+    owned_bytes: bytes,
+    expected_binding: object | None = None,
+) -> ReplayProductAssemblyRequest:
+    body = IRNode(kind=IRNodeKind.BODY)
+    ctx = StatuteContext(
+        id=parent_id,
+        title=parent_id,
+        base_ir=body,
+        base_xml_bytes=owned_bytes,
+    )
+    plan = ReplayPlan(
+        parent_id=parent_id,
+        replay_mode="legal_pit",
+        replay_profile=get_replay_profile("legal_pit"),
+        ctx=ctx,
+        initial_state=ReplayState(ir=body),
+        amendment_records=[],
+        amendment_ids=[],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+    )
+    return ReplayProductAssemblyRequest(
+        parent_id=parent_id,
+        mode="legal_pit",
+        as_of="2024-01-01",
+        profile=get_replay_profile("legal_pit"),
+        plan=plan,
+        corpus=object(),
+        oracle_selector=None,
+        replay_fold_state=plan.initial_state,
+        capture_sinks=ReplayCaptureSinks(
+            compiled_ops=[],
+            legal_operations=[],
+            failed_ops=[],
+        ),
+        signals=ReplaySignalBuffers.empty(),
+        build_full_products=False,
+        strict_johto_temporal=False,
+        replay_meta_out={},
+        replay_print=lambda _message: None,
+        debug_enabled=False,
+        debug_log=lambda _label, _value: None,
+        quiet=True,
+        transparent_family_expected_binding=cast(Any, expected_binding),
+    )
+
+
+def _patch_oracle_and_sentinels(assembly_module: Any, *, build_should_run: bool):
+    """Patch oracle lookups and raise if fold predecessors are reached wrongly."""
+
+    class _PredecessorSentinel(RuntimeError):
+        pass
+
+    def _raise_build(**_kwargs: object) -> object:
+        raise _PredecessorSentinel("build_replay_products must not run on protected route")
+
+    def _raise_project(materialized: IRNode, _fold: IRNode) -> IRNode:
+        raise _PredecessorSentinel(
+            "project_materialized_provisions_wrapper must not run on protected route"
+        )
+
+    def _raise_split(materialized: IRNode, _fold: IRNode) -> IRNode:
+        raise _PredecessorSentinel(
+            "_split_operatives_from_attachments_wrapper must not run on protected route"
+        )
+
+    patches = [
+        patch.object(
+            assembly_module,
+            "get_consolidated_oracle_absent_repeal_target_versions",
+            return_value=set(),
+        ),
+        patch.object(
+            assembly_module,
+            "get_consolidated_oracle_reflected_section_original_versions",
+            return_value={},
+        ),
+        patch.object(
+            assembly_module,
+            "get_consolidated_oracle_single_future_repeal_overlay_versions",
+            return_value=set(),
+        ),
+        patch.object(
+            assembly_module,
+            "get_consolidated_oracle_reflected_section_versions",
+            return_value={},
+        ),
+        patch.object(
+            assembly_module,
+            "get_consolidated_oracle_inspection",
+            return_value=cast(
+                Any,
+                type(
+                    "Insp",
+                    (),
+                    {
+                        "locator": "",
+                        "version_tag": "",
+                        "manifestation_digest": "",
+                        "oracle_version_amendment_id": "",
+                        "cutoff_date": None,
+                    },
+                )(),
+            ),
+        ),
+        patch.object(assembly_module, "_base_chapter_expiries_from_base", return_value={}),
+        patch.object(
+            assembly_module,
+            "project_materialized_provisions_wrapper",
+            side_effect=_raise_project,
+        ),
+        patch.object(
+            assembly_module,
+            "_split_operatives_from_attachments_wrapper",
+            side_effect=_raise_split,
+        ),
+    ]
+    if build_should_run:
+        build_calls: list[int] = []
+
+        def _record_build(**_kwargs: object) -> object:
+            build_calls.append(1)
+
+            class _Products:
+                materialized_state = type(
+                    "S", (), {"ir": IRNode(kind=IRNodeKind.BODY)}
+                )()
+                replay_fold_state = type(
+                    "S", (), {"ir": IRNode(kind=IRNodeKind.BODY)}
+                )()
+                materialization_issues = ()
+                source_effects = ()
+
+            return _Products()
+
+        patches.append(
+            patch.object(assembly_module, "build_replay_products", side_effect=_record_build)
+        )
+        return patches, build_calls, _PredecessorSentinel
+
+    patches.append(
+        patch.object(assembly_module, "build_replay_products", side_effect=_raise_build)
+    )
+    return patches, None, _PredecessorSentinel
+
+
+def test_default_request_and_option_variants_refuse_before_build() -> None:
+    """Ordinary/default requests refuse; retained option cannot deactivate."""
+    from lawvm.finland import replay_product_assembly as assembly_module
+
+    owned = get_corpus().read_source("2023/127")
+    assert owned is not None
+    honest = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127", owned_bytes=owned
+    )
+
+    for request in (
+        _assembly_request(parent_id="2023/127", owned_bytes=owned),
+        _assembly_request(
+            parent_id="2023/127",
+            owned_bytes=owned,
+            expected_binding=honest.binding,
+        ),
+        replace(
+            _assembly_request(parent_id="2023/127", owned_bytes=owned),
+            build_full_products=True,
+            strict_johto_temporal=True,
+            capture_sinks=ReplayCaptureSinks(
+                compiled_ops=None,
+                legal_operations=None,
+                failed_ops=None,
+            ),
+        ),
+    ):
+        patches, _calls, sentinel = _patch_oracle_and_sentinels(
+            assembly_module, build_should_run=False
+        )
+        with ExitStack() as stack:
+            for item in patches:
+                stack.enter_context(item)
+            with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+                assemble_replay_products(request)
+        assert raised.value.evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY
+        assert (
+            raised.value.evaluation.admission
+            is TransparentFamilyAdmissionDisposition.WITHHELD
+        )
+
+
+def test_same_subject_cut2_produced_and_nonpositive_both_refuse_via_replay_xml() -> None:
+    """Fixed binding through replay_xml; PRODUCED vs non-positive cut-2; sentinels."""
+    from lawvm.finland import replay_product_assembly as assembly_module
+    import lawvm.finland.enactment_genesis.body_fragment_composition as composition_module
+
+    class _BuildSentinel(RuntimeError):
+        pass
+
+    class _ProjectSentinel(RuntimeError):
+        pass
+
+    class _SplitSentinel(RuntimeError):
+        pass
+
+    owned = get_corpus().read_source("2023/127")
+    assert owned is not None
+
+    def _run(*, nonpositive_cut2: bool) -> TransparentDirectSectionFamilyAssemblyRefusal:
+        patches = [
+            patch.object(
+                assembly_module,
+                "build_replay_products",
+                side_effect=_BuildSentinel("build must not run"),
+            ),
+            patch.object(
+                assembly_module,
+                "project_materialized_provisions_wrapper",
+                side_effect=_ProjectSentinel("project must not run"),
+            ),
+            patch.object(
+                assembly_module,
+                "_split_operatives_from_attachments_wrapper",
+                side_effect=_SplitSentinel("split must not run"),
+            ),
+        ]
+        contribution_patch = (
+            patch.object(
+                composition_module,
+                "_ordered_contributions_under_single_carrier",
+                return_value=(0, None, (), "probe_nonpositive_dependency"),
+            )
+            if nonpositive_cut2
+            else None
+        )
+        with ExitStack() as stack:
+            for item in patches:
+                stack.enter_context(item)
+            if contribution_patch is not None:
+                stack.enter_context(contribution_patch)
+            with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+                replay_xml(
+                    request=ReplayXmlRequest(
+                        parent_id="2023/127",
+                        mode="legal_pit",
+                        quiet=True,
+                        build_full_products=False,
+                    )
+                )
+        return raised.value
+
+    produced = _run(nonpositive_cut2=False)
+    assert produced.evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY
+    assert produced.evaluation.admission is TransparentFamilyAdmissionDisposition.WITHHELD
+    assert produced.evaluation.cut2_outcome is FragmentElaborationOutcome.PRODUCED
+    assert produced.evaluation.selected_legal_state_present is False
+
+    nonpositive = _run(nonpositive_cut2=True)
+    assert nonpositive.evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY
+    assert (
+        nonpositive.evaluation.admission
+        is TransparentFamilyAdmissionDisposition.WITHHELD
+    )
+    assert nonpositive.evaluation.cut2_outcome is FragmentElaborationOutcome.WITHHELD
+    assert nonpositive.evaluation.selected_legal_state_present is False
+
+
+def test_character_reference_and_missing_bytes_refuse_protectively() -> None:
+    """Equivalent encoded XML and empty bytes are protective, not continuation."""
+    from lawvm.finland import replay_product_assembly as assembly_module
+
+    owned = get_corpus().read_source("2023/127")
+    assert owned is not None
+    encoded = owned.replace(
+        b"statuteProvisionsWrapper",
+        b"statuteProvisionsWrappe&#114;",
+    )
+    assert encoded != owned
+    assert etree.tostring(etree.fromstring(owned)) == etree.tostring(
+        etree.fromstring(encoded)
+    )
+
+    encoded_eval = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127", owned_bytes=encoded
+    )
+    assert encoded_eval.route is TransparentFamilyRouteMembership.IN_FAMILY
+    assert encoded_eval.admission is TransparentFamilyAdmissionDisposition.WITHHELD
+
+    empty_eval = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127", owned_bytes=b""
+    )
+    assert empty_eval.route is TransparentFamilyRouteMembership.UNKNOWN
+    assert empty_eval.admission is TransparentFamilyAdmissionDisposition.UNAVAILABLE
+    assert empty_eval.reason_code == "owned_source_bytes_missing"
+
+    for payload, expected_route in (
+        (encoded, TransparentFamilyRouteMembership.IN_FAMILY),
+        (b"", TransparentFamilyRouteMembership.UNKNOWN),
+    ):
+        request = _assembly_request(parent_id="2023/127", owned_bytes=payload)
+        patches, _calls, _sentinel = _patch_oracle_and_sentinels(
+            assembly_module, build_should_run=False
+        )
+        with ExitStack() as stack:
+            for item in patches:
+                stack.enter_context(item)
+            with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+                assemble_replay_products(request)
+        assert raised.value.evaluation.route is expected_route
+
+    corpus = get_corpus()
+    native = corpus.read_source
+
+    def _encoded_source(statute_id: str, *args: object, **kwargs: object) -> bytes | None:
+        payload = native(statute_id, *args, **kwargs)
+        if statute_id == "2023/127" and payload is not None:
+            return payload.replace(
+                b"statuteProvisionsWrapper",
+                b"statuteProvisionsWrappe&#114;",
+            )
+        return payload
+
+    with patch.object(corpus, "read_source", side_effect=_encoded_source):
+        with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+            replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id="2023/127",
+                    mode="legal_pit",
+                    quiet=True,
+                    build_full_products=False,
+                )
+            )
+    assert raised.value.evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY
+    assert (
+        raised.value.evaluation.admission
+        is TransparentFamilyAdmissionDisposition.WITHHELD
+    )
+
+
+def test_unknown_attribute_residual_is_protective_not_outside() -> None:
+    owned = get_corpus().read_source("2023/127")
+    assert owned is not None
+    changed = owned.replace(
+        b'name="statuteProvisionsWrapper"',
+        b'name="statuteProvisionsWrapper" unknown="review-probe"',
+    )
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127", owned_bytes=changed
+    )
+    assert evaluation.route is TransparentFamilyRouteMembership.UNKNOWN
+    assert evaluation.admission is TransparentFamilyAdmissionDisposition.UNAVAILABLE
+    assert evaluation.outside_family_residual_ids == ()
+    assert "unknown_attribute" in evaluation.detail
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal):
+        refuse_protected_transparent_family_assembly(evaluation)
+
+
+def test_binding_field_mismatches_refuse_protectively_including_work_id() -> None:
+    from lawvm.finland import replay_product_assembly as assembly_module
+
+    owned = get_corpus().read_source("2023/127")
+    assert owned is not None
+    honest = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127", owned_bytes=owned
+    )
+    for field_name, value in (
+        ("work_id", "foreign:review-probe"),
+        ("revision_id", "rev:hostile:wrong-binding"),
+        ("content_digest", "0" * 64),
+        ("assembly_profile_id", "fi_hostile_wrong_assembly_profile"),
+    ):
+        wrong = replace(honest.binding, **{field_name: value})
+        mismatch = evaluate_transparent_direct_section_family_assembly(
+            work_id="2023/127",
+            owned_bytes=owned,
+            require_profiles=wrong,
+        )
+        assert mismatch.route is TransparentFamilyRouteMembership.UNKNOWN
+        assert (
+            mismatch.admission
+            is TransparentFamilyAdmissionDisposition.UNAVAILABLE
+        )
+        assert mismatch.reason_code == "binding_profile_or_revision_mismatch"
+        assert field_name in mismatch.detail
+
+        request = _assembly_request(
+            parent_id="2023/127",
+            owned_bytes=owned,
+            expected_binding=wrong,
+        )
+        patches, _calls, _sentinel = _patch_oracle_and_sentinels(
+            assembly_module, build_should_run=False
+        )
+        with ExitStack() as stack:
+            for item in patches:
+                stack.enter_context(item)
+            with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+                assemble_replay_products(request)
+        assert raised.value.evaluation.route is TransparentFamilyRouteMembership.UNKNOWN
+        assert field_name in raised.value.evaluation.detail
+
+
+def test_in_family_retains_outside_fragment_obligations_on_refusal() -> None:
+    owned = get_corpus().read_source("2009/1182")
+    assert owned is not None
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2009/1182", owned_bytes=owned
+    )
+    assert evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY
+    assert evaluation.outside_fragment_residual_count > 0
+    assert len(evaluation.outside_fragment_residuals) == (
+        evaluation.outside_fragment_residual_count
+    )
+    original_rows = evaluation.outside_fragment_residuals
+    first = original_rows[0]
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+        refuse_protected_transparent_family_assembly(evaluation)
+    retained = raised.value.evaluation.outside_fragment_residuals
+    assert retained == original_rows
+    assert first in retained
+    # Dropping one obligation while keeping the count must fail this pin.
+    swapped = (original_rows[1],) + original_rows[1:]
+    assert len(swapped) == len(original_rows)
+    assert swapped != original_rows
+    assert raised.value.evaluation.outside_fragment_residuals != swapped
+    assert "outside_fragment_residuals=" in raised.value.evaluation.reason_code
+
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as via_replay:
+        replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2009/1182",
+                mode="legal_pit",
+                quiet=True,
+                build_full_products=False,
+            )
+        )
+    replay_rows = via_replay.value.evaluation.outside_fragment_residuals
+    assert len(replay_rows) == via_replay.value.evaluation.outside_fragment_residual_count
+    assert replay_rows[0].residual_rule_id is not None
+    assert replay_rows[0].scope_kind is not None
+
+
+def test_outside_family_control_reaches_build_not_refusal() -> None:
+    """Independently established mixed-wrapper control may use predecessors."""
+    from lawvm.finland import replay_product_assembly as assembly_module
+
+    owned = get_corpus().read_source("2002/1248")
+    assert owned is not None
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2002/1248", owned_bytes=owned
+    )
+    assert evaluation.route is TransparentFamilyRouteMembership.OUTSIDE_FAMILY
+    refuse_protected_transparent_family_assembly(evaluation)
+
+    request = _assembly_request(parent_id="2002/1248", owned_bytes=owned)
+    patches, build_calls, _sentinel = _patch_oracle_and_sentinels(
+        assembly_module, build_should_run=True
+    )
+    with ExitStack() as stack:
+        for item in patches:
+            stack.enter_context(item)
+        stack.enter_context(
+            patch.object(
+                assembly_module,
+                "_normalize_product_trees",
+                side_effect=lambda products: products,
+            )
+        )
+        stack.enter_context(
+            patch.object(
+                assembly_module,
+                "_apply_law_level_patches_if_needed",
+                side_effect=lambda products, _request: products,
+            )
+        )
+        stack.enter_context(
+            patch.object(
+                assembly_module,
+                "project_materialized_provisions_wrapper",
+                side_effect=lambda materialized, _fold: materialized,
+            )
+        )
+        stack.enter_context(
+            patch.object(
+                assembly_module,
+                "_split_operatives_from_attachments_wrapper",
+                side_effect=lambda materialized, _fold: materialized,
+            )
+        )
+        products = assemble_replay_products(request)
+    assert build_calls == [1]
+    assert products.materialized_state.ir.kind is IRNodeKind.BODY
+
+
+def test_replay_xml_in_family_witness_raises_typed_refusal() -> None:
+    """Real production entrypoint: native WITHHOLD subject refuses on route."""
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+        replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2023/127",
+                mode="legal_pit",
+                quiet=True,
+                build_full_products=False,
+            )
+        )
+    evaluation = raised.value.evaluation
+    assert evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY
+    assert evaluation.admission is TransparentFamilyAdmissionDisposition.WITHHELD
+    assert evaluation.selected_legal_state_present is False
+    assert evaluation.cut2_outcome is FragmentElaborationOutcome.PRODUCED
+
+
+def test_replay_xml_outside_family_control_reaches_predecessor_sentinel() -> None:
+    """Mixed-wrapper control reaches the predecessor build seam, not family refusal."""
+    from lawvm.finland import replay_product_assembly as assembly_module
+
+    class _PredecessorBuildSentinel(RuntimeError):
+        pass
+
+    with patch.object(
+        assembly_module,
+        "build_replay_products",
+        side_effect=_PredecessorBuildSentinel("outside-family predecessor reached"),
+    ):
+        with pytest.raises(_PredecessorBuildSentinel, match="outside-family predecessor"):
+            replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id="2002/1248",
+                    mode="legal_pit",
+                    quiet=True,
+                    build_full_products=False,
+                )
+            )

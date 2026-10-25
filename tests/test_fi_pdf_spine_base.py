@@ -292,12 +292,20 @@ def test_pinned_2011_38_replay_projects_spine_sections() -> None:
         pytest.skip("2011/38 not in corpus")
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest
-
-    res = replay_xml(
-        request=ReplayXmlRequest(parent_id="2011/38", quiet=True, corpus=cs)
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        TransparentFamilyAdmissionDisposition,
+        TransparentFamilyRouteMembership,
     )
-    # The spine base flowed through the replay fold into the materialized tree.
-    assert res.ctx.base_ir.attrs.get(BASE_SOURCE_LANE_KEY) == PDF_SPINE_LANE
-    materialized = res.materialized_state.ir
-    labels = _section_labels(materialized)
-    assert sorted(int(x) for x in labels) == list(range(1, 25))
+
+    # Route membership is undecidable for this PDF-spine witness (no positive
+    # outside-family residual). Fold-backed spine projection is refused until
+    # positive assembly is separately authorized; do not restore predecessors.
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+        replay_xml(
+            request=ReplayXmlRequest(parent_id="2011/38", quiet=True, corpus=cs)
+        )
+    evaluation = raised.value.evaluation
+    assert evaluation.route is TransparentFamilyRouteMembership.UNKNOWN
+    assert evaluation.admission is TransparentFamilyAdmissionDisposition.UNAVAILABLE
+    assert evaluation.reason_code == "route_membership_undecidable"

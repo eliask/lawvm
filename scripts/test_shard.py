@@ -1361,9 +1361,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Observation-only Finland enactment-genesis shadow (§14 step 3; BANK).
         "test_fi_enactment_genesis.py",
         "test_fi_enactment_genesis_witnesses.py",
-        # W4A transparent-family assembly: route + non-positive refusal only
-        # (GO_IMPL bounded; no positive assembly / mint / serving).
-        "test_w4a_transparent_family_assembly_refusal.py",
+        # Transparent direct-section family assembly: route + non-positive
+        # refusal only (bounded; no positive assembly / mint / serving).
+        "test_transparent_direct_section_family_assembly_refusal.py",
         # Independent predecessor capture (native XML + static seed rows;
         # BANK; no mint / serving / prepare_replay_plan claim).
         "test_fi_independent_predecessor_capture.py",

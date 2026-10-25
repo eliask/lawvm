@@ -68,6 +68,9 @@ if TYPE_CHECKING:
         FiFiTransitionAccountRootResolution,
     )
     from lawvm.finland.process_request import _ReplayParentSourceFormulaRoute
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentFamilyAssemblyBinding,
+    )
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -147,10 +150,12 @@ class ReplayXmlRequest:
     # Private, exact per-source requests for the existing checked source-formula
     # family. This bounded construction input does not select the parent plan.
     _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = ()
-    # Transparent-family assembly admission switch (serving still NO by default).
-    # False: strangler inactive. True: in-family / route-unknown refuse before
-    # fold build; no restore-predecessor escape for a protected subject.
-    transparent_family_assembly_admission: bool = False
+    # Exact expected footing for the transparent-family route gate. When set,
+    # mismatch refuses protectively before fold build. Never an enable/disable
+    # escape and never outside-family permission.
+    transparent_family_expected_binding: (
+        "TransparentFamilyAssemblyBinding | None"
+    ) = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,7 +275,9 @@ class ResolvedReplayXmlCall:
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
     _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = ()
-    transparent_family_assembly_admission: bool = False
+    transparent_family_expected_binding: (
+        "TransparentFamilyAssemblyBinding | None"
+    ) = None
 
 
 def _callable_accepts_typed_replay_call(fn: Callable[..., Any]) -> bool:
@@ -626,7 +633,7 @@ def resolve_replay_xml_request(
         ),
         checked_transition_history_input=request.checked_transition_history_input,
         _parent_source_formula_routes=routes,
-        transparent_family_assembly_admission=(
-            request.transparent_family_assembly_admission
+        transparent_family_expected_binding=(
+            request.transparent_family_expected_binding
         ),
     )

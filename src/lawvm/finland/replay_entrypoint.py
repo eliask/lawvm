@@ -659,10 +659,10 @@ def replay_xml(
             )
         )
         try:
-            # When transparent_family_assembly_admission is enabled, in-family /
-            # route-unknown subjects may raise
+            # In-family / route-unknown subjects may raise
             # TransparentDirectSectionFamilyAssemblyRefusal before fold-backed
-            # product build; that typed refusal propagates unchanged.
+            # product build; that typed refusal propagates unchanged. Route
+            # protection is always active; there is no caller disable escape.
             products = assemble_replay_products(
                 ReplayProductAssemblyRequest(
                     parent_id=parent_id,
@@ -688,8 +688,8 @@ def replay_xml(
                     parent_composition_receiving_input=(
                         signals.parent_receiving_input
                     ),
-                    transparent_family_assembly_admission=(
-                        replay_call.transparent_family_assembly_admission
+                    transparent_family_expected_binding=(
+                        replay_call.transparent_family_expected_binding
                     ),
                 )
             )

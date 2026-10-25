@@ -2,9 +2,11 @@
 
 Family-scoped receiving gate for the first transparent
 ``statuteProvisionsWrapper`` migration subject. Route membership is decided
-independently of admission success. Missing selected-state / temporal /
-topology / fragment premises yield typed non-positive terminals on the family
-route and must not restore fold-based placement.
+by typed producers/checkers independently of cut-2 / selected-state /
+temporal success. Protection is owned by the exact typed route: protected
+non-positive subjects refuse before fold-backed product build. Only
+independently established outside-family subjects may continue on
+predecessors.
 
 Positive fold-free assembly, checked-origin mint, serving activation, and
 predecessor deletion are **not** authorized here. Work identifiers are
@@ -24,6 +26,7 @@ from lawvm.finland.base_source_set import (
 )
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
 from lawvm.finland.enactment_genesis import (
+    EnactmentGenesisCheckFinding,
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0,
@@ -31,10 +34,12 @@ from lawvm.finland.enactment_genesis import (
     FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
     FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
     FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1,
+    FragmentCompositionCheckViolation,
     FragmentCompositionOutcome,
     FragmentElaborationOutcome,
     InterpretationResidualRuleId,
     InterpretationResidualScopeKind,
+    InterpretationResidualWitnessRow,
     check_finland_body_fragment_composition,
     check_finland_enactment_genesis,
     compute_finland_body_fragment_composition,
@@ -42,6 +47,7 @@ from lawvm.finland.enactment_genesis import (
     make_enactment_genesis_request,
 )
 from lawvm.finland.exact_source_topology import (
+    ExactSourceTopologyCheckViolation,
     FI_EXACT_SOURCE_TOPOLOGY_ORIGINAL_ENACTMENT_AKN_V0,
     SourceTopologyOutcome,
     check_finland_exact_source_topology,
@@ -58,7 +64,6 @@ FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_ADMISSION_V0 = (
 )
 _TIP_PIN = FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_ADMISSION_V0
 _ABRIDGED_GAP_MARKER = b"Puuttuu luvut"
-_WRAPPER_LITERAL = b"statuteProvisionsWrapper"
 
 # Independently established outside-family residual reasons for this strangler.
 _OUTSIDE_FAMILY_RESIDUALS = frozenset(
@@ -117,7 +122,11 @@ class TransparentFamilyAssemblyEvaluation:
     selected_legal_state_present: bool
     positive_carrier_count: int
     outside_fragment_residual_count: int
+    outside_fragment_residuals: tuple[InterpretationResidualWitnessRow, ...]
     outside_family_residual_ids: tuple[str, ...]
+    topology_check_violations: tuple[ExactSourceTopologyCheckViolation, ...]
+    genesis_check_violations: tuple[EnactmentGenesisCheckFinding, ...]
+    composition_check_violations: tuple[FragmentCompositionCheckViolation, ...]
     reason_code: str
     detail: str
 
@@ -175,27 +184,71 @@ def _declared_binding(*, work_id: str, payload: bytes) -> TransparentFamilyAssem
     )
 
 
-def _not_applicable(
+def _protective_unavailable(
     *,
-    work_id: str,
-    payload: bytes,
+    binding: TransparentFamilyAssemblyBinding,
     reason_code: str,
     detail: str,
+    positive_carrier_count: int = 0,
+    outside_fragment_residuals: tuple[InterpretationResidualWitnessRow, ...] = (),
+    outside_family_residual_ids: tuple[str, ...] = (),
+    topology_check_violations: tuple[ExactSourceTopologyCheckViolation, ...] = (),
+    genesis_check_violations: tuple[EnactmentGenesisCheckFinding, ...] = (),
+    composition_check_violations: tuple[FragmentCompositionCheckViolation, ...] = (),
+    cut2_outcome: FragmentElaborationOutcome | None = None,
+    composition_outcome: FragmentCompositionOutcome | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
-    binding = _declared_binding(work_id=work_id, payload=payload)
     return TransparentFamilyAssemblyEvaluation(
         binding=binding,
-        route=TransparentFamilyRouteMembership.NOT_APPLICABLE,
-        admission=None,
-        cut2_outcome=None,
-        composition_outcome=None,
+        route=TransparentFamilyRouteMembership.UNKNOWN,
+        admission=TransparentFamilyAdmissionDisposition.UNAVAILABLE,
+        cut2_outcome=cut2_outcome,
+        composition_outcome=composition_outcome,
         selected_legal_state_present=False,
-        positive_carrier_count=0,
-        outside_fragment_residual_count=0,
-        outside_family_residual_ids=(),
+        positive_carrier_count=positive_carrier_count,
+        outside_fragment_residual_count=len(outside_fragment_residuals),
+        outside_fragment_residuals=outside_fragment_residuals,
+        outside_family_residual_ids=outside_family_residual_ids,
+        topology_check_violations=topology_check_violations,
+        genesis_check_violations=genesis_check_violations,
+        composition_check_violations=composition_check_violations,
         reason_code=reason_code,
         detail=detail,
     )
+
+
+def _binding_mismatch_fields(
+    *,
+    declared: TransparentFamilyAssemblyBinding,
+    required: TransparentFamilyAssemblyBinding,
+) -> tuple[str, ...]:
+    """Compare every load-bearing binding field by explicit typed access."""
+    mismatch: list[str] = []
+    if required.work_id != declared.work_id:
+        mismatch.append("work_id")
+    if required.revision_id != declared.revision_id:
+        mismatch.append("revision_id")
+    if required.content_digest != declared.content_digest:
+        mismatch.append("content_digest")
+    if required.topology_profile_id != declared.topology_profile_id:
+        mismatch.append("topology_profile_id")
+    if required.parser_freeze_policy_id != declared.parser_freeze_policy_id:
+        mismatch.append("parser_freeze_policy_id")
+    if required.genesis_profile_id != declared.genesis_profile_id:
+        mismatch.append("genesis_profile_id")
+    if required.interpretation_policy_id != declared.interpretation_policy_id:
+        mismatch.append("interpretation_policy_id")
+    if required.plain_content_profile_id != declared.plain_content_profile_id:
+        mismatch.append("plain_content_profile_id")
+    if required.fragment_elaboration_profile_id != declared.fragment_elaboration_profile_id:
+        mismatch.append("fragment_elaboration_profile_id")
+    if required.composition_profile_id != declared.composition_profile_id:
+        mismatch.append("composition_profile_id")
+    if required.assembly_profile_id != declared.assembly_profile_id:
+        mismatch.append("assembly_profile_id")
+    if required.fragment_profile_pairing_id != declared.fragment_profile_pairing_id:
+        mismatch.append("fragment_profile_pairing_id")
+    return tuple(mismatch)
 
 
 def evaluate_transparent_direct_section_family_assembly(
@@ -203,7 +256,6 @@ def evaluate_transparent_direct_section_family_assembly(
     work_id: str,
     owned_bytes: bytes,
     require_profiles: TransparentFamilyAssemblyBinding | None = None,
-    force_cut2_outcome: FragmentElaborationOutcome | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     """Bind revision/profiles and decide route + non-positive admission.
 
@@ -211,57 +263,37 @@ def evaluate_transparent_direct_section_family_assembly(
     PRODUCED, selected state, or composition success. Positive assembly is not
     implemented: in-family and route-unknown subjects receive non-positive
     admission terminals (selected legal state is never supplied here).
+
+    Raw surface absence and failed qualification are protective non-positive
+    terminals. Continuation requires positive, scoped structural
+    non-membership from the typed outside-family residual owner.
     """
     if type(work_id) is not str or not work_id:
         raise TypeError("transparent-family assembly requires a work_id witness string")
     if type(owned_bytes) is not bytes:
         raise TypeError("transparent-family assembly requires owned source bytes")
 
-    # Surface prefilter only: absence of the family carrier literal cannot be
-    # this strangler's subject. Presence still requires typed producers.
-    if _WRAPPER_LITERAL not in owned_bytes:
-        return _not_applicable(
-            work_id=work_id,
-            payload=owned_bytes,
-            reason_code="no_provisions_wrapper_literal",
-            detail="owned bytes lack statuteProvisionsWrapper; strangler not applicable",
-        )
-
     binding = _declared_binding(work_id=work_id, payload=owned_bytes)
     if require_profiles is not None:
         if type(require_profiles) is not TransparentFamilyAssemblyBinding:
             raise TypeError("require_profiles must be TransparentFamilyAssemblyBinding")
-        mismatch_fields: list[str] = []
-        for field_name in (
-            "topology_profile_id",
-            "parser_freeze_policy_id",
-            "genesis_profile_id",
-            "interpretation_policy_id",
-            "plain_content_profile_id",
-            "fragment_elaboration_profile_id",
-            "composition_profile_id",
-            "assembly_profile_id",
-            "fragment_profile_pairing_id",
-            "revision_id",
-            "content_digest",
-        ):
-            if getattr(require_profiles, field_name) != getattr(binding, field_name):
-                mismatch_fields.append(field_name)
+        mismatch_fields = _binding_mismatch_fields(
+            declared=binding, required=require_profiles
+        )
         if mismatch_fields:
-            return TransparentFamilyAssemblyEvaluation(
+            return _protective_unavailable(
                 binding=binding,
-                route=TransparentFamilyRouteMembership.UNKNOWN,
-                admission=TransparentFamilyAdmissionDisposition.UNAVAILABLE,
-                cut2_outcome=None,
-                composition_outcome=None,
-                selected_legal_state_present=False,
-                positive_carrier_count=0,
-                outside_fragment_residual_count=0,
-                outside_family_residual_ids=(),
                 reason_code="binding_profile_or_revision_mismatch",
                 detail="supplied binding does not match declared family profiles: "
                 + ",".join(mismatch_fields),
             )
+
+    if not owned_bytes:
+        return _protective_unavailable(
+            binding=binding,
+            reason_code="owned_source_bytes_missing",
+            detail="owned source bytes are empty; protective non-positive residual",
+        )
 
     roles = (
         BaseSourceRole.METADATA_EXPRESSION,
@@ -297,16 +329,8 @@ def evaluate_transparent_direct_section_family_assembly(
         )
     )
     if bss.outcome is not BaseSourceSetOutcome.PRODUCED:
-        return TransparentFamilyAssemblyEvaluation(
+        return _protective_unavailable(
             binding=binding,
-            route=TransparentFamilyRouteMembership.UNKNOWN,
-            admission=TransparentFamilyAdmissionDisposition.UNAVAILABLE,
-            cut2_outcome=None,
-            composition_outcome=None,
-            selected_legal_state_present=False,
-            positive_carrier_count=0,
-            outside_fragment_residual_count=0,
-            outside_family_residual_ids=(),
             reason_code="base_source_set_not_produced",
             detail=f"BSS outcome={bss.outcome.value}",
         )
@@ -322,21 +346,14 @@ def evaluate_transparent_direct_section_family_assembly(
         topology.request, topology
     )
     if topology.outcome is not SourceTopologyOutcome.PRODUCED or topology_violations:
-        return TransparentFamilyAssemblyEvaluation(
+        return _protective_unavailable(
             binding=binding,
-            route=TransparentFamilyRouteMembership.UNKNOWN,
-            admission=TransparentFamilyAdmissionDisposition.UNAVAILABLE,
-            cut2_outcome=None,
-            composition_outcome=None,
-            selected_legal_state_present=False,
-            positive_carrier_count=0,
-            outside_fragment_residual_count=0,
-            outside_family_residual_ids=(),
             reason_code="source_topology_not_produced",
             detail=(
                 f"topology outcome={topology.outcome.value}; "
                 f"violations={len(topology_violations)}"
             ),
+            topology_check_violations=tuple(topology_violations),
         )
 
     genesis_request = make_enactment_genesis_request(
@@ -359,8 +376,8 @@ def evaluate_transparent_direct_section_family_assembly(
             }
         )
     )
-    outside_fragment_count = sum(
-        1
+    outside_fragment_residuals = tuple(
+        row
         for row in facet.residual_witnesses
         if row.scope_kind
         is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
@@ -382,25 +399,29 @@ def evaluate_transparent_direct_section_family_assembly(
             composition_outcome=None,
             selected_legal_state_present=False,
             positive_carrier_count=positive_carrier_count,
-            outside_fragment_residual_count=outside_fragment_count,
+            outside_fragment_residual_count=len(outside_fragment_residuals),
+            outside_fragment_residuals=outside_fragment_residuals,
             outside_family_residual_ids=outside_family_ids,
+            topology_check_violations=(),
+            genesis_check_violations=tuple(genesis_violations),
+            composition_check_violations=(),
             reason_code="enactment_genesis_check_failed",
-            detail=f"genesis check violations={len(genesis_violations)}",
+            detail=(
+                "genesis check violations="
+                + ",".join(str(item) for item in genesis_violations)
+            ),
         )
 
     # Layer A — route from structural family claim / independent non-membership.
-    # Do not treat cut-2 PRODUCED (or its absence) as membership.
+    # Do not treat cut-2 PRODUCED (or its absence) as membership. Zero carriers,
+    # unknown attributes, and other failed qualifications are protective
+    # non-positive unless the typed owner proves outside-family membership.
     if positive_carrier_count >= 1 and first_family_carriers:
         route = TransparentFamilyRouteMembership.IN_FAMILY
         route_reason = "first_family_transparent_carrier_present"
     elif outside_family_ids:
         route = TransparentFamilyRouteMembership.OUTSIDE_FAMILY
         route_reason = "independent_outside_family_residual"
-    elif positive_carrier_count == 0 and not first_family_carriers:
-        # Typed interpretation under declared profiles found no transparent
-        # first-family carrier; independent non-membership of this strangler.
-        route = TransparentFamilyRouteMembership.OUTSIDE_FAMILY
-        route_reason = "no_first_family_transparent_carrier"
     else:
         route = TransparentFamilyRouteMembership.UNKNOWN
         route_reason = "route_membership_undecidable"
@@ -414,53 +435,75 @@ def evaluate_transparent_direct_section_family_assembly(
             composition_outcome=None,
             selected_legal_state_present=False,
             positive_carrier_count=positive_carrier_count,
-            outside_fragment_residual_count=outside_fragment_count,
+            outside_fragment_residual_count=len(outside_fragment_residuals),
+            outside_fragment_residuals=outside_fragment_residuals,
             outside_family_residual_ids=outside_family_ids,
+            topology_check_violations=(),
+            genesis_check_violations=(),
+            composition_check_violations=(),
             reason_code=route_reason,
             detail=";".join(residual_ids[:12]),
         )
 
+    if route is TransparentFamilyRouteMembership.UNKNOWN:
+        return TransparentFamilyAssemblyEvaluation(
+            binding=binding,
+            route=route,
+            admission=TransparentFamilyAdmissionDisposition.UNAVAILABLE,
+            cut2_outcome=None,
+            composition_outcome=None,
+            selected_legal_state_present=False,
+            positive_carrier_count=positive_carrier_count,
+            outside_fragment_residual_count=len(outside_fragment_residuals),
+            outside_fragment_residuals=outside_fragment_residuals,
+            outside_family_residual_ids=outside_family_ids,
+            topology_check_violations=(),
+            genesis_check_violations=(),
+            composition_check_violations=(),
+            reason_code=route_reason,
+            detail=";".join(residual_ids[:12])
+            if residual_ids
+            else "no positive outside-family structural non-membership",
+        )
+
     # Layer B — admission premises (always non-positive in this packet).
-    cut2_outcome: FragmentElaborationOutcome | None = None
-    composition_outcome: FragmentCompositionOutcome | None = None
-    if force_cut2_outcome is not None:
-        cut2_outcome = force_cut2_outcome
-    else:
-        composition = compute_finland_body_fragment_composition(
-            genesis_request, observation_genesis=genesis
+    composition = compute_finland_body_fragment_composition(
+        genesis_request, observation_genesis=genesis
+    )
+    composition_check = check_finland_body_fragment_composition(
+        genesis_request, composition
+    )
+    cut2_outcome = composition.cut2.outcome
+    composition_outcome = composition.outcome
+    if composition_check:
+        return TransparentFamilyAssemblyEvaluation(
+            binding=binding,
+            route=route,
+            admission=TransparentFamilyAdmissionDisposition.CONTRADICTED,
+            cut2_outcome=cut2_outcome,
+            composition_outcome=composition_outcome,
+            selected_legal_state_present=False,
+            positive_carrier_count=positive_carrier_count,
+            outside_fragment_residual_count=len(outside_fragment_residuals),
+            outside_fragment_residuals=outside_fragment_residuals,
+            outside_family_residual_ids=outside_family_ids,
+            topology_check_violations=(),
+            genesis_check_violations=(),
+            composition_check_violations=tuple(composition_check),
+            reason_code="fragment_composition_check_failed",
+            detail=(
+                "composition check violations="
+                + ",".join(str(item) for item in composition_check)
+            ),
         )
-        composition_check = check_finland_body_fragment_composition(
-            genesis_request, composition
-        )
-        cut2_outcome = composition.cut2.outcome
-        composition_outcome = composition.outcome
-        if composition_check:
-            return TransparentFamilyAssemblyEvaluation(
-                binding=binding,
-                route=route,
-                admission=TransparentFamilyAdmissionDisposition.CONTRADICTED,
-                cut2_outcome=cut2_outcome,
-                composition_outcome=composition_outcome,
-                selected_legal_state_present=False,
-                positive_carrier_count=positive_carrier_count,
-                outside_fragment_residual_count=outside_fragment_count,
-                outside_family_residual_ids=outside_family_ids,
-                reason_code="fragment_composition_check_failed",
-                detail=f"composition check violations={len(composition_check)}",
-            )
 
     # SelectedLegalStateCut is not supplied on this production path today.
     selected_legal_state_present = False
-    if not selected_legal_state_present:
-        admission = TransparentFamilyAdmissionDisposition.WITHHELD
-        admission_reason = "selected_legal_state_cut_unavailable"
-    else:  # pragma: no cover — positive path not authorized
-        admission = TransparentFamilyAdmissionDisposition.WITHHELD
-        admission_reason = "positive_assembly_not_authorized"
+    admission = TransparentFamilyAdmissionDisposition.WITHHELD
+    admission_reason = "selected_legal_state_cut_unavailable"
 
     if (
-        cut2_outcome is not None
-        and cut2_outcome is not FragmentElaborationOutcome.PRODUCED
+        cut2_outcome is not FragmentElaborationOutcome.PRODUCED
         and admission is TransparentFamilyAdmissionDisposition.WITHHELD
     ):
         # Keep WITHHELD: loss of cut-2 proof stays in-route; do not reclassify.
@@ -468,10 +511,11 @@ def evaluate_transparent_direct_section_family_assembly(
             f"{admission_reason};cut2={cut2_outcome.value};route_preserved"
         )
 
-    if outside_fragment_count > 0 and route is TransparentFamilyRouteMembership.IN_FAMILY:
+    if outside_fragment_residuals and route is TransparentFamilyRouteMembership.IN_FAMILY:
         # Outside-fragment obligations remain visible on the refusal account.
         admission_reason = (
-            f"{admission_reason};outside_fragment_residuals={outside_fragment_count}"
+            f"{admission_reason};outside_fragment_residuals="
+            f"{len(outside_fragment_residuals)}"
         )
 
     return TransparentFamilyAssemblyEvaluation(
@@ -482,11 +526,13 @@ def evaluate_transparent_direct_section_family_assembly(
         composition_outcome=composition_outcome,
         selected_legal_state_present=selected_legal_state_present,
         positive_carrier_count=positive_carrier_count,
-        outside_fragment_residual_count=outside_fragment_count,
+        outside_fragment_residual_count=len(outside_fragment_residuals),
+        outside_fragment_residuals=outside_fragment_residuals,
         outside_family_residual_ids=outside_family_ids,
-        reason_code=admission_reason
-        if route is not TransparentFamilyRouteMembership.UNKNOWN
-        else route_reason,
+        topology_check_violations=(),
+        genesis_check_violations=(),
+        composition_check_violations=(),
+        reason_code=admission_reason,
         detail=(
             f"cut2={None if cut2_outcome is None else cut2_outcome.value};"
             f"composition="
@@ -499,11 +545,28 @@ def refuse_protected_transparent_family_assembly(
     evaluation: TransparentFamilyAssemblyEvaluation,
 ) -> None:
     """Raise typed refusal for protected non-positive routes; else return."""
-    if evaluation.route in (
-        TransparentFamilyRouteMembership.OUTSIDE_FAMILY,
-        TransparentFamilyRouteMembership.NOT_APPLICABLE,
-    ):
+    if evaluation.route is TransparentFamilyRouteMembership.OUTSIDE_FAMILY:
         return
+    if evaluation.route is TransparentFamilyRouteMembership.NOT_APPLICABLE:
+        # Surface absence must not authorize continuation; treat as protective.
+        raise TransparentDirectSectionFamilyAssemblyRefusal(
+            evaluation=_protective_unavailable(
+                binding=evaluation.binding,
+                reason_code="not_applicable_continuation_forbidden",
+                detail=(
+                    "NOT_APPLICABLE cannot authorize predecessor continuation; "
+                    f"prior={evaluation.reason_code}"
+                ),
+                positive_carrier_count=evaluation.positive_carrier_count,
+                outside_fragment_residuals=evaluation.outside_fragment_residuals,
+                outside_family_residual_ids=evaluation.outside_family_residual_ids,
+                topology_check_violations=evaluation.topology_check_violations,
+                genesis_check_violations=evaluation.genesis_check_violations,
+                composition_check_violations=evaluation.composition_check_violations,
+                cut2_outcome=evaluation.cut2_outcome,
+                composition_outcome=evaluation.composition_outcome,
+            )
+        )
     if evaluation.route in (
         TransparentFamilyRouteMembership.IN_FAMILY,
         TransparentFamilyRouteMembership.UNKNOWN,
