@@ -114,6 +114,15 @@ FI_SOURCE_TEXT_QUALITY_RULE_ID = "fi.fi.source_text_quality_candidate.v1"
 FI_ALIGNMENT_ORDINAL_RULE_ID = "fi.fi.alignment_ordinal_residual.v1"
 FI_VERSION_SELECTION_RESIDUAL_RULE_ID = "fi.fi.version_selection_precedence_unproved.v1"
 FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID = "fi.fi.parent_composition_receiving_refused.v1"
+FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_REFUSED_RULE_ID = (
+    "fi.fi.transparent_direct_section_family_assembly_refused.v1"
+)
+FI_TRANSPARENT_DIRECT_SECTION_FAMILY_OUTSIDE_FRAGMENT_RULE_ID = (
+    "fi.fi.transparent_direct_section_family_outside_fragment.v1"
+)
+FI_TRANSPARENT_DIRECT_SECTION_FAMILY_CHECK_VIOLATION_RULE_ID = (
+    "fi.fi.transparent_direct_section_family_check_violation.v1"
+)
 # ``WriteReceipt`` permits the explicit root path ``()`` when an immutable
 # tree replacement is the only observable footprint (for example a relabel
 # whose sibling identity keys are ambiguous).  It is still a typed footprint,
@@ -5036,6 +5045,309 @@ def _parent_composition_residual_from_refusal(
     )
 
 
+def _diagnostic_token(name: str, value: object) -> str:
+    """Format one diagnostic name/value so separators in values stay distinct."""
+
+    return f"{name}={json.dumps(value, ensure_ascii=False)}"
+
+
+def _optional_outcome_token(name: str, outcome: object | None) -> str:
+    if outcome is None:
+        return _diagnostic_token(name, None)
+    outcome_value = getattr(outcome, "value", outcome)
+    if type(outcome_value) is not str:
+        raise TypeError(f"FI-FI assembly refusal {name} outcome must be text")
+    return _diagnostic_token(name, outcome_value)
+
+
+def _bounded_witness_snippet(raw: str | None) -> tuple[str, bool]:
+    """Bound a witness snippet; mark truncation instead of presenting a raw cut."""
+
+    if raw is None:
+        return "", False
+    if type(raw) is not str:
+        raise TypeError("outside-fragment witness_snippet must be text or None")
+    if len(raw) <= 400:
+        return raw, False
+    marker = "…[truncated]"
+    keep = 400 - len(marker)
+    if keep < 0:
+        raise ValueError("FI-FI residual truncation marker exceeds snippet bound")
+    return raw[:keep] + marker, True
+
+
+def _bounded_assembly_refusal_summary(
+    summary: Mapping[str, object],
+) -> tuple[str, bool]:
+    """Emit valid ≤400 JSON summary text; never a broken raw slice."""
+
+    text = json.dumps(dict(summary), ensure_ascii=False, sort_keys=True)
+    if len(text) <= 400:
+        return text, False
+    digest = summary.get("binding_digest")
+    if type(digest) is not str:
+        raise ValueError(
+            "FI-FI assembly refusal summary overflow requires a text binding_digest"
+        )
+    # Shrink only the digest value inside a still-valid JSON object; full
+    # promised facts remain in the unbounded terminal reason.
+    marker = "…[truncated]"
+    low = 0
+    high = len(digest)
+    best: str | None = None
+    while low <= high:
+        mid = (low + high) // 2
+        candidate_digest = digest[:mid] + marker if mid < len(digest) else digest
+        candidate = json.dumps(
+            {**dict(summary), "binding_digest": candidate_digest},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        if len(candidate) <= 400:
+            best = candidate
+            low = mid + 1
+        else:
+            high = mid - 1
+    if best is None:
+        raise ValueError(
+            "FI-FI assembly refusal summary cannot fit a valid truncated JSON snippet"
+        )
+    return best, True
+
+
+def _outside_fragment_residual_from_witness(
+    *,
+    statute_id: str,
+    witness: object,
+) -> FiFiStatuteResidual:
+    """Project one outside-fragment witness into a statute residual row."""
+
+    from lawvm.finland.enactment_genesis import InterpretationResidualWitnessRow
+
+    if type(witness) is not InterpretationResidualWitnessRow:
+        raise TypeError(
+            "outside-fragment projection requires InterpretationResidualWitnessRow"
+        )
+    snippet, snippet_truncated = _bounded_witness_snippet(witness.witness_snippet)
+    reason_parts = [
+        _diagnostic_token("stage", "outside_fragment"),
+        _diagnostic_token("revision_id", witness.revision_id),
+        _diagnostic_token("occurrence_id", witness.occurrence_id),
+        _diagnostic_token("residual_rule_id", str(witness.residual_rule_id)),
+        _diagnostic_token("residual_root", witness.residual_root),
+        _diagnostic_token("scope_kind", str(witness.scope_kind)),
+        _diagnostic_token("section_candidate_id", witness.section_candidate_id),
+        _diagnostic_token(
+            "section_source_occurrence_id", witness.section_source_occurrence_id
+        ),
+        _diagnostic_token(
+            "source_region_root_occurrence_id",
+            witness.source_region_root_occurrence_id,
+        ),
+        _diagnostic_token(
+            "source_body_occurrence_id", witness.source_body_occurrence_id
+        ),
+        _diagnostic_token("syntax_unit_id", witness.syntax_unit_id),
+        _diagnostic_token("source_occurrence_leaf", witness.source_occurrence_leaf),
+        _diagnostic_token(
+            "local_syntax_evidence_root", witness.local_syntax_evidence_root
+        ),
+        _diagnostic_token("snippet_truncated", snippet_truncated),
+    ]
+    return FiFiStatuteResidual(
+        rule_id=FI_TRANSPARENT_DIRECT_SECTION_FAMILY_OUTSIDE_FRAGMENT_RULE_ID,
+        family="transparent_direct_section_family_outside_fragment",
+        phase="replay_products",
+        source_statute=statute_id,
+        reason=";".join(reason_parts),
+        source_snippet=snippet,
+        blocking=True,
+    )
+
+
+def _check_violation_residual(
+    *,
+    statute_id: str,
+    stage: str,
+    member: object,
+) -> FiFiStatuteResidual:
+    """Project one checker-channel member with stage + nominal owner identity."""
+
+    member_value = getattr(member, "value", None)
+    if type(member_value) is not str:
+        raise TypeError("checker violation projection requires a StrEnum member")
+    reason = ";".join(
+        (
+            _diagnostic_token("stage", stage),
+            _diagnostic_token("owner", type(member).__name__),
+            _diagnostic_token("value", member_value),
+        )
+    )
+    return FiFiStatuteResidual(
+        rule_id=FI_TRANSPARENT_DIRECT_SECTION_FAMILY_CHECK_VIOLATION_RULE_ID,
+        family="transparent_direct_section_family_check",
+        phase="replay_products",
+        source_statute=statute_id,
+        reason=reason,
+        source_snippet="",
+        blocking=True,
+    )
+
+
+def _assembly_refusal_residuals_from_refusal(
+    statute_id: str,
+    exc: object,
+) -> tuple[FiFiStatuteResidual, ...]:
+    """Project a typed transparent-family assembly refusal into residual rows.
+
+    Diagnostic string custody only: retained tokens are not typed binding,
+    admission, checker, or evidence-store fields, and this helper is not a
+    production decoder of those objects from residual text.
+    """
+
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        TransparentFamilyAssemblyEvaluation,
+    )
+
+    if type(exc) is not TransparentDirectSectionFamilyAssemblyRefusal:
+        raise TypeError(
+            "assembly refusal projection requires "
+            "TransparentDirectSectionFamilyAssemblyRefusal"
+        )
+    evaluation = exc.evaluation
+    if type(evaluation) is not TransparentFamilyAssemblyEvaluation:
+        raise TypeError(
+            "assembly refusal projection requires TransparentFamilyAssemblyEvaluation"
+        )
+    if evaluation.admission is None:
+        raise ValueError(
+            "assembly refusal projection requires a non-positive admission terminal"
+        )
+
+    projected_outside = evaluation.outside_fragment_residuals
+    projected_count = len(projected_outside)
+    declared_count = evaluation.outside_fragment_residual_count
+    if declared_count != projected_count:
+        raise ValueError(
+            "FI-FI transparent-family assembly refusal projection count mismatch: "
+            f"outside_fragment_residual_count={declared_count} "
+            f"outside_fragment_projected_count={projected_count} "
+            "relation=outside_fragment_residual_count_equals_projected_row_count"
+        )
+
+    binding = evaluation.binding
+    topology_n = len(evaluation.topology_check_violations)
+    genesis_n = len(evaluation.genesis_check_violations)
+    composition_n = len(evaluation.composition_check_violations)
+    summary = {
+        "binding_digest": binding.content_digest,
+        "composition": (
+            None
+            if evaluation.composition_outcome is None
+            else evaluation.composition_outcome.value
+        ),
+        "composition_n": composition_n,
+        "cut2": (
+            None
+            if evaluation.cut2_outcome is None
+            else evaluation.cut2_outcome.value
+        ),
+        "genesis_n": genesis_n,
+        "outside_fragment_projected_count": projected_count,
+        "outside_fragment_residual_count": declared_count,
+        "positive_carrier_count": evaluation.positive_carrier_count,
+        "selected_legal_state_present": evaluation.selected_legal_state_present,
+        "topology_n": topology_n,
+    }
+    snippet, summary_truncated = _bounded_assembly_refusal_summary(summary)
+
+    terminal_reason_parts = [
+        str(exc),
+        _diagnostic_token("stage", "terminal"),
+        _diagnostic_token("route", evaluation.route.value),
+        _diagnostic_token("admission", evaluation.admission.value),
+        _diagnostic_token("reason_code", evaluation.reason_code),
+        _diagnostic_token("detail", evaluation.detail),
+        _diagnostic_token("revision_id", binding.revision_id),
+        _diagnostic_token("work_id", binding.work_id),
+        _diagnostic_token("content_digest", binding.content_digest),
+        _diagnostic_token("topology_profile_id", binding.topology_profile_id),
+        _diagnostic_token("parser_freeze_policy_id", binding.parser_freeze_policy_id),
+        _diagnostic_token("genesis_profile_id", binding.genesis_profile_id),
+        _diagnostic_token("interpretation_policy_id", binding.interpretation_policy_id),
+        _diagnostic_token("plain_content_profile_id", binding.plain_content_profile_id),
+        _diagnostic_token(
+            "fragment_elaboration_profile_id", binding.fragment_elaboration_profile_id
+        ),
+        _diagnostic_token("composition_profile_id", binding.composition_profile_id),
+        _diagnostic_token("assembly_profile_id", binding.assembly_profile_id),
+        _diagnostic_token(
+            "fragment_profile_pairing_id", binding.fragment_profile_pairing_id
+        ),
+        _diagnostic_token(
+            "outside_family_residual_ids", list(evaluation.outside_family_residual_ids)
+        ),
+        _diagnostic_token(
+            "positive_carrier_count", evaluation.positive_carrier_count
+        ),
+        _diagnostic_token("outside_fragment_residual_count", declared_count),
+        _diagnostic_token("outside_fragment_projected_count", projected_count),
+        _diagnostic_token("topology_n", topology_n),
+        _diagnostic_token("genesis_n", genesis_n),
+        _diagnostic_token("composition_n", composition_n),
+        _optional_outcome_token("cut2", evaluation.cut2_outcome),
+        _optional_outcome_token("composition", evaluation.composition_outcome),
+        _diagnostic_token(
+            "selected_legal_state_present", evaluation.selected_legal_state_present
+        ),
+        _diagnostic_token("summary_truncated", summary_truncated),
+    ]
+    residuals: list[FiFiStatuteResidual] = [
+        FiFiStatuteResidual(
+            rule_id=FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_REFUSED_RULE_ID,
+            family="transparent_direct_section_family_assembly",
+            phase="replay_products",
+            source_statute=statute_id,
+            reason=";".join(terminal_reason_parts),
+            source_snippet=snippet,
+            blocking=True,
+        )
+    ]
+    for witness in projected_outside:
+        residuals.append(
+            _outside_fragment_residual_from_witness(
+                statute_id=statute_id,
+                witness=witness,
+            )
+        )
+    for member in evaluation.topology_check_violations:
+        residuals.append(
+            _check_violation_residual(
+                statute_id=statute_id,
+                stage="check_topology",
+                member=member,
+            )
+        )
+    for member in evaluation.genesis_check_violations:
+        residuals.append(
+            _check_violation_residual(
+                statute_id=statute_id,
+                stage="check_genesis",
+                member=member,
+            )
+        )
+    for member in evaluation.composition_check_violations:
+        residuals.append(
+            _check_violation_residual(
+                statute_id=statute_id,
+                stage="check_composition",
+                member=member,
+            )
+        )
+    return tuple(residuals)
+
+
 def _build_fi_fi_statute_result(
     statute_id: str,
     *,
@@ -5056,6 +5368,9 @@ def _build_fi_fi_statute_result(
     )
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
     from lawvm.finland.replay_pipeline import BlockingAmendmentSelectionResiduals
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+    )
 
     selector = _selector_from_mode(oracle_selector_mode)
     coordinate = _coordinate(
@@ -5258,6 +5573,22 @@ def _build_fi_fi_statute_result(
                 event_count=0,
                 coordinate=coordinate,
                 residuals=(residual,),
+            ),
+            event_rows=(),
+        )
+    except TransparentDirectSectionFamilyAssemblyRefusal as exc:
+        # Protected-route assembly refusal is a typed pre-comparison blocker.
+        # Project its evaluation as diagnostic residual rows before the generic
+        # ValueError arm can flatten it into FI_FI_COMPARISON_FAILURE.
+        residuals = _assembly_refusal_residuals_from_refusal(statute_id, exc)
+        return _FiFiStatuteWorkResult(
+            statute_row=FiFiStatuteRow(
+                statute_id=statute_id,
+                status=FiFiStatuteStatus.DIVERGENCE,
+                section_count=0,
+                event_count=0,
+                coordinate=coordinate,
+                residuals=residuals,
             ),
             event_rows=(),
         )
@@ -5483,6 +5814,9 @@ __all__ = [
     "FI_ALIGNMENT_ORDINAL_RULE_ID",
     "FI_VERSION_SELECTION_RESIDUAL_RULE_ID",
     "FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID",
+    "FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_REFUSED_RULE_ID",
+    "FI_TRANSPARENT_DIRECT_SECTION_FAMILY_OUTSIDE_FRAGMENT_RULE_ID",
+    "FI_TRANSPARENT_DIRECT_SECTION_FAMILY_CHECK_VIOLATION_RULE_ID",
     "FI_SOURCE_FURNITURE_RULE_ID",
     "FI_TABLE_PROJECTION_RULE_ID",
     "FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID",

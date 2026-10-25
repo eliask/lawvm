@@ -1,5 +1,7 @@
 from dataclasses import replace
+from pathlib import Path
 from typing import Any, cast
+from unittest.mock import patch
 
 import pytest
 
@@ -29,6 +31,9 @@ from lawvm.finland.fi_fi_attribution import (
     FiFiStatuteStatus,
     FI_SOURCE_FOOTING_GAP_RULE_ID,
     FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID,
+    FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_REFUSED_RULE_ID,
+    FI_TRANSPARENT_DIRECT_SECTION_FAMILY_CHECK_VIOLATION_RULE_ID,
+    FI_TRANSPARENT_DIRECT_SECTION_FAMILY_OUTSIDE_FRAGMENT_RULE_ID,
     FI_TEXT_PATCH_MATCH_RULE_ID,
     FI_TABLE_SELECTOR_RULE_ID,
     FiFiTextPatchMatchProof,
@@ -39,6 +44,7 @@ from lawvm.finland.fi_fi_attribution import (
     default_fi_fi_statute_ids,
     merge_fi_fi_ledgers,
     partition_fi_fi_statute_ids,
+    write_fi_fi_ledger,
 )
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource, SourceAnchor
@@ -1260,29 +1266,127 @@ def test_table_content_mismatch_remains_a_typed_frontier() -> None:
     assert all(event.cause is not FiFiCause.REPLAY_BUG for event in events)
 
 
-def test_real_1997_746_table_dossier_preserves_mismatch_witness() -> None:
-    ledger = build_fi_fi_ledger(
-        ("1997/746",),
-        mode="official_consolidation",
-        workers=1,
-    )
+def test_real_1997_746_table_dossier_preserves_mismatch_witness(
+    tmp_path: Path,
+) -> None:
+    """Native protected assembly refusal projects as diagnostic residuals.
+
+    Earlier protective refuse is conserved; do not expect parent-composition
+    residual evidence after that refuse. Assemble/build sentinels prove no
+    retry into fold-backed product build.
+    """
+
+    import json
+
+    from lawvm.finland import replay_entrypoint
+    from lawvm.finland import replay_product_assembly as assembly_module
+
+    assemble_calls: list[int] = []
+    build_calls: list[int] = []
+    real_assemble = assembly_module.assemble_replay_products
+    real_build = assembly_module.build_replay_products
+
+    def counting_assemble(request: Any) -> Any:
+        assemble_calls.append(1)
+        return real_assemble(request)
+
+    def counting_build(**kwargs: Any) -> Any:
+        build_calls.append(1)
+        return real_build(**kwargs)
+
+    with (
+        patch.object(replay_entrypoint, "assemble_replay_products", counting_assemble),
+        patch.object(assembly_module, "build_replay_products", counting_build),
+    ):
+        ledger = build_fi_fi_ledger(
+            ("1997/746",),
+            mode="official_consolidation",
+            oracle_selector_mode="bench_comparable",
+            as_of=None,
+            workers=1,
+        )
     row = ledger.statute_rows[0]
 
+    assert assemble_calls == [1]
+    assert build_calls == []
     assert row.error_code == ""
+    assert row.error_detail == ""
     assert row.status is FiFiStatuteStatus.DIVERGENCE
+    assert row.section_count == 0
     assert row.event_count == 0
     assert ledger.event_rows == ()
-    assert len(row.residuals) == 1
-    residual = row.residuals[0]
-    assert residual.rule_id == FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID
-    assert residual.family == "parent_composition_receiving"
-    assert residual.phase == "replay_products"
-    assert residual.blocking is True
-    assert residual.to_dict()["replay_authorized"] is False
-    assert "parent_composition_unrepresentable" in residual.reason
-    assert "1998/891" in residual.source_snippet
-    assert "2000/1170" in residual.source_snippet
+    assert row.residuals
+    terminal = row.residuals[0]
+    assert terminal.rule_id == (
+        FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_REFUSED_RULE_ID
+    )
+    assert terminal.family == "transparent_direct_section_family_assembly"
+    assert terminal.phase == "replay_products"
+    assert terminal.blocking is True
+    assert terminal.to_dict()["replay_authorized"] is False
+    assert 'stage="terminal"' in terminal.reason
+    assert "route=" in terminal.reason
+    assert "admission=" in terminal.reason
+    assert "detail=" in terminal.reason
+    assert "outside_family_residual_ids=" in terminal.reason
+    assert FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID not in {
+        residual.rule_id for residual in row.residuals
+    }
+    outside_rows = [
+        residual
+        for residual in row.residuals
+        if residual.rule_id
+        == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_OUTSIDE_FRAGMENT_RULE_ID
+    ]
+    # Live count only — do not freeze a corpus-specific eleven.
+    declared_token = [
+        part
+        for part in terminal.reason.split(";")
+        if part.startswith("outside_fragment_residual_count=")
+    ][0]
+    projected_token = [
+        part
+        for part in terminal.reason.split(";")
+        if part.startswith("outside_fragment_projected_count=")
+    ][0]
+    declared_count = json.loads(declared_token.split("=", 1)[1])
+    projected_count = json.loads(projected_token.split("=", 1)[1])
+    assert declared_count == projected_count == len(outside_rows)
+    assert all(residual.blocking is True for residual in row.residuals)
+    assert all(residual.to_dict()["replay_authorized"] is False for residual in row.residuals)
+    assert row.coordinate.oracle_manifestation_id.startswith("sha256:")
     ledger.validate()
+
+    with pytest.raises(ValueError, match="blocking_statute_residuals="):
+        build_fi_fi_ledger(
+            ("1997/746",),
+            mode="official_consolidation",
+            oracle_selector_mode="bench_comparable",
+            workers=1,
+            strict=True,
+        )
+
+    out = tmp_path / "1997_746_assembly_refusal.jsonl"
+    write_fi_fi_ledger(ledger, out)
+    parsed_rows = [
+        json.loads(line)
+        for line in out.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    statute_records = [row for row in parsed_rows if row.get("record_type") == "statute"]
+    assert len(statute_records) == 1
+    persisted = statute_records[0]
+    assert persisted["status"] == "DIVERGENCE"
+    assert persisted["error_code"] == ""
+    assert persisted["event_count"] == 0
+    assert persisted["residuals"]
+    assert all(
+        residual["replay_authorized"] is False for residual in persisted["residuals"]
+    )
+    assert persisted["residuals"][0]["rule_id"] == (
+        FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_REFUSED_RULE_ID
+    )
+    assert "detail=" in persisted["residuals"][0]["reason"]
 
 
 @pytest.mark.parametrize("statute_id", ("2006/395", "2017/320"))
@@ -1830,3 +1934,549 @@ def test_first_divergence_dossier_weights_duplicate_event_multiplicity() -> None
     assert dossier.event_occurrence_count == 2
     assert dossier.raw_edit_mass == duplicated_event.raw_edit_mass * 2
     assert dossier.to_dict()["event_occurrence_count"] == 2
+
+
+def _synthetic_assembly_binding(**overrides: Any) -> Any:
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentFamilyAssemblyBinding,
+    )
+
+    binding = TransparentFamilyAssemblyBinding(
+        revision_id="rev:synthetic:assembly-refusal",
+        work_id="synthetic/assembly-refusal",
+        content_digest="ab" * 32,
+        topology_profile_id="synthetic.topology",
+        parser_freeze_policy_id="synthetic.parser_freeze",
+        genesis_profile_id="synthetic.genesis",
+        interpretation_policy_id="synthetic.interpretation",
+        plain_content_profile_id="synthetic.plain_content",
+        fragment_elaboration_profile_id="synthetic.fragment_elaboration",
+        composition_profile_id="synthetic.composition",
+        assembly_profile_id="synthetic.assembly",
+        fragment_profile_pairing_id="synthetic.pairing",
+    )
+    return replace(binding, **overrides) if overrides else binding
+
+
+def _synthetic_outside_fragment_witness(
+    *,
+    occurrence_id: str = "occ:synthetic:1",
+    snippet: str | None = "sibling-witness",
+) -> Any:
+    from lawvm.finland.enactment_genesis import (
+        InterpretationResidualRuleId,
+        InterpretationResidualScopeKind,
+        InterpretationResidualWitnessRow,
+    )
+
+    return InterpretationResidualWitnessRow(
+        revision_id="rev:synthetic:assembly-refusal",
+        occurrence_id=occurrence_id,
+        residual_rule_id=InterpretationResidualRuleId.NESTED_OR_FOREIGN_WRAPPER,
+        witness_snippet=snippet,
+        scope_kind=InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE,
+        section_candidate_id=None,
+        section_source_occurrence_id=None,
+        source_region_root_occurrence_id="region:1",
+        source_body_occurrence_id="body:1",
+        syntax_unit_id="syntax:1",
+        source_occurrence_leaf="leaf:1",
+        local_syntax_evidence_root="evidence:1",
+        residual_root="residual:1",
+    )
+
+
+def _synthetic_assembly_evaluation(
+    *,
+    route: Any,
+    admission: Any | None,
+    reason_code: str = "synthetic_assembly_reason",
+    detail: str = "synthetic detail",
+    outside_fragment_residuals: tuple[Any, ...] = (),
+    outside_fragment_residual_count: int | None = None,
+    outside_family_residual_ids: tuple[str, ...] = (),
+    topology_check_violations: tuple[Any, ...] = (),
+    genesis_check_violations: tuple[Any, ...] = (),
+    composition_check_violations: tuple[Any, ...] = (),
+    cut2_outcome: Any | None = None,
+    composition_outcome: Any | None = None,
+    selected_legal_state_present: bool = False,
+    positive_carrier_count: int = 0,
+    binding: Any | None = None,
+) -> Any:
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentFamilyAssemblyEvaluation,
+    )
+
+    residuals = outside_fragment_residuals
+    declared = (
+        len(residuals)
+        if outside_fragment_residual_count is None
+        else outside_fragment_residual_count
+    )
+    return TransparentFamilyAssemblyEvaluation(
+        binding=binding if binding is not None else _synthetic_assembly_binding(),
+        route=route,
+        admission=admission,
+        cut2_outcome=cut2_outcome,
+        composition_outcome=composition_outcome,
+        selected_legal_state_present=selected_legal_state_present,
+        positive_carrier_count=positive_carrier_count,
+        outside_fragment_residual_count=declared,
+        outside_fragment_residuals=residuals,
+        outside_family_residual_ids=outside_family_residual_ids,
+        topology_check_violations=topology_check_violations,
+        genesis_check_violations=genesis_check_violations,
+        composition_check_violations=composition_check_violations,
+        reason_code=reason_code,
+        detail=detail,
+    )
+
+
+def _ledger_from_replay_raise(
+    exc: BaseException, *, statute_id: str = "synthetic/assembly-refusal"
+) -> FiFiCorpusLedger:
+    from lawvm.finland import replay_entrypoint
+
+    def _raise(**_kwargs: Any) -> Any:
+        raise exc
+
+    with patch.object(replay_entrypoint, "replay_xml", side_effect=_raise):
+        return build_fi_fi_ledger((statute_id,), workers=1)
+
+
+def test_typed_assembly_refusal_vs_lookalike_value_error_accounting() -> None:
+    """Q3#2 — typed refusal and equal-message ValueError must diverge."""
+
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        TransparentFamilyAdmissionDisposition,
+        TransparentFamilyRouteMembership,
+    )
+
+    evaluation = _synthetic_assembly_evaluation(
+        route=TransparentFamilyRouteMembership.IN_FAMILY,
+        admission=TransparentFamilyAdmissionDisposition.WITHHELD,
+        reason_code="synthetic_withheld",
+        detail="lookalike discrimination",
+    )
+    typed = TransparentDirectSectionFamilyAssemblyRefusal(evaluation=evaluation)
+    lookalike = ValueError(str(typed))
+
+    typed_ledger = _ledger_from_replay_raise(typed)
+    lookalike_ledger = _ledger_from_replay_raise(lookalike)
+    typed_row = typed_ledger.statute_rows[0]
+    lookalike_row = lookalike_ledger.statute_rows[0]
+
+    assert typed_row.status is FiFiStatuteStatus.DIVERGENCE
+    assert typed_row.error_code == ""
+    assert typed_row.residuals
+    assert typed_row.residuals[0].rule_id == (
+        FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_REFUSED_RULE_ID
+    )
+    assert typed_row.residuals[0].family == (
+        "transparent_direct_section_family_assembly"
+    )
+
+    assert lookalike_row.status is FiFiStatuteStatus.ERROR
+    assert lookalike_row.error_code == "FI_FI_COMPARISON_FAILURE"
+    assert lookalike_row.residuals == ()
+    assert typed_row.to_dict() != lookalike_row.to_dict()
+
+    with pytest.raises(ValueError, match="blocking_statute_residuals="):
+        from lawvm.finland import replay_entrypoint
+
+        def _raise_typed(**_kwargs: Any) -> Any:
+            raise typed
+
+        with patch.object(replay_entrypoint, "replay_xml", side_effect=_raise_typed):
+            build_fi_fi_ledger(("synthetic/assembly-refusal",), workers=1, strict=True)
+
+    with pytest.raises(ValueError, match="errors=1"):
+        from lawvm.finland import replay_entrypoint
+
+        def _raise_lookalike(**_kwargs: Any) -> Any:
+            raise lookalike
+
+        with patch.object(replay_entrypoint, "replay_xml", side_effect=_raise_lookalike):
+            build_fi_fi_ledger(("synthetic/assembly-refusal",), workers=1, strict=True)
+
+
+@pytest.mark.parametrize(
+    ("route_member", "admission_member"),
+    [
+        ("IN_FAMILY", "WITHHELD"),
+        ("IN_FAMILY", "UNAVAILABLE"),
+        ("IN_FAMILY", "CONTRADICTED"),
+        ("UNKNOWN", "WITHHELD"),
+        ("UNKNOWN", "UNAVAILABLE"),
+        ("UNKNOWN", "CONTRADICTED"),
+    ],
+)
+def test_synthetic_protected_route_admission_cells_project_tokens(
+    route_member: str,
+    admission_member: str,
+) -> None:
+    """Q3#3 — six protected route/admission cells retain diagnostic tokens."""
+
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        TransparentFamilyAdmissionDisposition,
+        TransparentFamilyRouteMembership,
+    )
+
+    route = TransparentFamilyRouteMembership[route_member]
+    admission = TransparentFamilyAdmissionDisposition[admission_member]
+    evaluation = _synthetic_assembly_evaluation(
+        route=route,
+        admission=admission,
+        reason_code=f"synthetic_{route_member.lower()}_{admission_member.lower()}",
+        detail=f"synthetic cell {route_member}/{admission_member}",
+    )
+    ledger = _ledger_from_replay_raise(
+        TransparentDirectSectionFamilyAssemblyRefusal(evaluation=evaluation)
+    )
+    row = ledger.statute_rows[0]
+    terminal = row.residuals[0]
+    assert row.status is FiFiStatuteStatus.DIVERGENCE
+    assert row.error_code == ""
+    assert f'route="{route.value}"' in terminal.reason
+    assert f'admission="{admission.value}"' in terminal.reason
+    assert f'detail="synthetic cell {route_member}/{admission_member}"' in terminal.reason
+
+
+def test_not_applicable_rewrite_and_outside_family_continuation_control() -> None:
+    """Q3#3 — NOT_APPLICABLE rewrites; OUTSIDE_FAMILY continues without raise."""
+
+    from lawvm.finland import replay_product_assembly as assembly_module
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        TransparentFamilyAdmissionDisposition,
+        TransparentFamilyRouteMembership,
+        refuse_protected_transparent_family_assembly,
+    )
+
+    not_applicable = _synthetic_assembly_evaluation(
+        route=TransparentFamilyRouteMembership.NOT_APPLICABLE,
+        admission=TransparentFamilyAdmissionDisposition.WITHHELD,
+        reason_code="surface_not_applicable",
+        detail="prior not applicable",
+    )
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+        refuse_protected_transparent_family_assembly(not_applicable)
+    rewritten = raised.value.evaluation
+    assert rewritten.route is TransparentFamilyRouteMembership.UNKNOWN
+    assert rewritten.admission is TransparentFamilyAdmissionDisposition.UNAVAILABLE
+    assert rewritten.reason_code == "not_applicable_continuation_forbidden"
+
+    ledger = _ledger_from_replay_raise(raised.value)
+    terminal = ledger.statute_rows[0].residuals[0]
+    assert f'route="{TransparentFamilyRouteMembership.UNKNOWN.value}"' in terminal.reason
+    assert (
+        f'admission="{TransparentFamilyAdmissionDisposition.UNAVAILABLE.value}"'
+        in terminal.reason
+    )
+
+    outside = _synthetic_assembly_evaluation(
+        route=TransparentFamilyRouteMembership.OUTSIDE_FAMILY,
+        admission=None,
+        reason_code="outside_family_control",
+        detail="continuation control",
+    )
+    refuse_protected_transparent_family_assembly(outside)
+
+    # Continuation may reach the build alias; stop at a sentinel (not success).
+    from contextlib import ExitStack
+
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.replay_product_assembly import assemble_replay_products
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        evaluate_transparent_direct_section_family_assembly,
+    )
+    from tests.test_transparent_direct_section_family_assembly_refusal import (
+        _assembly_request,
+        _patch_oracle_and_sentinels,
+    )
+
+    owned = get_corpus().read_source("2002/1248")
+    assert owned is not None
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2002/1248", owned_bytes=owned
+    )
+    assert evaluation.route is TransparentFamilyRouteMembership.OUTSIDE_FAMILY
+    request = _assembly_request(parent_id="2002/1248", owned_bytes=owned)
+    build_calls: list[int] = []
+
+    def _sentinel_build(**_kwargs: Any) -> Any:
+        build_calls.append(1)
+        raise RuntimeError("outside-family predecessor sentinel")
+
+    patches, _calls, _sentinel = _patch_oracle_and_sentinels(
+        assembly_module, build_should_run=True
+    )
+    with ExitStack() as stack:
+        for item in patches:
+            stack.enter_context(item)
+        stack.enter_context(
+            patch.object(
+                assembly_module,
+                "build_replay_products",
+                side_effect=_sentinel_build,
+            )
+        )
+        stack.enter_context(
+            patch.object(
+                assembly_module,
+                "_normalize_product_trees",
+                side_effect=lambda products: products,
+            )
+        )
+        with pytest.raises(RuntimeError, match="predecessor sentinel"):
+            assemble_replay_products(request)
+    assert build_calls == [1]
+
+
+def test_synthetic_three_channel_checker_transport_preserves_owners(
+    tmp_path: Path,
+) -> None:
+    """Q3#4 — nonempty topology/genesis/composition rows keep owner+value+stage."""
+
+    import json
+
+    from lawvm.finland.enactment_genesis import (
+        EnactmentGenesisCheckViolation,
+        FragmentCompositionCheckViolation,
+    )
+    from lawvm.finland.exact_source_topology import ExactSourceTopologyCheckViolation
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        TransparentFamilyAdmissionDisposition,
+        TransparentFamilyRouteMembership,
+    )
+
+    shared = "request_root_mismatch"
+    assert ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH.value == shared
+    assert EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH.value == shared
+
+    evaluation = _synthetic_assembly_evaluation(
+        route=TransparentFamilyRouteMembership.IN_FAMILY,
+        admission=TransparentFamilyAdmissionDisposition.CONTRADICTED,
+        reason_code="synthetic_checker_transport",
+        detail="three-channel checkers",
+        topology_check_violations=(
+            ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH,
+            ExactSourceTopologyCheckViolation.REQUEST_CONTENT_MISMATCH,
+        ),
+        genesis_check_violations=(
+            EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH,
+            ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH,
+            EnactmentGenesisCheckViolation.REQUEST_ROOT_MISMATCH,
+        ),
+        composition_check_violations=(
+            FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH,
+        ),
+    )
+    ledger = _ledger_from_replay_raise(
+        TransparentDirectSectionFamilyAssemblyRefusal(evaluation=evaluation)
+    )
+    row = ledger.statute_rows[0]
+    checker_rows = [
+        residual
+        for residual in row.residuals
+        if residual.rule_id
+        == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_CHECK_VIOLATION_RULE_ID
+    ]
+    by_stage: dict[str, list[tuple[str, str]]] = {
+        "check_topology": [],
+        "check_genesis": [],
+        "check_composition": [],
+    }
+    for residual in checker_rows:
+        parts = dict(part.split("=", 1) for part in residual.reason.split(";"))
+        stage = json.loads(parts["stage"])
+        owner = json.loads(parts["owner"])
+        value = json.loads(parts["value"])
+        by_stage[stage].append((owner, value))
+
+    assert by_stage["check_topology"] == [
+        ("ExactSourceTopologyCheckViolation", shared),
+        ("ExactSourceTopologyCheckViolation", "request_content_mismatch"),
+    ]
+    assert by_stage["check_genesis"] == [
+        ("EnactmentGenesisCheckViolation", shared),
+        ("ExactSourceTopologyCheckViolation", shared),
+        ("EnactmentGenesisCheckViolation", shared),
+    ]
+    assert by_stage["check_composition"] == [
+        ("FragmentCompositionCheckViolation", "fragment_profile_pairing_mismatch")
+    ]
+
+    out = tmp_path / "checker_transport.jsonl"
+    write_fi_fi_ledger(ledger, out)
+    persisted = []
+    for line in out.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        if record.get("record_type") == "statute":
+            persisted.append(record)
+    assert len(persisted) == 1
+    persisted_checkers = [
+        residual
+        for residual in persisted[0]["residuals"]
+        if residual["rule_id"]
+        == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_CHECK_VIOLATION_RULE_ID
+    ]
+    assert len(persisted_checkers) == 6
+    assert all(residual["replay_authorized"] is False for residual in persisted[0]["residuals"])
+
+
+def test_binding_mismatch_detail_and_outside_family_ids_retained() -> None:
+    """Q3#5 — detail discriminates binding fields; outside-family ids retained."""
+
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        TransparentFamilyAssemblyBinding,
+        evaluate_transparent_direct_section_family_assembly,
+        refuse_protected_transparent_family_assembly,
+    )
+
+    owned = get_corpus().read_source("2023/127")
+    assert owned is not None
+    honest = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127", owned_bytes=owned
+    )
+
+    def _refuse_for(field_name: str) -> TransparentDirectSectionFamilyAssemblyRefusal:
+        wrong = replace(honest.binding, **{field_name: "review:foreign-binding"})
+        mismatch = evaluate_transparent_direct_section_family_assembly(
+            work_id="2023/127",
+            owned_bytes=owned,
+            require_profiles=wrong,
+        )
+        with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+            refuse_protected_transparent_family_assembly(mismatch)
+        return raised.value
+
+    work_refusal = _refuse_for("work_id")
+    topology_refusal = _refuse_for("topology_profile_id")
+    assert str(work_refusal) == str(topology_refusal)
+    assert "work_id" in work_refusal.evaluation.detail
+    assert "topology_profile_id" in topology_refusal.evaluation.detail
+
+    work_row = _ledger_from_replay_raise(work_refusal, statute_id="2023/127").statute_rows[0]
+    topology_row = _ledger_from_replay_raise(
+        topology_refusal, statute_id="2023/127"
+    ).statute_rows[0]
+    assert "work_id" in work_row.residuals[0].reason
+    assert "topology_profile_id" in topology_row.residuals[0].reason
+    assert work_row.residuals[0].reason != topology_row.residuals[0].reason
+
+    unknown = owned.replace(
+        b'name="statuteProvisionsWrapper"',
+        b'name="statuteProvisionsWrapper" unknown="review-probe"',
+    )
+    # Nested sibling under body keeps outside-family residual ids while refusing.
+    from tests.test_transparent_direct_section_family_assembly_refusal import (
+        _with_outside_sibling_under_body,
+    )
+
+    unresolved_plus_sibling = _with_outside_sibling_under_body(unknown)
+    combined = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127", owned_bytes=unresolved_plus_sibling
+    )
+    assert combined.outside_family_residual_ids
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+        refuse_protected_transparent_family_assembly(combined)
+    projected = _ledger_from_replay_raise(raised.value, statute_id="2023/127").statute_rows[0]
+    terminal = projected.residuals[0]
+    for residual_id in combined.outside_family_residual_ids:
+        assert residual_id in terminal.reason
+    assert projected.status is FiFiStatuteStatus.DIVERGENCE
+    assert type(honest.binding) is TransparentFamilyAssemblyBinding
+
+
+def test_summary_and_snippet_bounds_and_count_mismatch_fail_projector(
+    tmp_path: Path,
+) -> None:
+    """Q3#6 — overflow stays valid JSON; count mismatch fails the projector."""
+
+    import json
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionOutcome,
+        FragmentElaborationOutcome,
+    )
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        TransparentFamilyAdmissionDisposition,
+        TransparentFamilyRouteMembership,
+    )
+
+    long_digest = "d" * 500
+    overflow_eval = _synthetic_assembly_evaluation(
+        route=TransparentFamilyRouteMembership.IN_FAMILY,
+        admission=TransparentFamilyAdmissionDisposition.WITHHELD,
+        reason_code="synthetic_summary_overflow",
+        detail="overflow detail retained",
+        binding=_synthetic_assembly_binding(content_digest=long_digest),
+        cut2_outcome=FragmentElaborationOutcome.PRODUCED,
+        composition_outcome=FragmentCompositionOutcome.WITHHELD,
+        selected_legal_state_present=True,
+        positive_carrier_count=3,
+        outside_fragment_residuals=(
+            _synthetic_outside_fragment_witness(snippet="x" * 450),
+        ),
+        outside_family_residual_ids=("fi.outside.one", "fi.outside.two"),
+    )
+    ledger = _ledger_from_replay_raise(
+        TransparentDirectSectionFamilyAssemblyRefusal(evaluation=overflow_eval)
+    )
+    row = ledger.statute_rows[0]
+    terminal = row.residuals[0]
+    assert "summary_truncated=true" in terminal.reason
+    assert 'detail="overflow detail retained"' in terminal.reason
+    assert "outside_family_residual_ids=" in terminal.reason
+    assert "positive_carrier_count=3" in terminal.reason
+    assert json.loads(terminal.source_snippet)
+    assert len(terminal.source_snippet) <= 400
+    summary = json.loads(terminal.source_snippet)
+    assert summary["cut2"] == FragmentElaborationOutcome.PRODUCED.value
+    assert summary["composition"] == FragmentCompositionOutcome.WITHHELD.value
+    assert summary["selected_legal_state_present"] is True
+
+    outside = [
+        residual
+        for residual in row.residuals
+        if residual.rule_id
+        == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_OUTSIDE_FRAGMENT_RULE_ID
+    ][0]
+    assert "snippet_truncated=true" in outside.reason
+    assert outside.source_snippet.endswith("…[truncated]")
+    assert len(outside.source_snippet) <= 400
+
+    out = tmp_path / "bounds.jsonl"
+    write_fi_fi_ledger(ledger, out)
+    persisted = json.loads(
+        [
+            line
+            for line in out.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ][0]
+    )
+    assert persisted["record_type"] == "statute"
+    assert all(residual["replay_authorized"] is False for residual in persisted["residuals"])
+
+    mismatched = _synthetic_assembly_evaluation(
+        route=TransparentFamilyRouteMembership.IN_FAMILY,
+        admission=TransparentFamilyAdmissionDisposition.WITHHELD,
+        reason_code="synthetic_count_mismatch",
+        detail="declared count disagrees with tuple",
+        outside_fragment_residuals=(),
+        outside_fragment_residual_count=2,
+    )
+    with pytest.raises(ValueError, match="projection count mismatch"):
+        _ledger_from_replay_raise(
+            TransparentDirectSectionFamilyAssemblyRefusal(evaluation=mismatched)
+        )
