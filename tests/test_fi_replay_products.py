@@ -157,7 +157,13 @@ from tests.test_fi_checked_transition_history_ingress_check import (
 def test_reduced_assembly_is_neutral_to_compiled_output_sink_presence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Synthetic upstream rows drive real assembly and Core, not source parsing."""
+    """Synthetic upstream rows drive real assembly and Core, not source parsing.
+
+    Source bytes must independently establish outside-family membership for the
+    transparent direct-section route so the gate continues and these Core
+    neutrality assertions still run. Unknown/empty topology remains a separate
+    protective-refusal obligation.
+    """
     from lawvm.core import timeline as _timeline
     from lawvm.finland import replay_product_assembly as _assembly
     from lawvm.finland.ops import ReplayProfile, get_replay_profile
@@ -170,6 +176,7 @@ def test_reduced_assembly_is_neutral_to_compiled_output_sink_presence(
         ReplayProductAssemblyRequest,
         assemble_replay_products,
     )
+
     source_id = "2005/886"
     parent_id = "synthetic/replay-capture-neutrality"
     cutoff = dt.date(2005, 11, 11)
@@ -179,6 +186,8 @@ def test_reduced_assembly_is_neutral_to_compiled_output_sink_presence(
     }
     output_prefix: dict[str, object] = {"caller": "prefix"}
     compiled_output = [output_prefix]
+    outside_family_bytes = get_corpus().read_source("2002/1248")
+    assert outside_family_bytes is not None
     body = IRNode(
         kind=IRNodeKind.BODY,
         children=(IRNode(kind=IRNodeKind.SECTION, label="19", text="Synthetic section 19"),),
@@ -187,7 +196,7 @@ def test_reduced_assembly_is_neutral_to_compiled_output_sink_presence(
         id=parent_id,
         title="Synthetic capture witness",
         base_ir=body,
-        base_xml_bytes=b"<body/>",
+        base_xml_bytes=outside_family_bytes,
     )
     plan = ReplayPlan(
         parent_id=parent_id,
@@ -324,6 +333,132 @@ def test_reduced_assembly_is_neutral_to_compiled_output_sink_presence(
     for request in requests:
         assert request.capture_sinks.export_legacy_destinations() == ()
     assert compiled_output == [output_prefix, compiled_row]
+
+
+def test_unknown_topology_assembly_refusal_is_neutral_to_compiled_output_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty owned bytes remain protective UNKNOWN; sink presence must not diverge."""
+    from lawvm.finland import replay_product_assembly as assembly_module
+    from lawvm.finland.ops import get_replay_profile
+    from lawvm.finland.replay_capture import (
+        ReplayCaptureRequest,
+        resolve_replay_capture_sinks,
+    )
+    from lawvm.finland.replay_pipeline import ReplayPlan, ReplaySignalBuffers
+    from lawvm.finland.replay_product_assembly import (
+        ReplayProductAssemblyRequest,
+        assemble_replay_products,
+    )
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+        TransparentFamilyAdmissionDisposition,
+        TransparentFamilyRouteMembership,
+    )
+
+    parent_id = "synthetic/unknown-topology-sink-neutrality"
+    body = IRNode(kind=IRNodeKind.BODY)
+    ctx = StatuteContext(
+        id=parent_id,
+        title=parent_id,
+        base_ir=body,
+        base_xml_bytes=b"<body/>",
+    )
+    plan = ReplayPlan(
+        parent_id=parent_id,
+        replay_mode="legal_pit",
+        replay_profile=get_replay_profile("legal_pit"),
+        ctx=ctx,
+        initial_state=ReplayState(ir=body),
+        amendment_records=[],
+        amendment_ids=[],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+    )
+    empty_insp = cast(
+        Any,
+        type(
+            "Insp",
+            (),
+            {
+                "locator": "",
+                "version_tag": "",
+                "manifestation_digest": "",
+                "oracle_version_amendment_id": "",
+                "cutoff_date": None,
+            },
+        )(),
+    )
+    monkeypatch.setattr(
+        assembly_module, "get_consolidated_oracle_inspection", lambda *a, **k: empty_insp
+    )
+    monkeypatch.setattr(
+        assembly_module,
+        "get_consolidated_oracle_absent_repeal_target_versions",
+        lambda *a, **k: set(),
+    )
+    monkeypatch.setattr(
+        assembly_module,
+        "get_consolidated_oracle_reflected_section_original_versions",
+        lambda *a, **k: {},
+    )
+    monkeypatch.setattr(
+        assembly_module,
+        "get_consolidated_oracle_single_future_repeal_overlay_versions",
+        lambda *a, **k: set(),
+    )
+    monkeypatch.setattr(
+        assembly_module,
+        "get_consolidated_oracle_reflected_section_versions",
+        lambda *a, **k: {},
+    )
+    monkeypatch.setattr(
+        assembly_module, "_base_chapter_expiries_from_base", lambda *a, **k: {}
+    )
+
+    def _request(output: list[dict[str, object]] | None) -> ReplayProductAssemblyRequest:
+        capture = resolve_replay_capture_sinks(
+            ReplayCaptureRequest(
+                compiled_ops_out=output,
+                lo_ops_out=None,
+                failed_ops_out=None,
+                build_full_products=False,
+            )
+        )
+        return ReplayProductAssemblyRequest(
+            parent_id=parent_id,
+            mode="legal_pit",
+            as_of="2024-01-01",
+            profile=get_replay_profile("legal_pit"),
+            plan=plan,
+            corpus=None,
+            oracle_selector=None,
+            replay_fold_state=plan.initial_state,
+            capture_sinks=capture,
+            signals=ReplaySignalBuffers.empty(),
+            build_full_products=False,
+            strict_johto_temporal=False,
+            replay_meta_out=None,
+            replay_print=lambda _message: None,
+            debug_enabled=False,
+            debug_log=lambda _label, _value: None,
+        )
+
+    refusals: list[TransparentDirectSectionFamilyAssemblyRefusal] = []
+    for output in (None, [{"caller": "prefix"}]):
+        with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+            assemble_replay_products(_request(output))
+        refusals.append(raised.value)
+    first, second = refusals
+    assert first.evaluation.route is TransparentFamilyRouteMembership.UNKNOWN
+    assert second.evaluation.route is TransparentFamilyRouteMembership.UNKNOWN
+    assert (
+        first.evaluation.admission
+        is second.evaluation.admission
+        is TransparentFamilyAdmissionDisposition.UNAVAILABLE
+    )
+    assert first.evaluation.reason_code == second.evaluation.reason_code
 
 
 @dataclass(frozen=True, slots=True)
