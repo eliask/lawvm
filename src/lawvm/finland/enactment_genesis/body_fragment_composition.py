@@ -144,6 +144,8 @@ class FragmentCompositionCheckViolation(StrEnum):
     )
     WRAPPER_SUBSTITUTE_PATH = "fragment_wrapper_substitute_path"
     FOREIGN_CUT_RESULT_SPLICE = "fragment_foreign_cut_result_splice"
+    UPSTREAM_CHECK_FAILED = "fragment_upstream_check_failed"
+    CONTRIBUTION_PRODUCT_MISMATCH = "fragment_contribution_product_mismatch"
     ACCOUNT_ROOT_MISMATCH = "fragment_account_root_mismatch"
     CLAIM_ROOT_MISMATCH = "fragment_claim_root_mismatch"
     OUTCOME_INCONSISTENT = "fragment_outcome_inconsistent"
@@ -495,9 +497,16 @@ def genesis_contribution_legal_value_root_for(
     claimed_scope: str,
     compartment_terminals: tuple[tuple[str, str], ...],
     content_value_roots: tuple[str, ...],
-    locus_roots: tuple[str, ...],
-    assignment_roots: tuple[str, ...],
+    locus_topology: tuple[tuple[str | None, str, int | None], ...],
+    assignment_contents: tuple[tuple[int, str], ...],
 ) -> str:
+    """Legal-value equality under W-evidence (revision/occurrence-free).
+
+    Hashes construction profile, work, claimed semantic scope, compartment
+    terminals, ordered content cores, and locus parent/segment/order plus
+    ordered content assignments. Omits source revision ids, occurrence ids,
+    contribution keys, Int-P bank/support/evidence, and checker subjects.
+    """
     return leaf_hash(
         "fi.body_fragment.genesis_contribution_legal_value",
         {
@@ -508,8 +517,8 @@ def genesis_contribution_legal_value_root_for(
                 list(item) for item in compartment_terminals
             ],
             "content_value_roots": list(content_value_roots),
-            "locus_roots": list(locus_roots),
-            "assignment_roots": list(assignment_roots),
+            "locus_topology": [list(item) for item in locus_topology],
+            "assignment_contents": [list(item) for item in assignment_contents],
         },
     )
 
@@ -1141,16 +1150,24 @@ def _build_expected_cut3_product(
     content_roots = tuple(
         row.content_value_root for row in account.assignments
     )
-    locus_roots = tuple(row.locus_root for row in account.loci)
-    assignment_roots = tuple(row.assignment_root for row in account.assignments)
+    # W-evidence: legal value uses parent/segment/order + content only —
+    # not contribution keys, occurrence ids, or revision-bearing locus ids.
+    locus_topology = tuple(
+        (row.parent_locus_id, row.segment_kind, row.order_ordinal)
+        for row in account.loci
+    )
+    assignment_contents = tuple(
+        (ordinal, row.content_value_root)
+        for ordinal, row in enumerate(account.assignments)
+    )
     legal_value = genesis_contribution_legal_value_root_for(
         construction_profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
         work_id=request.work_id,
         claimed_scope="plain_section_body_fragment",
         compartment_terminals=compartment_terminals,
         content_value_roots=content_roots,
-        locus_roots=locus_roots,
-        assignment_roots=assignment_roots,
+        locus_topology=locus_topology,
+        assignment_contents=assignment_contents,
     )
     support = genesis_contribution_support_root_for(
         contribution_keys=account.ordered_contribution_keys,
@@ -1242,6 +1259,21 @@ def check_contribution_construction(
         violations.append(
             FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH
         )
+    # Bind semantic product fields — not only resealed roots (R4).
+    if (
+        product.claimed_scope != expected.claimed_scope
+        or product.contribution_keys != expected.contribution_keys
+        or product.unresolved_external_placement
+        != expected.unresolved_external_placement
+        or product.unresolved_temporal_applicability
+        != expected.unresolved_temporal_applicability
+        or product.identity_outside_profile != expected.identity_outside_profile
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.CONTRIBUTION_PRODUCT_MISMATCH
+        )
+    if computation.profile_id != FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1:
+        violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
     # Legal-value must not hash Int-P bank / observation programme roots.
     if product.legal_value_root in {
         genesis.bounded_plain_section_content_bank.bank_root,
@@ -1405,6 +1437,21 @@ def check_programme_closure(
         violations.append(
             FragmentCompositionCheckViolation.LEGAL_VALUE_ROOT_MISMATCH
         )
+    if (
+        commitment.genesis_contribution_legal_value_root
+        != expected.genesis_contribution_legal_value_root
+        or commitment.genesis_contribution_binding_root
+        != expected.genesis_contribution_binding_root
+        or commitment.bss_claim_root != expected.bss_claim_root
+        or commitment.bss_source_set_root != expected.bss_source_set_root
+        or commitment.observation_account_root != expected.observation_account_root
+        or commitment.programme_profile_id != expected.programme_profile_id
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.PROGRAMME_EXACT_ROOT_MISMATCH
+        )
+    if computation.profile_id != FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1:
+        violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
     # Exact programme must bind cut-3 legal value — not observation programme alone.
     if commitment.enactment_genesis_programme_exact_root == genesis.programme_root:
         violations.append(FragmentCompositionCheckViolation.PLANE_CROSSING)
@@ -1811,6 +1858,43 @@ def compute_finland_body_fragment_composition(
     )
 
 
+def _cut_check_binding_matches(
+    *,
+    cut: str,
+    profile_id: str,
+    request: FinlandEnactmentGenesisRequest,
+    int_p_bank_root: str,
+    claimed_legal_value_root: str | None,
+    claimed_binding_root: str | None,
+    claimed_elaboration_account_root: str | None,
+    checker_subject_root: str,
+    check_result_root: str,
+    independent_violations: tuple[FragmentCompositionCheckViolation, ...],
+    carried_violations: tuple[FragmentCompositionCheckViolation, ...],
+) -> bool:
+    """True when carried cut subject/result bind this exact request subject."""
+    expected_subject = cut_checker_subject_root_for(
+        cut=cut,
+        profile_id=profile_id,
+        request_root=request.request_root,
+        work_id=request.work_id,
+        int_p_bank_root=int_p_bank_root,
+        claimed_legal_value_root=claimed_legal_value_root,
+        claimed_binding_root=claimed_binding_root,
+        claimed_elaboration_account_root=claimed_elaboration_account_root,
+    )
+    if checker_subject_root != expected_subject:
+        return False
+    if carried_violations != independent_violations:
+        return False
+    expected_result = cut_check_result_root_for(
+        subject_root=expected_subject,
+        verdict="pass" if not independent_violations else "fail",
+        violations=independent_violations,
+    )
+    return check_result_root == expected_result
+
+
 def check_finland_body_fragment_composition(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandBaseBodyFragmentComputation,
@@ -1858,6 +1942,12 @@ def check_finland_body_fragment_composition(
     )
 
     genesis_violations = check_finland_enactment_genesis(request, genesis)
+    # R2: upstream conservation / observation refusals must not launder to
+    # composition Produced with an empty join violation tuple.
+    if genesis_violations:
+        violations.append(FragmentCompositionCheckViolation.UPSTREAM_CHECK_FAILED)
+        if computation.outcome is FragmentCompositionOutcome.PRODUCED:
+            violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
     if (
         genesis.outcome is EnactmentGenesisOutcome.PRODUCED
         and not genesis_violations
@@ -1898,6 +1988,76 @@ def check_finland_body_fragment_composition(
     if cut4_violations or computation.cut4.check_violations:
         violations.append(FragmentCompositionCheckViolation.CUT4_CHECK_FAILED)
         violations.extend(cut4_violations)
+
+    # R1: independently rebind cut subjects/results — hash-envelope agreement
+    # with a foreign resealed cut is not sufficient.
+    cut2_product_ok = _cut_check_binding_matches(
+        cut="cut2",
+        profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+        request=request,
+        int_p_bank_root=computation.cut2.account.int_p_bank_root,
+        claimed_legal_value_root=None,
+        claimed_binding_root=None,
+        claimed_elaboration_account_root=computation.cut2.account.account_root,
+        checker_subject_root=computation.cut2.checker_subject_root,
+        check_result_root=computation.cut2.check_result_root,
+        independent_violations=cut2_violations,
+        carried_violations=computation.cut2.check_violations,
+    )
+    if not cut2_product_ok:
+        violations.append(FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE)
+
+    cut3_legal = (
+        None
+        if computation.cut3.product is None
+        else computation.cut3.product.legal_value_root
+    )
+    cut3_binding = (
+        None
+        if computation.cut3.product is None
+        else computation.cut3.product.binding_root
+    )
+    cut3_product_ok = _cut_check_binding_matches(
+        cut="cut3",
+        profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        request=request,
+        int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+        claimed_legal_value_root=cut3_legal,
+        claimed_binding_root=cut3_binding,
+        claimed_elaboration_account_root=computation.cut2.account.account_root,
+        checker_subject_root=computation.cut3.checker_subject_root,
+        check_result_root=computation.cut3.check_result_root,
+        independent_violations=cut3_violations,
+        carried_violations=computation.cut3.check_violations,
+    )
+    if not cut3_product_ok:
+        violations.append(FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE)
+
+    cut4_legal = (
+        None
+        if computation.cut4.commitment is None
+        else computation.cut4.commitment.genesis_contribution_legal_value_root
+    )
+    cut4_binding = (
+        None
+        if computation.cut4.commitment is None
+        else computation.cut4.commitment.genesis_contribution_binding_root
+    )
+    cut4_product_ok = _cut_check_binding_matches(
+        cut="cut4",
+        profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        request=request,
+        int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+        claimed_legal_value_root=cut4_legal,
+        claimed_binding_root=cut4_binding,
+        claimed_elaboration_account_root=computation.cut2.account.account_root,
+        checker_subject_root=computation.cut4.checker_subject_root,
+        check_result_root=computation.cut4.check_result_root,
+        independent_violations=cut4_violations,
+        carried_violations=computation.cut4.check_violations,
+    )
+    if not cut4_product_ok:
+        violations.append(FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE)
 
     # Subject identity across cuts.
     if computation.cut2.account.int_p_bank_root != (

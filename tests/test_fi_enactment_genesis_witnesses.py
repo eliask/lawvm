@@ -891,3 +891,38 @@ def test_native_body_fragment_composition_primary_and_replica() -> None:
     product_b = results[1].cut3.product
     assert product_a is not None and product_b is not None
     assert product_a.legal_value_root != product_b.legal_value_root
+
+
+def test_native_unbound_scope_temporal_fields_rejected() -> None:
+    """R4 on native subjects: unbound cut-3 scope/temporal fields refuse."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+    )
+
+    for work_id in ("2023/127", "2024/716"):
+        bss, payload, revision_id = _bss_and_bytes_for_work(work_id)
+        request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
+        composition = compute_finland_body_fragment_composition(
+            request, observation_genesis=genesis
+        )
+        assert check_finland_body_fragment_composition(request, composition) == ()
+        assert composition.cut3.product is not None
+        product = replace(
+            composition.cut3.product,
+            claimed_scope="full_work",
+            contribution_keys=(),
+            unresolved_temporal_applicability=False,
+        )
+        hostile = replace(
+            composition, cut3=replace(composition.cut3, product=product)
+        )
+        violations = check_finland_body_fragment_composition(request, hostile)
+        assert (
+            FragmentCompositionCheckViolation.CONTRIBUTION_PRODUCT_MISMATCH
+            in violations
+        )
+        assert hostile.account.checked_fragment_reference is None

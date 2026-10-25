@@ -5455,6 +5455,189 @@ def test_foreign_work_cut3_result_splice_rejected() -> None:
     assert forged.account.checked_fragment_reference is None
 
 
+def test_coherent_foreign_cut3_reseal_rejected() -> None:
+    """R1: resealed foreign cut-3 subject/result must not join-CLEAR."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        body_fragment_composition_claim_root_for,
+        body_fragment_composition_root_for,
+        cut_check_result_root_for,
+        cut_checker_subject_root_for,
+        _seal_cut4,
+    )
+    from lawvm.substrate.roots import leaf_hash
+
+    request, genesis, honest = _plain_section_composition_pair()
+    assert honest.cut3.product is not None
+    foreign_subject = cut_checker_subject_root_for(
+        cut="cut3",
+        profile_id="foreign_profile",
+        request_root="bb" * 32,
+        work_id="foreign/work",
+        int_p_bank_root="cc" * 32,
+        claimed_legal_value_root=honest.cut3.product.legal_value_root,
+        claimed_binding_root=honest.cut3.product.binding_root,
+        claimed_elaboration_account_root=honest.cut2.account.account_root,
+    )
+    foreign_result = cut_check_result_root_for(
+        subject_root=foreign_subject, verdict="pass", violations=()
+    )
+    cut3 = replace(
+        honest.cut3,
+        profile_id="foreign_profile",
+        checker_subject_root=foreign_subject,
+        check_result_root=foreign_result,
+        construction_root=leaf_hash(
+            "fi.body_fragment.contribution_construction",
+            {
+                "request_root": request.request_root,
+                "legal_value_root": honest.cut3.product.legal_value_root,
+                "binding_root": honest.cut3.product.binding_root,
+                "check_result_root": foreign_result,
+                "outcome": str(honest.cut3.outcome),
+            },
+        ),
+    )
+    cut4 = _seal_cut4(request, genesis, honest.cut2, cut3)
+    root = body_fragment_composition_root_for(
+        request_root=request.request_root,
+        account_root=honest.account.account_root,
+        outcome=honest.outcome,
+        cut2_elaboration_root=honest.cut2.elaboration_root,
+        cut3_construction_root=cut3.construction_root,
+        cut4_closure_root=cut4.closure_root,
+        cut2_check_result_root=honest.cut2.check_result_root,
+        cut3_check_result_root=cut3.check_result_root,
+        cut4_check_result_root=cut4.check_result_root,
+    )
+    forged = replace(
+        honest,
+        cut3=cut3,
+        cut4=cut4,
+        composition_root=root,
+        claim_root=body_fragment_composition_claim_root_for(
+            request_root=request.request_root,
+            outcome=honest.outcome,
+            account_root=honest.account.account_root,
+            composition_root=root,
+            check_result_root=honest.check_result_root,
+        ),
+    )
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in violations
+    assert forged.account.checked_fragment_reference is None
+
+
+def test_upstream_observation_conservation_not_laundered() -> None:
+    """R2: upstream genesis conservation refusals must reach the join checker."""
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        FragmentCompositionOutcome,
+        check_finland_body_fragment_composition,
+        check_finland_enactment_genesis,
+        compute_finland_body_fragment_composition,
+    )
+
+    request, genesis, _honest = _plain_section_composition_pair()
+    erased = _rehash_genesis(
+        genesis,
+        members=(),
+        crosswalk=(),
+        declared_member_count=0,
+        compiled_member_count=0,
+    )
+    upstream = check_finland_enactment_genesis(request, erased)
+    assert upstream
+    candidate = compute_finland_body_fragment_composition(
+        request, observation_genesis=erased
+    )
+    assert candidate.outcome is not FragmentCompositionOutcome.PRODUCED
+    violations = check_finland_body_fragment_composition(request, candidate)
+    assert FragmentCompositionCheckViolation.UPSTREAM_CHECK_FAILED in violations
+    assert candidate.account.checked_fragment_reference is None
+
+
+def test_revision_only_change_preserves_contribution_legal_value_root() -> None:
+    """R3: W-evidence revision-only change preserves legal-value root."""
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionOutcome,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+    )
+
+    payload = _plain_section_payload(
+        ("1", "Alpha", ("first paragraph",)),
+        ("2", "Beta", ("second one",)),
+    )
+    products = []
+    for revision in ("rev:evidence-a", "rev:evidence-b"):
+        bss, raw, rev = _closed_bss(payload=payload, revision_id=revision)
+        draft = compute_finland_enactment_genesis(
+            _genesis_request(bss, raw, rev)
+        )
+        request = _genesis_request(
+            bss,
+            raw,
+            rev,
+            predecessor_observations=_matching_predecessors(draft.account.members),
+        )
+        composition = compute_finland_body_fragment_composition(request)
+        assert composition.outcome is FragmentCompositionOutcome.PRODUCED
+        assert check_finland_body_fragment_composition(request, composition) == ()
+        products.append(composition)
+    a, b = products
+    content_a = tuple(
+        row.content_value_root
+        for row in a.observation_genesis.bounded_plain_section_content_bank.contributions
+    )
+    content_b = tuple(
+        row.content_value_root
+        for row in b.observation_genesis.bounded_plain_section_content_bank.contributions
+    )
+    assert content_a == content_b
+    assert a.cut3.product is not None and b.cut3.product is not None
+    assert a.cut3.product.legal_value_root == b.cut3.product.legal_value_root
+    # Support / evidence / binding / programme may change with revision.
+    assert a.cut3.product.support_root != b.cut3.product.support_root
+    assert a.cut3.product.evidence_root != b.cut3.product.evidence_root
+    assert a.cut3.product.binding_root != b.cut3.product.binding_root
+    assert a.cut4.commitment is not None and b.cut4.commitment is not None
+    assert a.cut4.commitment.enactment_genesis_programme_exact_root != (
+        b.cut4.commitment.enactment_genesis_programme_exact_root
+    )
+
+
+def test_unbound_scope_temporal_product_fields_rejected() -> None:
+    """R4: altered scope/temporal/keys on the cut-3 product must violate."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    assert honest.cut3.product is not None
+    product = replace(
+        honest.cut3.product,
+        claimed_scope="full_work",
+        contribution_keys=(),
+        unresolved_temporal_applicability=False,
+        identity_outside_profile=False,
+    )
+    forged = replace(honest, cut3=replace(honest.cut3, product=product))
+    violations = check_finland_body_fragment_composition(request, forged)
+    assert FragmentCompositionCheckViolation.CONTRIBUTION_PRODUCT_MISMATCH in (
+        violations
+    )
+    assert forged.account.checked_fragment_reference is None
+
+
 def test_subsection_locus_invention_rejected() -> None:
     from dataclasses import replace
 
