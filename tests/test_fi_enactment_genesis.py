@@ -6236,7 +6236,12 @@ def test_crosswired_programme_crosswalk_rejected() -> None:
 
 
 def test_cut2_source_relation_attacks_refused_on_public_join() -> None:
-    """Join must refuse the four coherent cut-2 source-relation attacks."""
+    """Join must refuse the four coherent cut-2 source-relation attacks.
+
+    Each attack must carry the prior account-mismatch class
+    (``fragment_account_root_mismatch``) in addition to the detailed
+    source-relation diagnostic. Honest control must not emit that class.
+    """
     from dataclasses import replace
 
     from lawvm.finland.enactment_genesis import (
@@ -6249,6 +6254,11 @@ def test_cut2_source_relation_attacks_refused_on_public_join() -> None:
 
     request, genesis, honest = _plain_section_composition_pair()
     account = honest.cut2.account
+    honest_v = check_finland_body_fragment_composition(request, honest)
+    assert honest_v == ()
+    assert (
+        FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH not in honest_v
+    )
 
     foreign_carrier = _cut2_coherent_join_candidate(
         request,
@@ -6257,19 +6267,15 @@ def test_cut2_source_relation_attacks_refused_on_public_join() -> None:
         replace(account, qualifying_carrier_candidate_id="foreign:carrier"),
     )
     foreign_v = check_finland_body_fragment_composition(request, foreign_carrier)
-    assert (
-        FragmentCompositionCheckViolation.CARRIER_CARDINALITY in foreign_v
-        or FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in foreign_v
-    )
+    assert FragmentCompositionCheckViolation.CARRIER_CARDINALITY in foreign_v
+    assert FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH in foreign_v
 
     erased = _cut2_coherent_join_candidate(
         request, genesis, honest, replace(account, compartment_rows=())
     )
     erased_v = check_finland_body_fragment_composition(request, erased)
-    assert (
-        FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION in erased_v
-        or FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in erased_v
-    )
+    assert FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION in erased_v
+    assert FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH in erased_v
 
     false_order_loci = tuple(
         replace(
@@ -6293,10 +6299,8 @@ def test_cut2_source_relation_attacks_refused_on_public_join() -> None:
         request, genesis, honest, replace(account, loci=false_order_loci)
     )
     false_order_v = check_finland_body_fragment_composition(request, false_order)
-    assert (
-        FragmentCompositionCheckViolation.LOCUS_ORDER in false_order_v
-        or FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in false_order_v
-    )
+    assert FragmentCompositionCheckViolation.LOCUS_ORDER in false_order_v
+    assert FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH in false_order_v
     assert false_order.cut3.product is not None
     assert honest.cut3.product is not None
     assert (
@@ -6311,7 +6315,9 @@ def test_cut2_source_relation_attacks_refused_on_public_join() -> None:
     assert (
         FragmentCompositionCheckViolation.LOCUS_POPULATION in missing_root_v
         or FragmentCompositionCheckViolation.LOCUS_PARENT in missing_root_v
-        or FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in missing_root_v
+    )
+    assert (
+        FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH in missing_root_v
     )
 
 

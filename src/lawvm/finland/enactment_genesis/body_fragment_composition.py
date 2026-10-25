@@ -1426,6 +1426,22 @@ def check_fragment_elaboration(
         if row.terminal is SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE:
             violations.append(FragmentCompositionCheckViolation.GAP_AS_ABSENCE)
 
+    # Source-relation failures mean the sealed cut-2 account is not the
+    # source-owned account. Restore the prior account-mismatch class without
+    # calling semantic candidate builders (independence preserved).
+    if any(
+        violation
+        in {
+            FragmentCompositionCheckViolation.CARRIER_CARDINALITY,
+            FragmentCompositionCheckViolation.COMPARTMENT_DISPOSITION,
+            FragmentCompositionCheckViolation.LOCUS_ORDER,
+            FragmentCompositionCheckViolation.LOCUS_POPULATION,
+            FragmentCompositionCheckViolation.LOCUS_PARENT,
+        }
+        for violation in violations
+    ):
+        violations.append(FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH)
+
     return tuple(dict.fromkeys(violations))
 
 
