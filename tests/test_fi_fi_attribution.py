@@ -2255,7 +2255,7 @@ def _assert_persisted_checker_channels_match(
     genesis: tuple[Any, ...],
     composition: tuple[Any, ...],
 ) -> None:
-    """Assert checker JSONL rows conserve stage/owner/value multiplicity."""
+    """Assert checker JSONL rows conserve cross-stage order, owners, and values."""
 
     checker_rows = [
         residual
@@ -2263,29 +2263,53 @@ def _assert_persisted_checker_channels_match(
         if residual["rule_id"]
         == FI_TRANSPARENT_DIRECT_SECTION_FAMILY_CHECK_VIOLATION_RULE_ID
     ]
-    by_stage: dict[str, list[tuple[str, str]]] = {
-        "check_topology": [],
-        "check_genesis": [],
-        "check_composition": [],
-    }
+    allowed_stages = (
+        "check_topology",
+        "check_genesis",
+        "check_composition",
+    )
+
+    def _member_owner_value(members: tuple[Any, ...]) -> list[tuple[str, str]]:
+        return [(type(member).__name__, member.value) for member in members]
+
+    # Ungrouped observed sequence — do not normalize/group before asserting.
+    observed: list[tuple[str, str, str]] = []
     for residual in checker_rows:
         assert residual["replay_authorized"] is False
         tokens = _parse_diagnostic_reason_tokens(residual["reason"])
         stage = tokens["stage"]
         assert type(stage) is str
-        assert stage in by_stage
+        assert stage in allowed_stages
         owner = tokens["owner"]
         value = tokens["value"]
         assert type(owner) is str and type(value) is str
-        by_stage[stage].append((owner, value))
+        observed.append((stage, owner, value))
 
-    def _expected(members: tuple[Any, ...]) -> list[tuple[str, str]]:
-        return [(type(member).__name__, member.value) for member in members]
-
-    assert by_stage["check_topology"] == _expected(topology)
-    assert by_stage["check_genesis"] == _expected(genesis)
-    assert by_stage["check_composition"] == _expected(composition)
-    assert len(checker_rows) == len(topology) + len(genesis) + len(composition)
+    # Producer emission order: topology → genesis → composition.
+    expected: list[tuple[str, str, str]] = [
+        *(
+            ("check_topology", owner, value)
+            for owner, value in _member_owner_value(topology)
+        ),
+        *(
+            ("check_genesis", owner, value)
+            for owner, value in _member_owner_value(genesis)
+        ),
+        *(
+            ("check_composition", owner, value)
+            for owner, value in _member_owner_value(composition)
+        ),
+    ]
+    assert observed == expected
+    assert [stage for stage, _owner, _value in observed].count("check_topology") == len(
+        topology
+    )
+    assert [stage for stage, _owner, _value in observed].count("check_genesis") == len(
+        genesis
+    )
+    assert [stage for stage, _owner, _value in observed].count(
+        "check_composition"
+    ) == len(composition)
 
 
 def test_typed_assembly_refusal_vs_lookalike_value_error_accounting() -> None:
@@ -2682,7 +2706,13 @@ def test_summary_and_snippet_bounds_and_count_mismatch_fail_projector(
         occurrence_id="occ:synthetic:overflow",
         snippet="x" * 450,
     )
-    outside_family_ids = ("fi.outside.one", "fi.outside.two", "fi.outside.one")
+    # Non-palindromic (duplicates retained): reversal must change list equality.
+    outside_family_ids = (
+        "fi.outside.one",
+        "fi.outside.two",
+        "fi.outside.one",
+        "fi.outside.three",
+    )
     overflow_eval = _synthetic_assembly_evaluation(
         route=TransparentFamilyRouteMembership.IN_FAMILY,
         admission=TransparentFamilyAdmissionDisposition.WITHHELD,
