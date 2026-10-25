@@ -446,7 +446,11 @@ def test_unknown_topology_assembly_refusal_is_neutral_to_compiled_output_sink(
         )
 
     refusals: list[TransparentDirectSectionFamilyAssemblyRefusal] = []
-    for output in (None, [{"caller": "prefix"}]):
+    sink_variants: tuple[list[dict[str, object]] | None, ...] = (
+        None,
+        [{"caller": "prefix"}],
+    )
+    for output in sink_variants:
         with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
             assemble_replay_products(_request(output))
         refusals.append(raised.value)
