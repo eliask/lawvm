@@ -2749,27 +2749,44 @@ def check_finland_body_fragment_composition(
     )
     if computation.checker_subject_root != expected_composition_subject:
         violations.append(FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE)
-    elif computation.check_result_root and computation.check_violations == ():
-        # Under the honest subject, the sealed result must be the independent
-        # expected pass when the join finds nothing — a foreign/mismatched
-        # result digest must not CLEAR. A sealed pass must also not outrank
-        # independent join refusals already found above. (Producer provisional
-        # sealing uses pass+() then re-seals after this check.)
-        independent = tuple(dict.fromkeys(violations))
+    elif computation.check_result_root:
         expected_pass = cut_check_result_root_for(
             subject_root=expected_composition_subject,
             verdict="pass",
             violations=(),
         )
-        if independent:
-            if computation.check_result_root == expected_pass:
+        if computation.check_violations == ():
+            # Under the honest subject, the sealed result must be the
+            # independent expected pass when the join finds nothing — a
+            # foreign/mismatched result digest must not CLEAR. A sealed pass
+            # must also not outrank independent join refusals already found
+            # above. (Producer provisional sealing uses pass+() then re-seals
+            # after this check.)
+            independent = tuple(dict.fromkeys(violations))
+            if independent:
+                if computation.check_result_root == expected_pass:
+                    violations.append(
+                        FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
+                    )
+            elif computation.check_result_root != expected_pass:
                 violations.append(
                     FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
                 )
-        elif computation.check_result_root != expected_pass:
-            violations.append(
-                FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
+        else:
+            # Sealed non-empty carried violations: result must be the fail
+            # digest for those violations — not a pass under the honest subject.
+            expected_fail = cut_check_result_root_for(
+                subject_root=expected_composition_subject,
+                verdict="fail",
+                violations=tuple(computation.check_violations),
             )
+            if (
+                computation.check_result_root == expected_pass
+                or computation.check_result_root != expected_fail
+            ):
+                violations.append(
+                    FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
+                )
 
     # Subject identity across cuts.
     if computation.cut2.account.int_p_bank_root != (
@@ -2860,20 +2877,8 @@ def check_finland_body_fragment_composition(
     if computation.account.account_root != expected_account_root:
         violations.append(FragmentCompositionCheckViolation.ACCOUNT_ROOT_MISMATCH)
 
-    expected_claim = body_fragment_composition_claim_root_for(
-        request_root=request.request_root,
-        outcome=computation.outcome,
-        account_root=computation.account.account_root,
-        composition_root=computation.composition_root,
-        check_result_root=computation.check_result_root
-        or cut_check_result_root_for(
-            subject_root=computation.checker_subject_root,
-            verdict="pass" if not violations else "fail",
-            violations=tuple(dict.fromkeys(violations)),
-        ),
-    )
-    # During producer sealing, check_result_root may still be provisional;
-    # only enforce claim when the carried result root is already sealed.
+    # Producer provisional sealing already carries a claim rooted on the
+    # provisional pass result — empty or mismatched claim_root must refuse.
     if computation.check_result_root:
         expected_claim = body_fragment_composition_claim_root_for(
             request_root=request.request_root,
@@ -2882,12 +2887,10 @@ def check_finland_body_fragment_composition(
             composition_root=computation.composition_root,
             check_result_root=computation.check_result_root,
         )
-        if computation.claim_root and computation.claim_root != expected_claim:
-            # Allow empty claim during provisional check inside producer.
-            if computation.claim_root != "":
-                violations.append(
-                    FragmentCompositionCheckViolation.CLAIM_ROOT_MISMATCH
-                )
+        if computation.claim_root != expected_claim:
+            violations.append(
+                FragmentCompositionCheckViolation.CLAIM_ROOT_MISMATCH
+            )
 
     # Forbid promoting observation role members as fragment legal members.
     if any(

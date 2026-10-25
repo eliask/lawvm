@@ -5904,6 +5904,47 @@ def test_foreign_composition_result_under_honest_subject_rejected() -> None:
     assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in alien_v
 
 
+def test_empty_outer_claim_and_pass_with_carried_fail_rejected() -> None:
+    """Empty outer claim and pass-result with carried fail violations refuse."""
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        body_fragment_composition_claim_root_for,
+        cut_check_result_root_for,
+    )
+
+    request, _genesis, honest = _plain_section_composition_pair()
+    assert check_finland_body_fragment_composition(request, honest) == ()
+
+    empty_claim = replace(honest, claim_root="")
+    empty_v = check_finland_body_fragment_composition(request, empty_claim)
+    assert FragmentCompositionCheckViolation.CLAIM_ROOT_MISMATCH in empty_v
+
+    pass_result = cut_check_result_root_for(
+        subject_root=honest.checker_subject_root,
+        verdict="pass",
+        violations=(),
+    )
+    carried_fail = replace(
+        honest,
+        check_result_root=pass_result,
+        check_violations=(FragmentCompositionCheckViolation.LOCUS_ORDER,),
+        claim_root=body_fragment_composition_claim_root_for(
+            request_root=request.request_root,
+            outcome=honest.outcome,
+            account_root=honest.account.account_root,
+            composition_root=honest.composition_root,
+            check_result_root=pass_result,
+        ),
+    )
+    carried_v = check_finland_body_fragment_composition(request, carried_fail)
+    assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in carried_v
+
+
 def test_unevidenced_empty_temporal_claim_rejected() -> None:
     """Dangling unevidenced empty/N/A temporal claims must refuse."""
     from dataclasses import replace
