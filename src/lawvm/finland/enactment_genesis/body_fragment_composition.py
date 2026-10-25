@@ -2747,46 +2747,50 @@ def check_finland_body_fragment_composition(
         claimed_binding_root=cut3_binding,
         claimed_elaboration_account_root=computation.cut2.account.account_root,
     )
+    # Outer subject/result binding against the independent join assessment.
+    # Producer provisional sealing uses pass+() with empty carried violations
+    # then reseals; do not require the provisional pass digest to match a
+    # non-empty independent set (cut failures already refuse CLEAR). Sealed
+    # accounts must carry exactly the independent violation tuple and the
+    # matching pass/fail digest — hashing a caller-invented tuple is not
+    # assessment correctness.
+    independent_before_outer = tuple(dict.fromkeys(violations))
+    expected_pass = cut_check_result_root_for(
+        subject_root=expected_composition_subject,
+        verdict="pass",
+        violations=(),
+    )
     if computation.checker_subject_root != expected_composition_subject:
         violations.append(FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE)
-    elif computation.check_result_root:
-        expected_pass = cut_check_result_root_for(
-            subject_root=expected_composition_subject,
-            verdict="pass",
-            violations=(),
-        )
-        if computation.check_violations == ():
-            # Under the honest subject, the sealed result must be the
-            # independent expected pass when the join finds nothing — a
-            # foreign/mismatched result digest must not CLEAR. A sealed pass
-            # must also not outrank independent join refusals already found
-            # above. (Producer provisional sealing uses pass+() then re-seals
-            # after this check.)
-            independent = tuple(dict.fromkeys(violations))
-            if independent:
-                if computation.check_result_root == expected_pass:
-                    violations.append(
-                        FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
-                    )
-            elif computation.check_result_root != expected_pass:
+    elif not computation.check_result_root:
+        violations.append(FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE)
+    elif computation.check_violations == ():
+        if independent_before_outer:
+            # Provisional producer first pass may carry pass+() while join
+            # already failed (cut failures refuse CLEAR). Any other digest
+            # with empty carried — including a fail digest — is incomplete.
+            if computation.check_result_root != expected_pass:
                 violations.append(
                     FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
                 )
-        else:
-            # Sealed non-empty carried violations: result must be the fail
-            # digest for those violations — not a pass under the honest subject.
-            expected_fail = cut_check_result_root_for(
-                subject_root=expected_composition_subject,
-                verdict="fail",
-                violations=tuple(computation.check_violations),
+        elif computation.check_result_root != expected_pass:
+            violations.append(
+                FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
             )
-            if (
-                computation.check_result_root == expected_pass
-                or computation.check_result_root != expected_fail
-            ):
-                violations.append(
-                    FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
-                )
+    else:
+        if tuple(computation.check_violations) != independent_before_outer:
+            violations.append(
+                FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
+            )
+        expected_from_independent = cut_check_result_root_for(
+            subject_root=expected_composition_subject,
+            verdict="pass" if not independent_before_outer else "fail",
+            violations=independent_before_outer,
+        )
+        if computation.check_result_root != expected_from_independent:
+            violations.append(
+                FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE
+            )
 
     # Subject identity across cuts.
     if computation.cut2.account.int_p_bank_root != (

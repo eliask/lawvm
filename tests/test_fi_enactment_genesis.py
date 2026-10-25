@@ -5905,7 +5905,7 @@ def test_foreign_composition_result_under_honest_subject_rejected() -> None:
 
 
 def test_empty_outer_claim_and_pass_with_carried_fail_rejected() -> None:
-    """Empty outer claim and pass-result with carried fail violations refuse."""
+    """Empty claim, invented carried fails, and empty result refuse."""
     from dataclasses import replace
 
     from lawvm.finland.enactment_genesis import (
@@ -5943,6 +5943,46 @@ def test_empty_outer_claim_and_pass_with_carried_fail_rejected() -> None:
     )
     carried_v = check_finland_body_fragment_composition(request, carried_fail)
     assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in carried_v
+
+    invented = (FragmentCompositionCheckViolation.LOCUS_ORDER,)
+    invented_fail = cut_check_result_root_for(
+        subject_root=honest.checker_subject_root,
+        verdict="fail",
+        violations=invented,
+    )
+    invented_forged = replace(
+        honest,
+        check_result_root=invented_fail,
+        check_violations=invented,
+        claim_root=body_fragment_composition_claim_root_for(
+            request_root=request.request_root,
+            outcome=honest.outcome,
+            account_root=honest.account.account_root,
+            composition_root=honest.composition_root,
+            check_result_root=invented_fail,
+        ),
+    )
+    invented_v = check_finland_body_fragment_composition(request, invented_forged)
+    assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in invented_v
+
+    empty_result = replace(
+        honest,
+        check_result_root="",
+        check_violations=(),
+        claim_root=body_fragment_composition_claim_root_for(
+            request_root=request.request_root,
+            outcome=honest.outcome,
+            account_root=honest.account.account_root,
+            composition_root=honest.composition_root,
+            check_result_root="",
+        ),
+    )
+    empty_result_v = check_finland_body_fragment_composition(request, empty_result)
+    assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in empty_result_v
+
+    empty_both = replace(honest, check_result_root="", claim_root="", check_violations=())
+    empty_both_v = check_finland_body_fragment_composition(request, empty_both)
+    assert FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE in empty_both_v
 
 
 def test_unevidenced_empty_temporal_claim_rejected() -> None:
