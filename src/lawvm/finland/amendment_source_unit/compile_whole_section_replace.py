@@ -17,12 +17,11 @@ from lawvm.finland.amendment_source_unit.compilation_value import (
 from lawvm.finland.amendment_source_unit.unit_closed_evidence import (
     FinlandAmendmentUnitClosedEvidence,
 )
-from lawvm.finland.compiled_exact_section_replace import (
-    adapt_finland_amendment_member_effect_population,
+from lawvm.finland.amendment_source_unit.member_population_product import (
+    compile_finland_member_population_to_exact_section_replace_product,
 )
 from lawvm.finland.compiled_exact_section_replace_verification import (
     FinlandCompiledExactSectionReplaceVerificationAgreement,
-    verify_finland_compiled_exact_section_replace,
 )
 from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
     FinlandSourceCompilationPlanCheckOutcome,
@@ -197,12 +196,10 @@ def compile_finland_amendment_whole_section_replace(
         )
         return None, account
 
-    compiled = adapt_finland_amendment_member_effect_population(
-        checked_population=population,
-    )
-    verification = verify_finland_compiled_exact_section_replace(
-        checked_population=population,
-        product=compiled,
+    compiled, verification = (
+        compile_finland_member_population_to_exact_section_replace_product(
+            checked_population=population,
+        )
     )
     covered = _member_labels(population)
     if type(verification) is not FinlandCompiledExactSectionReplaceVerificationAgreement:

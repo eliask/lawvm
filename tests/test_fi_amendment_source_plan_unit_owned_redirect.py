@@ -516,3 +516,163 @@ def test_unit_owned_sink_armed_unavailable_on_unit_withheld(
         reason_code="unit_owned_canonical_stage_unavailable",
         detail="control",
     )
+
+
+def test_unit_owned_state_revision_stable_when_removed_path_poisoned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Removed normalize/compile path must not mutate state.revision."""
+    import lawvm.finland.compile_amendment as compile_mod
+    import lawvm.finland.process_frontend_normalization as norm_mod
+    import lawvm.finland.process_pipeline as pipeline_mod
+
+    revision_mutations = {"compile": 0, "normalize": 0}
+
+    def _boom_normalize(self, *_a, **_k):
+        revision_mutations["normalize"] += 1
+        self.state.revision = self.state.revision + 1
+        raise AssertionError(
+            "normalize must not run or mutate revision on unit-owned path"
+        )
+
+    def _boom_compile(state, *_a, **_k):
+        revision_mutations["compile"] += 1
+        state.revision = state.revision + 1
+        raise AssertionError(
+            "compile_amendment_ops must not run or mutate revision on "
+            "unit-owned path"
+        )
+
+    monkeypatch.setattr(
+        norm_mod.ProcessFrontendNormalizationContext, "run", _boom_normalize
+    )
+    monkeypatch.setattr(compile_mod, "compile_amendment_ops", _boom_compile)
+    monkeypatch.setattr(pipeline_mod, "compile_amendment_ops", _boom_compile)
+    predecessor = _poison_predecessor_handoff_constructor(monkeypatch)
+
+    for amendment_id, parent_id, labels in (
+        ("2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS),
+        ("2026/100", "2024/716", ("1",)),
+    ):
+        bundle = _require_bundle(amendment_id, parent_id)
+        ctx = _parent_context(parent_id)
+        state = ReplayState(ir=copy.deepcopy(ctx.base_ir))
+        before = state.revision
+        sinks = ProcessAmendmentSinks(
+            member_effect_populations_out=[],
+            source_formula_occurrence_results_out=[],
+            selected_compiler_source_compilation_accounts_out=[],
+            amendment_vertical_shadow_observations_out=[],
+        )
+        result = process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id=amendment_id,
+                state=state,
+                ctx=ctx,
+                replay_mode="legal_pit",
+                parent_id=parent_id,
+                corpus=get_corpus(),
+                strict_profile=default_finland_strict_profile(),
+                compiler_source_handoff=bundle,
+                source_formula_occurrence_request=_formula_request(
+                    amendment_id, parent_id, labels
+                ),
+            ),
+            sinks=sinks,
+        )
+        assert type(result) is FinlandProcessPhaseResult
+        assert revision_mutations["compile"] == 0
+        assert revision_mutations["normalize"] == 0
+        assert predecessor["predecessor_handoff"] == 0
+        assert state.revision == before
+
+
+def test_unit_owned_single_adapter_call_site_census() -> None:
+    """Production adapt of member population is owned only by the unit helper."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "finland"
+    owner = (
+        root
+        / "amendment_source_unit"
+        / "member_population_product.py"
+    )
+    assert owner.is_file()
+    call_sites: list[str] = []
+    for path in root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = None
+            if isinstance(func, ast.Name):
+                name = func.id
+            elif isinstance(func, ast.Attribute):
+                name = func.attr
+            if name == "adapt_finland_amendment_member_effect_population":
+                call_sites.append(str(path.relative_to(root.parent.parent.parent)))
+    assert call_sites == [
+        "src/lawvm/finland/amendment_source_unit/member_population_product.py"
+    ], call_sites
+
+
+def test_unit_modules_forbid_replay_state_call_site_census() -> None:
+    """H9 call-site census: unit modules must not look up ReplayState."""
+    import ast
+    from pathlib import Path
+
+    unit_root = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "lawvm"
+        / "finland"
+        / "amendment_source_unit"
+    )
+    forbidden_names = {"ReplayState", "StatuteContext"}
+    hits: list[str] = []
+    for path in sorted(unit_root.glob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id in forbidden_names:
+                hits.append(f"{path.name}:Name:{node.id}")
+            if isinstance(node, ast.Attribute) and node.attr == "revision":
+                # Foreign state.revision lookup would re-enter process state.
+                hits.append(f"{path.name}:Attribute:revision")
+            if isinstance(node, ast.Call):
+                func = node.func
+                if isinstance(func, ast.Attribute) and func.attr in {
+                    "from_xml",
+                    "with_ir",
+                }:
+                    hits.append(f"{path.name}:Call:{func.attr}")
+    assert hits == [], hits
+
+
+def test_unit_owned_path_does_not_call_peer_construct_on_primary_and_replication(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Peer _construct stays deleted from the unit-owned selected path."""
+    poison = _poison_normalize_and_compile(monkeypatch)
+    predecessor = _poison_predecessor_handoff_constructor(monkeypatch)
+    for amendment_id, parent_id, labels in (
+        ("2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS),
+        ("2026/100", "2024/716", ("1",)),
+    ):
+        result, _sinks = _process(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            labels=labels,
+        )
+        assert type(result) is FinlandProcessPhaseResult
+        assert poison["normalize"] == 0
+        assert poison["compile"] == 0
+        assert predecessor["predecessor_handoff"] == 0
+        shadow = result.amendment_vertical_shadow_observations[0]
+        assert shadow.unit_check is not None
+        assert (
+            shadow.unit_check.outcome
+            is FinlandAmendmentUnitCompilationCheckOutcome.AGREED
+        )

@@ -3,6 +3,10 @@
 from lawvm.finland.amendment_source_unit.build_checked_handoff_from_unit import (
     build_finland_checked_compiled_exact_section_replace_from_unit_value,
 )
+from lawvm.finland.amendment_source_unit.member_population_product import (
+    build_finland_checked_compiled_exact_section_replace_from_population,
+    compile_finland_member_population_to_exact_section_replace_product,
+)
 from lawvm.finland.amendment_source_unit.check_whole_section_replace_compilation import (
     FinlandAmendmentUnitCompilationCheckOutcome,
     FinlandAmendmentUnitCompilationCheckResult,
@@ -41,9 +45,11 @@ __all__ = (
     "FinlandAmendmentUnitCompileRequest",
     "FinlandAmendmentUnitIncumbentComparisonAccount",
     "FinlandAmendmentUnitIncumbentComparisonOutcome",
+    "build_finland_checked_compiled_exact_section_replace_from_population",
     "build_finland_checked_compiled_exact_section_replace_from_unit_value",
     "check_finland_amendment_whole_section_replace_compilation",
     "compare_finland_amendment_unit_to_incumbent",
     "compile_finland_amendment_whole_section_replace",
+    "compile_finland_member_population_to_exact_section_replace_product",
     "label_scope_for_profile",
 )

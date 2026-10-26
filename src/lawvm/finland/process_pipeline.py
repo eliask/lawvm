@@ -149,12 +149,9 @@ from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
 )
 from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
-    adapt_finland_amendment_member_effect_population,
 )
 from lawvm.finland.compiled_exact_section_replace_verification import (
-    FinlandCompiledExactSectionReplaceVerificationAgreement,
     FinlandCompiledExactSectionReplaceVerificationDisagreement,
-    verify_finland_compiled_exact_section_replace,
 )
 from lawvm.finland.constraints import muutos_node_lookup_cache_scope
 from lawvm.finland.elaboration_rule_dispatch import (
@@ -830,12 +827,15 @@ def _construct_checked_compiled_exact_section_replace(
     *,
     population: "FinlandAmendmentMemberEffectPopulation",
 ) -> FinlandCheckedCompiledExactSectionReplace:
-    """Construct and independently check one local W2A handoff.
+    """Residual non-unit-owned constructor; adapts only via the unit owner.
 
-    The checked report is returned to the selected route as an ordinary local
-    value.  No process-result builder, slot, sink, or reusable capability is
-    involved. On the amendment-vertical unit-owned path, prefer
+    Unit-owned selected Replace (plan AGREED + ready scaffolding) must not call
+    this peer: it builds
     ``build_finland_checked_compiled_exact_section_replace_from_unit_value``.
+    This residual path remains for non-AGREED / non-scaffolded selected
+    populations so reserved history meanings do not change. Member-product
+    adaptation is owned solely by
+    ``amendment_source_unit.member_population_product``.
     """
 
     from lawvm.finland.amendment_member_effect import (
@@ -843,6 +843,9 @@ def _construct_checked_compiled_exact_section_replace(
     )
     from lawvm.finland.amendment_member_effect_check import (
         check_finland_amendment_member_effect_population,
+    )
+    from lawvm.finland.amendment_source_unit.member_population_product import (
+        build_finland_checked_compiled_exact_section_replace_from_population,
     )
 
     if type(population) is not FinlandAmendmentMemberEffectPopulation:
@@ -859,18 +862,13 @@ def _construct_checked_compiled_exact_section_replace(
             0,
         )
     _ = check_finland_amendment_member_effect_population(population)
-    account = adapt_finland_amendment_member_effect_population(
-        checked_population=population,
-    )
-    verification = verify_finland_compiled_exact_section_replace(
-        checked_population=population,
-        product=account,
-    )
-    if type(verification) is FinlandCompiledExactSectionReplaceVerificationAgreement:
-        return FinlandCheckedCompiledExactSectionReplace(
-            account=account,
-            agreement=verification,
+    checked, verification = (
+        build_finland_checked_compiled_exact_section_replace_from_population(
+            checked_population=population,
         )
+    )
+    if type(checked) is FinlandCheckedCompiledExactSectionReplace:
+        return checked
     if type(verification) is FinlandCompiledExactSectionReplaceVerificationDisagreement:
         raise FinlandCompiledExactSectionReplaceHandoffDisagreement(verification)
     raise FinlandCompiledExactSectionReplaceUnknownVerificationResult(
