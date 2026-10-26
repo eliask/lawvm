@@ -3,19 +3,21 @@
 Finite AST census over the CLEAR-accepted followed bodies for the amendment
 vertical selected Replace cone. Categories are evidence/accounting only —
 not mint, serving, or programme-complete claims. Explicit residuals remain
-OUT-OF-SCOPE-* / LEGACY-UNUSED-CARRIAGE; the shared-temporal ``kw:state=state``
-pass is a proved-nonfiring selected-profile terminal on the two checked
-Replace witnesses (Route B), not an open block.
+LEGACY-UNUSED-CARRIAGE; the shared-temporal ``kw:state=state`` pass and the
+three draft ``kw:context=ctx`` verification/admission passes are
+proved-nonfiring selected-profile terminals on the two checked Replace
+witnesses (Route B), not open blocks or draft-pilot deletions.
 
-Governing: notes_internal temporal residual disposition CLEAR
+Governing: notes_internal temporal + draft residual disposition CLEAR
 (GO_IMPL YES, chosen_route B). Does not claim cutover-complete, Route A
-pre-apply snapshot binding, or temporal-stage deletion.
+draft ownership, mint/serving, or temporal-stage / draft-pilot deletion.
 """
 
 import ast
 import copy
 import datetime as dt
 import inspect
+import sys
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,6 +26,9 @@ from typing import Any, cast
 
 import pytest
 
+import lawvm.finland.fi_dry_run_shadow as _fi_dry_run_shadow
+import lawvm.finland.fi_local_execution_admission as _fi_local_admission
+import lawvm.finland.process_pipeline as _process_pipeline
 import lawvm.finland.process_temporal_postprocessing as _temporal_postprocess
 from lawvm.finland.amendment_source_unit import (
     FinlandAmendmentUnitCompilationCheckOutcome,
@@ -38,6 +43,7 @@ from lawvm.finland.compiler_source_selection.selected_compilation_failure import
     SelectedCompilerSourceCompilationFailure,
 )
 from lawvm.finland.corpus import get_corpus, get_corpus_store
+from lawvm.finland.fi_substitutions_occurrence import FI_DRAFT_AMENDING_WORK_ID
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.ops import OpType
 from lawvm.finland.process_pipeline import process_muutoslaki
@@ -107,8 +113,6 @@ _ALLOWED_CATEGORIES = frozenset(
         "LEGACY-UNUSED-CARRIAGE",
         "OPEN-BLOCKING",
         "PROVED-NONFIRING-SELECTED-PROFILE",
-        "OUT-OF-SCOPE-DRAFT-ADMISSION",
-        "OUT-OF-SCOPE-DRAFT-VERIFICATION",
     }
 )
 
@@ -121,6 +125,10 @@ _PROVED_NONFIRING_TEMPORAL_STATE_WITNESSES: tuple[
     ("2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS),
     ("2026/100", "2024/716", ("1",)),
 )
+# Draft context Route B reuses the same checked selected Replace pairs.
+_PROVED_NONFIRING_DRAFT_CONTEXT_WITNESSES = (
+    _PROVED_NONFIRING_TEMPORAL_STATE_WITNESSES
+)
 
 _TEMPORAL_STATE_PASS_KEY = (
     "_process_muutoslaki_resolved_body",
@@ -129,6 +137,40 @@ _TEMPORAL_STATE_PASS_KEY = (
     "call:ProcessTemporalPostprocessContext",
     "shared_temporal",
 )
+
+_DRAFT_CONTEXT_PASS_KEYS: tuple[tuple[str, str, str, str, str], ...] = (
+    (
+        "_process_muutoslaki_resolved_body",
+        "pass",
+        "kw:context=ctx",
+        "call:verify_fi_draft_dry_run_transition",
+        "draft_verification",
+    ),
+    (
+        "_process_muutoslaki_resolved_body",
+        "pass",
+        "kw:context=ctx",
+        "call:try_admit_and_commit_fi_draft_transition",
+        "draft_admission",
+    ),
+    (
+        "_process_muutoslaki_resolved_body",
+        "pass",
+        "kw:context=ctx",
+        "call:try_admit_fi_draft_transition",
+        "draft_admission",
+    ),
+)
+
+_DRAFT_CONSUMER_CALLEES: tuple[str, ...] = (
+    "verify_fi_draft_dry_run_transition",
+    "try_admit_and_commit_fi_draft_transition",
+    "try_admit_fi_draft_transition",
+)
+
+_DRAFT_FLAG_INITIAL = "False"
+_DRAFT_FLAG_ARMED = "amendment_id == FI_DRAFT_AMENDING_WORK_ID"
+_DRAFT_PILOT_WORK_ID = "2000/1021"
 
 _KUMOTAAN_INJECTOR_NAMES = (
     "_inject_authorized_pure_kumotaan_repeal_ops",
@@ -342,6 +384,38 @@ def _temporal_branch_side_holds(branch: tuple[tuple[str, str], ...]) -> bool:
     )
 
 
+def _draft_sink_requested_positive_body_holds(
+    parents: dict[ast.AST, ast.AST],
+    node: ast.AST,
+) -> bool:
+    """Require draft ``context=ctx`` pass in a positive body with bare flag.
+
+    Finite accepted shape: some enclosing ``if`` owns ``node`` on the body
+    side (not ``orelse``), and its And-flattened conjuncts include the bare
+    name ``draft_sink_requested`` as a necessary positive conjunct. Consumer
+    name alone, textual presence inside ``not`` / ``or`` / a sibling arm, or
+    an opposite-arm move must fail closed.
+    """
+    cur: ast.AST | None = node
+    while cur in parents:
+        parent = parents[cur]
+        if isinstance(parent, ast.If):
+            orelse_nodes: set[ast.AST] = set()
+            for item in parent.orelse:
+                orelse_nodes.add(item)
+                for nested in ast.walk(item):
+                    orelse_nodes.add(nested)
+            if cur not in orelse_nodes:
+                for conjunct in _and_conjuncts(parent.test):
+                    if (
+                        isinstance(conjunct, ast.Name)
+                        and conjunct.id == "draft_sink_requested"
+                    ):
+                        return True
+        cur = parent
+    return False
+
+
 def _history_consumer_branch_relation(
     branch: tuple[tuple[str, str], ...]
 ) -> str | None:
@@ -376,12 +450,24 @@ def _classify_branch(
     not match allowlist keys (uncategorized / population mismatch).
     """
     if "verify_fi_draft_dry_run_transition" in consumer:
-        return "draft_verification"
+        if (
+            parents is not None
+            and node is not None
+            and _draft_sink_requested_positive_body_holds(parents, node)
+        ):
+            return "draft_verification"
+        return "unexpected_draft_verification_branch"
     if (
         "try_admit_and_commit_fi_draft_transition" in consumer
         or "try_admit_fi_draft_transition" in consumer
     ):
-        return "draft_admission"
+        if (
+            parents is not None
+            and node is not None
+            and _draft_sink_requested_positive_body_holds(parents, node)
+        ):
+            return "draft_admission"
+        return "unexpected_draft_admission_branch"
     if "ordinary_candidate_profile_bound" in consumer:
         if (
             parents is not None
@@ -1395,27 +1481,27 @@ ALLOWLIST_ENTRIES = (
         receiver_or_arg='kw:context=ctx',
         consumer='call:verify_fi_draft_dry_run_transition',
         branch_predicate='draft_verification',
-        category='OUT-OF-SCOPE-DRAFT-VERIFICATION',
+        category='PROVED-NONFIRING-SELECTED-PROFILE',
         expected_occurrence_population=1,
-    ),  # L[7138]
+    ),  # Route B: draft verification body retained; nonfiring on checked witnesses
     ProcessSelectedConeAllowlistEntry(
         owner_function='_process_muutoslaki_resolved_body',
         form='pass',
         receiver_or_arg='kw:context=ctx',
         consumer='call:try_admit_and_commit_fi_draft_transition',
         branch_predicate='draft_admission',
-        category='OUT-OF-SCOPE-DRAFT-ADMISSION',
+        category='PROVED-NONFIRING-SELECTED-PROFILE',
         expected_occurrence_population=1,
-    ),  # L[7196]
+    ),  # Route B: draft admission+commit body retained; nonfiring on checked witnesses
     ProcessSelectedConeAllowlistEntry(
         owner_function='_process_muutoslaki_resolved_body',
         form='pass',
         receiver_or_arg='kw:context=ctx',
         consumer='call:try_admit_fi_draft_transition',
         branch_predicate='draft_admission',
-        category='OUT-OF-SCOPE-DRAFT-ADMISSION',
+        category='PROVED-NONFIRING-SELECTED-PROFILE',
         expected_occurrence_population=1,
-    ),  # L[7218]
+    ),  # Route B: draft admission-only body retained; nonfiring on checked witnesses
     ProcessSelectedConeAllowlistEntry(
         owner_function='_process_muutoslaki_resolved_body',
         form='pass',
@@ -1723,11 +1809,12 @@ def test_process_selected_cone_census_unmodified_tip_categorized() -> None:
     assert "RETAIN-observer" in categories
     assert "BYPASS-poisoned" in categories
     assert "PROVED-NONFIRING-SELECTED-PROFILE" in categories
-    assert "OUT-OF-SCOPE-DRAFT-ADMISSION" in categories
-    assert "OUT-OF-SCOPE-DRAFT-VERIFICATION" in categories
+    assert "OUT-OF-SCOPE-DRAFT-ADMISSION" not in categories
+    assert "OUT-OF-SCOPE-DRAFT-VERIFICATION" not in categories
     assert "LEGACY-UNUSED-CARRIAGE" in categories
-    # Route B replaced the sole former OPEN-BLOCKING tip entry; keep residual
-    # accounting explicit rather than asserting a global "no residuals".
+    # Route B replaced the sole former OPEN-BLOCKING tip entry and the three
+    # draft OUT-OF-SCOPE residuals; keep residual accounting explicit rather
+    # than asserting a global "no residuals".
     assert "OPEN-BLOCKING" not in categories
     temporal_state = [
         e
@@ -1736,6 +1823,19 @@ def test_process_selected_cone_census_unmodified_tip_categorized() -> None:
     ]
     assert len(temporal_state) == 1
     assert temporal_state[0].category == "PROVED-NONFIRING-SELECTED-PROFILE"
+    draft_context = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if _hit_match_key_from_entry(e) in _DRAFT_CONTEXT_PASS_KEYS
+    ]
+    assert len(draft_context) == 3
+    assert {e.category for e in draft_context} == {
+        "PROVED-NONFIRING-SELECTED-PROFILE"
+    }
+    assert {e.branch_predicate for e in draft_context} == {
+        "draft_verification",
+        "draft_admission",
+    }
     # R3: profile vs dossier predicates stay split.
     profile = [
         e
@@ -3048,8 +3148,485 @@ def test_shared_temporal_identity_and_legacy_carriage_preserved() -> None:
     )
     assert by_receiver["ctx.id"].category == "RETAIN-required"
     assert by_receiver["ctx.base_ir"].category == "LEGACY-UNUSED-CARRIAGE"
-    draft = {e.category for e in ALLOWLIST_ENTRIES if "DRAFT" in e.category}
-    assert draft == {
-        "OUT-OF-SCOPE-DRAFT-ADMISSION",
-        "OUT-OF-SCOPE-DRAFT-VERIFICATION",
+    draft = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if _hit_match_key_from_entry(e) in _DRAFT_CONTEXT_PASS_KEYS
+    ]
+    assert len(draft) == 3
+    assert all(
+        e.category == "PROVED-NONFIRING-SELECTED-PROFILE" for e in draft
+    )
+    assert "OUT-OF-SCOPE-DRAFT-ADMISSION" not in {
+        e.category for e in ALLOWLIST_ENTRIES
     }
+    assert "OUT-OF-SCOPE-DRAFT-VERIFICATION" not in {
+        e.category for e in ALLOWLIST_ENTRIES
+    }
+
+
+def _draft_context_allowlist_entries() -> tuple[
+    ProcessSelectedConeAllowlistEntry, ...
+]:
+    matches = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if _hit_match_key_from_entry(e) in _DRAFT_CONTEXT_PASS_KEYS
+    ]
+    assert len(matches) == 3, matches
+    return tuple(matches)
+
+
+def assert_draft_sink_flag_producer_contract(
+    process_pipeline_source: str | None = None,
+) -> None:
+    """Bind nonfiring qualification to the exact draft flag producer shape.
+
+    Accepted finite shape only: initial ``False``, then exactly one sink-armed
+    ``amendment_id == FI_DRAFT_AMENDING_WORK_ID`` assignment, with the pilot
+    constant equal to ``2000/1021`` and no further reassignment. Forced-true
+    or pilot-id mismatch must fail closed here.
+    """
+    assert FI_DRAFT_AMENDING_WORK_ID == _DRAFT_PILOT_WORK_ID
+    source = (
+        process_pipeline_source
+        if process_pipeline_source is not None
+        else _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    )
+    tree = ast.parse(source)
+    root = next(
+        n
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef)
+        and n.name == "_process_muutoslaki_resolved_body"
+    )
+    assignments: list[ast.Assign] = []
+    for node in ast.walk(root):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "draft_sink_requested"
+            for target in node.targets
+        ):
+            assignments.append(node)
+        if isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+            target = node.target
+            if (
+                isinstance(target, ast.Name)
+                and target.id == "draft_sink_requested"
+            ):
+                raise AssertionError(
+                    "draft_sink_requested AnnAssign/AugAssign is not an "
+                    "accepted flag-producer shape"
+                )
+    assignments.sort(key=lambda node: (node.lineno, node.col_offset))
+    assert len(assignments) == 2, (
+        "draft_sink_requested must have exactly two assignments; "
+        f"got {[ast.unparse(a.value) for a in assignments]}"
+    )
+    assert ast.unparse(assignments[0].value) == _DRAFT_FLAG_INITIAL
+    assert ast.unparse(assignments[1].value) == _DRAFT_FLAG_ARMED
+    parents = _build_parents(root)
+    armed = assignments[1]
+    guard = parents.get(armed)
+    while guard is not None and not isinstance(guard, ast.If):
+        guard = parents.get(guard)
+    assert isinstance(guard, ast.If), (
+        "armed draft_sink_requested assignment must sit under a sink-arming if"
+    )
+    assert armed in set(ast.walk(guard.body[0])) or any(
+        armed in set(ast.walk(stmt)) for stmt in guard.body
+    )
+
+
+def _move_draft_consumer_call_to_orelse(
+    source: str, consumer_name: str
+) -> str:
+    """Balanced opposite-arm move of one draft consumer's enclosing guard body."""
+    tree = ast.parse(source)
+    root = next(
+        n
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef)
+        and n.name == "_process_muutoslaki_resolved_body"
+    )
+    call = next(
+        n
+        for n in ast.walk(root)
+        if isinstance(n, ast.Call) and ast.unparse(n.func) == consumer_name
+    )
+    parents = _build_parents(root)
+    assert _draft_sink_requested_positive_body_holds(parents, call)
+    guard = next(
+        n
+        for n in root.body
+        if isinstance(n, ast.If)
+        and call in set(ast.walk(n))
+        and any(
+            isinstance(conjunct, ast.Name)
+            and conjunct.id == "draft_sink_requested"
+            for conjunct in _and_conjuncts(n.test)
+        )
+    )
+    assert not guard.orelse
+    guard.orelse = list(guard.body)
+    guard.body = [ast.Pass()]
+    return ast.unparse(ast.fix_missing_locations(tree))
+
+
+def _place_draft_consumer_outside_guard(
+    source: str, consumer_name: str
+) -> str:
+    """Move one draft ``context=ctx`` call outside any draft_sink_requested body."""
+    needle = f"    {consumer_name}(context=ctx)\n"
+    # Prefer a minimal stand-alone call placed before flag init; remove is not
+    # required — duplication outside the guard already fails population, and
+    # a pre-init placement yields unexpected_draft_* via classification.
+    anchor = "    draft_sink_requested = False\n"
+    assert source.count(anchor) == 1
+    assert needle.strip() not in source.split(anchor, 1)[0]
+    return source.replace(
+        anchor,
+        f"    {consumer_name}(context=ctx)\n" + anchor,
+        1,
+    )
+
+
+def _draft_guard_trace_linenos(source: str) -> frozenset[int]:
+    """First executable Name lineno in each draft outer guard test."""
+    tree = ast.parse(source)
+    root = next(
+        n
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef)
+        and n.name == "_process_muutoslaki_resolved_body"
+    )
+    names = set(_DRAFT_CONSUMER_CALLEES)
+    lines: set[int] = set()
+    for node in root.body:
+        if not isinstance(node, ast.If):
+            continue
+        if not any(
+            isinstance(conjunct, ast.Name)
+            and conjunct.id == "draft_sink_requested"
+            for conjunct in _and_conjuncts(node.test)
+        ):
+            continue
+        if not any(
+            isinstance(child, ast.Call) and ast.unparse(child.func) in names
+            for child in ast.walk(node)
+        ):
+            continue
+        name_nodes = [
+            child
+            for child in ast.walk(node.test)
+            if isinstance(child, ast.Name) and child.lineno is not None
+        ]
+        assert name_nodes
+        lines.add(min(child.lineno for child in name_nodes))
+    assert len(lines) == 2, lines
+    return frozenset(lines)
+
+
+def _run_draft_context_profile_case(
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    amendment_id: str,
+    parent_id: str,
+    labels: tuple[str, ...],
+    sink_fields: tuple[str, ...],
+) -> dict[str, Any]:
+    """Drive production process with draft callee tripwires + flag observation."""
+    from tests.test_fi_amendment_source_plan_unit_owned_redirect import (
+        _poison_normalize_and_compile,
+        _process as _owned_process,
+    )
+
+    assert amendment_id != FI_DRAFT_AMENDING_WORK_ID
+    poison = _poison_normalize_and_compile(monkeypatch)
+    source = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    guard_lines = _draft_guard_trace_linenos(source)
+    targets = (
+        (_fi_dry_run_shadow, "verify_fi_draft_dry_run_transition"),
+        (_fi_local_admission, "try_admit_and_commit_fi_draft_transition"),
+        (_fi_local_admission, "try_admit_fi_draft_transition"),
+    )
+    calls: list[str] = []
+
+    def trap(*_args: Any, **_kwargs: Any) -> Any:
+        calls.append("draft call")
+        raise AssertionError(
+            "draft callee reached on selected Replace witness"
+        )
+
+    for module, name in targets:
+        monkeypatch.setattr(module, name, trap)
+
+    observed: dict[int, tuple[bool, bool]] = {}
+    code = _process_pipeline._process_muutoslaki_resolved_body.__code__
+    old_trace = sys.gettrace()
+
+    def trace(frame: Any, event: str, _arg: Any) -> Any:
+        if frame.f_code is not code:
+            return None
+        if event == "line" and frame.f_lineno in guard_lines:
+            observed[frame.f_lineno] = (
+                frame.f_locals["draft_sink_requested"],
+                frame.f_locals["unit_owned_selected_path"],
+            )
+        return trace
+
+    sinks = ProcessAmendmentSinks(
+        member_effect_populations_out=[],
+        source_formula_occurrence_results_out=[],
+        selected_compiler_source_compilation_accounts_out=[],
+        amendment_vertical_shadow_observations_out=[],
+        **{name: [] for name in sink_fields},
+    )
+    sys.settrace(trace)
+    try:
+        result, returned_sinks = _owned_process(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            labels=labels,
+            sinks=sinks,
+        )
+    finally:
+        sys.settrace(old_trace)
+
+    assert returned_sinks is sinks
+    assert observed == {line: (False, True) for line in guard_lines}, observed
+    assert calls == []
+    assert poison == {"normalize": 0, "compile": 0}, poison
+    unit_check = result.amendment_vertical_shadow_observations[0].unit_check
+    assert (
+        unit_check.outcome is FinlandAmendmentUnitCompilationCheckOutcome.AGREED
+    )
+    for name in sink_fields:
+        rows = getattr(sinks, name)
+        assert len(rows) == 1, (name, rows)
+        if name == "draft_repeated_shadows_out":
+            assert type(rows[0]) is _fi_dry_run_shadow.FiRepeatedShadowRejected
+        else:
+            assert type(rows[0]) is _fi_local_admission.FiLocalAdmissionRejected
+        assert rows[0].code.name == "OUT_OF_SCOPE"
+    return {
+        "result": result,
+        "sinks": sinks,
+        "observed": observed,
+        "calls": calls,
+        "poison": poison,
+    }
+
+
+def assert_proved_nonfiring_draft_selected_profile_disposition(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    witnesses: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+        _PROVED_NONFIRING_DRAFT_CONTEXT_WITNESSES
+    ),
+    process_pipeline_source: str | None = None,
+) -> None:
+    """Qualify the three draft terminals only with matching native proofs.
+
+    Omitted, mismatched, skipped, or failing witnesses cannot leave the
+    PROVED-NONFIRING-SELECTED-PROFILE draft labels standing alone.
+    """
+    entries = _draft_context_allowlist_entries()
+    assert all(
+        e.category == "PROVED-NONFIRING-SELECTED-PROFILE" for e in entries
+    )
+    assert {e.branch_predicate for e in entries} == {
+        "draft_verification",
+        "draft_admission",
+    }
+    assert sum(
+        1 for e in entries if e.branch_predicate == "draft_admission"
+    ) == 2
+    assert_draft_sink_flag_producer_contract(process_pipeline_source)
+    assert witnesses == _PROVED_NONFIRING_DRAFT_CONTEXT_WITNESSES, (
+        "draft disposition witnesses must match the checked selected Replace "
+        f"profile; got {witnesses!r}"
+    )
+    sink_modes: tuple[tuple[str, tuple[str, ...]], ...] = (
+        ("ordinary", ()),
+        ("verification", ("draft_repeated_shadows_out",)),
+        ("admission", ("draft_admitted_attempts_out",)),
+        ("commit", ("draft_local_transition_commits_out",)),
+        (
+            "combined",
+            (
+                "draft_repeated_shadows_out",
+                "draft_admitted_attempts_out",
+                "draft_local_transition_commits_out",
+            ),
+        ),
+    )
+    for amendment_id, parent_id, labels in witnesses:
+        for _mode, fields in sink_modes:
+            _run_draft_context_profile_case(
+                monkeypatch=monkeypatch,
+                amendment_id=amendment_id,
+                parent_id=parent_id,
+                labels=labels,
+                sink_fields=fields,
+            )
+
+
+def test_draft_context_proved_nonfiring_native_witnesses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both checked Replace witnesses: draft guards reached; callees nonfire."""
+    assert_proved_nonfiring_draft_selected_profile_disposition(monkeypatch)
+
+
+def test_draft_context_proved_nonfiring_mismatched_witnesses_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deleted/mismatched witness set must not qualify the draft terminals."""
+    with pytest.raises(AssertionError, match="draft disposition witnesses"):
+        assert_proved_nonfiring_draft_selected_profile_disposition(
+            monkeypatch,
+            witnesses=(("2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS),),
+        )
+
+
+@pytest.mark.parametrize("consumer_name", _DRAFT_CONSUMER_CALLEES)
+def test_hostile_draft_consumer_moved_to_else_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+    consumer_name: str,
+) -> None:
+    """Opposite-arm move must not keep draft_verification/admission labels."""
+    base = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    control = assert_process_selected_cone_census(
+        discover_process_selected_cone_hits()
+    )
+    assert len(control) == 96
+    moved = _move_draft_consumer_call_to_orelse(base, consumer_name)
+    assert moved != base
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, moved
+    )
+    try:
+        with pytest.raises(
+            AssertionError,
+            match=(
+                "UNCATEGORIZED|unexpected_draft|population|stale"
+            ),
+        ):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=moved
+                )
+            )
+    finally:
+        assert real_read_text(_PROCESS_PIPELINE, encoding="utf-8") == original
+
+
+@pytest.mark.parametrize("consumer_name", _DRAFT_CONSUMER_CALLEES)
+def test_hostile_draft_consumer_outside_guard_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+    consumer_name: str,
+) -> None:
+    """Placement outside the draft_sink_requested body must fail census."""
+    base = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    outside = _place_draft_consumer_outside_guard(base, consumer_name)
+    assert outside != base
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, outside
+    )
+    try:
+        with pytest.raises(
+            AssertionError,
+            match="UNCATEGORIZED|unexpected_draft|population|stale",
+        ):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=outside
+                )
+            )
+    finally:
+        assert real_read_text(_PROCESS_PIPELINE, encoding="utf-8") == original
+
+
+@pytest.mark.parametrize("consumer_name", _DRAFT_CONSUMER_CALLEES)
+def test_hostile_draft_consumer_duplicated_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+    consumer_name: str,
+) -> None:
+    """Duplicate draft ``context=ctx`` call before flag init fails population."""
+    base = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    anchor = "    draft_sink_requested = False\n"
+    assert base.count(anchor) == 1
+    duplicated = base.replace(
+        anchor,
+        f"    {consumer_name}(context=ctx)\n" + anchor,
+        1,
+    )
+    ast.parse(duplicated)
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, duplicated
+    )
+    try:
+        with pytest.raises(AssertionError, match="population|UNCATEGORIZED"):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=duplicated
+                )
+            )
+    finally:
+        assert real_read_text(_PROCESS_PIPELINE, encoding="utf-8") == original
+
+
+def test_hostile_draft_flag_forced_true_fails_qualification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Forced-true flag producer must refuse coupled nonfiring qualification."""
+    base = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    forced = base.replace(
+        "draft_sink_requested = amendment_id == FI_DRAFT_AMENDING_WORK_ID",
+        "draft_sink_requested = True",
+        1,
+    )
+    assert forced != base
+    # Body ownership alone still categorizes; flag contract must refuse.
+    hits = assert_process_selected_cone_census(
+        discover_process_selected_cone_hits(process_pipeline_source=forced)
+    )
+    assert len(hits) == 96
+    with pytest.raises(AssertionError, match="draft_sink_requested|True|2"):
+        assert_draft_sink_flag_producer_contract(forced)
+    with pytest.raises(AssertionError):
+        assert_proved_nonfiring_draft_selected_profile_disposition(
+            monkeypatch,
+            process_pipeline_source=forced,
+        )
+
+
+def test_hostile_draft_pilot_id_mismatch_fails_qualification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pilot-ID comparison mismatch must refuse coupled nonfiring qualification."""
+    base = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    mismatched = base.replace(
+        "draft_sink_requested = amendment_id == FI_DRAFT_AMENDING_WORK_ID",
+        'draft_sink_requested = amendment_id == "2026/87"',
+        1,
+    )
+    assert mismatched != base
+    hits = assert_process_selected_cone_census(
+        discover_process_selected_cone_hits(
+            process_pipeline_source=mismatched
+        )
+    )
+    assert len(hits) == 96
+    with pytest.raises(AssertionError, match="FI_DRAFT_AMENDING_WORK_ID|2"):
+        assert_draft_sink_flag_producer_contract(mismatched)
+    with pytest.raises(AssertionError):
+        assert_proved_nonfiring_draft_selected_profile_disposition(
+            monkeypatch,
+            process_pipeline_source=mismatched,
+        )
+
+
+def test_draft_sink_flag_producer_contract_on_tip() -> None:
+    """Unmodified tip exposes the exact accepted draft flag producer."""
+    assert_draft_sink_flag_producer_contract()
