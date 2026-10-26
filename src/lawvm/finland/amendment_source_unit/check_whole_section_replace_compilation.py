@@ -65,8 +65,9 @@ class FinlandAmendmentUnitCompilationCheckResult:
     """Unit check outcome plus exact checked-subject commitments for joins.
 
     Commitment roots bind the check to the plan/receiving/eligibility/formula
-    subject actually examined. Ordinary remainder and other consumers must join
-    supplied evidence to these roots rather than trusting outcome alone.
+    unit-account/value subject actually examined. Ordinary remainder and other
+    consumers must join supplied evidence to these roots rather than trusting
+    outcome alone.
     """
 
     outcome: FinlandAmendmentUnitCompilationCheckOutcome
@@ -77,6 +78,8 @@ class FinlandAmendmentUnitCompilationCheckResult:
     checked_receiving_relation_root: str | None = None
     checked_eligibility_account_root: str | None = None
     checked_formula_evidence_root: str | None = None
+    checked_unit_account_root: str | None = None
+    checked_unit_value_root: str | None = None
     checked_covered_labels: tuple[str, ...] | None = None
 
 
@@ -87,6 +90,7 @@ def _check_result(
     plan_account: FinlandAmendmentVerticalPlanAccount | None = None,
     ready: SelectedHandoffReady | None = None,
     closed_evidence: FinlandAmendmentUnitClosedEvidence | None = None,
+    producer_account: FinlandAmendmentSourceUnitCompilationAccount | None = None,
     covered_labels: tuple[str, ...] | None = None,
 ) -> FinlandAmendmentUnitCompilationCheckResult:
     receiving_root = None
@@ -99,6 +103,12 @@ def _check_result(
         receiving_root = closed_evidence.receiving_agreement.relation_root
         eligibility_root = closed_evidence.eligibility_agreement.account_root
         formula_root = closed_evidence.formula_account.evidence_root
+    value_root = None
+    account_root = None
+    if producer_account is not None:
+        account_root = producer_account.account_root
+        if producer_account.value is not None:
+            value_root = producer_account.value.value_root
     return FinlandAmendmentUnitCompilationCheckResult(
         outcome=outcome,
         violations=tuple(violations),
@@ -116,8 +126,60 @@ def _check_result(
         checked_receiving_relation_root=receiving_root,
         checked_eligibility_account_root=eligibility_root,
         checked_formula_evidence_root=formula_root,
+        checked_unit_account_root=account_root,
+        checked_unit_value_root=value_root,
         checked_covered_labels=covered_labels,
     )
+
+
+def _account_value_correspondence_violations(
+    *,
+    producer_value: FinlandAmendmentCompilationValue | None,
+    producer_account: FinlandAmendmentSourceUnitCompilationAccount,
+) -> list[str]:
+    """Join the separate producer_value argument to producer_account.value."""
+    violations: list[str] = []
+    if producer_account.outcome is FinlandAmendmentUnitCompilationOutcome.PRODUCED:
+        if producer_account.value is None:
+            violations.append("produced_account_missing_embedded_value")
+        if producer_value is None:
+            violations.append("produced_without_value")
+        elif producer_account.value is not None:
+            if (
+                producer_account.value is not producer_value
+                and producer_account.value.value_root != producer_value.value_root
+            ):
+                violations.append("producer_value_vs_account_value_mismatch")
+            if producer_account.selected_input_root != producer_value.selected_input_root:
+                violations.append("account_selected_input_vs_value")
+            if (
+                producer_account.checked_plan_membership_ref
+                != producer_value.checked_plan_membership_ref
+            ):
+                violations.append("account_membership_vs_value")
+            if producer_account.label_scope != producer_value.label_scope:
+                violations.append("account_label_scope_vs_value")
+    else:
+        if producer_account.value is not None:
+            violations.append("non_produced_account_with_embedded_value")
+        if producer_value is not None:
+            violations.append("non_produced_account_with_value")
+    return violations
+
+
+def _non_positive_covered_labels_from_dispositions(
+    *,
+    producer_account: FinlandAmendmentSourceUnitCompilationAccount,
+) -> tuple[tuple[str, ...], list[str]]:
+    """Derive non-positive coverage from owned dispositions only.
+
+    A bare covered_labels claim on a WITHHELD/UNAVAILABLE/CONTRADICTED account is
+    not disposition proof. Without owned non-positive member dispositions on the
+    account, only empty coverage is admitted; a non-empty claim is contradicted.
+    """
+    if producer_account.covered_labels:
+        return (), ["non_positive_coverage_without_disposition"]
+    return (), []
 
 
 def _policy_bind_ok(
@@ -327,6 +389,7 @@ def check_finland_amendment_whole_section_replace_compilation(
             violations=("source_witness_species",),
             plan_account=plan_account,
             ready=ready,
+            producer_account=producer_account,
         )
 
     if plan_check.outcome is not FinlandSourceCompilationPlanCheckOutcome.AGREED:
@@ -341,6 +404,7 @@ def check_finland_amendment_whole_section_replace_compilation(
             violations=tuple(violations) or ("plan_check_not_agreed",),
             plan_account=plan_account,
             ready=ready,
+            producer_account=producer_account,
         )
 
     if (
@@ -361,6 +425,7 @@ def check_finland_amendment_whole_section_replace_compilation(
             violations=("checked_plan_row_absent",),
             plan_account=plan_account,
             ready=ready,
+            producer_account=producer_account,
         )
     if row.plan_row_root not in {r.plan_row_root for r in plan_account.rows}:
         violations.append("checked_plan_row_ref_not_in_population")
@@ -373,20 +438,36 @@ def check_finland_amendment_whole_section_replace_compilation(
             source_witness=source_witness,
         )
     )
+    violations.extend(
+        _account_value_correspondence_violations(
+            producer_value=producer_value,
+            producer_account=producer_account,
+        )
+    )
 
     if row.disposition is not FinlandAmendmentSourcePlanDisposition.COMPILE_AMENDMENT_SOURCE:
         if producer_account.outcome is FinlandAmendmentUnitCompilationOutcome.PRODUCED:
             violations.append("produced_for_non_compile_disposition")
+        derived_covered, cover_violations = (
+            _non_positive_covered_labels_from_dispositions(
+                producer_account=producer_account,
+            )
+            if producer_account.outcome
+            is not FinlandAmendmentUnitCompilationOutcome.PRODUCED
+            else (producer_account.covered_labels, [])
+        )
+        violations.extend(cover_violations)
         return _check_result(
             outcome=(
                 FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED
                 if violations
                 else FinlandAmendmentUnitCompilationCheckOutcome.AGREED
             ),
-            violations=tuple(violations),
+            violations=tuple(dict.fromkeys(violations)),
             plan_account=plan_account,
             ready=ready,
-            covered_labels=producer_account.covered_labels,
+            producer_account=producer_account,
+            covered_labels=derived_covered,
         )
 
     if closed_evidence is None or not closed_evidence.is_complete:
@@ -394,16 +475,26 @@ def check_finland_amendment_whole_section_replace_compilation(
         if producer_account.outcome is FinlandAmendmentUnitCompilationOutcome.PRODUCED:
             violations.append("produced_without_closed_evidence")
         violations.append("formula_subject_closed_evidence_absent")
+        derived_covered, cover_violations = (
+            _non_positive_covered_labels_from_dispositions(
+                producer_account=producer_account,
+            )
+            if producer_account.outcome
+            is not FinlandAmendmentUnitCompilationOutcome.PRODUCED
+            else (producer_account.covered_labels, [])
+        )
+        violations.extend(cover_violations)
         return _check_result(
             outcome=FinlandAmendmentUnitCompilationCheckOutcome.CHECK_UNAVAILABLE
             if not violations
-            or violations == ["formula_subject_closed_evidence_absent"]
+            or set(violations) <= {"formula_subject_closed_evidence_absent"}
             else FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED,
             violations=tuple(dict.fromkeys(violations)),
             plan_account=plan_account,
             ready=ready,
             closed_evidence=closed_evidence,
-            covered_labels=producer_account.covered_labels,
+            producer_account=producer_account,
+            covered_labels=derived_covered,
         )
 
     label_scope = label_scope_for_profile(plan_account.subject.profile_id)
@@ -415,28 +506,34 @@ def check_finland_amendment_whole_section_replace_compilation(
     )
 
     if producer_account.outcome is not FinlandAmendmentUnitCompilationOutcome.PRODUCED:
-        if producer_value is not None:
-            violations.append("non_produced_account_with_value")
+        derived_covered, cover_violations = (
+            _non_positive_covered_labels_from_dispositions(
+                producer_account=producer_account,
+            )
+        )
+        violations.extend(cover_violations)
         return _check_result(
             outcome=(
                 FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED
                 if violations
                 else FinlandAmendmentUnitCompilationCheckOutcome.AGREED
             ),
-            violations=tuple(violations),
+            violations=tuple(dict.fromkeys(violations)),
             plan_account=plan_account,
             ready=ready,
             closed_evidence=closed_evidence,
-            covered_labels=producer_account.covered_labels,
+            producer_account=producer_account,
+            covered_labels=derived_covered,
         )
 
     if producer_value is None:
         return _check_result(
             outcome=FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED,
-            violations=("produced_without_value",),
+            violations=tuple(dict.fromkeys([*violations, "produced_without_value"])),
             plan_account=plan_account,
             ready=ready,
             closed_evidence=closed_evidence,
+            producer_account=producer_account,
             covered_labels=producer_account.covered_labels,
         )
 
@@ -549,10 +646,11 @@ def check_finland_amendment_whole_section_replace_compilation(
     if violations:
         return _check_result(
             outcome=FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED,
-            violations=tuple(violations),
+            violations=tuple(dict.fromkeys(violations)),
             plan_account=plan_account,
             ready=ready,
             closed_evidence=closed_evidence,
+            producer_account=producer_account,
             covered_labels=producer_account.covered_labels,
         )
     return _check_result(
@@ -561,5 +659,6 @@ def check_finland_amendment_whole_section_replace_compilation(
         plan_account=plan_account,
         ready=ready,
         closed_evidence=closed_evidence,
+        producer_account=producer_account,
         covered_labels=producer_account.covered_labels,
     )

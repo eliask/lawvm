@@ -143,6 +143,13 @@ def _unit_check_binds_supplied_evidence(
         != unit_account.selected_input_root
     ):
         return "unit check selected input unbound from unit account"
+    if unit_check.checked_unit_account_root != unit_account.account_root:
+        return "unit check account root unbound from supplied unit account"
+    expected_value_root = (
+        None if unit_account.value is None else unit_account.value.value_root
+    )
+    if unit_check.checked_unit_value_root != expected_value_root:
+        return "unit check value root unbound from supplied unit account"
     if (
         unit_check.checked_receiving_relation_root
         != receiving_agreement.relation_root

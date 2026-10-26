@@ -892,6 +892,8 @@ def test_s0_ordinary_remainder_binds_selected_attempt_evidence(
             shadow.unit_check.checked_eligibility_account_root
         ),
         checked_formula_evidence_root=shadow.unit_check.checked_formula_evidence_root,
+        checked_unit_account_root=shadow.unit_check.checked_unit_account_root,
+        checked_unit_value_root=shadow.unit_check.checked_unit_value_root,
         checked_covered_labels=shadow.unit_check.checked_covered_labels,
     )
     unavailable_rem = check_finland_amendment_vertical_ordinary_remainder_v0(
@@ -924,6 +926,8 @@ def test_s0_ordinary_remainder_binds_selected_attempt_evidence(
             shadow.unit_check.checked_eligibility_account_root
         ),
         checked_formula_evidence_root=shadow.unit_check.checked_formula_evidence_root,
+        checked_unit_account_root=shadow.unit_check.checked_unit_account_root,
+        checked_unit_value_root=shadow.unit_check.checked_unit_value_root,
         checked_covered_labels=shadow.unit_check.checked_covered_labels,
     )
     contradicted_rem = check_finland_amendment_vertical_ordinary_remainder_v0(
@@ -1212,3 +1216,341 @@ def test_s0_disposition_sub_hostile() -> None:
         hostile_check.outcome
         is FinlandSourceCompilationPlanCheckOutcome.CONTRADICTED
     )
+
+
+def test_s0_unit_check_binds_account_value_subject(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """B2.a: remainder joins checked unit account/value, not only input+labels."""
+    from lawvm.finland.amendment_source_unit.compilation_account import (
+        FinlandAmendmentSourceUnitCompilationAccount,
+        compute_unit_account_root,
+    )
+    from lawvm.finland.amendment_source_unit.compile_whole_section_replace import (
+        FinlandAmendmentUnitCompileRequest,
+        compile_finland_amendment_whole_section_replace,
+    )
+
+    subject = _primary_complete_subject(monkeypatch)
+    plan = subject["plan"]
+    plan_check = subject["plan_check"]
+    shadow = subject["shadow"]
+    closed = subject["closed"]
+    kwargs = subject["captured_kwargs"]
+    assert shadow.unit_account is not None
+    assert shadow.unit_check is not None
+    assert shadow.unit_check.checked_unit_account_root == shadow.unit_account.account_root
+    assert shadow.unit_account.value is not None
+    assert (
+        shadow.unit_check.checked_unit_value_root
+        == shadow.unit_account.value.value_root
+    )
+
+    # Replication population compiled under primary plan/input/complete evidence.
+    replication_bundle = _require_bundle("2026/100", "2024/716")
+    _rr, rsinks = _process_public(
+        amendment_id="2026/100",
+        parent_id="2024/716",
+        bundle=replication_bundle,
+        labels=("1",),
+    )
+    foreign_population = rsinks.member_effect_populations_out[0]
+    membership = plan.rows[0].checked_plan_membership_ref
+    selected_input_root = subject["gate"].selected_input.input_root
+    forged_value, _native_account = compile_finland_amendment_whole_section_replace(
+        FinlandAmendmentUnitCompileRequest(
+            plan_account=plan,
+            plan_check=plan_check,
+            selected_input_root=selected_input_root,
+            member_population=foreign_population,
+            requirement_id=kwargs["requirement_id"],
+            closed_evidence=closed,
+        )
+    )
+    assert forged_value is not None
+    assert tuple(m.label for m in forged_value.member_population.members) == ("1",)
+
+    foreign_account = FinlandAmendmentSourceUnitCompilationAccount(
+        outcome=FinlandAmendmentUnitCompilationOutcome.PRODUCED,
+        checked_plan_membership_ref=membership,
+        selected_input_root=selected_input_root,
+        label_scope=forged_value.label_scope,
+        covered_labels=("3", "4"),
+        value=forged_value,
+        detail=None,
+        account_root=compute_unit_account_root(
+            outcome=FinlandAmendmentUnitCompilationOutcome.PRODUCED,
+            checked_plan_membership_ref=membership,
+            selected_input_root=selected_input_root,
+            label_scope=forged_value.label_scope,
+            covered_labels=("3", "4"),
+            value_root=forged_value.value_root,
+            detail=None,
+        ),
+    )
+    foreign_check = _unit_check_with(
+        subject=subject,
+        closed=closed,
+        producer_value=forged_value,
+        producer_account=foreign_account,
+    )
+    assert (
+        foreign_check.outcome
+        is FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED
+    )
+    assert foreign_check.checked_unit_account_root == foreign_account.account_root
+
+    # Stale honest primary agreement + foreign account must not EmptyPass.
+    stale_rem = check_finland_amendment_vertical_ordinary_remainder_v0(
+        plan_account=plan,
+        plan_check=plan_check,
+        unit_account=foreign_account,
+        unit_check=shadow.unit_check,
+        receiving_agreement=closed.receiving_agreement,
+        eligibility_agreement=closed.eligibility_agreement,
+        ordinary_op_count=0,
+    )
+    assert (
+        stale_rem.outcome
+        is FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD
+    )
+    assert "account root" in (stale_rem.detail or "")
+
+    # Honest primary value beside foreign account must not AGREED.
+    split_check = _unit_check_with(
+        subject=subject,
+        closed=closed,
+        producer_value=shadow.unit_account.value,
+        producer_account=foreign_account,
+    )
+    assert (
+        split_check.outcome
+        is FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED
+    )
+    assert any(
+        "producer_value_vs_account_value_mismatch" in v
+        or "account_" in v
+        for v in split_check.violations
+    )
+    split_rem = check_finland_amendment_vertical_ordinary_remainder_v0(
+        plan_account=plan,
+        plan_check=plan_check,
+        unit_account=foreign_account,
+        unit_check=split_check,
+        receiving_agreement=closed.receiving_agreement,
+        eligibility_agreement=closed.eligibility_agreement,
+        ordinary_op_count=0,
+    )
+    assert (
+        split_rem.outcome
+        is FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD
+    )
+
+    # Public compiler seam: honest value returned with foreign account.
+    import lawvm.finland.amendment_source_unit.compile_whole_section_replace as compile_mod
+
+    real_compile = compile_mod.compile_finland_amendment_whole_section_replace
+
+    def _wrap_compile(request):
+        value, account = real_compile(request)
+        assert value is not None
+        assert account.account_root == shadow.unit_account.account_root
+        return value, foreign_account
+
+    monkeypatch.setattr(
+        compile_mod,
+        "compile_finland_amendment_whole_section_replace",
+        _wrap_compile,
+    )
+    bundle = subject["bundle"]
+    result, sinks = _process_public(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        bundle=bundle,
+        labels=FINLAND_SOURCE_FORMULA_LABELS,
+    )
+    public_shadow = _shadow_from_result(result)
+    assert public_shadow.unit_check is not None
+    assert (
+        public_shadow.unit_check.outcome
+        is FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED
+    )
+    assert public_shadow.ordinary_remainder_account is not None
+    assert (
+        public_shadow.ordinary_remainder_account.outcome
+        is FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD
+    )
+    assert sinks.amendment_vertical_shadow_observations_out[0] is public_shadow
+    assert rsinks is not None and _rr is not None
+
+
+def test_s0_non_positive_coverage_requires_disposition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """B2.b: claimed coverage on WITHHELD must not EmptyPass without dispositions."""
+    from lawvm.finland.amendment_source_unit.compilation_account import (
+        FinlandAmendmentSourceUnitCompilationAccount,
+        compute_unit_account_root,
+    )
+    from lawvm.finland.amendment_source_unit.compile_whole_section_replace import (
+        FinlandAmendmentUnitCompileRequest,
+        compile_finland_amendment_whole_section_replace,
+    )
+
+    subject = _primary_complete_subject(monkeypatch)
+    plan = subject["plan"]
+    plan_check = subject["plan_check"]
+    closed = subject["closed"]
+    kwargs = subject["captured_kwargs"]
+    population = kwargs["producer_value"].member_population
+
+    # Honest missing closed evidence → WITHHELD, empty coverage.
+    _value, withheld = compile_finland_amendment_whole_section_replace(
+        FinlandAmendmentUnitCompileRequest(
+            plan_account=plan,
+            plan_check=plan_check,
+            selected_input_root=subject["gate"].selected_input.input_root,
+            member_population=population,
+            requirement_id=kwargs["requirement_id"],
+            closed_evidence=None,
+        )
+    )
+    assert _value is None
+    assert withheld.outcome is FinlandAmendmentUnitCompilationOutcome.WITHHELD
+    assert withheld.covered_labels == ()
+
+    honest_check = check_finland_amendment_whole_section_replace_compilation(
+        plan_account=plan,
+        plan_check=plan_check,
+        ready=kwargs["ready"],
+        input_computation=kwargs["input_computation"],
+        owned_bytes=kwargs["owned_bytes"],
+        source_witness=kwargs["source_witness"],
+        producer_value=None,
+        producer_account=withheld,
+        requirement_id=kwargs["requirement_id"],
+        closed_evidence=closed,
+    )
+    assert honest_check.outcome is FinlandAmendmentUnitCompilationCheckOutcome.AGREED
+    assert honest_check.checked_covered_labels == ()
+    assert honest_check.checked_unit_account_root == withheld.account_root
+    honest_rem = check_finland_amendment_vertical_ordinary_remainder_v0(
+        plan_account=plan,
+        plan_check=plan_check,
+        unit_account=withheld,
+        unit_check=honest_check,
+        receiving_agreement=closed.receiving_agreement,
+        eligibility_agreement=closed.eligibility_agreement,
+        ordinary_op_count=0,
+    )
+    assert (
+        honest_rem.outcome
+        is FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD
+    )
+
+    # Invented coverage on the same withheld account must not EmptyPass.
+    invented = FinlandAmendmentSourceUnitCompilationAccount(
+        outcome=withheld.outcome,
+        checked_plan_membership_ref=withheld.checked_plan_membership_ref,
+        selected_input_root=withheld.selected_input_root,
+        label_scope=withheld.label_scope,
+        covered_labels=("3", "4"),
+        value=None,
+        detail=withheld.detail,
+        account_root=compute_unit_account_root(
+            outcome=withheld.outcome,
+            checked_plan_membership_ref=withheld.checked_plan_membership_ref,
+            selected_input_root=withheld.selected_input_root,
+            label_scope=withheld.label_scope,
+            covered_labels=("3", "4"),
+            value_root=None,
+            detail=withheld.detail,
+        ),
+    )
+    invented_check = check_finland_amendment_whole_section_replace_compilation(
+        plan_account=plan,
+        plan_check=plan_check,
+        ready=kwargs["ready"],
+        input_computation=kwargs["input_computation"],
+        owned_bytes=kwargs["owned_bytes"],
+        source_witness=kwargs["source_witness"],
+        producer_value=None,
+        producer_account=invented,
+        requirement_id=kwargs["requirement_id"],
+        closed_evidence=closed,
+    )
+    assert (
+        invented_check.outcome
+        is FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED
+    )
+    assert any(
+        "non_positive_coverage_without_disposition" in v
+        for v in invented_check.violations
+    )
+    assert invented_check.checked_covered_labels == ()
+    invented_rem = check_finland_amendment_vertical_ordinary_remainder_v0(
+        plan_account=plan,
+        plan_check=plan_check,
+        unit_account=invented,
+        unit_check=invented_check,
+        receiving_agreement=closed.receiving_agreement,
+        eligibility_agreement=closed.eligibility_agreement,
+        ordinary_op_count=0,
+    )
+    assert (
+        invented_rem.outcome
+        is FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD
+    )
+
+    # Public path: compiler returns invented coverage after real withheld.
+    import lawvm.finland.amendment_source_unit.compile_whole_section_replace as compile_mod
+
+    real_compile = compile_mod.compile_finland_amendment_whole_section_replace
+
+    def _wrap_compile(request):
+        value, account = real_compile(replace(request, closed_evidence=None))
+        assert value is None
+        assert account.covered_labels == ()
+        forged = FinlandAmendmentSourceUnitCompilationAccount(
+            outcome=account.outcome,
+            checked_plan_membership_ref=account.checked_plan_membership_ref,
+            selected_input_root=account.selected_input_root,
+            label_scope=account.label_scope,
+            covered_labels=("3", "4"),
+            value=None,
+            detail=account.detail,
+            account_root=compute_unit_account_root(
+                outcome=account.outcome,
+                checked_plan_membership_ref=account.checked_plan_membership_ref,
+                selected_input_root=account.selected_input_root,
+                label_scope=account.label_scope,
+                covered_labels=("3", "4"),
+                value_root=None,
+                detail=account.detail,
+            ),
+        )
+        return None, forged
+
+    monkeypatch.setattr(
+        compile_mod,
+        "compile_finland_amendment_whole_section_replace",
+        _wrap_compile,
+    )
+    result, sinks = _process_public(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        bundle=subject["bundle"],
+        labels=FINLAND_SOURCE_FORMULA_LABELS,
+    )
+    public_shadow = _shadow_from_result(result)
+    assert public_shadow.unit_check is not None
+    assert (
+        public_shadow.unit_check.outcome
+        is FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED
+    )
+    assert public_shadow.ordinary_remainder_account is not None
+    assert (
+        public_shadow.ordinary_remainder_account.outcome
+        is FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD
+    )
+    assert sinks.amendment_vertical_shadow_observations_out[0] is public_shadow
