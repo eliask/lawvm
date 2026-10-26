@@ -39,6 +39,10 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
+        SourceGroupBindingUnavailable,
+    )
     from lawvm.finland.fi_member_slot_scope_account import (
         FiMemberSlotGroupApplyAccount,
         FiMemberSlotScopeAccount,
@@ -181,13 +185,17 @@ class ReplayXmlSinks:
     observed_touch_results_out: list[Any] | None = None
     write_audits_out: list[Any] | None = None
     write_receipts_out: list["WriteReceipt"] | None = None
-    source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None = None
+    source_group_binding_results_out: list[
+        "StageResult[tuple[FiSourceGroupBinding, ...]] | SourceGroupBindingUnavailable"
+    ] | None = None
     # Evidence-only FI R4b relative-selection account.  It is built from the
     # completed ReplayResult and never feeds the replay fold or selector.
     fi_r4b_selection_accounts_out: list["TimelineSelectionAccount"] | None = None
     # Evidence-only A3b dossier sink. It is never consumed as replay input or
     # interpreted as a resolver/apply authorization.
-    ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None = None
+    ordinary_candidate_dossiers_out: list[
+        "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
+    ] | None = None
     # Evidence-only fixed S2 member/slot/scope account sink.
     fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None = None
     # Evidence-only group-local S2 apply account. It composes the existing
@@ -255,9 +263,13 @@ class ResolvedReplayXmlCall:
     observed_touch_results_out: list[Any] | None
     write_audits_out: list[Any] | None
     write_receipts_out: list["WriteReceipt"] | None
-    source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None
+    source_group_binding_results_out: list[
+        "StageResult[tuple[FiSourceGroupBinding, ...]] | SourceGroupBindingUnavailable"
+    ] | None
     fi_r4b_selection_accounts_out: list["TimelineSelectionAccount"] | None
-    ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None
+    ordinary_candidate_dossiers_out: list[
+        "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
+    ] | None
     fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None
     fi_member_slot_group_apply_accounts_out: list["FiMemberSlotGroupApplyAccount"] | None
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None

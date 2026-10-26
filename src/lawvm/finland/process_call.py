@@ -23,6 +23,10 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
+        SourceGroupBindingUnavailable,
+    )
     from lawvm.finland.fi_member_slot_scope_account import FiMemberSlotScopeAccount
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.fi_candidate_account import FiCandidateAccountResult
@@ -160,8 +164,12 @@ class ResolvedProcessAmendmentCall:
     # Private WAIST #6 carrier: the per-amendment canonical-op StageResult
     # population used by replay assembly; it is not a caller sink.
     canonical_op_stages: list["StageResult[list[ResolvedOp]]"] | None
-    source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None
-    ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None
+    source_group_binding_results_out: list[
+        "StageResult[tuple[FiSourceGroupBinding, ...]] | SourceGroupBindingUnavailable"
+    ] | None
+    ordinary_candidate_dossiers_out: list[
+        "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
+    ] | None
     fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None
     # Private returned-owner carrier for the exact staged source-read account.

@@ -1,0 +1,164 @@
+"""D5-R5 unavailable observation terminals for the amendment vertical.
+
+Evidence-plane outcomes when normalize/compile member-meaning producers are
+poisoned and canonical-stage capture is not restored. Observation only —
+does not mint mutation or serving authority.
+"""
+
+from dataclasses import dataclass
+
+from lawvm.substrate.roots import leaf_hash
+
+_CANONICAL_STAGE_DOMAIN = (
+    "fi.amendment_vertical.canonical_stage_unavailable.v0"
+)
+_SOURCE_GROUP_BINDING_DOMAIN = (
+    "fi.amendment_vertical.source_group_binding_unavailable.v0"
+)
+_ORDINARY_DOSSIER_DOMAIN = (
+    "fi.amendment_vertical.ordinary_dossier_observation_unavailable.v0"
+)
+
+CANONICAL_STAGE_UNAVAILABLE_FINDING_KIND = (
+    "EVID.FI_AMENDMENT_VERTICAL_CANONICAL_STAGE_UNAVAILABLE"
+)
+SOURCE_GROUP_BINDING_UNAVAILABLE_CODE = (
+    "FI_AMENDMENT_VERTICAL_SOURCE_GROUP_BINDING_UNAVAILABLE"
+)
+ORDINARY_DOSSIER_OBSERVATION_UNAVAILABLE_CODE = (
+    "FI_AMENDMENT_VERTICAL_ORDINARY_DOSSIER_OBSERVATION_UNAVAILABLE"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CanonicalStageUnavailableForAmendmentVerticalV0:
+    """Canonical-stage observation withheld under the unit-owned vertical."""
+
+    amendment_id: str
+    reason_code: str
+    detail: str
+    evidence_refs: tuple[str, ...]
+    terminal_id: str
+
+    authorizes_mutation: bool = False
+    replay_authorized: bool = False
+    grants_execution_permit: bool = False
+
+    @staticmethod
+    def build(
+        *,
+        amendment_id: str,
+        reason_code: str,
+        detail: str,
+        evidence_refs: tuple[str, ...] = (),
+    ) -> CanonicalStageUnavailableForAmendmentVerticalV0:
+        bounded_detail = detail[:400]
+        bounded_refs = tuple(ref[:400] for ref in evidence_refs)
+        terminal_id = leaf_hash(
+            _CANONICAL_STAGE_DOMAIN,
+            {
+                "amendment_id": amendment_id,
+                "reason_code": reason_code,
+                "detail": bounded_detail,
+                "evidence_refs": bounded_refs,
+            },
+        )
+        return CanonicalStageUnavailableForAmendmentVerticalV0(
+            amendment_id=amendment_id,
+            reason_code=reason_code,
+            detail=bounded_detail,
+            evidence_refs=bounded_refs,
+            terminal_id=terminal_id,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SourceGroupBindingUnavailable:
+    """Binding sink terminal when canonical stages are unavailable."""
+
+    amendment_id: str
+    code: str
+    detail: str
+    evidence_refs: tuple[str, ...]
+    terminal_id: str
+    blocking: bool = True
+
+    authorizes_mutation: bool = False
+    replay_authorized: bool = False
+    grants_execution_permit: bool = False
+
+    @staticmethod
+    def build(
+        *,
+        amendment_id: str,
+        detail: str,
+        evidence_refs: tuple[str, ...] = (),
+        code: str = SOURCE_GROUP_BINDING_UNAVAILABLE_CODE,
+    ) -> SourceGroupBindingUnavailable:
+        bounded_detail = detail[:400]
+        bounded_refs = tuple(ref[:400] for ref in evidence_refs)
+        terminal_id = leaf_hash(
+            _SOURCE_GROUP_BINDING_DOMAIN,
+            {
+                "amendment_id": amendment_id,
+                "code": code,
+                "detail": bounded_detail,
+                "evidence_refs": bounded_refs,
+            },
+        )
+        return SourceGroupBindingUnavailable(
+            amendment_id=amendment_id,
+            code=code,
+            detail=bounded_detail,
+            evidence_refs=bounded_refs,
+            terminal_id=terminal_id,
+            blocking=True,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0:
+    """Ordinary-dossier observation withheld under the unit-owned vertical."""
+
+    amendment_id: str
+    code: str
+    detail: str
+    evidence_refs: tuple[str, ...]
+    terminal_id: str
+    blocking: bool = True
+
+    authorizes_mutation: bool = False
+    replay_authorized: bool = False
+    grants_execution_permit: bool = False
+
+    @property
+    def valid(self) -> bool:
+        return False
+
+    @staticmethod
+    def build(
+        *,
+        amendment_id: str,
+        detail: str,
+        evidence_refs: tuple[str, ...] = (),
+        code: str = ORDINARY_DOSSIER_OBSERVATION_UNAVAILABLE_CODE,
+    ) -> OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0:
+        bounded_detail = detail[:400]
+        bounded_refs = tuple(ref[:400] for ref in evidence_refs)
+        terminal_id = leaf_hash(
+            _ORDINARY_DOSSIER_DOMAIN,
+            {
+                "amendment_id": amendment_id,
+                "code": code,
+                "detail": bounded_detail,
+                "evidence_refs": bounded_refs,
+            },
+        )
+        return OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0(
+            amendment_id=amendment_id,
+            code=code,
+            detail=bounded_detail,
+            evidence_refs=bounded_refs,
+            terminal_id=terminal_id,
+            blocking=True,
+        )

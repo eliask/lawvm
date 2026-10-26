@@ -82,7 +82,6 @@ from lawvm.core.stage_result import (
     AuthoritySurface,
     CoverageCertificate,
     EvidenceBundle,
-    StageResult,
 )
 from lawvm.core.effect_lifecycle import (
     append_unique_effect_lifecycle_events,
@@ -824,7 +823,8 @@ def _construct_checked_compiled_exact_section_replace(
 
     The checked report is returned to the selected route as an ordinary local
     value.  No process-result builder, slot, sink, or reusable capability is
-    involved.
+    involved. On the amendment-vertical unit-owned path, prefer
+    ``build_finland_checked_compiled_exact_section_replace_from_unit_value``.
     """
 
     from lawvm.finland.amendment_member_effect import (
@@ -867,6 +867,105 @@ def _construct_checked_compiled_exact_section_replace(
         f"checker returned {type(verification).__module__}."
         f"{type(verification).__qualname__}"
     )
+
+
+def _amendment_vertical_unit_owns_selected_subject(
+    *,
+    selected_binding: "SelectedCompilationAttemptBinding | None",
+    member_effect_inputs: object | None,
+    vts_ops_enrich_done: bool,
+) -> bool:
+    """True when the checked unit product owns selected-family member meaning."""
+
+    if vts_ops_enrich_done or member_effect_inputs is None or selected_binding is None:
+        return False
+    from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
+        FinlandSourceCompilationPlanCheckOutcome,
+    )
+
+    plan_check = selected_binding.amendment_vertical_plan_check
+    return (
+        selected_binding.amendment_vertical_plan_account is not None
+        and plan_check is not None
+        and plan_check.outcome is FinlandSourceCompilationPlanCheckOutcome.AGREED
+        and selected_binding.selected_handoff_ready is not None
+        and selected_binding.selected_family_handoff_bundle is not None
+    )
+
+
+def _emit_amendment_vertical_unavailable_stage_terminals(
+    *,
+    amendment_id: str,
+    process_findings: list[Finding],
+    source_group_binding_requested: bool,
+    source_group_binding_results_out: list | None,
+    ordinary_candidate_dossier_requested: bool,
+    ordinary_candidate_dossiers_out: list | None,
+    stage_observation_requested: bool,
+) -> object | None:
+    """Emit D5-R5 unavailable terminals; never empty-stage success."""
+
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        CANONICAL_STAGE_UNAVAILABLE_FINDING_KIND,
+        CanonicalStageUnavailableForAmendmentVerticalV0,
+        OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
+        SourceGroupBindingUnavailable,
+    )
+
+    if not stage_observation_requested:
+        return None
+    terminal = CanonicalStageUnavailableForAmendmentVerticalV0.build(
+        amendment_id=amendment_id,
+        reason_code="unit_owned_canonical_stage_unavailable",
+        detail=(
+            "canonical-stage observation is unavailable under the unit-owned "
+            "amendment vertical; compile_amendment_ops stays poisoned"
+        ),
+        evidence_refs=(amendment_id,),
+    )
+    process_findings.append(
+        Finding(
+            kind=CANONICAL_STAGE_UNAVAILABLE_FINDING_KIND,
+            role="observation",
+            stage="amendment_vertical_observation",
+            source_statute=amendment_id,
+            blocking=False,
+            detail={
+                "reason_code": terminal.reason_code,
+                "terminal_id": terminal.terminal_id,
+                "detail": terminal.detail,
+                "evidence_refs": terminal.evidence_refs,
+                "strict_disposition": "observe",
+            },
+        )
+    )
+    if source_group_binding_requested and source_group_binding_results_out is not None:
+        source_group_binding_results_out.append(
+            SourceGroupBindingUnavailable.build(
+                amendment_id=amendment_id,
+                detail=(
+                    "source-group binding withheld: canonical stages unavailable "
+                    "under the unit-owned amendment vertical"
+                ),
+                evidence_refs=(amendment_id, terminal.terminal_id),
+            )
+        )
+    if (
+        ordinary_candidate_dossier_requested
+        and ordinary_candidate_dossiers_out is not None
+    ):
+        ordinary_candidate_dossiers_out.append(
+            OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0.build(
+                amendment_id=amendment_id,
+                detail=(
+                    "ordinary-candidate dossier observation unavailable under "
+                    "the unit-owned amendment vertical; empty capture is not "
+                    "observed success"
+                ),
+                evidence_refs=(amendment_id, terminal.terminal_id),
+            )
+        )
+    return terminal
 
 
 def _raise_fixed_date_plan_route_block(
@@ -4902,7 +5001,21 @@ def _process_muutoslaki_resolved_body(
     observer_selected_partition_ops: tuple[AmendmentOp, ...] = ()
     observer_selected_resolved: list[ResolvedOp] | None = None
     original_operation_capture_refusal_active = False
-    if not vts_ops_enrich_done:
+    unit_owned_selected_path = _amendment_vertical_unit_owns_selected_subject(
+        selected_binding=selected_binding,
+        member_effect_inputs=member_effect_inputs,
+        vts_ops_enrich_done=vts_ops_enrich_done,
+    )
+    if unit_owned_selected_path:
+        # S1: poison ProcessFrontendNormalizationContext.run as authority for
+        # member meaning when the checked unit product owns the subject.
+        ops = []
+        frontend_normalization_findings = ()
+        observer_full_normalized_ops = None
+        observer_selected_partition_ops = ()
+        observer_selected_resolved = None
+        original_operation_capture_refusal_active = False
+    elif not vts_ops_enrich_done:
         try:
             phase2_result = _run_process_stage(
                 "fi.process.frontend_normalization",
@@ -5246,9 +5359,8 @@ def _process_muutoslaki_resolved_body(
         and parent_id == FI_2026_87_AFFECTED_WORK_ID
         and engine_statute_id(ctx.id) == FI_2026_87_AFFECTED_WORK_ID
     )
-    canonical_stage_capture: list[StageResult[list[ResolvedOp]]] | None = (
-        []
-        if (
+    stage_observation_requested = (
+        (
             (
                 draft_candidate_sink is not None
                 or draft_qualification_sink is not None
@@ -5259,89 +5371,140 @@ def _process_muutoslaki_resolved_body(
         or source_group_binding_requested
         or ordinary_candidate_dossier_requested
         or fi_member_slot_account_requested
-        else None
+        or canonical_op_stages is not None
     )
-    canonical_stage_sink = (
-        canonical_stage_capture
-        if canonical_stage_capture is not None
-        else canonical_op_stages
-    )
+    amendment_vertical_stage_unavailable_emitted = False
+    if unit_owned_selected_path:
+        # S1: do not arm empty capture as observed success; poison compile.
+        canonical_stage_capture = None
+        canonical_stage_sink = None
+        _emit_amendment_vertical_unavailable_stage_terminals(
+            amendment_id=amendment_id,
+            process_findings=process_findings,
+            source_group_binding_requested=source_group_binding_requested,
+            source_group_binding_results_out=source_group_binding_results_out,
+            ordinary_candidate_dossier_requested=ordinary_candidate_dossier_requested,
+            ordinary_candidate_dossiers_out=ordinary_candidate_dossiers_out,
+            stage_observation_requested=stage_observation_requested,
+        )
+        if stage_observation_requested:
+            amendment_vertical_stage_unavailable_emitted = True
+            if ordinary_candidate_dossier_requested:
+                ordinary_candidate_dossier_terminal_emitted = True
+    else:
+        canonical_stage_capture = (
+            []
+            if (
+                (
+                    draft_candidate_sink is not None
+                    or draft_qualification_sink is not None
+                    or draft_candidate_apply_join_sink is not None
+                )
+                and draft_sink_requested
+            )
+            or source_group_binding_requested
+            or ordinary_candidate_dossier_requested
+            or fi_member_slot_account_requested
+            else None
+        )
+        canonical_stage_sink = (
+            canonical_stage_capture
+            if canonical_stage_capture is not None
+            else canonical_op_stages
+        )
     call_member_effect_populations: list | None = None
     if member_effect_inputs is not None:
         # Verified selected-family source-formula route: always build the
         # closed member-effect population so the direct consumer can seal
         # and fold (sink append remains optional).
         call_member_effect_populations = []
-    if (
-        observer_full_normalized_ops is not None
-        and canonical_stage_capture is not None
-    ):
-        # Observation-only compile: fill draft canonical stages from the full
-        # normalized population without widening ordinary apply ops / resolved.
-        pre_observer_revision = state.revision
+    if unit_owned_selected_path:
+        from lawvm.core.phase_result import PhaseResult as _EmptyCompilePhaseResult
+        from lawvm.finland.amendment_member_effect import (
+            observe_finland_member_effect_population,
+        )
+
+        # S1: poison compile_amendment_ops as member-meaning authority; build
+        # the population from source-only member-effect inputs.
+        assert member_effect_inputs is not None
+        assert call_member_effect_populations is not None
+        population_from_unit_inputs = observe_finland_member_effect_population(
+            member_effect_inputs=member_effect_inputs,
+            source_model=source_model,
+        )
+        call_member_effect_populations.append(population_from_unit_inputs)
+        compile_result = _EmptyCompilePhaseResult(output=[])
+    else:
+        if (
+            observer_full_normalized_ops is not None
+            and canonical_stage_capture is not None
+        ):
+            # Observation-only compile: fill draft canonical stages from the full
+            # normalized population without widening ordinary apply ops / resolved.
+            pre_observer_revision = state.revision
+            with muutos_node_lookup_cache_scope():
+                observer_compile_result = compile_amendment_ops(
+                    state,
+                    observer_full_normalized_ops,
+                    source_model,
+                    johto,
+                    replay_mode,
+                    compiled_ops_out=None,
+                    strict_profile=strict_profile,
+                    source_ref=amendment_id,
+                    source_title=source_title,
+                    target_statute=ctx.id,
+                    canonical_op_stage_out=canonical_stage_capture,
+                    upstream_findings=frontend_normalization_findings,
+                    parse_result=canonical_parse_result,
+                    member_effect_inputs=None,
+                    member_effect_populations_out=None,
+                )
+            if state.revision != pre_observer_revision:
+                raise RuntimeError(
+                    "FI_DRAFT_OBSERVER_COMPILE_MUTATION: "
+                    "observation-only full-normalized compile must not mutate "
+                    "process state revision"
+                )
+            selected_op_ids = {
+                op.op_id for op in observer_selected_partition_ops if op.op_id
+            }
+            observer_selected_resolved = [
+                resolved_op
+                for resolved_op in observer_compile_result.output
+                if (resolved_op.op.op_id or resolved_op.op_id) in selected_op_ids
+            ]
+            if observer_selected_partition_ops and not observer_selected_resolved:
+                raise RuntimeError(
+                    "FI_DRAFT_OBSERVER_SELECTED_RESOLVED_MISSING: "
+                    "observation-only full-normalized compile retained no "
+                    "selected-family ResolvedOp for draft section capture"
+                )
+            # Main compile must not re-append into the draft capture sink, and must
+            # not publish an empty strip-main stage that later sits beside the
+            # observer-populated capture when both sinks are armed.
+            canonical_stage_sink = None
         with muutos_node_lookup_cache_scope():
-            observer_compile_result = compile_amendment_ops(
+            compile_result = compile_amendment_ops(
                 state,
-                observer_full_normalized_ops,
+                ops,
                 source_model,
                 johto,
                 replay_mode,
-                compiled_ops_out=None,
+                compiled_ops_out=compiled_ops_out,
                 strict_profile=strict_profile,
                 source_ref=amendment_id,
                 source_title=source_title,
                 target_statute=ctx.id,
-                canonical_op_stage_out=canonical_stage_capture,
+                canonical_op_stage_out=canonical_stage_sink,
                 upstream_findings=frontend_normalization_findings,
                 parse_result=canonical_parse_result,
-                member_effect_inputs=None,
-                member_effect_populations_out=None,
+                member_effect_inputs=member_effect_inputs,
+                member_effect_populations_out=call_member_effect_populations,
+                subsection_context_compile_evidence_out=(
+                    subsection_context_compile_evidence
+                ),
             )
-        if state.revision != pre_observer_revision:
-            raise RuntimeError(
-                "FI_DRAFT_OBSERVER_COMPILE_MUTATION: "
-                "observation-only full-normalized compile must not mutate "
-                "process state revision"
-            )
-        selected_op_ids = {
-            op.op_id for op in observer_selected_partition_ops if op.op_id
-        }
-        observer_selected_resolved = [
-            resolved_op
-            for resolved_op in observer_compile_result.output
-            if (resolved_op.op.op_id or resolved_op.op_id) in selected_op_ids
-        ]
-        if observer_selected_partition_ops and not observer_selected_resolved:
-            raise RuntimeError(
-                "FI_DRAFT_OBSERVER_SELECTED_RESOLVED_MISSING: "
-                "observation-only full-normalized compile retained no "
-                "selected-family ResolvedOp for draft section capture"
-            )
-        # Main compile must not re-append into the draft capture sink, and must
-        # not publish an empty strip-main stage that later sits beside the
-        # observer-populated capture when both sinks are armed.
-        canonical_stage_sink = None
-    with muutos_node_lookup_cache_scope():
-        compile_result = compile_amendment_ops(
-            state,
-            ops,
-            source_model,
-            johto,
-            replay_mode,
-            compiled_ops_out=compiled_ops_out,
-            strict_profile=strict_profile,
-            source_ref=amendment_id,
-            source_title=source_title,
-            target_statute=ctx.id,
-            canonical_op_stage_out=canonical_stage_sink,
-            upstream_findings=frontend_normalization_findings,
-            parse_result=canonical_parse_result,
-            member_effect_inputs=member_effect_inputs,
-            member_effect_populations_out=call_member_effect_populations,
-            subsection_context_compile_evidence_out=(
-                subsection_context_compile_evidence
-            ),
-        )
     structural_replace_consumer_account = None
     if call_member_effect_populations is not None:
         if member_effect_populations_out is not None:
@@ -5382,20 +5545,13 @@ def _process_muutoslaki_resolved_body(
                 "fixed-date plan route requires exact AmendmentTemporalAuthority"
             )
         qualification = source_model.effective_date_qualification()
-        checked_handoff = _construct_checked_compiled_exact_section_replace(
-            population=population,
-        )
-        # Shadow: unit compile + independent check + ordinary remainder +
-        # incumbent comparison. Incumbent checked_handoff remains authoritative
-        # until a later redirect lands.
-        if (
-            selected_binding is not None
-            and selected_binding.amendment_vertical_plan_account is not None
-            and selected_binding.amendment_vertical_plan_check is not None
-            and selected_binding.selected_handoff_ready is not None
-            and selected_binding.selected_family_handoff_bundle is not None
-        ):
+        checked_handoff: FinlandCheckedCompiledExactSectionReplace | None = None
+        if unit_owned_selected_path:
+            from lawvm.finland.amendment_source_unit.build_checked_handoff_from_unit import (
+                build_finland_checked_compiled_exact_section_replace_from_unit_value,
+            )
             from lawvm.finland.amendment_source_unit.check_whole_section_replace_compilation import (
+                FinlandAmendmentUnitCompilationCheckOutcome,
                 check_finland_amendment_whole_section_replace_compilation,
             )
             from lawvm.finland.amendment_source_unit.compile_whole_section_replace import (
@@ -5412,12 +5568,15 @@ def _process_muutoslaki_resolved_body(
                 FinlandAmendmentUnitCompilationOutcome,
             )
             from lawvm.finland.source_compilation_plan.ordinary_remainder import (
+                FinlandAmendmentVerticalOrdinaryRemainderOutcome,
                 check_finland_amendment_vertical_ordinary_remainder_v0,
             )
             from lawvm.finland.source_compilation_plan.shadow_observation import (
                 FinlandAmendmentVerticalShadowObservation,
             )
+            from lawvm.core.source_witness import SourceWitness as _SourceWitness
 
+            assert selected_binding is not None
             plan_account = selected_binding.amendment_vertical_plan_account
             plan_check = selected_binding.amendment_vertical_plan_check
             ready_gate = selected_binding.selected_handoff_ready
@@ -5460,12 +5619,10 @@ def _process_muutoslaki_resolved_body(
                     closed_evidence=closed_evidence,
                 )
             )
-            from lawvm.core.source_witness import SourceWitness as _SourceWitness
-
             ready_witness = ready_gate.source_read_witness
             if type(ready_witness) is not _SourceWitness:
                 raise TypeError(
-                    "selected Ready path requires SourceWitness for unit shadow check"
+                    "selected Ready path requires SourceWitness for unit check"
                 )
             unit_check = check_finland_amendment_whole_section_replace_compilation(
                 plan_account=plan_account,
@@ -5493,8 +5650,28 @@ def _process_muutoslaki_resolved_body(
                 ordinary_op_count=0,
             )
             selected_binding.ordinary_remainder_account = remainder
+            unit_ok = (
+                unit_account.outcome is FinlandAmendmentUnitCompilationOutcome.PRODUCED
+                and unit_value is not None
+                and unit_check.outcome
+                is FinlandAmendmentUnitCompilationCheckOutcome.AGREED
+                and remainder.outcome
+                is FinlandAmendmentVerticalOrdinaryRemainderOutcome.PASS
+            )
+            if unit_ok:
+                checked_handoff = (
+                    build_finland_checked_compiled_exact_section_replace_from_unit_value(
+                        value=unit_value,
+                        account=unit_account,
+                    )
+                )
+                population = unit_value.member_population
             comparison = compare_finland_amendment_unit_to_incumbent(
-                incumbent_compiled_account_root=checked_handoff.account.account_root,
+                incumbent_compiled_account_root=(
+                    None
+                    if checked_handoff is None
+                    else checked_handoff.account.account_root
+                ),
                 unit_compiled_account_root=(
                     None
                     if unit_value is None
@@ -5520,7 +5697,6 @@ def _process_muutoslaki_resolved_body(
                 ordinary_remainder_account=remainder,
                 incumbent_comparison_account=comparison,
             )
-            # Enrich the Ready plan-only observation; keep a single public slot.
             result_builder.amendment_vertical_shadow_observations = (shadow,)
             if process_call.amendment_vertical_shadow_observations_out is not None:
                 sink = process_call.amendment_vertical_shadow_observations_out
@@ -5528,189 +5704,336 @@ def _process_muutoslaki_resolved_body(
                     sink[-1] = shadow
                 else:
                     sink.append(shadow)
-        checked_plan = _build_checked_fixed_date_plan(
-            checked_handoff=checked_handoff,
-            source_model=source_model,
-            source_witness_projection=acquired.source_witness_projection,
-            qualification=qualification,
-            temporal_authority=temporal_authority,
-        )
-        from lawvm.finland.checked_transition_history_ingress import (
-            expected_history_composition_wave_from_checked_plan,
-        )
+        else:
+            checked_handoff = _construct_checked_compiled_exact_section_replace(
+                population=population,
+            )
+            # Non-redirect retention: unit compile as public shadow beside incumbent.
+            if (
+                selected_binding is not None
+                and selected_binding.amendment_vertical_plan_account is not None
+                and selected_binding.amendment_vertical_plan_check is not None
+                and selected_binding.selected_handoff_ready is not None
+                and selected_binding.selected_family_handoff_bundle is not None
+            ):
+                from lawvm.finland.amendment_source_unit.check_whole_section_replace_compilation import (
+                    check_finland_amendment_whole_section_replace_compilation,
+                )
+                from lawvm.finland.amendment_source_unit.compile_whole_section_replace import (
+                    FinlandAmendmentUnitCompileRequest,
+                    compile_finland_amendment_whole_section_replace,
+                )
+                from lawvm.finland.amendment_source_unit.incumbent_comparison import (
+                    compare_finland_amendment_unit_to_incumbent,
+                )
+                from lawvm.finland.amendment_source_unit.unit_closed_evidence import (
+                    FinlandAmendmentUnitClosedEvidence,
+                )
+                from lawvm.finland.amendment_source_unit.compilation_account import (
+                    FinlandAmendmentUnitCompilationOutcome,
+                )
+                from lawvm.finland.source_compilation_plan.ordinary_remainder import (
+                    check_finland_amendment_vertical_ordinary_remainder_v0,
+                )
+                from lawvm.finland.source_compilation_plan.shadow_observation import (
+                    FinlandAmendmentVerticalShadowObservation,
+                )
 
-        expected_source_wave = expected_history_composition_wave_from_checked_plan(
-            checked_handoff=checked_handoff,
-            checked_plan=checked_plan,
-        )
-        result_builder.expected_source_wave = expected_source_wave
-        _check_fixed_date_plan_route_entry(
-            checked_plan=checked_plan,
-            checked_handoff=checked_handoff,
-            population=population,
-            source_model=source_model,
-            source_witness_projection=acquired.source_witness_projection,
-            qualification=qualification,
-            temporal_authority=temporal_authority,
-            current_amendment_id=amendment_id,
-            current_affected_work_id=engine_statute_id(ctx.id),
-        )
-        initial_snapshot = _ConsumerBeforeSnapshot(
-            exclusively_owned_root=state.ir
-        )
-        before_root = initial_snapshot.snapshot_root
-        transition_context = FinlandStructuralReplaceTransitionContext(
-            before_state_root=before_root,
-            initial_state_revision=state.revision,
-            checked_plan=checked_plan,
-        )
-        e2_capture = None
-        if e2_shadow_histories_out is not None:
-            from lawvm.finland.e2_shadow_history import (
-                begin_finland_e2_capture_buffer,
+                plan_account = selected_binding.amendment_vertical_plan_account
+                plan_check = selected_binding.amendment_vertical_plan_check
+                ready_gate = selected_binding.selected_handoff_ready
+                handoff_bundle = selected_binding.selected_family_handoff_bundle
+                assert plan_account is not None
+                assert plan_check is not None
+                assert ready_gate is not None
+                assert handoff_bundle is not None
+                req_id = (
+                    handoff_bundle.selection_computation.requirement_set.requirements[
+                        0
+                    ].requirement_id
+                )
+                closed_evidence = FinlandAmendmentUnitClosedEvidence(
+                    receiving_agreement=(
+                        parser_denominator_receiving_result
+                        if type(parser_denominator_receiving_result)
+                        is FinlandParserDenominatorReceivingAgreement
+                        else None
+                    ),
+                    eligibility_agreement=(
+                        parser_denominator_eligibility_result
+                        if type(parser_denominator_eligibility_result)
+                        is FinlandParserDenominatorEligibilityAgreement
+                        else None
+                    ),
+                    formula_account=(
+                        None
+                        if member_effect_inputs is None
+                        else member_effect_inputs.formula_account
+                    ),
+                )
+                unit_value, unit_account = (
+                    compile_finland_amendment_whole_section_replace(
+                        FinlandAmendmentUnitCompileRequest(
+                            plan_account=plan_account,
+                            plan_check=plan_check,
+                            selected_input_root=ready_gate.selected_input.input_root,
+                            member_population=population,
+                            requirement_id=req_id,
+                            closed_evidence=closed_evidence,
+                        )
+                    )
+                )
+                from lawvm.core.source_witness import SourceWitness as _SourceWitness
+
+                ready_witness = ready_gate.source_read_witness
+                if type(ready_witness) is not _SourceWitness:
+                    raise TypeError(
+                        "selected Ready path requires SourceWitness for unit shadow check"
+                    )
+                unit_check = check_finland_amendment_whole_section_replace_compilation(
+                    plan_account=plan_account,
+                    plan_check=plan_check,
+                    ready=ready_gate,
+                    input_computation=(
+                        selected_binding.handoff.input_computation
+                    ),
+                    owned_bytes=ready_gate.xml_bytes,
+                    source_witness=ready_witness,
+                    producer_value=unit_value,
+                    producer_account=unit_account,
+                    requirement_id=req_id,
+                    closed_evidence=closed_evidence,
+                )
+                selected_binding.amendment_source_unit_account = unit_account
+                selected_binding.amendment_source_unit_check = unit_check
+                remainder = check_finland_amendment_vertical_ordinary_remainder_v0(
+                    plan_account=plan_account,
+                    plan_check=plan_check,
+                    unit_account=unit_account,
+                    unit_check=unit_check,
+                    receiving_agreement=closed_evidence.receiving_agreement,
+                    eligibility_agreement=closed_evidence.eligibility_agreement,
+                    ordinary_op_count=0,
+                )
+                selected_binding.ordinary_remainder_account = remainder
+                comparison = compare_finland_amendment_unit_to_incumbent(
+                    incumbent_compiled_account_root=checked_handoff.account.account_root,
+                    unit_compiled_account_root=(
+                        None
+                        if unit_value is None
+                        else unit_value.compiled_product.account_root
+                    ),
+                    incumbent_population_root=population.population_root,
+                    unit_population_root=(
+                        None
+                        if unit_value is None
+                        else unit_value.member_population.population_root
+                    ),
+                    unit_produced=(
+                        unit_account.outcome
+                        is FinlandAmendmentUnitCompilationOutcome.PRODUCED
+                    ),
+                )
+                selected_binding.unit_incumbent_comparison_account = comparison
+                shadow = FinlandAmendmentVerticalShadowObservation.build(
+                    plan_account=plan_account,
+                    plan_check=plan_check,
+                    unit_account=unit_account,
+                    unit_check=unit_check,
+                    ordinary_remainder_account=remainder,
+                    incumbent_comparison_account=comparison,
+                )
+                result_builder.amendment_vertical_shadow_observations = (shadow,)
+                if process_call.amendment_vertical_shadow_observations_out is not None:
+                    sink = process_call.amendment_vertical_shadow_observations_out
+                    if sink:
+                        sink[-1] = shadow
+                    else:
+                        sink.append(shadow)
+        if checked_handoff is not None:
+            checked_plan = _build_checked_fixed_date_plan(
+                checked_handoff=checked_handoff,
+                source_model=source_model,
+                source_witness_projection=acquired.source_witness_projection,
+                qualification=qualification,
+                temporal_authority=temporal_authority,
+            )
+            from lawvm.finland.checked_transition_history_ingress import (
+                expected_history_composition_wave_from_checked_plan,
             )
 
-            e2_capture = begin_finland_e2_capture_buffer(
+            expected_source_wave = expected_history_composition_wave_from_checked_plan(
+                checked_handoff=checked_handoff,
+                checked_plan=checked_plan,
+            )
+            result_builder.expected_source_wave = expected_source_wave
+            _check_fixed_date_plan_route_entry(
+                checked_plan=checked_plan,
+                checked_handoff=checked_handoff,
+                population=population,
+                source_model=source_model,
+                source_witness_projection=acquired.source_witness_projection,
+                qualification=qualification,
+                temporal_authority=temporal_authority,
+                current_amendment_id=amendment_id,
+                current_affected_work_id=engine_statute_id(ctx.id),
+            )
+            initial_snapshot = _ConsumerBeforeSnapshot(
+                exclusively_owned_root=state.ir
+            )
+            before_root = initial_snapshot.snapshot_root
+            transition_context = FinlandStructuralReplaceTransitionContext(
+                before_state_root=before_root,
+                initial_state_revision=state.revision,
+                checked_plan=checked_plan,
+            )
+            e2_capture = None
+            if e2_shadow_histories_out is not None:
+                from lawvm.finland.e2_shadow_history import (
+                    begin_finland_e2_capture_buffer,
+                )
+
+                e2_capture = begin_finland_e2_capture_buffer(
+                    member_effect_population=population,
+                    base_ir=state.ir,
+                    transition_context=transition_context,
+                    temporal=None,
+                )
+            seal_result = seal_finland_structural_replace_transition_population(
+                checked_handoff=checked_handoff,
                 member_effect_population=population,
-                base_ir=state.ir,
+                immediate_state=state.ir,
+                state_revision=state.revision,
                 transition_context=transition_context,
-                temporal=None,
+                admission_mode="observe",
+                e2_capture=e2_capture,
+                replace_attempt_populations_out=replace_attempt_populations_out,
             )
-        seal_result = seal_finland_structural_replace_transition_population(
-            checked_handoff=checked_handoff,
-            member_effect_population=population,
-            immediate_state=state.ir,
-            state_revision=state.revision,
-            transition_context=transition_context,
-            admission_mode="observe",
-            e2_capture=e2_capture,
-            replace_attempt_populations_out=replace_attempt_populations_out,
-        )
-        sealed_population = seal_result.population
-        fold_state = seal_result.fold_state
-        live_witness_population = seal_result.live_witnesses
-        _ = check_finland_structural_replace_transition_population(
-            sealed_population
-        )
-        if structural_replace_transition_populations_out is not None:
-            structural_replace_transition_populations_out.append(
+            sealed_population = seal_result.population
+            fold_state = seal_result.fold_state
+            live_witness_population = seal_result.live_witnesses
+            _ = check_finland_structural_replace_transition_population(
                 sealed_population
             )
-        consumer_result = consume_finland_structural_replace_transition_outcomes(
-            checked_population=seal_result.checked_population,
-            checked_plan=checked_plan,
-            checked_handoff=checked_handoff,
-            attempt_population=seal_result.attempt_population,
-            fold_state=fold_state,
-            expected_before_state_root=before_root,
-            member_effect_population=population,
-            live_witnesses=live_witness_population,
-            transition_context=transition_context,
-        )
-        final_private_fold_snapshot = (
-            None
-            if fold_state is None
-            else _ConsumerBeforeSnapshot(exclusively_owned_root=fold_state)
-        )
-        consumer_check = check_finland_structural_replace_consumer_result(
-            checked_population=seal_result.checked_population,
-            checked_plan=checked_plan,
-            checked_handoff=checked_handoff,
-            attempt_population=seal_result.attempt_population,
-            member_effect_population=population,
-            transition_context=transition_context,
-            initial_snapshot=initial_snapshot,
-            final_private_fold_snapshot=final_private_fold_snapshot,
-            result=consumer_result,
-        )
-        if type(consumer_check) is FinlandStructuralReplaceConsumerDisagreement:
-            disagreement = consumer_check
-            raise ValueError(
-                "FI_STRUCTURAL_REPLACE_CONSUMER_DISAGREEMENT: "
-                f"{disagreement.path}: {disagreement.detail}"
+            if structural_replace_transition_populations_out is not None:
+                structural_replace_transition_populations_out.append(
+                    sealed_population
+                )
+            consumer_result = consume_finland_structural_replace_transition_outcomes(
+                checked_population=seal_result.checked_population,
+                checked_plan=checked_plan,
+                checked_handoff=checked_handoff,
+                attempt_population=seal_result.attempt_population,
+                fold_state=fold_state,
+                expected_before_state_root=before_root,
+                member_effect_population=population,
+                live_witnesses=live_witness_population,
+                transition_context=transition_context,
             )
-        if type(consumer_check) is not FinlandStructuralReplaceConsumerAgreement:
-            raise TypeError("consumer checker returned an unknown result species")
-        _require_structural_replace_consumer_agreement_binding(
-            consumer_check=consumer_check,
-            consumer_result=consumer_result,
-            checked_transition_root=seal_result.checked_population.checked_root,
-        )
-        if e2_shadow_histories_out is not None:
-            from lawvm.finland.e2_shadow_history import (
-                seal_finland_e2_shadow_history as _seal_e2_shadow,
+            final_private_fold_snapshot = (
+                None
+                if fold_state is None
+                else _ConsumerBeforeSnapshot(exclusively_owned_root=fold_state)
             )
-            from lawvm.finland.e2_index_projector import (
-                content_resolver_from_shadow as _e2_resolver,
-                project_e2_index as _project_e2,
+            consumer_check = check_finland_structural_replace_consumer_result(
+                checked_population=seal_result.checked_population,
+                checked_plan=checked_plan,
+                checked_handoff=checked_handoff,
+                attempt_population=seal_result.attempt_population,
+                member_effect_population=population,
+                transition_context=transition_context,
+                initial_snapshot=initial_snapshot,
+                final_private_fold_snapshot=final_private_fold_snapshot,
+                result=consumer_result,
             )
+            if type(consumer_check) is FinlandStructuralReplaceConsumerDisagreement:
+                disagreement = consumer_check
+                raise ValueError(
+                    "FI_STRUCTURAL_REPLACE_CONSUMER_DISAGREEMENT: "
+                    f"{disagreement.path}: {disagreement.detail}"
+                )
+            if type(consumer_check) is not FinlandStructuralReplaceConsumerAgreement:
+                raise TypeError("consumer checker returned an unknown result species")
+            _require_structural_replace_consumer_agreement_binding(
+                consumer_check=consumer_check,
+                consumer_result=consumer_result,
+                checked_transition_root=seal_result.checked_population.checked_root,
+            )
+            if e2_shadow_histories_out is not None:
+                from lawvm.finland.e2_shadow_history import (
+                    seal_finland_e2_shadow_history as _seal_e2_shadow,
+                )
+                from lawvm.finland.e2_index_projector import (
+                    content_resolver_from_shadow as _e2_resolver,
+                    project_e2_index as _project_e2,
+                )
 
-            if e2_capture is None:
-                raise RuntimeError(
-                    "FI_E2_CAPTURE_BUFFER_MISSING: shadow sink requires "
-                    "a capture buffer opened before seal"
+                if e2_capture is None:
+                    raise RuntimeError(
+                        "FI_E2_CAPTURE_BUFFER_MISSING: shadow sink requires "
+                        "a capture buffer opened before seal"
+                    )
+                shadow_history = _seal_e2_shadow(
+                    e2_capture,
+                    sealed_population_root=sealed_population.population_root,
                 )
-            shadow_history = _seal_e2_shadow(
-                e2_capture,
-                sealed_population_root=sealed_population.population_root,
-            )
-            # Production-path projector liveness (observation only).
-            # Result is discarded; serving B is unchanged.
-            _ = _project_e2(
-                shadow_history,
-                _e2_resolver(shadow_history),
-            )
-            e2_shadow_histories_out.append(shadow_history)
-        if type(consumer_result) is FinlandStructuralReplaceConsumerBlocked:
-            # Selected-domain unresolved required effects continue as history
-            # evidence: keep the original unchanged process state, withhold the
-            # fold, and retain genuine positive/negative terminals. Selected-
-            # family AmendmentOps were already excluded by partition.
-            result_builder.checked_transition_history_evidence = (
-                _build_checked_transition_history_process_evidence(
-                    checked_handoff=checked_handoff,
-                    checked_plan=checked_plan,
-                    expected_source_wave=expected_source_wave,
-                    seal_result=seal_result,
-                    transition_context=transition_context,
-                    member_effect_population=population,
-                    consumer_result=consumer_result,
-                    initial_snapshot=initial_snapshot,
-                    process_post_state=state,
+                # Production-path projector liveness (observation only).
+                # Result is discarded; serving B is unchanged.
+                _ = _project_e2(
+                    shadow_history,
+                    _e2_resolver(shadow_history),
                 )
-            )
-        elif type(consumer_result) is FinlandStructuralReplaceConsumerAccount:
-            structural_replace_consumer_account = consumer_result
-            if structural_replace_consumer_accounts_out is not None:
-                structural_replace_consumer_accounts_out.append(
-                    structural_replace_consumer_account
+                e2_shadow_histories_out.append(shadow_history)
+            if type(consumer_result) is FinlandStructuralReplaceConsumerBlocked:
+                # Selected-domain unresolved required effects continue as history
+                # evidence: keep the original unchanged process state, withhold the
+                # fold, and retain genuine positive/negative terminals. Selected-
+                # family AmendmentOps were already excluded by partition.
+                result_builder.checked_transition_history_evidence = (
+                    _build_checked_transition_history_process_evidence(
+                        checked_handoff=checked_handoff,
+                        checked_plan=checked_plan,
+                        expected_source_wave=expected_source_wave,
+                        seal_result=seal_result,
+                        transition_context=transition_context,
+                        member_effect_population=population,
+                        consumer_result=consumer_result,
+                        initial_snapshot=initial_snapshot,
+                        process_post_state=state,
+                    )
                 )
-            if (
-                structural_replace_consumer_account.folded_state.snapshot_root
-                != before_root
-            ):
-                state = state.with_ir(
-                    structural_replace_consumer_account.folded_state.to_ir_node()
+            elif type(consumer_result) is FinlandStructuralReplaceConsumerAccount:
+                structural_replace_consumer_account = consumer_result
+                if structural_replace_consumer_accounts_out is not None:
+                    structural_replace_consumer_accounts_out.append(
+                        structural_replace_consumer_account
+                    )
+                if (
+                    structural_replace_consumer_account.folded_state.snapshot_root
+                    != before_root
+                ):
+                    state = state.with_ir(
+                        structural_replace_consumer_account.folded_state.to_ir_node()
+                    )
+                else:
+                    # Benign no-write fold: keep serving revision unchanged.
+                    # Selected-family ops were already excluded by partition.
+                    pass
+                result_builder.checked_transition_history_evidence = (
+                    _build_checked_transition_history_process_evidence(
+                        checked_handoff=checked_handoff,
+                        checked_plan=checked_plan,
+                        expected_source_wave=expected_source_wave,
+                        seal_result=seal_result,
+                        transition_context=transition_context,
+                        member_effect_population=population,
+                        consumer_result=consumer_result,
+                        initial_snapshot=initial_snapshot,
+                        process_post_state=state,
+                    )
                 )
             else:
-                # Benign no-write fold: keep serving revision unchanged.
-                # Selected-family ops were already excluded by partition.
-                pass
-            result_builder.checked_transition_history_evidence = (
-                _build_checked_transition_history_process_evidence(
-                    checked_handoff=checked_handoff,
-                    checked_plan=checked_plan,
-                    expected_source_wave=expected_source_wave,
-                    seal_result=seal_result,
-                    transition_context=transition_context,
-                    member_effect_population=population,
-                    consumer_result=consumer_result,
-                    initial_snapshot=initial_snapshot,
-                    process_post_state=state,
-                )
-            )
-        else:
-            raise TypeError("checked consumer result has unknown species")
+                raise TypeError("checked consumer result has unknown species")
     resolved = compile_result.output
     # Selected-family ResolvedOp exclusion is owned by eligibility→partition
     # typed unit-to-lowered-operation correspondence before compile. Ordinary
@@ -5805,7 +6128,7 @@ def _process_muutoslaki_resolved_body(
                         target_unit_kind=blocked_op.target_unit_kind,
                     )
                 )
-    if fi_member_slot_account_requested:
+    if fi_member_slot_account_requested and not amendment_vertical_stage_unavailable_emitted:
         fi_member_slot_account_for_apply = (
             build_fi_member_slot_scope_account(
                 canonical_parse_result,
@@ -5819,7 +6142,7 @@ def _process_muutoslaki_resolved_body(
             fi_member_slot_accounts_out.append(
                 fi_member_slot_account_for_apply
             )
-    if source_group_binding_requested:
+    if source_group_binding_requested and not amendment_vertical_stage_unavailable_emitted:
         source_group_binding_result = (
             bind_fi_source_groups_to_canonical_stage(
                 canonical_parse_result,
@@ -5834,7 +6157,7 @@ def _process_muutoslaki_resolved_body(
         source_group_binding_results_out.append(
             source_group_binding_result
         )
-    if ordinary_candidate_dossier_requested:
+    if ordinary_candidate_dossier_requested and not amendment_vertical_stage_unavailable_emitted:
         # A3b is deliberately an observation-only sink.  It reconstructs
         # the exact registered 2026/87→2023/127 source population from the
         # bytes already owned by acquisition/context and the canonical

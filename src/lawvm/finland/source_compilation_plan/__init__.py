@@ -4,6 +4,11 @@ Constructs and independently checks plan membership for the selected
 amendment-instruction vertical. Does not mint replay authority.
 """
 
+from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+    CanonicalStageUnavailableForAmendmentVerticalV0,
+    OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
+    SourceGroupBindingUnavailable,
+)
 from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
     FinlandSourceCompilationPlanCheckOutcome,
     FinlandSourceCompilationPlanCheckResult,
@@ -41,6 +46,7 @@ from lawvm.finland.source_compilation_plan.plan_subject import (
 )
 
 __all__ = (
+    "CanonicalStageUnavailableForAmendmentVerticalV0",
     "FI_AMENDMENT_VERTICAL_COMPILATION_HORIZON_V0",
     "FinlandAmendmentSourcePlanDisposition",
     "FinlandAmendmentSourcePlanMember",
@@ -53,6 +59,8 @@ __all__ = (
     "FinlandSelectedFamilyProcessHandoffBundle",
     "FinlandSourceCompilationPlanCheckOutcome",
     "FinlandSourceCompilationPlanCheckResult",
+    "OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0",
+    "SourceGroupBindingUnavailable",
     "check_finland_amendment_vertical_ordinary_remainder_v0",
     "check_finland_source_compilation_plan",
     "checked_plan_membership_ref_for",

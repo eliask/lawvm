@@ -22,6 +22,10 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
+        SourceGroupBindingUnavailable,
+    )
     from lawvm.finland.fi_member_slot_scope_account import FiMemberSlotScopeAccount
     from lawvm.finland.fi_local_execution_admission import (
         FiLocalCommitResult,
@@ -373,9 +377,11 @@ class ReplaySignalBuffers:
     # the amendment that emitted it before the aggregate account is built.
     source_compilation_stages: list["FiSourceCompilationStage"]
     source_group_binding_results: list[
-        "StageResult[tuple[FiSourceGroupBinding, ...]]"
+        "StageResult[tuple[FiSourceGroupBinding, ...]] | SourceGroupBindingUnavailable"
     ]
-    ordinary_candidate_dossiers: list["FiOrdinaryCandidateDossierResult"]
+    ordinary_candidate_dossiers: list[
+        "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
+    ]
     fi_member_slot_accounts: list["FiMemberSlotScopeAccount"]
     source_witness_projections: list["FiSourceWitnessProjection"]
     # Exact per-amendment source-read accounts returned by the acquisition
@@ -599,8 +605,12 @@ class ReplaySignalBuffers:
         temporal_events_out: list[Any] | None = None,
         draft_local_transition_commits_out: list["FiLocalCommitResult"] | None = None,
         draft_main_fold_publications_out: list["FiMainFoldPublicationResult"] | None = None,
-        source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None = None,
-        ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None = None,
+        source_group_binding_results_out: list[
+            "StageResult[tuple[FiSourceGroupBinding, ...]] | SourceGroupBindingUnavailable"
+        ] | None = None,
+        ordinary_candidate_dossiers_out: list[
+            "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
+        ] | None = None,
         fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None = None,
         promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None,
         ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None,
