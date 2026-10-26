@@ -777,7 +777,12 @@ def _classify_branch(
             return _PRED_DOSSIER
         return "unexpected_dossier_branch_side"
     if any(
-        side == "orelse" and test == "unit_owned_selected_path"
+        side == "orelse"
+        and test
+        in {
+            "unit_owned_selected_path",
+            "selected_family_blocks_predecessor",
+        }
         for side, test in branch
     ):
         if any(
@@ -2919,7 +2924,12 @@ def test_unit_owned_normalize_compile_poison_nonregress(
 def test_residual_section_4_4_history_still_runs_normalize_compile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Residual plan-non-AGREED history retains normalize/compile (not deleted)."""
+    """Honest outside-profile compatibility retains normalize/compile.
+
+    Maintained handoff attempts fail closed (no predecessor restore). This
+    control discloses explicit outside-profile compatibility so the residual
+    §4.4 cone remains reachable without deleting capability.
+    """
     import lawvm.finland.compile_amendment as compile_mod
     import lawvm.finland.process_frontend_normalization as norm_mod
     import lawvm.finland.process_pipeline as pipeline_mod
@@ -2937,19 +2947,31 @@ def test_residual_section_4_4_history_still_runs_normalize_compile(
         return real_compile(*a, **k)
 
     monkeypatch.setattr(
-        pipeline_mod,
-        "_amendment_vertical_unit_owns_selected_subject",
-        lambda **_k: False,
-    )
-    monkeypatch.setattr(
         norm_mod.ProcessFrontendNormalizationContext, "run", _count_normalize
     )
     monkeypatch.setattr(compile_mod, "compile_amendment_ops", _count_compile)
     monkeypatch.setattr(pipeline_mod, "compile_amendment_ops", _count_compile)
-    result, _sinks = _process(
-        amendment_id="2026/87",
-        parent_id="2023/127",
-        labels=FINLAND_SOURCE_FORMULA_LABELS,
+    ctx = _parent_context("2023/127")
+    sinks = ProcessAmendmentSinks(
+        member_effect_populations_out=[],
+        source_formula_occurrence_results_out=[],
+    )
+    result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(ctx.base_ir)),
+            ctx=ctx,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=get_corpus(),
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=None,
+            explicit_outside_selected_family_compatibility=True,
+            source_formula_occurrence_request=_formula_request(
+                "2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS
+            ),
+        ),
+        sinks=sinks,
     )
     assert type(result) is FinlandProcessPhaseResult
     assert counts["normalize"] >= 1
@@ -2983,9 +3005,10 @@ def test_hostile_normalize_compile_across_unit_owned_guard_poisoned(
     path = _PROCESS_PIPELINE
     base = path.read_text(encoding="utf-8")
     needle = (
-        "    if unit_owned_selected_path:\n"
+        "    if selected_family_blocks_predecessor:\n"
         "        # Poison ProcessFrontendNormalizationContext.run as authority for\n"
-        "        # member meaning when the checked unit product owns the subject.\n"
+        "        # member meaning on maintained selected-family attempts (success or\n"
+        "        # fail-closed). Outside-profile compatibility retains normalize.\n"
         "        ops = []\n"
     )
     assert base.count(needle) == 1

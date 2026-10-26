@@ -106,6 +106,7 @@ def build_snapshot_debug_bundle(
             replay_mode=mode,
             parent_id=statute_id,
             corpus=cs,
+            explicit_outside_selected_family_compatibility=True,
         ),
         ProcessAmendmentSinks(
             lo_ops_out=lo_ops_out,

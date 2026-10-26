@@ -1172,6 +1172,7 @@ def _batch_pre_blame_sections(
                         ctx=ctx,
                         replay_mode=mode,
                         parent_id=sid,
+                        explicit_outside_selected_family_compatibility=True,
                     ),
                     ProcessAmendmentSinks(lo_ops_out=blame_lo_ops),
                 ).output

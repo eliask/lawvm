@@ -412,6 +412,7 @@ def _verify_full(sid: str, mode: Literal["official_consolidation", "legal_pit"] 
                     ctx=ctx,
                     replay_mode=mode,
                     parent_id=sid,
+                    explicit_outside_selected_family_compatibility=True,
                 ),
                 ProcessAmendmentSinks(lo_ops_out=lo_ops_out),
             )
@@ -524,6 +525,7 @@ def verify_observations(
                     ctx=ctx,
                     replay_mode=mode,
                     parent_id=sid,
+                    explicit_outside_selected_family_compatibility=True,
                 )
             )
         state = phase_result.output

@@ -333,6 +333,7 @@ def build_diagnose_phase_bundle(
                 replay_mode=mode,
                 parent_id=statute_id,
                 corpus=cs,
+                explicit_outside_selected_family_compatibility=True,
             ),
         )
     direct_applied_state = pm.output

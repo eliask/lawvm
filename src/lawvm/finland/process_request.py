@@ -131,3 +131,10 @@ class ProcessAmendmentRequest:
     compiler_source_handoff: (
         "FinlandSelectedFamilyProcessHandoffBundle | StagedCompilerSourceAdmission | None"
     ) = None
+    # Explicit outside-profile disclosure for retained compatibility-route
+    # invokers (tools / diagnose / oracle). When False (default), a maintained
+    # requirement + formula-eligible attempt without handoff is a typed
+    # negative terminal and cannot relabel itself outside-profile. When True,
+    # the caller discloses honest outside-profile compatibility under existing
+    # validation/transition contracts; this is not migrated unit authority.
+    explicit_outside_selected_family_compatibility: bool = False

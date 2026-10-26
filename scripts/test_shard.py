@@ -1280,6 +1280,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_amendment_source_plan_unit_s0.py",
         "test_fi_amendment_source_plan_unit_owned_redirect.py",
         "test_fi_amendment_source_plan_unit_selected_branch_census.py",
+        # W3B post-CLOSE Route B fail-closed maintained-compat obligation.
+        "test_w3b_post_close_compat_route_b_fail_closed.py",
         "test_fi_filter_conservation.py",
         "test_fi_source_xml_label_policy_audit.py",
         "test_fi_audit_verified_finlex_yaml.py",

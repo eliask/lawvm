@@ -215,6 +215,7 @@ class ResolvedProcessAmendmentCall:
     compiler_source_handoff: (
         "FinlandSelectedFamilyProcessHandoffBundle | StagedCompilerSourceAdmission | None"
     ) = None
+    explicit_outside_selected_family_compatibility: bool = False
     # Mutable selected-attempt owner (length 0 unbound; length 1 when seeded).
     # The list object is the private returned-owner / attachment seam so the
     # frozen call can still receive a pre-resolve binding from the wrapper.
@@ -514,6 +515,9 @@ def resolve_process_amendment_call(
             request.retain_history_composition_process_evidence
         ),
         compiler_source_handoff=request.compiler_source_handoff,
+        explicit_outside_selected_family_compatibility=(
+            request.explicit_outside_selected_family_compatibility
+        ),
         selected_compilation_binding_out=(
             [] if request.compiler_source_handoff is not None else None
         ),

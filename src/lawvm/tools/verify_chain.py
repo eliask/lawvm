@@ -493,6 +493,7 @@ def verify_chain(
                     ctx=ctx,
                     replay_mode=mode,
                     parent_id=sid,
+                    explicit_outside_selected_family_compatibility=True,
                 )
             ).output
 

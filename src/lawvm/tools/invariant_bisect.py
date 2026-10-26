@@ -233,6 +233,7 @@ def _scan_transition_detector_steps(
                 replay_mode=mode,
                 parent_id=statute_id,
                 corpus=corpus,
+                explicit_outside_selected_family_compatibility=True,
             ),
         ).output
 
@@ -250,6 +251,7 @@ def _scan_transition_detector_steps(
                 replay_mode=mode,
                 parent_id=statute_id,
                 corpus=corpus,
+                explicit_outside_selected_family_compatibility=True,
             ),
             ProcessAmendmentSinks(lo_ops_out=step_lo_ops),
         ).output

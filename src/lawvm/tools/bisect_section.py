@@ -61,6 +61,7 @@ def build_bisect_bundle(
                 ctx=ctx,
                 replay_mode=mode,
                 parent_id=statute_id,
+                explicit_outside_selected_family_compatibility=True,
             ),
         ).output
         current_text = _section_text_from_state(state, target_key)
@@ -191,6 +192,7 @@ def build_bisect_bundles_batch(
                 ctx=ctx,
                 replay_mode=mode,
                 parent_id=statute_id,
+                explicit_outside_selected_family_compatibility=True,
             ),
         ).output
         # Extract once per amendment step instead of once per (amendment, section) pair.

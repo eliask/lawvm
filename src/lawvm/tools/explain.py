@@ -356,6 +356,7 @@ def _get_pre_blame_sections(
                     ctx=ctx,
                     replay_mode=mode,
                     parent_id=sid,
+                    explicit_outside_selected_family_compatibility=True,
                 )
             ).output
 

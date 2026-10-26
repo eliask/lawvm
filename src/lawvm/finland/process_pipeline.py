@@ -902,6 +902,57 @@ def _amendment_vertical_unit_owns_selected_subject(
     )
 
 
+def _maintained_selected_family_blocks_predecessor_member_meaning(
+    *,
+    selected_binding: "SelectedCompilationAttemptBinding | None",
+    member_effect_inputs: FinlandMemberEffectCompileInputs | None,
+    vts_ops_enrich_done: bool,
+) -> bool:
+    """True when a maintained handoff attempt must poison predecessor meaning.
+
+    Independent of plan AGREED / unit PRODUCED. A failed maintained-profile
+    attempt stays fail-closed: normalize, compile, and the residual constructor
+    cannot restore selected-family member meaning or fold.
+    """
+
+    if vts_ops_enrich_done or member_effect_inputs is None or selected_binding is None:
+        return False
+    return selected_binding.selected_family_handoff_bundle is not None
+
+
+def _maintained_selected_family_missing_binding_blocks(
+    *,
+    amendment_id: str,
+    parent_id: str,
+    compiler_source_handoff: object | None,
+    source_formula_occurrence_request: object | None,
+    explicit_outside_selected_family_compatibility: bool,
+) -> bool:
+    """True when maintained obligation + formula eligibility lack a handoff.
+
+    Explicit outside-profile disclosure opts into retained compatibility.
+    Absence of formula eligibility is not a selected-family fold attempt.
+    """
+
+    if explicit_outside_selected_family_compatibility:
+        return False
+    if compiler_source_handoff is not None:
+        return False
+    if source_formula_occurrence_request is None:
+        return False
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        maintained_selected_family_requirement_set,
+    )
+
+    return (
+        maintained_selected_family_requirement_set(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+        )
+        is not None
+    )
+
+
 def _emit_amendment_vertical_unavailable_stage_terminals(
     *,
     amendment_id: str,
@@ -2801,6 +2852,56 @@ def _process_muutoslaki_resolved_body(
     result_builder.parent_source_slots = (
         () if parent_source_slot is None else (parent_source_slot,)
     )
+    if _maintained_selected_family_missing_binding_blocks(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        compiler_source_handoff=process_call.compiler_source_handoff,
+        source_formula_occurrence_request=source_formula_request,
+        explicit_outside_selected_family_compatibility=(
+            process_call.explicit_outside_selected_family_compatibility
+        ),
+    ):
+        from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+            MAINTAINED_BINDING_MISSING_FINDING_KIND,
+            MaintainedSelectedFamilyBindingMissingV0,
+        )
+
+        missing = MaintainedSelectedFamilyBindingMissingV0.build(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            detail=(
+                "maintained selected-family requirement and formula eligibility "
+                "apply, but compiler_source_handoff is absent without explicit "
+                "outside-profile compatibility disclosure; predecessor member "
+                "meaning and selected-family fold stay withheld"
+            ),
+            evidence_refs=(amendment_id, parent_id),
+        )
+        process_findings.append(
+            Finding(
+                kind=MAINTAINED_BINDING_MISSING_FINDING_KIND,
+                role="obligation",
+                stage="amendment_vertical_observation",
+                source_statute=amendment_id,
+                blocking=True,
+                detail={
+                    "code": missing.code,
+                    "parent_id": missing.parent_id,
+                    "terminal_id": missing.terminal_id,
+                    "detail": missing.detail,
+                    "evidence_refs": missing.evidence_refs,
+                    "strict_disposition": "block",
+                    "explicit_outside_selected_family_compatibility": False,
+                },
+            )
+        )
+        return _finish_process_amendment(
+            state,
+            result_builder=result_builder,
+            process_findings=process_findings,
+            parent_id=parent_id,
+            amendment_id=amendment_id,
+        )
     draft_candidate_sink_start = (
         len(draft_candidate_accounts_out)
         if draft_candidate_accounts_out is not None
@@ -5066,9 +5167,20 @@ def _process_muutoslaki_resolved_body(
         member_effect_inputs=member_effect_inputs,
         vts_ops_enrich_done=vts_ops_enrich_done,
     )
-    if unit_owned_selected_path:
+    # Maintained handoff attempts poison predecessor member meaning even when
+    # plan check / unit compile is non-AGREED (no-predecessor-restore).
+    selected_family_blocks_predecessor = (
+        unit_owned_selected_path
+        or _maintained_selected_family_blocks_predecessor_member_meaning(
+            selected_binding=selected_binding,
+            member_effect_inputs=member_effect_inputs,
+            vts_ops_enrich_done=vts_ops_enrich_done,
+        )
+    )
+    if selected_family_blocks_predecessor:
         # Poison ProcessFrontendNormalizationContext.run as authority for
-        # member meaning when the checked unit product owns the subject.
+        # member meaning on maintained selected-family attempts (success or
+        # fail-closed). Outside-profile compatibility retains normalize.
         ops = []
         frontend_normalization_findings = ()
         observer_full_normalized_ops = None
@@ -5434,7 +5546,7 @@ def _process_muutoslaki_resolved_body(
         or canonical_op_stages is not None
     )
     amendment_vertical_stage_unavailable_emitted = False
-    if unit_owned_selected_path:
+    if selected_family_blocks_predecessor:
         # Do not arm empty capture as observed success; poison compile.
         canonical_stage_capture = None
         canonical_stage_sink = None
@@ -5479,7 +5591,7 @@ def _process_muutoslaki_resolved_body(
         # and fold (sink append remains optional).
         call_member_effect_populations = []
     compile_result: PhaseResult[list[ResolvedOp]] | None = None
-    if unit_owned_selected_path:
+    if selected_family_blocks_predecessor:
         from lawvm.finland.amendment_member_effect import (
             observe_finland_member_effect_population,
         )
@@ -5606,7 +5718,7 @@ def _process_muutoslaki_resolved_body(
             )
         qualification = source_model.effective_date_qualification()
         checked_handoff: FinlandCheckedCompiledExactSectionReplace | None = None
-        if unit_owned_selected_path:
+        if selected_family_blocks_predecessor:
             from lawvm.finland.amendment_source_unit.build_checked_handoff_from_unit import (
                 build_finland_checked_compiled_exact_section_replace_from_unit_value,
             )
@@ -6107,7 +6219,7 @@ def _process_muutoslaki_resolved_body(
                 )
             else:
                 raise TypeError("checked consumer result has unknown species")
-    if unit_owned_selected_path:
+    if selected_family_blocks_predecessor:
         # Profile-absent compile product: no ResolvedOp list from
         # compile_amendment_ops on the unit-owned selected path.
         resolved = []
@@ -6534,7 +6646,7 @@ def _process_muutoslaki_resolved_body(
                 "AmendmentTemporalAuthority"
             )
         ordinary_temporal_authority = temporal_authority
-        if unit_owned_selected_path:
+        if selected_family_blocks_predecessor:
             # Do not project an empty PhaseResult as observed compile product.
             # Fixed-date/history already consumed real temporal-authority inputs.
             _emit_amendment_vertical_compile_derived_signal_profile_absence(

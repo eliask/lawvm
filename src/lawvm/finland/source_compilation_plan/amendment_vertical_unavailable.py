@@ -21,6 +21,9 @@ _ORDINARY_DOSSIER_DOMAIN = (
 _COMPILE_SIGNAL_PROFILE_ABSENT_DOMAIN = (
     "fi.amendment_vertical.compile_derived_signal_profile_absent.v0"
 )
+_MAINTAINED_BINDING_MISSING_DOMAIN = (
+    "fi.amendment_vertical.maintained_binding_missing.v0"
+)
 
 CANONICAL_STAGE_UNAVAILABLE_FINDING_KIND = (
     "EVID.FI_AMENDMENT_VERTICAL_CANONICAL_STAGE_UNAVAILABLE"
@@ -28,11 +31,17 @@ CANONICAL_STAGE_UNAVAILABLE_FINDING_KIND = (
 COMPILE_DERIVED_SIGNAL_PROFILE_ABSENT_FINDING_KIND = (
     "EVID.FI_AMENDMENT_VERTICAL_COMPILE_DERIVED_SIGNAL_PROFILE_ABSENT"
 )
+MAINTAINED_BINDING_MISSING_FINDING_KIND = (
+    "EVID.FI_AMENDMENT_VERTICAL_MAINTAINED_BINDING_MISSING"
+)
 SOURCE_GROUP_BINDING_UNAVAILABLE_CODE = (
     "FI_AMENDMENT_VERTICAL_SOURCE_GROUP_BINDING_UNAVAILABLE"
 )
 ORDINARY_DOSSIER_OBSERVATION_UNAVAILABLE_CODE = (
     "FI_AMENDMENT_VERTICAL_ORDINARY_DOSSIER_OBSERVATION_UNAVAILABLE"
+)
+MAINTAINED_BINDING_MISSING_CODE = (
+    "FI_AMENDMENT_VERTICAL_MAINTAINED_BINDING_MISSING"
 )
 
 
@@ -214,4 +223,58 @@ class CompileDerivedSignalProfileAbsentForAmendmentVerticalV0:
             detail=bounded_detail,
             evidence_refs=bounded_refs,
             terminal_id=terminal_id,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MaintainedSelectedFamilyBindingMissingV0:
+    """Maintained selected-family attempt lacked its required process handoff.
+
+    Typed negative terminal: requirement membership + formula eligibility
+    established the maintained obligation, but the caller omitted the handoff
+    and did not disclose explicit outside-profile compatibility. Does not
+    authorize normalize/compile/residual-constructor member meaning or fold.
+    """
+
+    amendment_id: str
+    parent_id: str
+    code: str
+    detail: str
+    evidence_refs: tuple[str, ...]
+    terminal_id: str
+    blocking: bool = True
+
+    authorizes_mutation: bool = False
+    replay_authorized: bool = False
+    grants_execution_permit: bool = False
+
+    @staticmethod
+    def build(
+        *,
+        amendment_id: str,
+        parent_id: str,
+        detail: str,
+        evidence_refs: tuple[str, ...] = (),
+        code: str = MAINTAINED_BINDING_MISSING_CODE,
+    ) -> MaintainedSelectedFamilyBindingMissingV0:
+        bounded_detail = detail[:400]
+        bounded_refs = tuple(ref[:400] for ref in evidence_refs)
+        terminal_id = leaf_hash(
+            _MAINTAINED_BINDING_MISSING_DOMAIN,
+            {
+                "amendment_id": amendment_id,
+                "parent_id": parent_id,
+                "code": code,
+                "detail": bounded_detail,
+                "evidence_refs": bounded_refs,
+            },
+        )
+        return MaintainedSelectedFamilyBindingMissingV0(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            code=code,
+            detail=bounded_detail,
+            evidence_refs=bounded_refs,
+            terminal_id=terminal_id,
+            blocking=True,
         )

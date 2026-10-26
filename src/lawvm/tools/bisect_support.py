@@ -134,6 +134,7 @@ def _section_bisect_support(
                                 replay_mode=mode,
                                 parent_id=statute_id,
                                 corpus=corpus,
+                                explicit_outside_selected_family_compatibility=True,
                             ),
                         )
                         _state_after = _pm_res.output if _pm_res is not None else _snap_state
@@ -150,6 +151,7 @@ def _section_bisect_support(
                             replay_mode=mode,
                             parent_id=statute_id,
                             corpus=corpus,
+                            explicit_outside_selected_family_compatibility=True,
                         ),
                     )
                     _snap_state = _pm_res2.output if _pm_res2 is not None else _snap_state
@@ -251,6 +253,7 @@ def _section_bisect_support(
                     replay_mode=mode,
                     parent_id=statute_id,
                     corpus=corpus,
+                    explicit_outside_selected_family_compatibility=True,
                 ),
                 ProcessAmendmentSinks(
                     compiled_ops_out=compiled_rows,
@@ -452,6 +455,7 @@ def _section_bisect_support(
                                 replay_mode=mode,
                                 parent_id=statute_id,
                                 corpus=corpus,
+                                explicit_outside_selected_family_compatibility=True,
                             ),
                         )
                         _fd_after = _fd_pm.output if _fd_pm is not None else _fd_state
@@ -468,6 +472,7 @@ def _section_bisect_support(
                             replay_mode=mode,
                             parent_id=statute_id,
                             corpus=corpus,
+                            explicit_outside_selected_family_compatibility=True,
                         ),
                     )
                     _fd_state = _fd_pm2.output if _fd_pm2 is not None else _fd_state
