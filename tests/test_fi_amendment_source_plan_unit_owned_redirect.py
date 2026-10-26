@@ -618,37 +618,237 @@ def test_unit_owned_single_adapter_call_site_census() -> None:
     ], call_sites
 
 
-def test_unit_modules_forbid_replay_state_call_site_census() -> None:
-    """H9 call-site census: unit modules must not look up ReplayState."""
+_FOREIGN_STATE_OWNERS = frozenset({"ReplayState", "StatuteContext"})
+_FOREIGN_STATE_REENTRY_ATTRS = frozenset({"revision"})
+_FOREIGN_STATE_REENTRY_CALLS = frozenset({"from_xml", "with_ir"})
+_STATUTE_MODULE_NAME = "lawvm.finland.statute"
+_STATUTE_PACKAGE_NAME = "lawvm.finland"
+
+
+def _foreign_state_call_site_hits(source: str, *, source_name: str) -> list[str]:
+    """Hits for foreign ReplayState / StatuteContext reaches in one module.
+
+    Recognizes bare names, ``ImportFrom`` aliases, and ordinary qualified
+    constructors such as ``import lawvm.finland.statute as m; m.ReplayState``.
+    Also refuses binding the statute module object and state re-entry attrs /
+    factory calls. This is a finite AST census of normal import/call shapes,
+    not a Python capability theorem.
+    """
     import ast
+
+    tree = ast.parse(source, filename=source_name)
+    hits: list[str] = []
+    forbidden_bindings: set[str] = set(_FOREIGN_STATE_OWNERS)
+    statute_module_aliases: set[str] = set()
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == _STATUTE_MODULE_NAME:
+                    bound = alias.asname or alias.name.rsplit(".", 1)[-1]
+                    statute_module_aliases.add(bound)
+                    hits.append(f"{source_name}:Import:{alias.name}")
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            for alias in node.names:
+                if alias.name == "*":
+                    if module in {_STATUTE_MODULE_NAME, _STATUTE_PACKAGE_NAME}:
+                        hits.append(f"{source_name}:StarImport:{module}")
+                    continue
+                if (
+                    module == _STATUTE_MODULE_NAME
+                    and alias.name in _FOREIGN_STATE_OWNERS
+                ):
+                    forbidden_bindings.add(alias.asname or alias.name)
+                    hits.append(f"{source_name}:ImportFrom:{alias.name}")
+                if module == _STATUTE_PACKAGE_NAME and alias.name == "statute":
+                    statute_module_aliases.add(alias.asname or alias.name)
+                    hits.append(f"{source_name}:ImportFrom:statute")
+
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and node.id in forbidden_bindings
+        ):
+            hits.append(f"{source_name}:Name:{node.id}")
+        if isinstance(node, ast.Attribute):
+            if node.attr in _FOREIGN_STATE_OWNERS:
+                hits.append(f"{source_name}:Attribute:{node.attr}")
+            if node.attr in _FOREIGN_STATE_REENTRY_ATTRS:
+                hits.append(f"{source_name}:Attribute:{node.attr}")
+            if (
+                isinstance(node.value, ast.Name)
+                and node.value.id in statute_module_aliases
+                and node.attr in _FOREIGN_STATE_OWNERS
+            ):
+                # Attribute:{owner} already recorded; keep explicit module edge.
+                hits.append(
+                    f"{source_name}:ModuleAttr:{node.value.id}.{node.attr}"
+                )
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr in (
+                _FOREIGN_STATE_REENTRY_CALLS
+            ):
+                hits.append(f"{source_name}:Call:{func.attr}")
+            if isinstance(func, ast.Name) and func.id in forbidden_bindings:
+                hits.append(f"{source_name}:Call:{func.id}")
+    return hits
+
+
+def _amendment_source_unit_root():
     from pathlib import Path
 
-    unit_root = (
+    return (
         Path(__file__).resolve().parents[1]
         / "src"
         / "lawvm"
         / "finland"
         / "amendment_source_unit"
     )
-    forbidden_names = {"ReplayState", "StatuteContext"}
+
+
+def _unit_modules_foreign_state_census_hits() -> list[str]:
+    """Unit-package census only; does not scan process_pipeline selected branch."""
     hits: list[str] = []
-    for path in sorted(unit_root.glob("*.py")):
-        source = path.read_text(encoding="utf-8")
-        tree = ast.parse(source, filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Name) and node.id in forbidden_names:
-                hits.append(f"{path.name}:Name:{node.id}")
-            if isinstance(node, ast.Attribute) and node.attr == "revision":
-                # Foreign state.revision lookup would re-enter process state.
-                hits.append(f"{path.name}:Attribute:revision")
-            if isinstance(node, ast.Call):
-                func = node.func
-                if isinstance(func, ast.Attribute) and func.attr in {
-                    "from_xml",
-                    "with_ir",
-                }:
-                    hits.append(f"{path.name}:Call:{func.attr}")
-    assert hits == [], hits
+    for path in sorted(_amendment_source_unit_root().glob("*.py")):
+        hits.extend(
+            _foreign_state_call_site_hits(
+                path.read_text(encoding="utf-8"),
+                source_name=path.name,
+            )
+        )
+    return hits
+
+
+def test_unit_modules_forbid_replay_state_call_site_census() -> None:
+    """Unit modules must not construct or re-enter foreign ReplayState.
+
+    Scope: ``amendment_source_unit/*.py`` only. Design full census also
+    requires categorized ``process_pipeline`` selected-branch
+    StatuteContext/ReplayState reads; this scanner does not cover that
+    process-branch inventory and does not claim to.
+    """
+    assert _unit_modules_foreign_state_census_hits() == []
+
+
+def test_foreign_state_census_passing_control_allows_unrelated_helpers() -> None:
+    """Honest free control: ordinary helpers name no foreign state owner."""
+    clean = (
+        "def compile_product(*, checked_population):\n"
+        "    return adapt_population(checked_population=checked_population)\n"
+    )
+    assert (
+        _foreign_state_call_site_hits(clean, source_name="clean_control.py")
+        == []
+    )
+
+
+def test_foreign_state_census_rejects_bare_aliased_and_qualified_constructors() -> (
+    None
+):
+    """Violating inputs: bare, ImportFrom-aliased, and module-qualified forms."""
+    bare = (
+        "from lawvm.finland.statute import ReplayState\n"
+        "def bad(ir):\n"
+        "    return ReplayState(ir=ir)\n"
+    )
+    bare_hits = _foreign_state_call_site_hits(bare, source_name="bare.py")
+    assert any(h.endswith(":ImportFrom:ReplayState") for h in bare_hits)
+    assert any(h.endswith(":Call:ReplayState") for h in bare_hits)
+
+    aliased = (
+        "from lawvm.finland.statute import ReplayState as ForeignReplay\n"
+        "def bad(ir):\n"
+        "    return ForeignReplay(ir=ir)\n"
+    )
+    aliased_hits = _foreign_state_call_site_hits(
+        aliased, source_name="aliased.py"
+    )
+    assert any(h.endswith(":ImportFrom:ReplayState") for h in aliased_hits)
+    assert any(h.endswith(":Call:ForeignReplay") for h in aliased_hits)
+
+    qualified = (
+        "import lawvm.finland.statute as foreign_statute\n"
+        "def bad(ir):\n"
+        "    foreign_state = foreign_statute.ReplayState(ir=ir)\n"
+        "    return len(foreign_state.index)\n"
+    )
+    qualified_hits = _foreign_state_call_site_hits(
+        qualified, source_name="qualified.py"
+    )
+    assert any(
+        h.endswith(":Import:lawvm.finland.statute") for h in qualified_hits
+    )
+    assert any(h.endswith(":Attribute:ReplayState") for h in qualified_hits)
+    assert any(
+        h.endswith(":ModuleAttr:foreign_statute.ReplayState")
+        for h in qualified_hits
+    )
+
+    statute_ctx = (
+        "from lawvm.finland import statute as foreign_statute\n"
+        "def bad(xml):\n"
+        "    return foreign_statute.StatuteContext.from_xml(xml)\n"
+    )
+    ctx_hits = _foreign_state_call_site_hits(
+        statute_ctx, source_name="statute_ctx.py"
+    )
+    assert any(h.endswith(":ImportFrom:statute") for h in ctx_hits)
+    assert any(h.endswith(":Attribute:StatuteContext") for h in ctx_hits)
+    assert any(h.endswith(":Call:from_xml") for h in ctx_hits)
+
+
+def test_unit_adapter_qualified_foreign_state_mutation_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Selected-path hostile: qualified constructor in the live adapter fails census.
+
+    Uses the real ``member_population_product`` source bytes and the production
+    unit-module census entry point, not a disconnected syntax-only fixture.
+    """
+    from pathlib import Path
+
+    import lawvm.finland.amendment_source_unit.member_population_product as product
+
+    path = Path(product.__file__)
+    original = path.read_text(encoding="utf-8")
+    needle = "    compiled = adapt_finland_amendment_member_effect_population("
+    assert original.count(needle) == 1
+    assert (
+        _foreign_state_call_site_hits(original, source_name=path.name) == []
+    )
+
+    mutated = original.replace(
+        needle,
+        (
+            "    import lawvm.finland.statute as foreign_statute\n"
+            "    foreign_state = foreign_statute.ReplayState("
+            "ir=_probe_foreign_ir)\n"
+            "    _ = len(foreign_state.index)\n"
+            + needle
+        ),
+        1,
+    )
+    mutated_hits = _foreign_state_call_site_hits(
+        mutated, source_name=path.name
+    )
+    assert any(
+        h.endswith(":Attribute:ReplayState") for h in mutated_hits
+    ), mutated_hits
+
+    real_read_text = Path.read_text
+
+    def _read_text(self: Path, *args: object, **kwargs: object) -> str:
+        if self.resolve() == path.resolve():
+            return mutated
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _read_text)
+    with pytest.raises(AssertionError):
+        test_unit_modules_forbid_replay_state_call_site_census()
+    assert real_read_text(path, encoding="utf-8") == original
 
 
 def test_unit_owned_path_does_not_call_peer_construct_on_primary_and_replication(

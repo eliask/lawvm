@@ -1,8 +1,8 @@
 """Sole selected-family adapter from checked member population to compiled product.
 
-Duplicate ``adapt_finland_amendment_member_effect_population`` call sites collapse
-into this unit-owned helper. Residual non-unit-owned process construction and
-unit compile both consume it; they must not re-adapt.
+Owns the production call to ``adapt_finland_amendment_member_effect_population``.
+Unit compile and residual non-unit-owned process construction both consume this
+helper; they must not re-adapt.
 """
 
 
