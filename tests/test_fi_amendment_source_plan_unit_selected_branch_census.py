@@ -219,11 +219,14 @@ def _and_conjuncts(expr: ast.AST) -> tuple[ast.AST, ...]:
 def _profile_short_circuit_preconditions_hold(
     parents: dict[ast.AST, ast.AST], node: ast.AST
 ) -> bool:
-    """Require the profile identity read sit under the checked And chain.
+    """Require ordered And short-circuit guards before the identity read.
 
-    Structural evidence (not the consumer label): assignment target is
-    ``ordinary_candidate_profile_bound``, and the RHS And-conjuncts include
-    both short-circuit guards plus the ``engine_statute_id(...)`` compare.
+    Finite accepted shape: ``ordinary_candidate_profile_bound =`` an And
+    chain whose flattened conjuncts place both guards *before* the exact
+    conjunct that owns ``node`` (the ``ctx.id`` Attribute), and that
+    conjunct is the ``engine_statute_id(...)`` compare. Guard presence
+    elsewhere in the expression is not enough — reordering so the identity
+    read evaluates first must fail closed.
     """
     assign = _nearest(
         parents,
@@ -237,22 +240,28 @@ def _profile_short_circuit_preconditions_hold(
     )
     if assign is None or not isinstance(assign, ast.Assign):
         return False
-    conjunct_texts = {ast.unparse(c) for c in _and_conjuncts(assign.value)}
+    if node not in set(ast.walk(assign.value)):
+        return False
+    conjuncts = _and_conjuncts(assign.value)
+    identity_idx: int | None = None
+    for index, conjunct in enumerate(conjuncts):
+        if node in set(ast.walk(conjunct)):
+            identity_idx = index
+            break
+    if identity_idx is None:
+        return False
+    identity_text = ast.unparse(conjuncts[identity_idx])
+    if not (
+        identity_text.startswith("engine_statute_id(")
+        and "FI_2026_87_AFFECTED_WORK_ID" in identity_text
+    ):
+        return False
+    preceding = {ast.unparse(c) for c in conjuncts[:identity_idx]}
     required = {
         "ordinary_candidate_dossier_requested",
         "parent_id == FI_2026_87_AFFECTED_WORK_ID",
     }
-    if not required.issubset(conjunct_texts):
-        return False
-    if not any(
-        text.startswith("engine_statute_id(")
-        and "FI_2026_87_AFFECTED_WORK_ID" in text
-        for text in conjunct_texts
-    ):
-        return False
-    # The identity attribute itself must participate in that RHS.
-    return node in set(ast.walk(assign.value))
-
+    return required.issubset(preceding)
 
 def _dossier_branch_side_holds(branch: tuple[tuple[str, str], ...]) -> bool:
     """Dossier reads must sit in the positive ``if`` body, not ``else``."""
@@ -466,6 +475,21 @@ def _discover_function_hits(
     def _is_owner_name(name: str) -> bool:
         return name in owner_names
 
+    # Recognized forms claim the exact owner Name Load nodes they cover.
+    # Any remaining owner Load is a blocking unsupported-escape residual —
+    # finite grammar with checked remainder, not an open dataflow analysis.
+    claimed_owner_loads: set[int] = set()
+
+    def _claim_owner_loads(*nodes: ast.AST) -> None:
+        for root in nodes:
+            for sub in ast.walk(root):
+                if (
+                    isinstance(sub, ast.Name)
+                    and isinstance(sub.ctx, ast.Load)
+                    and _is_owner_name(sub.id)
+                ):
+                    claimed_owner_loads.add(id(sub))
+
     def _emit(
         *,
         form: str,
@@ -501,6 +525,7 @@ def _discover_function_hits(
                     consumer=f"alias_of:{alias_of[alias]}",
                     node=node,
                 )
+                _claim_owner_loads(node.value)
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id in _OWNERS:
                     _emit(
@@ -512,6 +537,10 @@ def _discover_function_hits(
                         ),
                         node=node,
                     )
+                    # Direct owner←owner rebind claims the RHS Name Load;
+                    # nested loads stay for Attribute/Call handlers.
+                    if isinstance(node.value, ast.Name):
+                        _claim_owner_loads(node.value)
         if isinstance(node, ast.AnnAssign):
             if (
                 isinstance(node.target, ast.Name)
@@ -526,6 +555,7 @@ def _discover_function_hits(
                     consumer=f"alias_of:{alias_of[alias]}",
                     node=node,
                 )
+                _claim_owner_loads(node.value)
             if (
                 isinstance(node.target, ast.Name)
                 and node.target.id in _OWNERS
@@ -540,6 +570,8 @@ def _discover_function_hits(
                     ),
                     node=node,
                 )
+                if isinstance(node.value, ast.Name):
+                    _claim_owner_loads(node.value)
         if isinstance(node, ast.ImportFrom):
             for alias in node.names:
                 if alias.name in _CONSTRUCTOR_BASENAMES:
@@ -564,6 +596,7 @@ def _discover_function_hits(
                     consumer="fold_commit",
                     node=node,
                 )
+                _claim_owner_loads(node.func.value)
             if _is_constructor_call(node.func, constructor_names):
                 _emit(
                     form="construct",
@@ -580,6 +613,7 @@ def _discover_function_hits(
                         consumer=f"call:{call_name}",
                         node=node,
                     )
+                    _claim_owner_loads(arg)
                 elif isinstance(arg, ast.Starred):
                     for surface in _owner_names_in(arg.value, owner_names):
                         _emit(
@@ -588,6 +622,7 @@ def _discover_function_hits(
                             consumer=f"call:{call_name}",
                             node=node,
                         )
+                    _claim_owner_loads(arg.value)
             for kw in node.keywords:
                 if kw.arg is None and kw.value is not None:
                     for surface in _owner_names_in(kw.value, owner_names):
@@ -597,6 +632,7 @@ def _discover_function_hits(
                             consumer=f"call:{call_name}",
                             node=node,
                         )
+                    _claim_owner_loads(kw.value)
                 elif (
                     kw.arg
                     and isinstance(kw.value, ast.Name)
@@ -608,6 +644,7 @@ def _discover_function_hits(
                         consumer=f"call:{call_name}",
                         node=node,
                     )
+                    _claim_owner_loads(kw.value)
         if (
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
@@ -615,7 +652,9 @@ def _discover_function_hits(
         ):
             parent = parents.get(node)
             if isinstance(parent, ast.Call) and parent.func is node:
-                # Method call site (e.g. state.with_ir(...)) — form owned above.
+                # Method call site: only with_ir has an owned special emission
+                # (claimed above). Other methods leave the receiver unclaimed
+                # so the remainder residual fires.
                 continue
             consumer = _refine_consumer(parents, node)
             _emit(
@@ -624,6 +663,7 @@ def _discover_function_hits(
                 consumer=consumer,
                 node=node,
             )
+            _claim_owner_loads(node.value)
         if isinstance(node, ast.Compare):
             text = ast.unparse(node)
             if text.startswith("type(") and (
@@ -635,6 +675,7 @@ def _discover_function_hits(
                     consumer="local",
                     node=node,
                 )
+                _claim_owner_loads(node)
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
@@ -649,8 +690,33 @@ def _discover_function_hits(
                 consumer="local",
                 node=node,
             )
-    return hits
+            _claim_owner_loads(node.args[0])
 
+    # Checked remainder: every owner Load must be claimed by a recognized form.
+    for node in ast.walk(fn):
+        if not (
+            isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and _is_owner_name(node.id)
+            and id(node) not in claimed_owner_loads
+        ):
+            continue
+        parent = parents.get(node)
+        if isinstance(parent, ast.Call):
+            consumer = f"call:{_short_call(parent)}"
+        elif isinstance(parent, ast.Attribute):
+            consumer = _refine_consumer(parents, parent)
+        else:
+            consumer = (
+                f"expr:{type(parent).__name__}" if parent is not None else "local"
+            )
+        _emit(
+            form="unsupported_escape",
+            receiver_or_arg=f"unowned_load:{node.id}",
+            consumer=consumer,
+            node=node,
+        )
+    return hits
 
 def _load_function(source: str, *, filename: str, name: str) -> ast.FunctionDef:
     tree = ast.parse(source, filename=filename)
@@ -2097,6 +2163,109 @@ def test_hostile_local_aliased_state_constructor_fails_census(
         with pytest.raises(
             AssertionError, match="UNCATEGORIZED|construct|population"
         ):
+            assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_profile_identity_before_guards_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reordering so ctx.id evaluates before And guards must fail closed.
+
+    Intact expression remains the passing control; membership of the same
+    conjuncts in a set is not enough — order to the exact read matters.
+    """
+    path = _PROCESS_PIPELINE
+    base = path.read_text(encoding="utf-8")
+    # Control: unmodified tip still categorizes.
+    assert_process_selected_cone_census()
+    span = _profile_bound_assign_span(base)
+    reordered = (
+        "    ordinary_candidate_profile_bound = (\n"
+        "        engine_statute_id(ctx.id) == FI_2026_87_AFFECTED_WORK_ID\n"
+        "        and ordinary_candidate_dossier_requested\n"
+        "        and parent_id == FI_2026_87_AFFECTED_WORK_ID\n"
+        "    )\n"
+    )
+    mutated = base.replace(span, reordered, 1)
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(
+            AssertionError,
+            match="UNCATEGORIZED|unexpected_profile|population|stale",
+        ):
+            assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_tuple_whole_context_escape_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unstarred tuple wrap of whole context is an unsupported owner escape."""
+    path = _PROCESS_PIPELINE
+    needle = "    ctx = process_call.ctx\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "    _ = _census_unlisted_helper((ctx,))\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNSUPPORTED-ESCAPE"):
+            assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_destructured_state_alias_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tuple-destructure alias of state must not silently escape discovery."""
+    path = _PROCESS_PIPELINE
+    needle = "    ctx = process_call.ctx\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "    alias, = (state,)\n    _ = alias.ir\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNSUPPORTED-ESCAPE"):
+            assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_unknown_owner_method_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Method attr is owned only with a special emission (with_ir); else residual."""
+    path = _PROCESS_PIPELINE
+    needle = "    ctx = process_call.ctx\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "    _ = state._census_unlisted_method()\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNSUPPORTED-ESCAPE"):
             assert_process_selected_cone_census()
     finally:
         assert real_read_text(path, encoding="utf-8") == original
