@@ -176,11 +176,14 @@ _DRAFT_PILOT_WORK_ID = "2000/1021"
 # Finite accepted binding grammar for ``draft_sink_requested`` in
 # ``_process_muutoslaki_resolved_body`` locals (AGENTS.md §5.1):
 # exactly two direct ``Assign`` ``Name`` stores — initial False, then the
-# sink-armed pilot comparison. Every other local binding form is rejected.
+# sink-armed pilot comparison. Every other local binding of the enclosing
+# flag fails closed (visited+classified, or unsupported — never silently
+# skipped). String-field witnesses + three mechanism families below.
 _DRAFT_FLAG_UNSUPPORTED_BINDING_HOSTILES: tuple[
     tuple[str, str, str],
     ...,
 ] = (
+    # --- string-field / declaration-name witnesses (REWORK2 FIXED) ---
     (
         "match_as",
         (
@@ -210,6 +213,129 @@ _DRAFT_FLAG_UNSUPPORTED_BINDING_HOSTILES: tuple[
             "            pass\n"
         ),
         "class_def|unsupported.*binding",
+    ),
+    # --- mechanism 1: outer bindings in expressions of another scope ---
+    (
+        "list_comprehension_walrus",
+        "        [(draft_sink_requested := True) for _ in (0,)]\n",
+        "named_expr|unsupported.*binding",
+    ),
+    (
+        "set_comprehension_walrus",
+        "        {(draft_sink_requested := True) for _ in (0,)}\n",
+        "named_expr|unsupported.*binding",
+    ),
+    (
+        "dict_comprehension_walrus",
+        "        {0: (draft_sink_requested := True) for _ in (0,)}\n",
+        "named_expr|unsupported.*binding",
+    ),
+    (
+        "generator_expression_walrus",
+        (
+            "        tuple(\n"
+            "            (draft_sink_requested := True) for _ in (0,)\n"
+            "        )\n"
+        ),
+        "named_expr|unsupported.*binding",
+    ),
+    (
+        "comprehension_filter_walrus",
+        (
+            "        [0 for _ in (0,) "
+            "if (draft_sink_requested := True)]\n"
+        ),
+        "named_expr|unsupported.*binding",
+    ),
+    (
+        "function_default_walrus",
+        (
+            "        def harmless("
+            "value=(draft_sink_requested := True)):\n"
+            "            pass\n"
+        ),
+        "named_expr|unsupported.*binding",
+    ),
+    (
+        "function_kwdefault_walrus",
+        (
+            "        def harmless(*"
+            ", value=(draft_sink_requested := True)):\n"
+            "            pass\n"
+        ),
+        "named_expr|unsupported.*binding",
+    ),
+    (
+        "async_function_default_walrus",
+        (
+            "        async def harmless("
+            "value=(draft_sink_requested := True)):\n"
+            "            pass\n"
+        ),
+        "named_expr|unsupported.*binding",
+    ),
+    (
+        "lambda_default_walrus",
+        (
+            "        lambda value="
+            "(draft_sink_requested := True): value\n"
+        ),
+        "named_expr|unsupported.*binding",
+    ),
+    # --- mechanism 2: incomplete executable AST field traversal ---
+    (
+        "call_keyword_walrus",
+        "        dict(value=(draft_sink_requested := True))\n",
+        "named_expr|unsupported.*binding",
+    ),
+    (
+        "assignment_target_index_walrus",
+        (
+            "        box = {}\n"
+            "        box[(draft_sink_requested := True)] = 0\n"
+        ),
+        "named_expr|unsupported.*binding",
+    ),
+    (
+        "try_star_assign",
+        (
+            "        try:\n"
+            "            draft_sink_requested = True\n"
+            "        except* Exception:\n"
+            "            pass\n"
+        ),
+        r"exactly two|unsupported.*binding",
+    ),
+    (
+        "except_type_walrus",
+        (
+            "        try:\n"
+            "            raise ValueError()\n"
+            "        except ("
+            "(draft_sink_requested := True) and ValueError):\n"
+            "            pass\n"
+        ),
+        "named_expr|unsupported.*binding",
+    ),
+    # --- mechanism 3: nested scope writes to the enclosing cell ---
+    (
+        "nested_nonlocal_cell",
+        (
+            "        def harmless():\n"
+            "            nonlocal draft_sink_requested\n"
+            "            draft_sink_requested = True\n"
+            "        harmless()\n"
+        ),
+        "nonlocal_cell|unsupported.*binding",
+    ),
+    (
+        "class_nonlocal_cell",
+        (
+            "        class Harmless:\n"
+            "            nonlocal draft_sink_requested\n"
+            "            draft_sink_requested = True\n"
+        ),
+        "nonlocal_cell|unsupported.*binding",
     ),
 )
 
@@ -3233,6 +3359,18 @@ def _import_alias_bound_name(alias: ast.alias) -> str:
     return alias.name.split(".", 1)[0]
 
 
+def _nested_body_shares_draft_flag_cell(body: list[ast.stmt]) -> bool:
+    """True if a nested body declares ``nonlocal`` for the draft flag."""
+    for node in body:
+        for child in ast.walk(node):
+            if (
+                isinstance(child, ast.Nonlocal)
+                and _DRAFT_FLAG_NAME in child.names
+            ):
+                return True
+    return False
+
+
 def _collect_draft_flag_pattern_bindings(
     pattern: ast.pattern,
     sites: list[_DraftFlagBindingSite],
@@ -3265,30 +3403,91 @@ def _collect_draft_flag_pattern_bindings(
             _collect_draft_flag_pattern_bindings(child, sites)
 
 
+def _collect_draft_flag_arguments_enclosing(
+    args: ast.arguments,
+    sites: list[_DraftFlagBindingSite],
+) -> None:
+    """Walk defaults / annotations evaluated in the enclosing function scope."""
+    for default in args.defaults:
+        _collect_draft_flag_expr_bindings(default, sites)
+    for default in args.kw_defaults:
+        if default is not None:
+            _collect_draft_flag_expr_bindings(default, sites)
+    for arg in (
+        *args.posonlyargs,
+        *args.args,
+        *args.kwonlyargs,
+    ):
+        if arg.annotation is not None:
+            _collect_draft_flag_expr_bindings(arg.annotation, sites)
+    if args.vararg is not None and args.vararg.annotation is not None:
+        _collect_draft_flag_expr_bindings(args.vararg.annotation, sites)
+    if args.kwarg is not None and args.kwarg.annotation is not None:
+        _collect_draft_flag_expr_bindings(args.kwarg.annotation, sites)
+
+
 def _collect_draft_flag_target_bindings(
     target: ast.AST,
     sites: list[_DraftFlagBindingSite],
     *,
     kind: str = "name_store",
 ) -> None:
-    """Record assignment-like targets that bind the draft flag name."""
-    if isinstance(target, ast.Name) and target.id == _DRAFT_FLAG_NAME:
-        sites.append(_DraftFlagBindingSite(kind, target))
-    elif isinstance(target, (ast.Tuple, ast.List)):
+    """Record assignment-like targets that bind the draft flag name.
+
+    Also walks evaluated subexpressions inside complex targets (subscript
+    slices, attribute bases) so enclosing walrus bindings are not skipped.
+    """
+    if isinstance(target, ast.Name):
+        if target.id == _DRAFT_FLAG_NAME:
+            sites.append(_DraftFlagBindingSite(kind, target))
+        return
+    if isinstance(target, (ast.Tuple, ast.List)):
         for elt in target.elts:
             _collect_draft_flag_target_bindings(elt, sites, kind=kind)
-    elif isinstance(target, ast.Starred):
+        return
+    if isinstance(target, ast.Starred):
         _collect_draft_flag_target_bindings(target.value, sites, kind=kind)
+        return
+    if isinstance(target, ast.Subscript):
+        _collect_draft_flag_expr_bindings(target.value, sites)
+        _collect_draft_flag_expr_bindings(target.slice, sites)
+        return
+    if isinstance(target, ast.Attribute):
+        _collect_draft_flag_expr_bindings(target.value, sites)
+        return
+    sites.append(
+        _DraftFlagBindingSite(
+            f"unsupported_target:{type(target).__name__}", target
+        )
+    )
+
+
+def _collect_draft_flag_comprehension_generators(
+    generators: list[ast.comprehension],
+    sites: list[_DraftFlagBindingSite],
+) -> None:
+    """Walk comprehension iters/filters for enclosing-scope walrus bindings.
+
+    Comprehension assignment targets bind the comprehension scope, not the
+    enclosing function; only evaluated exprs (iter / ifs) are scanned.
+    """
+    for gen in generators:
+        _collect_draft_flag_expr_bindings(gen.iter, sites)
+        for if_expr in gen.ifs:
+            _collect_draft_flag_expr_bindings(if_expr, sites)
 
 
 def _collect_draft_flag_expr_bindings(
     expr: ast.AST,
     sites: list[_DraftFlagBindingSite],
 ) -> None:
-    """Walk expressions in the outer local scope for walrus bindings.
+    """Walk expressions for enclosing-scope draft-flag bindings.
 
-    Nested ``Lambda`` and comprehension targets create inner scopes and are
-    not scanned for outer locals; comprehension ``iter`` roots remain outer.
+    Traversal completeness: every expression position that can bind the
+    enclosing flag is visited. Comprehension bodies/filters and function /
+    lambda defaults evaluate (or walrus-bind) in the enclosing function;
+    nested lambda/function *bodies* are separate scopes and are not scanned
+    for ordinary locals (shared-cell ``nonlocal`` is handled at stmt level).
     """
     if isinstance(expr, ast.NamedExpr):
         _collect_draft_flag_target_bindings(
@@ -3297,27 +3496,68 @@ def _collect_draft_flag_expr_bindings(
         _collect_draft_flag_expr_bindings(expr.value, sites)
         return
     if isinstance(expr, ast.Lambda):
+        _collect_draft_flag_arguments_enclosing(expr.args, sites)
         return
-    if isinstance(
-        expr,
-        (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp),
-    ):
-        generators = expr.generators
-        if generators:
-            _collect_draft_flag_expr_bindings(generators[0].iter, sites)
+    if isinstance(expr, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+        _collect_draft_flag_expr_bindings(expr.elt, sites)
+        _collect_draft_flag_comprehension_generators(expr.generators, sites)
+        return
+    if isinstance(expr, ast.DictComp):
+        _collect_draft_flag_expr_bindings(expr.key, sites)
+        _collect_draft_flag_expr_bindings(expr.value, sites)
+        _collect_draft_flag_comprehension_generators(expr.generators, sites)
+        return
+    if isinstance(expr, ast.Call):
+        _collect_draft_flag_expr_bindings(expr.func, sites)
+        for arg in expr.args:
+            _collect_draft_flag_expr_bindings(arg, sites)
+        for keyword in expr.keywords:
+            _collect_draft_flag_expr_bindings(keyword.value, sites)
+        return
+    if isinstance(expr, ast.Slice):
+        if expr.lower is not None:
+            _collect_draft_flag_expr_bindings(expr.lower, sites)
+        if expr.upper is not None:
+            _collect_draft_flag_expr_bindings(expr.upper, sites)
+        if expr.step is not None:
+            _collect_draft_flag_expr_bindings(expr.step, sites)
         return
     for child in ast.iter_child_nodes(expr):
         if isinstance(child, ast.expr):
             _collect_draft_flag_expr_bindings(child, sites)
+        elif isinstance(child, ast.keyword):
+            _collect_draft_flag_expr_bindings(child.value, sites)
         elif isinstance(child, ast.pattern):
             _collect_draft_flag_pattern_bindings(child, sites)
+        elif isinstance(child, ast.comprehension):
+            _collect_draft_flag_comprehension_generators([child], sites)
+        elif isinstance(child, ast.arguments):
+            _collect_draft_flag_arguments_enclosing(child, sites)
+
+
+def _collect_draft_flag_except_handlers(
+    handlers: list[ast.ExceptHandler],
+    sites: list[_DraftFlagBindingSite],
+) -> None:
+    name = _DRAFT_FLAG_NAME
+    for handler in handlers:
+        if handler.type is not None:
+            _collect_draft_flag_expr_bindings(handler.type, sites)
+        if handler.name == name:
+            sites.append(_DraftFlagBindingSite("except_handler", handler))
+        for child in handler.body:
+            _collect_draft_flag_stmt_bindings(child, sites)
 
 
 def _collect_draft_flag_stmt_bindings(
     stmt: ast.stmt,
     sites: list[_DraftFlagBindingSite],
 ) -> None:
-    """Record local-scope draft-flag bindings under one statement."""
+    """Record enclosing-scope draft-flag bindings under one statement.
+
+    Fail closed: unknown / unhandled statement forms become unsupported
+    binding sites rather than silent skips.
+    """
     name = _DRAFT_FLAG_NAME
     if isinstance(stmt, ast.Assign):
         for target in stmt.targets:
@@ -3328,6 +3568,8 @@ def _collect_draft_flag_stmt_bindings(
         _collect_draft_flag_target_bindings(
             stmt.target, sites, kind="ann_assign"
         )
+        if stmt.annotation is not None:
+            _collect_draft_flag_expr_bindings(stmt.annotation, sites)
         if stmt.value is not None:
             _collect_draft_flag_expr_bindings(stmt.value, sites)
         return
@@ -3342,7 +3584,17 @@ def _collect_draft_flag_stmt_bindings(
             sites.append(_DraftFlagBindingSite("function_def", stmt))
         for decorator in stmt.decorator_list:
             _collect_draft_flag_expr_bindings(decorator, sites)
-        # Nested function body is a new scope; only the def name binds here.
+        _collect_draft_flag_arguments_enclosing(stmt.args, sites)
+        if stmt.returns is not None:
+            _collect_draft_flag_expr_bindings(stmt.returns, sites)
+        type_params = getattr(stmt, "type_params", None)
+        if type_params:
+            for param in type_params:
+                for child in ast.iter_child_nodes(param):
+                    if isinstance(child, ast.expr):
+                        _collect_draft_flag_expr_bindings(child, sites)
+        if _nested_body_shares_draft_flag_cell(stmt.body):
+            sites.append(_DraftFlagBindingSite("nonlocal_cell", stmt))
         return
     if isinstance(stmt, ast.ClassDef):
         if stmt.name == name:
@@ -3353,6 +3605,14 @@ def _collect_draft_flag_stmt_bindings(
             _collect_draft_flag_expr_bindings(base, sites)
         for keyword in stmt.keywords:
             _collect_draft_flag_expr_bindings(keyword.value, sites)
+        type_params = getattr(stmt, "type_params", None)
+        if type_params:
+            for param in type_params:
+                for child in ast.iter_child_nodes(param):
+                    if isinstance(child, ast.expr):
+                        _collect_draft_flag_expr_bindings(child, sites)
+        if _nested_body_shares_draft_flag_cell(stmt.body):
+            sites.append(_DraftFlagBindingSite("nonlocal_cell", stmt))
         return
     if isinstance(stmt, ast.Import):
         for alias in stmt.names:
@@ -3387,13 +3647,16 @@ def _collect_draft_flag_stmt_bindings(
     if isinstance(stmt, ast.Try):
         for child in stmt.body:
             _collect_draft_flag_stmt_bindings(child, sites)
-        for handler in stmt.handlers:
-            if handler.name == name:
-                sites.append(
-                    _DraftFlagBindingSite("except_handler", handler)
-                )
-            for child in handler.body:
-                _collect_draft_flag_stmt_bindings(child, sites)
+        _collect_draft_flag_except_handlers(stmt.handlers, sites)
+        for child in stmt.orelse:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        for child in stmt.finalbody:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        return
+    if hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar):
+        for child in stmt.body:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        _collect_draft_flag_except_handlers(stmt.handlers, sites)
         for child in stmt.orelse:
             _collect_draft_flag_stmt_bindings(child, sites)
         for child in stmt.finalbody:
@@ -3425,8 +3688,9 @@ def _collect_draft_flag_stmt_bindings(
     if isinstance(stmt, ast.Expr):
         _collect_draft_flag_expr_bindings(stmt.value, sites)
         return
-    if isinstance(stmt, ast.Return) and stmt.value is not None:
-        _collect_draft_flag_expr_bindings(stmt.value, sites)
+    if isinstance(stmt, ast.Return):
+        if stmt.value is not None:
+            _collect_draft_flag_expr_bindings(stmt.value, sites)
         return
     if isinstance(stmt, ast.Raise):
         if stmt.exc is not None:
@@ -3439,9 +3703,21 @@ def _collect_draft_flag_stmt_bindings(
         if stmt.msg is not None:
             _collect_draft_flag_expr_bindings(stmt.msg, sites)
         return
-    if isinstance(stmt, (ast.Delete,)):
+    if isinstance(stmt, ast.Delete):
         for target in stmt.targets:
-            _collect_draft_flag_expr_bindings(target, sites)
+            _collect_draft_flag_target_bindings(
+                target, sites, kind="delete_target"
+            )
+        return
+    if isinstance(stmt, ast.Global):
+        if name in stmt.names:
+            sites.append(_DraftFlagBindingSite("global_decl", stmt))
+        return
+    if isinstance(stmt, ast.Nonlocal):
+        if name in stmt.names:
+            sites.append(_DraftFlagBindingSite("nonlocal_decl", stmt))
+        return
+    if isinstance(stmt, (ast.Pass, ast.Break, ast.Continue)):
         return
     if hasattr(ast, "TypeAlias") and isinstance(stmt, ast.TypeAlias):
         _collect_draft_flag_target_bindings(
@@ -3449,19 +3725,32 @@ def _collect_draft_flag_stmt_bindings(
         )
         _collect_draft_flag_expr_bindings(stmt.value, sites)
         return
-    # Other statement kinds do not bind locals by name fields we admit.
+    sites.append(
+        _DraftFlagBindingSite(
+            f"unsupported_stmt:{type(stmt).__name__}", stmt
+        )
+    )
 
 
 def _iter_local_draft_flag_bindings(
     root: ast.FunctionDef,
 ) -> list[_DraftFlagBindingSite]:
-    """Finite local-scope binding population for the draft sink flag.
+    """Finite enclosing-scope binding population for the draft sink flag.
 
-    Scope: ``_process_muutoslaki_resolved_body`` locals — parameters and
-    statements that share that function's namespace. Nested
-    ``FunctionDef`` / ``AsyncFunctionDef`` / ``ClassDef`` / ``Lambda`` and
-    comprehension targets open inner scopes: only a nested def/class
-    *name* binds in the outer locals; inner bodies are not scanned.
+    Two claims (kept distinct):
+
+    1. **Admitted producer** — exactly two direct ``Assign``→``Name``
+       bindings (initial ``False``, then the sink-armed pilot compare).
+    2. **Traversal completeness** — every AST position that can bind or
+       write this local in the enclosing function is visited and
+       classified, or else recorded as fail-closed unsupported. Never
+       silently skipped: comprehension bodies/filters, function/async/
+       lambda defaults, call keywords, evaluated assignment-target
+       components, ``TryStar``, exception-handler types, and nested
+       ``nonlocal`` shared-cell writes.
+
+    Nested function/class *bodies* are not scanned for ordinary locals;
+    an explicit ``nonlocal draft_sink_requested`` inside them is.
     """
     sites: list[_DraftFlagBindingSite] = []
     args = root.args
@@ -3476,6 +3765,9 @@ def _iter_local_draft_flag_bindings(
         sites.append(_DraftFlagBindingSite("function_arg", args.vararg))
     if args.kwarg is not None and args.kwarg.arg == _DRAFT_FLAG_NAME:
         sites.append(_DraftFlagBindingSite("function_arg", args.kwarg))
+    _collect_draft_flag_arguments_enclosing(args, sites)
+    if root.returns is not None:
+        _collect_draft_flag_expr_bindings(root.returns, sites)
     for stmt in root.body:
         _collect_draft_flag_stmt_bindings(stmt, sites)
     return sites
@@ -3486,20 +3778,21 @@ def assert_draft_sink_flag_producer_contract(
 ) -> None:
     """Bind nonfiring qualification to the finite draft flag binding grammar.
 
-    Scope: local namespace of ``_process_muutoslaki_resolved_body``.
+    Scope: enclosing local namespace of ``_process_muutoslaki_resolved_body``.
 
-    Accepted producer (exactly two bindings, in source order):
+    **Admitted producer** (exactly two bindings, in source order):
       1. ``draft_sink_requested = False`` — direct ``Assign`` to ``Name``
       2. under sink arming:
          ``draft_sink_requested = amendment_id == FI_DRAFT_AMENDING_WORK_ID``
          — direct ``Assign`` to ``Name``, pilot id ``2000/1021``
 
-    Every other local binding of the name fails closed, including at least
-    ``MatchAs`` / ``MatchStar`` / mapping rest, import ``alias`` bound names,
-    nested ``FunctionDef`` / ``AsyncFunctionDef`` / ``ClassDef`` names,
-    ``ExceptHandler`` names, function parameters, ``AnnAssign`` /
-    ``AugAssign`` / walrus / for / with targets, tuple/list/star targets,
-    and any further store beyond the two accepted ``Assign`` ``Name`` forms.
+    **Traversal completeness** (fail closed): every other enclosing-scope
+    binding or shared-cell write of the name is visited and rejected —
+    match captures, import aliases, nested def/class names, except
+    handlers, parameters, AnnAssign/AugAssign/walrus/for/with targets,
+    comprehension/filter/default/keyword walrus, ``TryStar`` bodies,
+    handler type expressions, nested ``nonlocal`` cells, exotic targets,
+    and unhandled statement forms. Silent skips are forbidden.
     """
     assert FI_DRAFT_AMENDING_WORK_ID == _DRAFT_PILOT_WORK_ID
     source = (
@@ -4148,16 +4441,25 @@ def _reduced_draft_flag_binding_truthy(extra_binding_source: str) -> bool:
     """Independent reduced control: non-pilot ID + extra binding → truthy flag.
 
     Retains the two accepted assignments, then applies one unsupported binding
-    form. Synthetic demonstration of Python binding semantics — not a native
+    form inside a nested function so ``nonlocal`` cell writes are valid.
+    Synthetic demonstration of Python binding semantics — not a native
     production run of a modified process_pipeline.
     """
     ns: dict[str, Any] = {}
+    extra = "".join(
+        (f"    {line}" if line.strip() else line)
+        for line in extra_binding_source.splitlines(keepends=True)
+    )
+    if extra and not extra.endswith("\n"):
+        extra += "\n"
     script = (
-        f"{_DRAFT_FLAG_NAME} = False\n"
-        "amendment_id = '2026/87'\n"
-        f"{_DRAFT_FLAG_NAME} = amendment_id == {_DRAFT_PILOT_WORK_ID!r}\n"
-        f"{extra_binding_source}"
-        f"_result = bool({_DRAFT_FLAG_NAME})\n"
+        "def _probe():\n"
+        f"    {_DRAFT_FLAG_NAME} = False\n"
+        "    amendment_id = '2026/87'\n"
+        f"    {_DRAFT_FLAG_NAME} = amendment_id == {_DRAFT_PILOT_WORK_ID!r}\n"
+        f"{extra}"
+        f"    return bool({_DRAFT_FLAG_NAME})\n"
+        "_result = _probe()\n"
     )
     exec(compile(script, "<draft-flag-binding-hostile>", "exec"), ns, ns)
     return bool(ns["_result"])
