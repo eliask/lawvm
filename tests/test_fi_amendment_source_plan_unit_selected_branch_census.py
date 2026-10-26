@@ -168,9 +168,50 @@ _DRAFT_CONSUMER_CALLEES: tuple[str, ...] = (
     "try_admit_fi_draft_transition",
 )
 
+_DRAFT_FLAG_NAME = "draft_sink_requested"
 _DRAFT_FLAG_INITIAL = "False"
 _DRAFT_FLAG_ARMED = "amendment_id == FI_DRAFT_AMENDING_WORK_ID"
 _DRAFT_PILOT_WORK_ID = "2000/1021"
+
+# Finite accepted binding grammar for ``draft_sink_requested`` in
+# ``_process_muutoslaki_resolved_body`` locals (AGENTS.md §5.1):
+# exactly two direct ``Assign`` ``Name`` stores — initial False, then the
+# sink-armed pilot comparison. Every other local binding form is rejected.
+_DRAFT_FLAG_UNSUPPORTED_BINDING_HOSTILES: tuple[
+    tuple[str, str, str],
+    ...,
+] = (
+    (
+        "match_as",
+        (
+            "        match True:\n"
+            "            case draft_sink_requested:\n"
+            "                pass\n"
+        ),
+        "match_as|unsupported.*binding",
+    ),
+    (
+        "import_alias",
+        "        from builtins import bool as draft_sink_requested\n",
+        "import_alias|unsupported.*binding",
+    ),
+    (
+        "function_def",
+        (
+            "        def draft_sink_requested():\n"
+            "            return True\n"
+        ),
+        "function_def|unsupported.*binding",
+    ),
+    (
+        "class_def",
+        (
+            "        class draft_sink_requested:\n"
+            "            pass\n"
+        ),
+        "class_def|unsupported.*binding",
+    ),
+)
 
 _KUMOTAAN_INJECTOR_NAMES = (
     "_inject_authorized_pure_kumotaan_repeal_ops",
@@ -3178,16 +3219,287 @@ def _draft_context_allowlist_entries() -> tuple[
     return tuple(matches)
 
 
+@dataclass(frozen=True, slots=True)
+class _DraftFlagBindingSite:
+    """One local-scope binding of ``draft_sink_requested``."""
+
+    kind: str
+    node: ast.AST
+
+
+def _import_alias_bound_name(alias: ast.alias) -> str:
+    if alias.asname is not None:
+        return alias.asname
+    return alias.name.split(".", 1)[0]
+
+
+def _collect_draft_flag_pattern_bindings(
+    pattern: ast.pattern,
+    sites: list[_DraftFlagBindingSite],
+) -> None:
+    """Record match-pattern bindings of the draft flag name."""
+    name = _DRAFT_FLAG_NAME
+    if isinstance(pattern, ast.MatchAs):
+        if pattern.name == name:
+            sites.append(_DraftFlagBindingSite("match_as", pattern))
+        if pattern.pattern is not None:
+            _collect_draft_flag_pattern_bindings(pattern.pattern, sites)
+    elif isinstance(pattern, ast.MatchStar):
+        if pattern.name == name:
+            sites.append(_DraftFlagBindingSite("match_star", pattern))
+    elif isinstance(pattern, ast.MatchMapping):
+        for child in pattern.patterns:
+            _collect_draft_flag_pattern_bindings(child, sites)
+        if pattern.rest == name:
+            sites.append(_DraftFlagBindingSite("match_mapping_rest", pattern))
+    elif isinstance(pattern, ast.MatchSequence):
+        for child in pattern.patterns:
+            _collect_draft_flag_pattern_bindings(child, sites)
+    elif isinstance(pattern, ast.MatchClass):
+        for child in pattern.patterns:
+            _collect_draft_flag_pattern_bindings(child, sites)
+        for child in pattern.kwd_patterns:
+            _collect_draft_flag_pattern_bindings(child, sites)
+    elif isinstance(pattern, ast.MatchOr):
+        for child in pattern.patterns:
+            _collect_draft_flag_pattern_bindings(child, sites)
+
+
+def _collect_draft_flag_target_bindings(
+    target: ast.AST,
+    sites: list[_DraftFlagBindingSite],
+    *,
+    kind: str = "name_store",
+) -> None:
+    """Record assignment-like targets that bind the draft flag name."""
+    if isinstance(target, ast.Name) and target.id == _DRAFT_FLAG_NAME:
+        sites.append(_DraftFlagBindingSite(kind, target))
+    elif isinstance(target, (ast.Tuple, ast.List)):
+        for elt in target.elts:
+            _collect_draft_flag_target_bindings(elt, sites, kind=kind)
+    elif isinstance(target, ast.Starred):
+        _collect_draft_flag_target_bindings(target.value, sites, kind=kind)
+
+
+def _collect_draft_flag_expr_bindings(
+    expr: ast.AST,
+    sites: list[_DraftFlagBindingSite],
+) -> None:
+    """Walk expressions in the outer local scope for walrus bindings.
+
+    Nested ``Lambda`` and comprehension targets create inner scopes and are
+    not scanned for outer locals; comprehension ``iter`` roots remain outer.
+    """
+    if isinstance(expr, ast.NamedExpr):
+        _collect_draft_flag_target_bindings(
+            expr.target, sites, kind="named_expr"
+        )
+        _collect_draft_flag_expr_bindings(expr.value, sites)
+        return
+    if isinstance(expr, ast.Lambda):
+        return
+    if isinstance(
+        expr,
+        (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp),
+    ):
+        generators = expr.generators
+        if generators:
+            _collect_draft_flag_expr_bindings(generators[0].iter, sites)
+        return
+    for child in ast.iter_child_nodes(expr):
+        if isinstance(child, ast.expr):
+            _collect_draft_flag_expr_bindings(child, sites)
+        elif isinstance(child, ast.pattern):
+            _collect_draft_flag_pattern_bindings(child, sites)
+
+
+def _collect_draft_flag_stmt_bindings(
+    stmt: ast.stmt,
+    sites: list[_DraftFlagBindingSite],
+) -> None:
+    """Record local-scope draft-flag bindings under one statement."""
+    name = _DRAFT_FLAG_NAME
+    if isinstance(stmt, ast.Assign):
+        for target in stmt.targets:
+            _collect_draft_flag_target_bindings(target, sites)
+        _collect_draft_flag_expr_bindings(stmt.value, sites)
+        return
+    if isinstance(stmt, ast.AnnAssign):
+        _collect_draft_flag_target_bindings(
+            stmt.target, sites, kind="ann_assign"
+        )
+        if stmt.value is not None:
+            _collect_draft_flag_expr_bindings(stmt.value, sites)
+        return
+    if isinstance(stmt, ast.AugAssign):
+        _collect_draft_flag_target_bindings(
+            stmt.target, sites, kind="aug_assign"
+        )
+        _collect_draft_flag_expr_bindings(stmt.value, sites)
+        return
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if stmt.name == name:
+            sites.append(_DraftFlagBindingSite("function_def", stmt))
+        for decorator in stmt.decorator_list:
+            _collect_draft_flag_expr_bindings(decorator, sites)
+        # Nested function body is a new scope; only the def name binds here.
+        return
+    if isinstance(stmt, ast.ClassDef):
+        if stmt.name == name:
+            sites.append(_DraftFlagBindingSite("class_def", stmt))
+        for decorator in stmt.decorator_list:
+            _collect_draft_flag_expr_bindings(decorator, sites)
+        for base in stmt.bases:
+            _collect_draft_flag_expr_bindings(base, sites)
+        for keyword in stmt.keywords:
+            _collect_draft_flag_expr_bindings(keyword.value, sites)
+        return
+    if isinstance(stmt, ast.Import):
+        for alias in stmt.names:
+            if _import_alias_bound_name(alias) == name:
+                sites.append(_DraftFlagBindingSite("import_alias", alias))
+        return
+    if isinstance(stmt, ast.ImportFrom):
+        for alias in stmt.names:
+            if alias.name == "*":
+                continue
+            if _import_alias_bound_name(alias) == name:
+                sites.append(_DraftFlagBindingSite("import_alias", alias))
+        return
+    if isinstance(stmt, (ast.For, ast.AsyncFor)):
+        _collect_draft_flag_target_bindings(stmt.target, sites, kind="for_target")
+        _collect_draft_flag_expr_bindings(stmt.iter, sites)
+        for child in stmt.body:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        for child in stmt.orelse:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        return
+    if isinstance(stmt, (ast.With, ast.AsyncWith)):
+        for item in stmt.items:
+            _collect_draft_flag_expr_bindings(item.context_expr, sites)
+            if item.optional_vars is not None:
+                _collect_draft_flag_target_bindings(
+                    item.optional_vars, sites, kind="with_target"
+                )
+        for child in stmt.body:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        return
+    if isinstance(stmt, ast.Try):
+        for child in stmt.body:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        for handler in stmt.handlers:
+            if handler.name == name:
+                sites.append(
+                    _DraftFlagBindingSite("except_handler", handler)
+                )
+            for child in handler.body:
+                _collect_draft_flag_stmt_bindings(child, sites)
+        for child in stmt.orelse:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        for child in stmt.finalbody:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        return
+    if isinstance(stmt, ast.Match):
+        _collect_draft_flag_expr_bindings(stmt.subject, sites)
+        for case in stmt.cases:
+            _collect_draft_flag_pattern_bindings(case.pattern, sites)
+            if case.guard is not None:
+                _collect_draft_flag_expr_bindings(case.guard, sites)
+            for child in case.body:
+                _collect_draft_flag_stmt_bindings(child, sites)
+        return
+    if isinstance(stmt, ast.If):
+        _collect_draft_flag_expr_bindings(stmt.test, sites)
+        for child in stmt.body:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        for child in stmt.orelse:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        return
+    if isinstance(stmt, ast.While):
+        _collect_draft_flag_expr_bindings(stmt.test, sites)
+        for child in stmt.body:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        for child in stmt.orelse:
+            _collect_draft_flag_stmt_bindings(child, sites)
+        return
+    if isinstance(stmt, ast.Expr):
+        _collect_draft_flag_expr_bindings(stmt.value, sites)
+        return
+    if isinstance(stmt, ast.Return) and stmt.value is not None:
+        _collect_draft_flag_expr_bindings(stmt.value, sites)
+        return
+    if isinstance(stmt, ast.Raise):
+        if stmt.exc is not None:
+            _collect_draft_flag_expr_bindings(stmt.exc, sites)
+        if stmt.cause is not None:
+            _collect_draft_flag_expr_bindings(stmt.cause, sites)
+        return
+    if isinstance(stmt, ast.Assert):
+        _collect_draft_flag_expr_bindings(stmt.test, sites)
+        if stmt.msg is not None:
+            _collect_draft_flag_expr_bindings(stmt.msg, sites)
+        return
+    if isinstance(stmt, (ast.Delete,)):
+        for target in stmt.targets:
+            _collect_draft_flag_expr_bindings(target, sites)
+        return
+    if hasattr(ast, "TypeAlias") and isinstance(stmt, ast.TypeAlias):
+        _collect_draft_flag_target_bindings(
+            stmt.name, sites, kind="type_alias"
+        )
+        _collect_draft_flag_expr_bindings(stmt.value, sites)
+        return
+    # Other statement kinds do not bind locals by name fields we admit.
+
+
+def _iter_local_draft_flag_bindings(
+    root: ast.FunctionDef,
+) -> list[_DraftFlagBindingSite]:
+    """Finite local-scope binding population for the draft sink flag.
+
+    Scope: ``_process_muutoslaki_resolved_body`` locals — parameters and
+    statements that share that function's namespace. Nested
+    ``FunctionDef`` / ``AsyncFunctionDef`` / ``ClassDef`` / ``Lambda`` and
+    comprehension targets open inner scopes: only a nested def/class
+    *name* binds in the outer locals; inner bodies are not scanned.
+    """
+    sites: list[_DraftFlagBindingSite] = []
+    args = root.args
+    for arg in (
+        *args.posonlyargs,
+        *args.args,
+        *args.kwonlyargs,
+    ):
+        if arg.arg == _DRAFT_FLAG_NAME:
+            sites.append(_DraftFlagBindingSite("function_arg", arg))
+    if args.vararg is not None and args.vararg.arg == _DRAFT_FLAG_NAME:
+        sites.append(_DraftFlagBindingSite("function_arg", args.vararg))
+    if args.kwarg is not None and args.kwarg.arg == _DRAFT_FLAG_NAME:
+        sites.append(_DraftFlagBindingSite("function_arg", args.kwarg))
+    for stmt in root.body:
+        _collect_draft_flag_stmt_bindings(stmt, sites)
+    return sites
+
+
 def assert_draft_sink_flag_producer_contract(
     process_pipeline_source: str | None = None,
 ) -> None:
-    """Bind nonfiring qualification to the exact draft flag producer shape.
+    """Bind nonfiring qualification to the finite draft flag binding grammar.
 
-    Accepted finite shape only: initial ``False``, then exactly one sink-armed
-    ``amendment_id == FI_DRAFT_AMENDING_WORK_ID`` assignment, each a direct
-    ``Name`` Assign target, with the pilot constant equal to ``2000/1021``
-    and no further store. Tuple/list targets, AnnAssign, AugAssign, and any
-    other binding form that stores the flag must fail closed here.
+    Scope: local namespace of ``_process_muutoslaki_resolved_body``.
+
+    Accepted producer (exactly two bindings, in source order):
+      1. ``draft_sink_requested = False`` — direct ``Assign`` to ``Name``
+      2. under sink arming:
+         ``draft_sink_requested = amendment_id == FI_DRAFT_AMENDING_WORK_ID``
+         — direct ``Assign`` to ``Name``, pilot id ``2000/1021``
+
+    Every other local binding of the name fails closed, including at least
+    ``MatchAs`` / ``MatchStar`` / mapping rest, import ``alias`` bound names,
+    nested ``FunctionDef`` / ``AsyncFunctionDef`` / ``ClassDef`` names,
+    ``ExceptHandler`` names, function parameters, ``AnnAssign`` /
+    ``AugAssign`` / walrus / for / with targets, tuple/list/star targets,
+    and any further store beyond the two accepted ``Assign`` ``Name`` forms.
     """
     assert FI_DRAFT_AMENDING_WORK_ID == _DRAFT_PILOT_WORK_ID
     source = (
@@ -3203,23 +3515,24 @@ def assert_draft_sink_flag_producer_contract(
         and n.name == "_process_muutoslaki_resolved_body"
     )
     parents = _build_parents(root)
-    stores = [
-        node
-        for node in ast.walk(root)
-        if isinstance(node, ast.Name)
-        and node.id == "draft_sink_requested"
-        and isinstance(node.ctx, ast.Store)
-    ]
+    sites = _iter_local_draft_flag_bindings(root)
     assignments: list[ast.Assign] = []
-    for store in stores:
-        parent = parents.get(store)
+    for site in sites:
+        if site.kind != "name_store":
+            raise AssertionError(
+                "unsupported draft_sink_requested binding form "
+                f"{site.kind}; accepted grammar admits only direct Assign "
+                "Name stores (assign_name)"
+            )
+        parent = parents.get(site.node)
         if (
             not isinstance(parent, ast.Assign)
-            or store not in parent.targets
+            or site.node not in parent.targets
         ):
             raise AssertionError(
                 "draft_sink_requested write is not a direct Assign Name "
-                f"target; got {type(parent).__name__ if parent is not None else None}"
+                f"target; got "
+                f"{type(parent).__name__ if parent is not None else None}"
             )
         if parent not in assignments:
             assignments.append(parent)
@@ -3228,9 +3541,9 @@ def assert_draft_sink_flag_producer_contract(
         "draft_sink_requested must have exactly two assignments; "
         f"got {[ast.unparse(a.value) for a in assignments]}"
     )
-    assert len(stores) == 2, (
-        "draft_sink_requested must have exactly two Store names; "
-        f"got {len(stores)}"
+    assert len(sites) == 2, (
+        "draft_sink_requested must have exactly two accepted local bindings; "
+        f"got {len(sites)} kinds={[s.kind for s in sites]}"
     )
     assert ast.unparse(assignments[0].value) == _DRAFT_FLAG_INITIAL
     assert ast.unparse(assignments[1].value) == _DRAFT_FLAG_ARMED
@@ -3831,6 +4144,74 @@ def test_hostile_draft_alternate_source_not_natively_qualified(
         )
 
 
+def _reduced_draft_flag_binding_truthy(extra_binding_source: str) -> bool:
+    """Independent reduced control: non-pilot ID + extra binding → truthy flag.
+
+    Retains the two accepted assignments, then applies one unsupported binding
+    form. Synthetic demonstration of Python binding semantics — not a native
+    production run of a modified process_pipeline.
+    """
+    ns: dict[str, Any] = {}
+    script = (
+        f"{_DRAFT_FLAG_NAME} = False\n"
+        "amendment_id = '2026/87'\n"
+        f"{_DRAFT_FLAG_NAME} = amendment_id == {_DRAFT_PILOT_WORK_ID!r}\n"
+        f"{extra_binding_source}"
+        f"_result = bool({_DRAFT_FLAG_NAME})\n"
+    )
+    exec(compile(script, "<draft-flag-binding-hostile>", "exec"), ns, ns)
+    return bool(ns["_result"])
+
+
+@pytest.mark.parametrize(
+    ("binding_kind", "splice", "match"),
+    _DRAFT_FLAG_UNSUPPORTED_BINDING_HOSTILES,
+    ids=[row[0] for row in _DRAFT_FLAG_UNSUPPORTED_BINDING_HOSTILES],
+)
+def test_hostile_draft_flag_unsupported_binding_fails_qualification(
+    monkeypatch: pytest.MonkeyPatch,
+    binding_kind: str,
+    splice: str,
+    match: str,
+) -> None:
+    """Non-Assign local bindings of the flag must fail the finite grammar."""
+    base = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    anchor = (
+        "        draft_sink_requested = "
+        "amendment_id == FI_DRAFT_AMENDING_WORK_ID\n"
+    )
+    assert base.count(anchor) == 1
+    mutated = base.replace(anchor, anchor + splice, 1)
+    assert mutated != base
+    ast.parse(mutated)
+    # Reduced executable: same two assignments + this binding → truthy flag.
+    dedented = "\n".join(
+        line[8:] if line.startswith("        ") else line
+        for line in splice.splitlines(keepends=True)
+    )
+    assert _reduced_draft_flag_binding_truthy(dedented) is True, binding_kind
+    hits = assert_process_selected_cone_census(
+        discover_process_selected_cone_hits(process_pipeline_source=mutated)
+    )
+    assert len(hits) == 96
+    with pytest.raises(AssertionError, match=match):
+        assert_draft_sink_flag_producer_contract(mutated)
+    with pytest.raises(AssertionError):
+        assert_proved_nonfiring_draft_selected_profile_disposition(
+            monkeypatch,
+            process_pipeline_source=mutated,
+        )
+
+
 def test_draft_sink_flag_producer_contract_on_tip() -> None:
     """Unmodified tip exposes the exact accepted draft flag producer."""
     assert_draft_sink_flag_producer_contract()
+    tip = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    root = next(
+        n
+        for n in ast.parse(tip).body
+        if isinstance(n, ast.FunctionDef)
+        and n.name == "_process_muutoslaki_resolved_body"
+    )
+    kinds = [site.kind for site in _iter_local_draft_flag_bindings(root)]
+    assert kinds == ["name_store", "name_store"]
