@@ -2915,7 +2915,7 @@ def _process_muutoslaki_resolved_body(
             )
         )
         # Complete any already-seeded selected-compilation slot before the
-        # early finish so seed→terminal accounting stays total (RBR-1).
+        # early finish so seed→terminal accounting stays total.
         if selected_binding is not None and selected_binding.account is None:
             from lawvm.finland.compiler_source_selection.process_handoff import (
                 mirror_selected_account_to_sink,
@@ -2971,7 +2971,7 @@ def _process_muutoslaki_resolved_body(
     if maintained_requirement is None:
         # Genuine outside pair: return bounded compatibility disposition
         # through the owned amendment-vertical observation finding. Caller
-        # disclosure is recorded and remains non-authorizing (RBR-2).
+        # disclosure is recorded and remains non-authorizing.
         from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
             OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND,
             OutsideSelectedFamilyCompatibilityDispositionV0,

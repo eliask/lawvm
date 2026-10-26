@@ -7,6 +7,7 @@ compat retirement.
 
 import ast
 import copy
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -443,6 +444,128 @@ def test_h8_bare_staged_admission_fail_closed(
     assert state.revision == before
 
 
+@pytest.mark.parametrize("direct_resolved", [False, True])
+@pytest.mark.parametrize("sink_mode", ["absent", "empty", "prior"])
+def test_bare_staged_admission_withheld_terminal_matrix(
+    monkeypatch: pytest.MonkeyPatch,
+    direct_resolved: bool,
+    sink_mode: str,
+) -> None:
+    """Bare staged admission: one withheld terminal across wrapper/direct × sinks."""
+    from lawvm.core.promotion_chain_carriers.state_snapshot import (
+        ImmutableIRStateSnapshot,
+    )
+    from lawvm.finland.compiler_source_selection import process_handoff as handoff_mod
+    from lawvm.finland.compiler_source_selection.process_handoff import (
+        SelectedCompilationAttemptBinding,
+    )
+    from lawvm.finland.process_call import resolve_process_amendment_call
+    from lawvm.finland.process_pipeline import process_muutoslaki_resolved
+
+    bundle = _require_bundle("2026/87", "2023/127")
+    ctx = _parent_context("2023/127")
+    prior_account = None
+    if sink_mode == "prior":
+        # Produce a real prior sink row without relying on parametrize order.
+        prior_counts = _poison_predecessor_paths(monkeypatch)
+        prior_sinks = _empty_sinks()
+        prior_state = ReplayState(ir=copy.deepcopy(ctx.base_ir))
+        prior_result = process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=prior_state,
+                ctx=ctx,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=get_corpus(),
+                strict_profile=default_finland_strict_profile(),
+                compiler_source_handoff=bundle.staged_admission,
+                source_formula_occurrence_request=_formula_request(
+                    "2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS
+                ),
+            ),
+            sinks=prior_sinks,
+        )
+        assert type(prior_result) is FinlandProcessPhaseResult
+        (prior_account,) = prior_result.selected_compiler_source_compilation_accounts
+        assert prior_counts["normalize"] == 0
+
+    counts = _poison_predecessor_paths(monkeypatch)
+    seeded: list[SelectedCompilationAttemptBinding] = []
+    real_seed = handoff_mod.seed_selected_compilation_binding
+
+    def seed(*args, **kwargs):
+        binding = real_seed(*args, **kwargs)
+        seeded.append(binding)
+        return binding
+
+    monkeypatch.setattr(handoff_mod, "seed_selected_compilation_binding", seed)
+    state = ReplayState(ir=copy.deepcopy(ctx.base_ir))
+    before_revision = state.revision
+    before_snapshot = ImmutableIRStateSnapshot(
+        exclusively_owned_root=copy.deepcopy(state.ir)
+    ).snapshot_root
+    sinks = None if sink_mode == "absent" else _empty_sinks()
+    if sink_mode == "prior":
+        assert prior_account is not None
+        assert sinks is not None
+        prior_out = sinks.selected_compiler_source_compilation_accounts_out
+        assert prior_out is not None
+        prior_out.append(prior_account)
+    formula_request = (
+        None
+        if sinks is None
+        else _formula_request("2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS)
+    )
+    request = ProcessAmendmentRequest(
+        amendment_id="2026/87",
+        state=state,
+        ctx=ctx,
+        replay_mode="legal_pit",
+        parent_id="2023/127",
+        corpus=get_corpus(),
+        strict_profile=default_finland_strict_profile(),
+        compiler_source_handoff=bundle.staged_admission,
+        source_formula_occurrence_request=formula_request,
+    )
+    if direct_resolved:
+        result = process_muutoslaki_resolved(
+            resolve_process_amendment_call(request, sinks)
+        )
+    else:
+        result = process_muutoslaki(request, sinks)
+    kinds = {finding.kind for finding in result.findings()}
+    assert MAINTAINED_BINDING_MISSING_FINDING_KIND in kinds
+    assert type(result) is FinlandProcessPhaseResult
+    assert len(result.selected_compiler_source_compilation_accounts) == 1
+    account = result.selected_compiler_source_compilation_accounts[0]
+    assert len(seeded) == 1
+    assert seeded[0].account is account
+    assert account.outcome is SelectedSourceCompilationOutcome.COMPILATION_WITHHELD
+    assert account.staged_result is bundle.staged_admission.staged_result
+    assert account.read_account is bundle.staged_admission.input_computation.read_account
+    assert counts["normalize"] == 0
+    assert counts["compile"] == 0
+    assert counts["residual"] == 0
+    assert state.revision == before_revision
+    assert (
+        ImmutableIRStateSnapshot(
+            exclusively_owned_root=copy.deepcopy(state.ir)
+        ).snapshot_root
+        == before_snapshot
+    )
+    assert result.checked_transition_history_evidence == ()
+    if sinks is not None:
+        rows = sinks.selected_compiler_source_compilation_accounts_out
+        assert rows is not None
+        if sink_mode == "prior":
+            assert rows == [prior_account, account]
+            assert rows[0] is prior_account
+        else:
+            assert rows == [account]
+        assert sinks.structural_replace_consumer_accounts_out == []
+
+
 def test_h9_maintained_bundle_survives_formula_custody_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -825,53 +948,70 @@ def test_unmatched_replay_returns_outside_disposition() -> None:
     ]
 
 
-def test_direct_tool_diagnose_request_discloses_outside_disposition() -> None:
-    """One finite direct-tool pin constructs disclosed outside disposition."""
-    from pathlib import Path
-    import ast as ast_mod
+def test_direct_tool_diagnose_request_discloses_outside_disposition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Direct diagnose-tool edge constructs disclosed outside disposition."""
+    from types import SimpleNamespace
 
-    diagnose_src = (
-        Path(__file__).resolve().parents[1]
-        / "src/lawvm/tools/diagnose_phase.py"
-    ).read_text(encoding="utf-8")
-    tree = ast_mod.parse(diagnose_src)
-    saw = False
-    for node in ast_mod.walk(tree):
-        if not isinstance(node, ast_mod.Call):
-            continue
-        func = node.func
-        name = (
-            func.id
-            if isinstance(func, ast_mod.Name)
-            else func.attr
-            if isinstance(func, ast_mod.Attribute)
-            else None
-        )
-        if name != "ProcessAmendmentRequest":
-            continue
-        keys = {kw.arg for kw in node.keywords if kw.arg is not None}
-        assert "explicit_outside_selected_family_compatibility" in keys
-        saw = True
-    assert saw
+    import lawvm.finland.amendment_selection as selection
+    import lawvm.finland.process_pipeline as pipeline_mod
+    import lawvm.finland.replay_request as replay_request
+    import lawvm.tools.diagnose_phase as diagnose
 
     outside_amendment = "2019/222"
     outside_parent = "2004/699"
-    ctx = _parent_context(outside_parent)
-    result = process_muutoslaki(
-        ProcessAmendmentRequest(
-            amendment_id=outside_amendment,
-            state=ReplayState(ir=copy.deepcopy(ctx.base_ir)),
-            ctx=ctx,
-            replay_mode="legal_pit",
-            parent_id=outside_parent,
-            corpus=get_corpus(),
-            strict_profile=default_finland_strict_profile(),
-            explicit_outside_selected_family_compatibility=True,
+    assert (
+        maintained_selected_family_requirement_set(
+            amendment_id=outside_amendment, parent_id=outside_parent
         )
+        is None
     )
-    kinds = {finding.kind for finding in result.findings()}
-    assert OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND in kinds
-    assert MAINTAINED_BINDING_MISSING_FINDING_KIND not in kinds
+    ctx = _parent_context(outside_parent)
+    real_process = pipeline_mod.process_muutoslaki
+    seen: list[Mapping[str, object]] = []
+
+    monkeypatch.setattr(
+        selection,
+        "resolve_applicable_amendment_records",
+        lambda *_a, **_k: ([{"statute_id": outside_amendment}], None, None),
+    )
+
+    def replay_stub(*_args, **_kwargs):
+        state = ReplayState(ir=copy.deepcopy(ctx.base_ir))
+        return SimpleNamespace(replay_fold_state=state, state=state)
+
+    monkeypatch.setattr(replay_request, "call_replay_xml", replay_stub)
+    monkeypatch.setattr(
+        diagnose,
+        "_timeline_diagnostic_explanation",
+        lambda **_kwargs: SimpleNamespace(
+            to_wire=lambda: {"probe": "unrelated timeline stub"}
+        ),
+    )
+
+    def observed_process(request, sinks=None):
+        assert request.explicit_outside_selected_family_compatibility is True
+        assert request.amendment_id == outside_amendment
+        assert request.parent_id == outside_parent
+        result = real_process(request, sinks)
+        rows = [
+            finding
+            for finding in result.findings()
+            if finding.kind == OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND
+        ]
+        assert len(rows) == 1
+        seen.append(rows[0].detail)
+        return result
+
+    monkeypatch.setattr(pipeline_mod, "process_muutoslaki", observed_process)
+    bundle = diagnose.build_diagnose_phase_bundle(
+        outside_parent, outside_amendment, "legal_pit"
+    )
+    assert bundle["source_id"] == outside_amendment
+    assert len(seen) == 1
+    assert seen[0].get("maintained_requirement_membership") is False
+    assert seen[0].get("explicit_outside_selected_family_compatibility") is True
 
 
 def test_outside_entry_invoker_pins_disclose_or_replay_handoff() -> None:

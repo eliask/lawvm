@@ -22283,9 +22283,10 @@ def test_same_source_selected_occurrence_order_conserved_or_strip_refuses(
     """Same-source selected occurrence order: live conservation or typed strip refusal.
 
     Production 2026/87 PartitionAgreement keeps selected members in normalized
-    occurrence order through FI→Core source bindings. Stripping selected without
-    checked spine or history remains the comprehensive typed refusal
-    (FI_SELECTED_PARTITION_CUSTODY_LOSS) from the eligibility cone.
+    occurrence order through FI→Core source bindings. The production
+    FI_SELECTED_PARTITION_CUSTODY_LOSS witness is the outside-compatibility
+    selected-ops refusal in the eligibility cone (not a maintained
+    missing-binding terminal).
     """
 
     from lawvm.finland.parser_operation_partition_check import (
@@ -22325,14 +22326,14 @@ def test_same_source_selected_occurrence_order_conserved_or_strip_refuses(
     assert binding.original_parser_operation_partition_results[0] is retained
     assert binding.neutral_terminal.source_work_id == fi_terminal.source_work_id
 
-    # Comprehensive typed refusal when selected would strip without custody.
+    # Production custody-loss guard on retained outside compatibility with
+    # selected operations (eligibility-cone owner).
     from tests.test_fi_parser_denominator_eligibility import (
         test_process_refuses_selected_partition_agreement_without_checked_spine_or_history,
     )
 
     test_process_refuses_selected_partition_agreement_without_checked_spine_or_history(
         monkeypatch,
-        request_present=True,
     )
 
 

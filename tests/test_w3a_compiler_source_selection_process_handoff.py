@@ -75,7 +75,14 @@ def _complete_handoff(
     amendment_id: str,
     parent_id: str,
 ) -> Any:
-    """Promote bare staged admission to complete maintained bundle custody."""
+    """Promote bare staged admission to complete maintained bundle custody.
+
+    Custody is completed for the source-owned affected work carried by the
+    staged admission. The receiving process request may still carry a
+    deliberately wrong parent_id; that disagreement is owned by the handoff
+    gate (READ_CONTRADICTED), not by skipping for an unregistered receiving
+    pair.
+    """
     from lawvm.finland.compiler_source_selection.admit_staged_input import (
         StagedCompilerSourceAdmission,
     )
@@ -92,11 +99,21 @@ def _complete_handoff(
         return handoff
     if type(handoff) is not StagedCompilerSourceAdmission:
         return handoff
+    store = get_corpus_store()
     bundle = construct_selected_compiler_source_process_handoff(
-        get_corpus_store(),
+        store,
         amendment_id=amendment_id,
         parent_id=parent_id,
     )
+    if bundle is None:
+        selected_input = handoff.input_computation.input
+        owned_parent = selected_input.selected_use.work_binding_affected
+        if owned_parent and owned_parent != parent_id:
+            bundle = construct_selected_compiler_source_process_handoff(
+                store,
+                amendment_id=amendment_id,
+                parent_id=owned_parent,
+            )
     if bundle is None:
         pytest.skip(f"no selected-family bundle for {amendment_id}->{parent_id}")
     return replace(bundle, staged_admission=handoff)

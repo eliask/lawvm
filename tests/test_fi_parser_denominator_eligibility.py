@@ -2750,84 +2750,85 @@ def test_selected_partition_ordinary_routing_establishes_custody_first(
     assert routing.strip_selected_from_ordinary is expect_strip
 
 
-@pytest.mark.parametrize("request_present", [True, False])
 def test_process_refuses_selected_partition_agreement_without_checked_spine_or_history(
     monkeypatch: pytest.MonkeyPatch,
-    request_present: bool,
 ) -> None:
-    """Failed VERIFIED / missing formula custody cannot restore selected meaning.
+    """Natural PartitionAgreement+selected refuses when history retention is dropped.
 
-    Maintained obligation with a complete handoff poisons predecessor
-    normalize/partition/residual. The ordinary FI_SELECTED_PARTITION_CUSTODY_LOSS
-    raise is therefore not the maintained fail-closed terminal; poison + withheld
-    consumer is.
+    Pair ``2000/1021``→``1995/283`` is outside maintained membership and still
+    yields a live ``ParserOperationPartitionAgreement`` with selected operations
+    (unlike ``2020/326``, which is OutsideFamily with zero selected, or the
+    maintained tip pin, which never reaches partition under Route B fail-closed).
+    Dropping history retention must fire ``FI_SELECTED_PARTITION_CUSTODY_LOSS``
+    on that production path — not a forced OutsideFamily→Agreement rewrite.
     """
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
 
-    import lawvm.finland.compile_amendment as compile_mod
-    import lawvm.finland.process_frontend_normalization as norm_mod
-    from lawvm.finland.source_revision_physical_occurrence import (
-        build_finland_source_formula_occurrence_terminal_account,
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+        maintained_selected_family_requirement_set,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
     )
 
-    counts = {"normalize": 0, "compile": 0, "residual": 0}
-
-    def _boom_normalize(*_a: Any, **_k: Any) -> Never:
-        counts["normalize"] += 1
-        raise AssertionError("normalize must stay poisoned on maintained attempt")
-
-    def _boom_compile(*_a: Any, **_k: Any) -> Never:
-        counts["compile"] += 1
-        raise AssertionError("compile must stay poisoned on maintained attempt")
-
-    def _boom_residual(**_k: Any) -> Never:
-        counts["residual"] += 1
-        raise AssertionError("residual must stay poisoned on maintained attempt")
-
-    real_helper = process_pipeline._route_checked_subject_member_effect_compile_inputs
-
-    def refuse_construction(**kwargs: Any) -> Any:
-        compile_inputs = real_helper(**kwargs)
-        refused = build_finland_source_formula_occurrence_terminal_account(
-            disposition=(
-                FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
-            ),
-            detail="synthetic selected partition custody-loss adversary",
+    amendment_id = "2000/1021"
+    parent_id = "1995/283"
+    assert (
+        maintained_selected_family_requirement_set(
+            amendment_id=amendment_id, parent_id=parent_id
         )
-        return dataclasses.replace(compile_inputs, formula_account=refused)
+        is None
+    )
+    assert (
+        construct_selected_compiler_source_process_handoff(
+            get_corpus(),
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+        )
+        is None
+    )
+
+    real_retain = process_pipeline._retain_source_compilation_history_account
+    real_partition = process_pipeline.check_parser_operation_partition
+    retained_calls = {"count": 0}
+    partition_selected_seen = {"count": 0}
+
+    def drop_history_retention(**kwargs: Any) -> None:
+        retained_calls["count"] += 1
+        _ = kwargs
+
+    def observe_partition(*args: Any, **kwargs: Any) -> Any:
+        result = real_partition(*args, **kwargs)
+        if type(result) is ParserOperationPartitionAgreement:
+            assert result.selected_operations
+            partition_selected_seen["count"] += 1
+        return result
 
     monkeypatch.setattr(
         process_pipeline,
-        "_route_checked_subject_member_effect_compile_inputs",
-        refuse_construction,
+        "_retain_source_compilation_history_account",
+        drop_history_retention,
     )
-    monkeypatch.setattr(
-        norm_mod.ProcessFrontendNormalizationContext, "run", _boom_normalize
-    )
-    monkeypatch.setattr(compile_mod, "compile_amendment_ops", _boom_compile)
-    monkeypatch.setattr(process_pipeline, "compile_amendment_ops", _boom_compile)
     monkeypatch.setattr(
         process_pipeline,
-        "_construct_checked_compiled_exact_section_replace",
-        _boom_residual,
+        "check_parser_operation_partition",
+        observe_partition,
     )
-    sinks_out: dict[str, list[Any]] = {
-        "structural_replace_consumer_accounts_out": [],
-    }
-    run = _run_process(
-        "2026/87",
-        "2023/127",
-        request_present=request_present,
-        sinks_out=sinks_out,
+    with pytest.raises(RuntimeError, match="FI_SELECTED_PARTITION_CUSTODY_LOSS"):
+        _run_process(amendment_id, parent_id, request_present=False)
+    assert retained_calls["count"] >= 1
+    assert partition_selected_seen["count"] >= 1
+    # Control: honest retention still completes on the same pair.
+    monkeypatch.setattr(
+        process_pipeline,
+        "_retain_source_compilation_history_account",
+        real_retain,
     )
-    assert type(run.result) is FinlandProcessPhaseResult
-    assert counts["normalize"] == 0
-    assert counts["compile"] == 0
-    assert counts["residual"] == 0
-    assert sinks_out["structural_replace_consumer_accounts_out"] == []
-    assert run.result.checked_transition_history_evidence == ()
+    control = _run_process(amendment_id, parent_id, request_present=False)
+    assert type(control.result) is FinlandProcessPhaseResult
 
 
 def test_process_retains_eligible_real_helper_revision_unavailable_as_unresolved(
@@ -3263,11 +3264,23 @@ def _checked_footing_agreements_for_denominator(
     return parse_result, receiving, eligibility
 
 
-def test_requested_process_genuine_no_eligible_footing_is_profile_mismatch(
+def test_requested_process_genuine_no_eligible_footing_refuses_selected_custody(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Substituted no-eligible footing disagrees with selected parse custody.
+
+    Selected compilation refuses before the checked-member helper or the
+    older profile-mismatch formula arm. Live no-eligible checker-return
+    coverage remains on
+    ``test_requested_process_substituted_unavailable_eligibility_withholds_occurrence``.
+    """
+
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        SelectedSourceCompilationOutcome,
+    )
 
     capture = capture_checked_subject_products(
         monkeypatch, "2026/87", "2023/127", ("3", "4")
@@ -3310,7 +3323,10 @@ def test_requested_process_genuine_no_eligible_footing_is_profile_mismatch(
         for terminal in eligibility.account.terminals
     )
 
+    forbidden_hits = {"count": 0}
+
     def forbidden_checked_helper(**_kwargs: Any) -> Never:
+        forbidden_hits["count"] += 1
         raise AssertionError(
             "checked member helper must not run without eligible terminal"
         )
@@ -3349,36 +3365,38 @@ def test_requested_process_genuine_no_eligible_footing_is_profile_mismatch(
         "_route_checked_subject_member_effect_compile_inputs",
         forbidden_checked_helper,
     )
-    try:
-        run = _run_process("2026/87", "2023/127", request_present=True)
-        assert len(run.formula_results) == 1
-        assert (
-        run.formula_results[0].account.disposition
-        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
-        )
-        assert "no eligible exact whole-section Replace source subject" in (
-        run.formula_results[0].account.detail
-        )
-        assert run.member_effect_populations == ()
-        assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
-        assert run.eligibility[0].account.terminals == eligibility.account.terminals
-    except SelectedCompilerSourceCompilationFailure as wrapped:
-        # Substituted footing that disagrees with selected custody is a
-        # typed selected-compilation refusal, not a missing-binding terminal.
-        cause = wrapped.__cause__
-        assert cause is not None
-        assert "selected parse footing" in str(cause) or (
-            "eligible" in str(cause).lower()
-            or "denominator" in str(cause).lower()
-        )
-        assert wrapped.account.outcome is not None
+    with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
+        _run_process("2026/87", "2023/127", request_present=True)
+    assert forbidden_hits["count"] == 0
+    wrapped = raised.value
+    assert (
+        wrapped.account.outcome
+        is SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE
+    )
+    cause = wrapped.__cause__
+    assert type(cause) is ValueError
+    assert str(cause) == (
+        "source-expression population facts disagree with retained "
+        "checked denominator for selected parse footing"
+    )
 
 
-def test_requested_process_genuine_multiple_eligible_footing_is_profile_mismatch(
+def test_requested_process_genuine_multiple_eligible_footing_refuses_selected_custody(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Substituted multi-eligible footing disagrees with selected parse custody.
+
+    Selected compilation refuses before the checked-member helper. Live
+    multi-eligible checker-return coverage remains on
+    ``test_requested_process_substituted_multiple_eligible_checker_return_is_profile_mismatch``.
+    """
+
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        SelectedSourceCompilationOutcome,
+    )
 
     capture = capture_checked_subject_products(
         monkeypatch, "2026/87", "2023/127", ("3", "4")
@@ -3418,7 +3436,10 @@ def test_requested_process_genuine_multiple_eligible_footing_is_profile_mismatch
     )
     assert eligible_count == 2
 
+    forbidden_hits = {"count": 0}
+
     def forbidden_checked_helper(**_kwargs: Any) -> Never:
+        forbidden_hits["count"] += 1
         raise AssertionError(
             "checked member helper must not run with multiple eligible terminals"
         )
@@ -3457,29 +3478,20 @@ def test_requested_process_genuine_multiple_eligible_footing_is_profile_mismatch
         "_route_checked_subject_member_effect_compile_inputs",
         forbidden_checked_helper,
     )
-    try:
-        run = _run_process("2026/87", "2023/127", request_present=True)
-        assert len(run.formula_results) == 1
-        assert (
-        run.formula_results[0].account.disposition
-        is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
-        )
-        assert "exactly one EligibleExactWholeSectionReplace" in (
-        run.formula_results[0].account.detail
-        )
-        assert run.member_effect_populations == ()
-        assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
-        assert run.eligibility[0].account.terminals == eligibility.account.terminals
-    except SelectedCompilerSourceCompilationFailure as wrapped:
-        # Substituted footing that disagrees with selected custody is a
-        # typed selected-compilation refusal, not a missing-binding terminal.
-        cause = wrapped.__cause__
-        assert cause is not None
-        assert "selected parse footing" in str(cause) or (
-            "eligible" in str(cause).lower()
-            or "denominator" in str(cause).lower()
-        )
-        assert wrapped.account.outcome is not None
+    with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
+        _run_process("2026/87", "2023/127", request_present=True)
+    assert forbidden_hits["count"] == 0
+    wrapped = raised.value
+    assert (
+        wrapped.account.outcome
+        is SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE
+    )
+    cause = wrapped.__cause__
+    assert type(cause) is ValueError
+    assert str(cause) == (
+        "source-expression population facts disagree with retained "
+        "checked denominator for selected parse footing"
+    )
 
 
 def test_requested_process_retains_checked_helper_after_producer_alias_rebind(
