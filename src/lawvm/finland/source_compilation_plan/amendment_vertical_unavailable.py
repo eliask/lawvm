@@ -24,6 +24,9 @@ _COMPILE_SIGNAL_PROFILE_ABSENT_DOMAIN = (
 _MAINTAINED_BINDING_MISSING_DOMAIN = (
     "fi.amendment_vertical.maintained_binding_missing.v0"
 )
+_OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_DOMAIN = (
+    "fi.amendment_vertical.outside_selected_family_compatibility.v0"
+)
 
 CANONICAL_STAGE_UNAVAILABLE_FINDING_KIND = (
     "EVID.FI_AMENDMENT_VERTICAL_CANONICAL_STAGE_UNAVAILABLE"
@@ -34,6 +37,9 @@ COMPILE_DERIVED_SIGNAL_PROFILE_ABSENT_FINDING_KIND = (
 MAINTAINED_BINDING_MISSING_FINDING_KIND = (
     "EVID.FI_AMENDMENT_VERTICAL_MAINTAINED_BINDING_MISSING"
 )
+OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND = (
+    "EVID.FI_AMENDMENT_VERTICAL_OUTSIDE_SELECTED_FAMILY_COMPATIBILITY"
+)
 SOURCE_GROUP_BINDING_UNAVAILABLE_CODE = (
     "FI_AMENDMENT_VERTICAL_SOURCE_GROUP_BINDING_UNAVAILABLE"
 )
@@ -42,6 +48,9 @@ ORDINARY_DOSSIER_OBSERVATION_UNAVAILABLE_CODE = (
 )
 MAINTAINED_BINDING_MISSING_CODE = (
     "FI_AMENDMENT_VERTICAL_MAINTAINED_BINDING_MISSING"
+)
+OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_CODE = (
+    "FI_AMENDMENT_VERTICAL_OUTSIDE_SELECTED_FAMILY_COMPATIBILITY"
 )
 
 
@@ -228,11 +237,13 @@ class CompileDerivedSignalProfileAbsentForAmendmentVerticalV0:
 
 @dataclass(frozen=True, slots=True)
 class MaintainedSelectedFamilyBindingMissingV0:
-    """Maintained selected-family attempt lacked its required process handoff.
+    """Maintained selected-family attempt lacked its complete process handoff.
 
-    Typed negative terminal: requirement membership + formula eligibility
-    established the maintained obligation, but the caller omitted the handoff
-    and did not disclose explicit outside-profile compatibility. Does not
+    Typed negative terminal: ``maintained_selected_family_requirement_set``
+    membership established the maintained obligation, but the complete
+    ``FinlandSelectedFamilyProcessHandoffBundle`` is absent (missing handoff
+    or bare staged admission only). Caller outside-profile disclosure and
+    optional formula-request custody do not waive the obligation. Does not
     authorize normalize/compile/residual-constructor member meaning or fold.
     """
 
@@ -277,4 +288,65 @@ class MaintainedSelectedFamilyBindingMissingV0:
             evidence_refs=bounded_refs,
             terminal_id=terminal_id,
             blocking=True,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class OutsideSelectedFamilyCompatibilityDispositionV0:
+    """Returned outside-profile disposition for retained compatibility.
+
+    Observation only: requirement membership is outside the bounded maintained
+    claim. Caller disclosure is recorded and non-authorizing; this carrier does
+    not mint mutation, serving, or migrated unit authority.
+    """
+
+    amendment_id: str
+    parent_id: str
+    code: str
+    detail: str
+    evidence_refs: tuple[str, ...]
+    terminal_id: str
+    explicit_outside_selected_family_compatibility: bool
+    blocking: bool = False
+
+    authorizes_mutation: bool = False
+    replay_authorized: bool = False
+    grants_execution_permit: bool = False
+
+    @staticmethod
+    def build(
+        *,
+        amendment_id: str,
+        parent_id: str,
+        detail: str,
+        explicit_outside_selected_family_compatibility: bool,
+        evidence_refs: tuple[str, ...] = (),
+        code: str = OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_CODE,
+    ) -> OutsideSelectedFamilyCompatibilityDispositionV0:
+        bounded_detail = detail[:400]
+        bounded_refs = tuple(ref[:400] for ref in evidence_refs)
+        terminal_id = leaf_hash(
+            _OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_DOMAIN,
+            {
+                "amendment_id": amendment_id,
+                "parent_id": parent_id,
+                "code": code,
+                "detail": bounded_detail,
+                "evidence_refs": bounded_refs,
+                "explicit_outside_selected_family_compatibility": (
+                    explicit_outside_selected_family_compatibility
+                ),
+            },
+        )
+        return OutsideSelectedFamilyCompatibilityDispositionV0(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            code=code,
+            detail=bounded_detail,
+            evidence_refs=bounded_refs,
+            terminal_id=terminal_id,
+            explicit_outside_selected_family_compatibility=(
+                explicit_outside_selected_family_compatibility
+            ),
+            blocking=False,
         )

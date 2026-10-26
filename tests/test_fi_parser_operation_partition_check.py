@@ -384,40 +384,49 @@ def test_partition_runs_on_actual_ordinary_process(
 def test_partition_rechecks_coherently_regrouped_normalized_mutations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Maintained process withholds partition; mutation disagreements use synthetic inputs."""
-    from tests.test_fi_parser_denominator_eligibility import capture_checked_subject_products
-    from lawvm.finland.parser_operation_partition import (
-        ParserOperationPartitionProposal,
-        propose_parser_operation_partition,
-    )
+    """Outside compatibility yields production partition inputs for mutation rechecks.
+
+    Maintained complete-bundle attempts poison normalize/partition; the retained
+    compatibility outside pair keeps the production receiving-guard witness.
+    """
+    import os
+    from pathlib import Path
+    from tests.test_fi_parser_denominator_eligibility import _run_process
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
     from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionAgreement,
         ParserOperationPartitionDisagreement,
         ParserOperationPartitionInputs,
         ParserOperationPartitionResult,
         check_parser_operation_partition,
     )
 
-    partition_hits: list[ParserOperationPartitionResult] = []
-    real_check = process_pipeline.check_parser_operation_partition
+    archive = os.environ.get("LAWVM_FARCHIVE_DB")
+    if archive is None or not Path(archive).exists():
+        pytest.skip("configured archive required for outside partition production inputs")
 
-    def capture_partition(
-        *,
-        inputs: ParserOperationPartitionInputs,
-        proposal: ParserOperationPartitionProposal,
-    ) -> ParserOperationPartitionResult:
-        result = real_check(inputs=inputs, proposal=proposal)
-        partition_hits.append(result)
+    inputs_seen: list[ParserOperationPartitionInputs] = []
+
+    def capture(*, inputs: ParserOperationPartitionInputs, proposal: object) -> ParserOperationPartitionResult:
+        from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
+
+        assert type(proposal) is ParserOperationPartitionProposal
+        result = check_parser_operation_partition(inputs=inputs, proposal=proposal)
+        assert type(result) in (
+            ParserOperationPartitionAgreement,
+            ParserOperationOutsideFamilyAgreement,
+        ), result
+        inputs_seen.append(inputs)
         return result
 
-    monkeypatch.setattr(
-        process_pipeline, "check_parser_operation_partition", capture_partition
-    )
-    capture_checked_subject_products(monkeypatch, "2026/87", "2023/127", ("3", "4"))
-    assert partition_hits == []
-
-    inputs = _synthetic_partition_inputs(_TEXT)
+    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", capture)
+    _run_process("2020/326", "2020/87")
+    (inputs,) = inputs_seen
     operations = inputs.normalization.ops
-    for mutation in ("source", "target", "body", "private_provenance", "drop", "duplicate", "reorder"):
+    # Outside single-op Insert: reorder of one op is a no-op agreement; keep
+    # the adversarial mutations that still force disagreement.
+    for mutation in ("source", "target", "body", "private_provenance", "drop", "duplicate"):
         first = copy.copy(operations[0])
         assert first.lo is not None
         if mutation == "source":
@@ -435,10 +444,8 @@ def test_partition_rechecks_coherently_regrouped_normalized_mutations(
             changed = (first, *operations[1:])
         elif mutation == "drop":
             changed = operations[1:]
-        elif mutation == "duplicate":
-            changed = (*operations, operations[0])
         else:
-            changed = tuple(reversed(operations))
+            changed = (*operations, operations[0])
         altered = replace(inputs, normalization=replace(inputs.normalization, ops=changed))
         proposal = propose_parser_operation_partition(
             parse_result=altered.parse_result,
@@ -454,42 +461,59 @@ def test_partition_rechecks_coherently_regrouped_normalized_mutations(
 def test_partition_guard_is_live_before_structural_prepare(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Maintained handoff poisons normalize before structural prepare.
+    """Outside compatibility keeps corrupt-normalize partition guard live.
 
-    The partition-guard finding on a corrupted normalize remains covered by
-    synthetic partition disagreement tests; this process path asserts poison.
+    Maintained complete-bundle attempts poison normalize before this guard;
+    the retained outside pair preserves the production receiving-path witness.
     """
-    from tests.test_fi_parser_denominator_eligibility import capture_checked_subject_products
+    import os
+    from pathlib import Path
     from lawvm.finland.ops import AmendmentOp
+    from lawvm.finland.parser_operation_partition_check import PARSER_OPERATION_PARTITION_RULE_ID
     from lawvm.finland.process_frontend_normalization import (
+        FrontendNormalizationResult,
         ProcessFrontendNormalizationContext,
     )
     from lawvm.finland.process_structural_prepare import ProcessStructuralPrepareContext
+    from tests.test_fi_parser_denominator_eligibility import _run_process
 
-    normalize_calls = {"count": 0}
+    archive = os.environ.get("LAWVM_FARCHIVE_DB")
+    if archive is None or not Path(archive).exists():
+        pytest.skip("configured archive required for outside partition guard")
+
+    real_normalize = ProcessFrontendNormalizationContext.run
+    real_prepare = ProcessStructuralPrepareContext.prepare
     prepared: list[tuple[AmendmentOp, ...]] = []
 
-    def boom_normalize(self: ProcessFrontendNormalizationContext) -> object:
-        normalize_calls["count"] += 1
-        raise AssertionError("normalize must stay poisoned on maintained attempt")
+    def corrupt(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        result = real_normalize(self)
+        first = result.ops[0]
+        assert first.lo is not None and first.lo.source is not None
+        changed = replace(
+            first,
+            lo=replace(
+                first.lo,
+                source=replace(first.lo.source, effective="2099-01-01"),
+            ),
+        )
+        return replace(result, ops=(changed, *result.ops[1:]))
 
     def capture_prepare(self: ProcessStructuralPrepareContext) -> list[AmendmentOp]:
         prepared.append(tuple(self.ops))
-        return list(self.ops)
+        return real_prepare(self)
 
-    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", boom_normalize)
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", corrupt)
     monkeypatch.setattr(ProcessStructuralPrepareContext, "prepare", capture_prepare)
-    capture = capture_checked_subject_products(
-        monkeypatch,
-        "2026/87",
-        "2023/127",
-        ("3", "4"),
+    run = _run_process("2020/326", "2020/87")
+    assert prepared == [()]
+    blockers = tuple(
+        finding
+        for finding in run.result.findings()
+        if finding.detail.get("rule_id") == PARSER_OPERATION_PARTITION_RULE_ID
     )
-    assert normalize_calls["count"] == 0
-    # Structural prepare may still see the poisoned empty op list; normalize
-    # must not have run as selected-member authority.
-    assert prepared in ([], [()])
-    assert capture.labels == ("3", "4")
+    assert len(blockers) == 1
+    assert blockers[0].blocking is True
+    assert blockers[0].detail["clause_text"]
 
 
 def _synthetic_partition_inputs(text: str, *, withhold_selection: bool = False):

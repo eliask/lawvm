@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 428,
+  "count": 432,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -1971,6 +1971,38 @@ window.LAWVM_FINDING_CATALOG = {
       "family": "audit",
       "owner": "diagnostic_self_evidencing",
       "phase": "evidence_kernel",
+      "role": "observation"
+    },
+    "EVID.FI_AMENDMENT_VERTICAL_CANONICAL_STAGE_UNAVAILABLE": {
+      "description": "canonical-stage observation is unavailable under the unit-owned amendment vertical; normalize/compile member-meaning producers stay poisoned",
+      "enforcement": "warn",
+      "family": "audit",
+      "owner": "amendment_vertical_unavailable",
+      "phase": "amendment_vertical_observation",
+      "role": "observation"
+    },
+    "EVID.FI_AMENDMENT_VERTICAL_COMPILE_DERIVED_SIGNAL_PROFILE_ABSENT": {
+      "description": "compile-derived commencement and lifecycle signals are profile-absent under the unit-owned amendment vertical; empty compile PhaseResult is not observed product",
+      "enforcement": "warn",
+      "family": "audit",
+      "owner": "amendment_vertical_unavailable",
+      "phase": "amendment_vertical_observation",
+      "role": "observation"
+    },
+    "EVID.FI_AMENDMENT_VERTICAL_MAINTAINED_BINDING_MISSING": {
+      "description": "maintained selected-family requirement applies but the complete FinlandSelectedFamilyProcessHandoffBundle is absent (missing handoff or bare staged admission); caller disclosure and optional formula custody do not waive; predecessor member meaning stays withheld",
+      "enforcement": "strict_fail",
+      "family": "audit",
+      "owner": "amendment_vertical_unavailable",
+      "phase": "amendment_vertical_observation",
+      "role": "obligation"
+    },
+    "EVID.FI_AMENDMENT_VERTICAL_OUTSIDE_SELECTED_FAMILY_COMPATIBILITY": {
+      "description": "requirement membership is outside the bounded maintained selected-family claim; retained compatibility disposition is returned with non-authorizing caller disclosure footing",
+      "enforcement": "info",
+      "family": "audit",
+      "owner": "amendment_vertical_unavailable",
+      "phase": "amendment_vertical_observation",
       "role": "observation"
     },
     "EVID.FI_SOURCE_GROUP_BINDING_QUALIFIED": {

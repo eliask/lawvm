@@ -2805,7 +2805,9 @@ def execute_replay_plan(
         canonical_stage_start = len(signals.canonical_op_stages)
         # Qualified W3A selected-family: pre-process admit once, then bind the
         # handoff so in-process WAIST #1 does not re-choose/reread. Unmatched
-        # pairs keep compiler_source_handoff=None (incumbent unbound path).
+        # pairs keep compiler_source_handoff=None (incumbent unbound path) and
+        # disclose retained outside-profile compatibility so process returns
+        # the outside disposition (non-authorizing).
         compiler_source_handoff = construct_selected_compiler_source_process_handoff(
             corpus,
             amendment_id=mid,
@@ -2869,6 +2871,9 @@ def execute_replay_plan(
                     else None
                 ),
                 compiler_source_handoff=compiler_source_handoff,
+                explicit_outside_selected_family_compatibility=(
+                    compiler_source_handoff is None
+                ),
             )
         process_sinks = signals.process_sinks(
                 compiled_ops_out=compiled_ops_out,

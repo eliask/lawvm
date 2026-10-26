@@ -36,8 +36,12 @@ from lawvm.finland.process_result_builder import (
     FinlandProcessPhaseResult,
     ProcessAmendmentSinks,
 )
+from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+    SelectedSourceCompilationOutcome,
+)
 from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
     MAINTAINED_BINDING_MISSING_FINDING_KIND,
+    OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND,
 )
 from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
     FinlandSourceCompilationPlanCheckOutcome,
@@ -427,6 +431,11 @@ def test_h8_bare_staged_admission_fail_closed(
     )
     kinds = {finding.kind for finding in result.findings()}
     assert MAINTAINED_BINDING_MISSING_FINDING_KIND in kinds
+    assert type(result) is FinlandProcessPhaseResult
+    assert len(result.selected_compiler_source_compilation_accounts) == 1
+    account = result.selected_compiler_source_compilation_accounts[0]
+    assert account.outcome is SelectedSourceCompilationOutcome.COMPILATION_WITHHELD
+    assert sinks.selected_compiler_source_compilation_accounts_out == [account]
     assert counts["normalize"] == 0
     assert counts["compile"] == 0
     assert counts["residual"] == 0
@@ -750,9 +759,119 @@ def test_honest_outside_profile_compatibility_control(
     )
     kinds = {finding.kind for finding in result.findings()}
     assert MAINTAINED_BINDING_MISSING_FINDING_KIND not in kinds
+    assert OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND in kinds
+    outside_rows = [
+        finding
+        for finding in result.findings()
+        if finding.kind == OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND
+    ]
+    assert len(outside_rows) == 1
+    assert outside_rows[0].detail.get(
+        "explicit_outside_selected_family_compatibility"
+    ) is True
+    assert outside_rows[0].detail.get("maintained_requirement_membership") is False
     assert counts["normalize"] >= 1
     assert counts["compile"] >= 1
     assert type(result) is FinlandProcessPhaseResult
+
+
+def test_unmatched_replay_returns_outside_disposition() -> None:
+    """Unmatched replay construction discloses and returns outside disposition."""
+    import importlib.util
+
+    outside_amendment = "2019/222"
+    outside_parent = "2004/699"
+    assert (
+        maintained_selected_family_requirement_set(
+            amendment_id=outside_amendment, parent_id=outside_parent
+        )
+        is None
+    )
+    seen: list[dict[str, object]] = []
+
+    def process(request, sinks=None):
+        assert request.compiler_source_handoff is None
+        assert request.explicit_outside_selected_family_compatibility is True
+        result = process_muutoslaki(request, sinks)
+        kinds = {finding.kind for finding in result.findings()}
+        seen.append(
+            {
+                "outside": OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND in kinds,
+                "missing": MAINTAINED_BINDING_MISSING_FINDING_KIND in kinds,
+                "disclosed": request.explicit_outside_selected_family_compatibility,
+            }
+        )
+        return result
+
+    helper_path = (
+        Path(__file__).resolve().parents[1]
+        / "tests"
+        / "test_w3a_compiler_source_selection_maintained_caller.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "_maintained_caller_helper",
+        helper_path,
+    )
+    assert spec is not None and spec.loader is not None
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    helper._run_maintained_execute_replay_plan(
+        amendment_id=outside_amendment,
+        parent_id=outside_parent,
+        process_fn=process,
+    )
+    assert seen == [
+        {"outside": True, "missing": False, "disclosed": True}
+    ]
+
+
+def test_direct_tool_diagnose_request_discloses_outside_disposition() -> None:
+    """One finite direct-tool pin constructs disclosed outside disposition."""
+    from pathlib import Path
+    import ast as ast_mod
+
+    diagnose_src = (
+        Path(__file__).resolve().parents[1]
+        / "src/lawvm/tools/diagnose_phase.py"
+    ).read_text(encoding="utf-8")
+    tree = ast_mod.parse(diagnose_src)
+    saw = False
+    for node in ast_mod.walk(tree):
+        if not isinstance(node, ast_mod.Call):
+            continue
+        func = node.func
+        name = (
+            func.id
+            if isinstance(func, ast_mod.Name)
+            else func.attr
+            if isinstance(func, ast_mod.Attribute)
+            else None
+        )
+        if name != "ProcessAmendmentRequest":
+            continue
+        keys = {kw.arg for kw in node.keywords if kw.arg is not None}
+        assert "explicit_outside_selected_family_compatibility" in keys
+        saw = True
+    assert saw
+
+    outside_amendment = "2019/222"
+    outside_parent = "2004/699"
+    ctx = _parent_context(outside_parent)
+    result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id=outside_amendment,
+            state=ReplayState(ir=copy.deepcopy(ctx.base_ir)),
+            ctx=ctx,
+            replay_mode="legal_pit",
+            parent_id=outside_parent,
+            corpus=get_corpus(),
+            strict_profile=default_finland_strict_profile(),
+            explicit_outside_selected_family_compatibility=True,
+        )
+    )
+    kinds = {finding.kind for finding in result.findings()}
+    assert OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND in kinds
+    assert MAINTAINED_BINDING_MISSING_FINDING_KIND not in kinds
 
 
 def test_outside_entry_invoker_pins_disclose_or_replay_handoff() -> None:

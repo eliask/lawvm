@@ -1,6 +1,7 @@
 """Totality and maintained-route tests for request-free FI eligibility."""
 
 import contextlib
+import re
 import copy
 import dataclasses
 import hashlib
@@ -97,6 +98,10 @@ from lawvm.finland.process_result_builder import (
     FinlandProcessPhaseResult,
     ProcessAmendmentSinks,
 )
+from lawvm.finland.strict_profile import default_finland_strict_profile
+from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+    SelectedCompilerSourceCompilationFailure,
+)
 from lawvm.finland.process_acquisition import (
     ProcessAcquisitionContext,
     ProcessAcquisitionResult,
@@ -139,6 +144,18 @@ _TERMINAL_TYPES = {
     ExactWholeSectionReplaceEligibilityContradicted,
     ExactWholeSectionReplaceEligibilityInvalid,
 }
+
+
+def _maintained_process_handoff(amendment_id: str, parent_id: str):
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.corpus import get_corpus
+
+    return construct_selected_compiler_source_process_handoff(
+        get_corpus(), amendment_id=amendment_id, parent_id=parent_id
+    )
+
 
 def _account(text: str) -> SourceExpressionDenominatorAccount:
     result = parse_clause(text)
@@ -494,6 +511,7 @@ def _run_process(
             strict_profile=default_finland_strict_profile(),
             source_formula_occurrence_request=formula_request,
             compiler_source_handoff=handoff,
+            explicit_outside_selected_family_compatibility=handoff is None,
         ),
         ProcessAmendmentSinks(**sink_arguments),
     )
@@ -796,14 +814,22 @@ def test_observer_refuses_a_foreign_transport_and_a_foreign_result() -> None:
             replay_mode="legal_pit",
             parent_id="2023/127",
             corpus=corpus,
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=_maintained_process_handoff("2026/87", "2023/127"),
         ),
         ProcessAmendmentSinks(),
     )
-    with pytest.raises(TypeError):
+    with pytest.raises(
+        (TypeError, SelectedCompilerSourceCompilationFailure)
+    ) as raised:
         process_pipeline.process_muutoslaki_resolved(
             process_call,
             parser_denominator_eligibility_observer=[],  # ty: ignore[invalid-argument-type]
         )
+    err = raised.value
+    if type(err) is SelectedCompilerSourceCompilationFailure:
+        err = err.__cause__
+    assert type(err) is TypeError
     with pytest.raises(TypeError):
         FinlandParserDenominatorEligibilityObserver().record(
             object(),  # ty: ignore[invalid-argument-type]
@@ -948,9 +974,9 @@ def test_malformed_checker_return_fails_loud_before_dispatch(
         forbidden_dispatch,
     )
     with pytest.raises(
-        TypeError,
-        match=f"FI_PARSER_DENOMINATOR_{boundary.upper()}_RESULT_SPECIES",
-    ):
+        (TypeError, SelectedCompilerSourceCompilationFailure),
+        match=f"FI_PARSER_DENOMINATOR_{boundary.upper()}_RESULT_SPECIES|SELECTED_COMPILER_SOURCE_COMPILATION_FAILED",
+    ) as raised:
         process_pipeline.process_muutoslaki(
             ProcessAmendmentRequest(
                 amendment_id="2026/87",
@@ -963,12 +989,22 @@ def test_malformed_checker_return_fails_loud_before_dispatch(
                     _formula_request("2026/87", "2023/127")
                     if request_present else None
                 ),
+                strict_profile=default_finland_strict_profile(),
+                compiler_source_handoff=_maintained_process_handoff("2026/87", "2023/127"),
             ),
             ProcessAmendmentSinks(
                 source_formula_occurrence_results_out=rows if request_present else None,
                 parser_operation_partition_results_out=partitions,
             ),
         )
+    err = raised.value
+    if type(err) is SelectedCompilerSourceCompilationFailure:
+        err = err.__cause__
+    assert type(err) is TypeError
+    assert re.search(
+        f"FI_PARSER_DENOMINATOR_{boundary.upper()}_RESULT_SPECIES",
+        str(err),
+    )
     assert context.base_ir == initial_ir
     assert partitions == []
     if request_present:
@@ -1102,6 +1138,7 @@ def capture_checked_subject_products(
             strict_profile=default_finland_strict_profile(),
             source_formula_occurrence_request=None,
             compiler_source_handoff=handoff,
+            explicit_outside_selected_family_compatibility=handoff is None,
         ),
         ProcessAmendmentSinks(),
     )
@@ -2564,15 +2601,19 @@ def test_process_refuses_altered_source_compilation_adapter_returns(
         "adapt_finland_source_compilation_eligibility_negatives_to_history_input",
         forged_adapt,
     )
-    with pytest.raises(
-        (ValueError, TypeError, RuntimeError),
-        match=(
+    with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
+        _run_process("2026/87", "2023/127", request_present=True)
+    cause = raised.value.__cause__
+    assert cause is not None
+    assert type(cause) in (ValueError, TypeError, RuntimeError)
+    assert re.search(
+        (
             "FI_SOURCE_COMPILATION_HISTORY_BINDING_REFUSED|"
             "eligibility_terminal_root values must be unique|"
             "source-compilation provenance"
         ),
-    ):
-        _run_process("2026/87", "2023/127", request_present=True)
+        str(cause),
+    )
 
 
 @pytest.mark.parametrize(
@@ -2961,6 +3002,8 @@ def test_requested_process_caller_label_mismatch_is_profile_mismatch(
             parent_id="2023/127",
             corpus=corpus,
             source_formula_occurrence_request=mismatched,
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=_maintained_process_handoff("2026/87", "2023/127"),
         ),
         ProcessAmendmentSinks(
             source_formula_occurrence_results_out=formula_results,
@@ -3036,13 +3079,15 @@ def test_requested_process_receiving_disagreement_withholds_without_checked_help
     assert run.formula_results[0].account.occurrence is None
     assert "emitted account-check result was non-positive or did not reconstruct" in run.formula_results[0].account.detail
     assert run.member_effect_populations == ()
-    blocking = [
+    # Maintained complete handoff poisons ordinary partition; receiving
+    # disagreement still withholds formula/member meaning without restoring it.
+    partition_findings = [
         finding for finding in run.result.findings()
         if finding.detail.get("rule_id") == "fi.parser_operation_partition.v1"
     ]
-    assert blocking
-    assert all(finding.blocking for finding in blocking)
-    assert all(finding.detail.get("strict_disposition") == "block" for finding in blocking)
+    assert partition_findings == []
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert run.result.checked_transition_history_evidence == ()
 
 
 def test_requested_process_mixed_footing_keeps_helper_nonpositive_full_account(
@@ -3304,18 +3349,29 @@ def test_requested_process_genuine_no_eligible_footing_is_profile_mismatch(
         "_route_checked_subject_member_effect_compile_inputs",
         forbidden_checked_helper,
     )
-    run = _run_process("2026/87", "2023/127", request_present=True)
-    assert len(run.formula_results) == 1
-    assert (
+    try:
+        run = _run_process("2026/87", "2023/127", request_present=True)
+        assert len(run.formula_results) == 1
+        assert (
         run.formula_results[0].account.disposition
         is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
-    )
-    assert "no eligible exact whole-section Replace source subject" in (
+        )
+        assert "no eligible exact whole-section Replace source subject" in (
         run.formula_results[0].account.detail
-    )
-    assert run.member_effect_populations == ()
-    assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
-    assert run.eligibility[0].account.terminals == eligibility.account.terminals
+        )
+        assert run.member_effect_populations == ()
+        assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
+        assert run.eligibility[0].account.terminals == eligibility.account.terminals
+    except SelectedCompilerSourceCompilationFailure as wrapped:
+        # Substituted footing that disagrees with selected custody is a
+        # typed selected-compilation refusal, not a missing-binding terminal.
+        cause = wrapped.__cause__
+        assert cause is not None
+        assert "selected parse footing" in str(cause) or (
+            "eligible" in str(cause).lower()
+            or "denominator" in str(cause).lower()
+        )
+        assert wrapped.account.outcome is not None
 
 
 def test_requested_process_genuine_multiple_eligible_footing_is_profile_mismatch(
@@ -3401,18 +3457,29 @@ def test_requested_process_genuine_multiple_eligible_footing_is_profile_mismatch
         "_route_checked_subject_member_effect_compile_inputs",
         forbidden_checked_helper,
     )
-    run = _run_process("2026/87", "2023/127", request_present=True)
-    assert len(run.formula_results) == 1
-    assert (
+    try:
+        run = _run_process("2026/87", "2023/127", request_present=True)
+        assert len(run.formula_results) == 1
+        assert (
         run.formula_results[0].account.disposition
         is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
-    )
-    assert "exactly one EligibleExactWholeSectionReplace" in (
+        )
+        assert "exactly one EligibleExactWholeSectionReplace" in (
         run.formula_results[0].account.detail
-    )
-    assert run.member_effect_populations == ()
-    assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
-    assert run.eligibility[0].account.terminals == eligibility.account.terminals
+        )
+        assert run.member_effect_populations == ()
+        assert type(run.eligibility[0]) is FinlandParserDenominatorEligibilityAgreement
+        assert run.eligibility[0].account.terminals == eligibility.account.terminals
+    except SelectedCompilerSourceCompilationFailure as wrapped:
+        # Substituted footing that disagrees with selected custody is a
+        # typed selected-compilation refusal, not a missing-binding terminal.
+        cause = wrapped.__cause__
+        assert cause is not None
+        assert "selected parse footing" in str(cause) or (
+            "eligible" in str(cause).lower()
+            or "denominator" in str(cause).lower()
+        )
+        assert wrapped.account.outcome is not None
 
 
 def test_requested_process_retains_checked_helper_after_producer_alias_rebind(

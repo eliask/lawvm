@@ -41,6 +41,7 @@ from lawvm.finland.strict_profile import default_finland_strict_profile
 
 
 def _admit(amendment_id: str, requirement_set: Any) -> Any:
+    """Bare staged admission (forge surface). Wrap via ``_complete_handoff`` for process."""
     store = get_corpus_store()
     staged = store.read_source_staged(amendment_id)
     if not isinstance(staged.value, SourceReadProduced):
@@ -66,6 +67,39 @@ def _admit(amendment_id: str, requirement_set: Any) -> Any:
     return admit_selected_compiler_source_from_staged_store(
         store, make_selected_source_read_request(use)
     )
+
+
+def _complete_handoff(
+    handoff: Any,
+    *,
+    amendment_id: str,
+    parent_id: str,
+) -> Any:
+    """Promote bare staged admission to complete maintained bundle custody."""
+    from lawvm.finland.compiler_source_selection.admit_staged_input import (
+        StagedCompilerSourceAdmission,
+    )
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.source_compilation_plan.handoff_bundle import (
+        FinlandSelectedFamilyProcessHandoffBundle,
+    )
+
+    if handoff is None:
+        return None
+    if type(handoff) is FinlandSelectedFamilyProcessHandoffBundle:
+        return handoff
+    if type(handoff) is not StagedCompilerSourceAdmission:
+        return handoff
+    bundle = construct_selected_compiler_source_process_handoff(
+        get_corpus_store(),
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+    )
+    if bundle is None:
+        pytest.skip(f"no selected-family bundle for {amendment_id}->{parent_id}")
+    return replace(bundle, staged_admission=handoff)
 
 
 def _parent_context(parent_id: str) -> StatuteContext:
@@ -144,7 +178,9 @@ def _run_bound(
         parent_id=parent_id,
         corpus=get_corpus(),
         strict_profile=profile,
-        compiler_source_handoff=handoff,
+        compiler_source_handoff=_complete_handoff(
+            handoff, amendment_id=amendment_id, parent_id=parent_id
+        ),
         expression_source_pair=expression_source_pair,
         expression_source_gap=expression_source_gap,
     )
@@ -343,7 +379,9 @@ def test_bound_pair_and_gap_resolve_failure_sinkless(
                 parent_id="2023/127",
                 corpus=get_corpus(),
                 strict_profile=default_finland_strict_profile(),
-                compiler_source_handoff=admission,
+                compiler_source_handoff=_complete_handoff(
+                    admission, amendment_id="2026/87", parent_id="2023/127"
+                ),
                 expression_source_pair=pair,
                 expression_source_gap=gap,
             )
@@ -431,13 +469,52 @@ def test_non_consumable_terminal_zero_reread(
 def test_unbound_incumbent_still_reads_staged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    context = _parent_context("2023/127")
-    counts = _instrument_amendment_reads(monkeypatch, amendment_id="2026/87")
-    process_muutoslaki(
+    """Outside unbound pair retains incumbent staged read; maintained refuses."""
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        maintained_selected_family_requirement_set,
+    )
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        MAINTAINED_BINDING_MISSING_FINDING_KIND,
+        OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND,
+    )
+
+    outside_amendment = "2019/222"
+    outside_parent = "2004/699"
+    assert (
+        maintained_selected_family_requirement_set(
+            amendment_id=outside_amendment, parent_id=outside_parent
+        )
+        is None
+    )
+    context = _parent_context(outside_parent)
+    counts = _instrument_amendment_reads(monkeypatch, amendment_id=outside_amendment)
+    outside_result = process_muutoslaki(
         ProcessAmendmentRequest(
-            amendment_id="2026/87",
+            amendment_id=outside_amendment,
             state=ReplayState(ir=copy.deepcopy(context.base_ir)),
             ctx=context,
+            replay_mode="legal_pit",
+            parent_id=outside_parent,
+            corpus=get_corpus(),
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=None,
+            explicit_outside_selected_family_compatibility=True,
+        )
+    )
+    assert counts["staged"] >= 1
+    assert OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND in {
+        finding.kind for finding in outside_result.findings()
+    }
+
+    maintained_ctx = _parent_context("2023/127")
+    maintained_counts = _instrument_amendment_reads(
+        monkeypatch, amendment_id="2026/87"
+    )
+    maintained_result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(maintained_ctx.base_ir)),
+            ctx=maintained_ctx,
             replay_mode="legal_pit",
             parent_id="2023/127",
             corpus=get_corpus(),
@@ -445,7 +522,10 @@ def test_unbound_incumbent_still_reads_staged(
             compiler_source_handoff=None,
         )
     )
-    assert counts["staged"] >= 1
+    assert MAINTAINED_BINDING_MISSING_FINDING_KIND in {
+        finding.kind for finding in maintained_result.findings()
+    }
+    assert maintained_counts["staged"] == 0
 
 
 def test_sink_mirror_matches_return_owner(
@@ -684,7 +764,7 @@ def test_compiler_exception_one_terminal_wrapper_and_direct(
     def _forced(*_a: Any, **_k: Any) -> Any:
         raise RuntimeError("hostile forced compiler failure")
 
-    monkeypatch.setattr(pipeline, "compile_amendment_ops", _forced)
+    monkeypatch.setattr(pipeline, "parse_clause", _forced)
 
     for direct in (False, True):
         for mirror in (False, True):
@@ -705,7 +785,9 @@ def test_compiler_exception_one_terminal_wrapper_and_direct(
                 parent_id="2023/127",
                 corpus=get_corpus(),
                 strict_profile=default_finland_strict_profile(),
-                compiler_source_handoff=admission,
+                compiler_source_handoff=_complete_handoff(
+                    admission, amendment_id="2026/87", parent_id="2023/127"
+                ),
             )
             with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
                 if direct:
@@ -807,7 +889,9 @@ def test_malformed_xml_typed_failure_direct_and_wrapper(
             parent_id="2023/127",
             corpus=get_corpus(),
             strict_profile=default_finland_strict_profile(),
-            compiler_source_handoff=bad,
+            compiler_source_handoff=_complete_handoff(
+                bad, amendment_id="2026/87", parent_id="2023/127"
+            ),
         )
         with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
             if direct:
@@ -1017,7 +1101,9 @@ def test_pair_gap_failure_retains_original_read_account(
                 parent_id="2023/127",
                 corpus=get_corpus(),
                 strict_profile=default_finland_strict_profile(),
-                compiler_source_handoff=admission,
+                compiler_source_handoff=_complete_handoff(
+                    admission, amendment_id="2026/87", parent_id="2023/127"
+                ),
                 expression_source_pair=pair,
                 expression_source_gap=gap,
             )
@@ -1053,17 +1139,20 @@ def test_shared_sink_preserves_prior_attempts_across_work_and_policy(
     snapshots: list[tuple[tuple[str, str], ...]] = []
 
     def _request(admission: Any, parent_id: str, profile: Any) -> ProcessAmendmentRequest:
+        amendment_id = (
+            admission.input_computation.read_account.request.selected_use.selected_amendment_id
+        )
         return ProcessAmendmentRequest(
-            amendment_id=(
-                admission.input_computation.read_account.request.selected_use.selected_amendment_id
-            ),
+            amendment_id=amendment_id,
             state=ReplayState(ir=copy.deepcopy(contexts[parent_id].base_ir)),
             ctx=contexts[parent_id],
             replay_mode="legal_pit",
             parent_id=parent_id,
             corpus=get_corpus(),
             strict_profile=profile,
-            compiler_source_handoff=admission,
+            compiler_source_handoff=_complete_handoff(
+                admission, amendment_id=amendment_id, parent_id=parent_id
+            ),
         )
 
     results: list[FinlandProcessPhaseResult] = []
@@ -1126,7 +1215,9 @@ def test_finalization_failure_does_not_publish_then_revise_consumed(
         parent_id="2023/127",
         corpus=get_corpus(),
         strict_profile=default_finland_strict_profile(),
-        compiler_source_handoff=admission,
+        compiler_source_handoff=_complete_handoff(
+            admission, amendment_id="2026/87", parent_id="2023/127"
+        ),
     )
     before_raise: list[Any] = []
 
@@ -1236,7 +1327,9 @@ def test_consumed_rejects_foreign_source_expression_population(
                     parent_id="2023/127",
                     corpus=get_corpus(),
                     strict_profile=default_finland_strict_profile(),
-                    compiler_source_handoff=admission_a,
+                    compiler_source_handoff=_complete_handoff(
+                        admission_a, amendment_id="2026/87", parent_id="2023/127"
+                    ),
                 )
             )
         failure = raised.value
@@ -1340,7 +1433,9 @@ def test_consumed_rejects_same_label_foreign_token_span_population(
         parent_id="2023/127",
         corpus=get_corpus(),
         strict_profile=default_finland_strict_profile(),
-        compiler_source_handoff=admission,
+        compiler_source_handoff=_complete_handoff(
+            admission, amendment_id="2026/87", parent_id="2023/127"
+        ),
     )
     with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
         if direct:

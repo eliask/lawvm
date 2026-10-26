@@ -433,7 +433,7 @@ def test_direct_process_unbound_still_reads_staged(
     seen = _instrument_semantic_amendment_reads(
         monkeypatch, parent_id=outside_parent
     )
-    process_muutoslaki(
+    outside_result = process_muutoslaki(
         ProcessAmendmentRequest(
             amendment_id=outside_amendment,
             state=ReplayState(ir=copy.deepcopy(context.base_ir)),
@@ -446,6 +446,13 @@ def test_direct_process_unbound_still_reads_staged(
         )
     )
     assert outside_amendment in seen["staged"]
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND,
+    )
+
+    assert OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND in {
+        finding.kind for finding in outside_result.findings()
+    }
 
     # Maintained pair without complete handoff: typed refusal, no staged restore.
     maintained_ctx = _parent_context("2023/127")

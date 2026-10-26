@@ -2862,6 +2862,14 @@ def _process_muutoslaki_resolved_body(
     result_builder.parent_source_slots = (
         () if parent_source_slot is None else (parent_source_slot,)
     )
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        maintained_selected_family_requirement_set,
+    )
+
+    maintained_requirement = maintained_selected_family_requirement_set(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+    )
     if _maintained_selected_family_missing_binding_blocks(
         amendment_id=amendment_id,
         parent_id=parent_id,
@@ -2906,12 +2914,104 @@ def _process_muutoslaki_resolved_body(
                 },
             )
         )
+        # Complete any already-seeded selected-compilation slot before the
+        # early finish so seed→terminal accounting stays total (RBR-1).
+        if selected_binding is not None and selected_binding.account is None:
+            from lawvm.finland.compiler_source_selection.process_handoff import (
+                mirror_selected_account_to_sink,
+            )
+            from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+                SelectedSourceCompilationOutcome,
+                complete_open_selected_compilation_account,
+            )
+
+            withheld_detail = (
+                "maintained selected-family obligation lacks complete "
+                "FinlandSelectedFamilyProcessHandoffBundle custody; "
+                "selected compilation withheld"
+            )
+            if selected_binding.unpublished_terminal is None:
+                staged_refusal = complete_open_selected_compilation_account(
+                    selected_binding.slot,
+                    outcome=SelectedSourceCompilationOutcome.COMPILATION_WITHHELD,
+                    detail=withheld_detail,
+                    staged_result=selected_binding.staged_result,
+                    read_account=selected_binding.read_account,
+                )
+                selected_binding.stage_terminal(staged_refusal)
+            staged_terminal = selected_binding.unpublished_terminal
+            if staged_terminal is None:
+                raise RuntimeError(
+                    "maintained missing-binding refusal must stage a "
+                    "selected-compilation terminal before finish"
+                )
+            result_builder.selected_compiler_source_compilation_accounts = (
+                staged_terminal,
+            )
+            finished = _finish_process_amendment(
+                state,
+                result_builder=result_builder,
+                process_findings=process_findings,
+                parent_id=parent_id,
+                amendment_id=amendment_id,
+            )
+            selected_binding.publish_staged_terminal()
+            mirror_selected_account_to_sink(
+                selected_binding,
+                process_call.selected_compiler_source_compilation_accounts_out,
+            )
+            return finished
         return _finish_process_amendment(
             state,
             result_builder=result_builder,
             process_findings=process_findings,
             parent_id=parent_id,
             amendment_id=amendment_id,
+        )
+    if maintained_requirement is None:
+        # Genuine outside pair: return bounded compatibility disposition
+        # through the owned amendment-vertical observation finding. Caller
+        # disclosure is recorded and remains non-authorizing (RBR-2).
+        from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+            OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND,
+            OutsideSelectedFamilyCompatibilityDispositionV0,
+        )
+
+        disclosed = process_call.explicit_outside_selected_family_compatibility
+        outside = OutsideSelectedFamilyCompatibilityDispositionV0.build(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            explicit_outside_selected_family_compatibility=disclosed,
+            detail=(
+                "maintained_selected_family_requirement_set reports no "
+                "bounded maintained claim for this amendment/parent pair; "
+                "retained compatibility disposition returned with "
+                f"caller disclosure={disclosed}; disclosure does not mint "
+                "unit authority"
+            ),
+            evidence_refs=(amendment_id, parent_id),
+        )
+        process_findings.append(
+            Finding(
+                kind=OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND,
+                role="observation",
+                stage="amendment_vertical_observation",
+                source_statute=amendment_id,
+                blocking=False,
+                detail={
+                    "code": outside.code,
+                    "parent_id": outside.parent_id,
+                    "terminal_id": outside.terminal_id,
+                    "detail": outside.detail,
+                    "evidence_refs": outside.evidence_refs,
+                    "maintained_requirement_membership": False,
+                    "explicit_outside_selected_family_compatibility": (
+                        outside.explicit_outside_selected_family_compatibility
+                    ),
+                    "complete_maintained_handoff": False,
+                    "strict_disposition": "info",
+                },
+            )
         )
     draft_candidate_sink_start = (
         len(draft_candidate_accounts_out)

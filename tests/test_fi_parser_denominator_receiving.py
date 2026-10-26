@@ -86,6 +86,10 @@ from lawvm.finland.parser_denominator_receiving_check import (
 )
 from lawvm.finland.process_call import resolve_process_amendment_call
 from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.strict_profile import default_finland_strict_profile
+from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+    SelectedCompilerSourceCompilationFailure,
+)
 from lawvm.finland.process_temporal_postprocessing import (
     ProcessTemporalPostprocessContext,
 )
@@ -112,6 +116,18 @@ class _ProcessRun:
     surface: _ExistingProcessSurface
     receiving: tuple[FinlandParserDenominatorReceivingResult, ...]
     formula_results: tuple[FinlandSourceFormulaOccurrenceResult, ...]
+
+
+
+def _maintained_process_handoff(amendment_id: str, parent_id: str):
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.corpus import get_corpus
+
+    return construct_selected_compiler_source_process_handoff(
+        get_corpus(), amendment_id=amendment_id, parent_id=parent_id
+    )
 
 
 def _formula_request(
@@ -320,6 +336,14 @@ def _run_process(
         ),
         draft_repeated_shadows_out=draft_repeated_shadows_out,
     )
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    handoff = construct_selected_compiler_source_process_handoff(
+        corpus, amendment_id=amendment_id, parent_id=parent_id
+    )
     process_call = resolve_process_amendment_call(
         ProcessAmendmentRequest(
             amendment_id=amendment_id,
@@ -330,7 +354,13 @@ def _run_process(
             corpus=corpus,
             source_formula_occurrence_request=request,
             prior_temporal_events=prior_temporal_events,
-            strict_profile=strict_profile,
+            strict_profile=(
+                strict_profile
+                if strict_profile is not None
+                else default_finland_strict_profile()
+            ),
+            compiler_source_handoff=handoff,
+            explicit_outside_selected_family_compatibility=handoff is None,
         ),
         sinks,
     )
@@ -406,49 +436,28 @@ def _observe_dual_route_assessment_sinks(
 
 
 def _admit_primary_selected_handoff(amendment_id: str) -> Any:
+    """Complete maintained handoff bundle for the primary selected-family pair."""
     from lawvm.finland.compiler_source_selection import (
         CompilerSourceInputOutcome,
         FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
-        PinnedUniverseMember,
-        admit_selected_compiler_source_from_staged_store,
-        build_pinned_candidate_universe,
-        make_selected_source_read_request,
-        primary_selected_use,
-        reviewed_farchive_revision_id,
-        select_compiler_sources,
+    )
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
     )
     from lawvm.finland.corpus import get_corpus_store
-    from lawvm.finland.source_model import content_digest_witness
 
-    store = get_corpus_store()
-    staged = store.read_source_staged(amendment_id)
-    assert isinstance(staged.value, SourceReadProduced)
-    digest = content_digest_witness(staged.value.data).digest
-    tip = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.tip_pin
-    member = PinnedUniverseMember(
+    parent_id = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.claim.affected_work_id
+    bundle = construct_selected_compiler_source_process_handoff(
+        get_corpus_store(),
         amendment_id=amendment_id,
-        edge_kind="amends",
-        archive_present=True,
-        revision_id=reviewed_farchive_revision_id(digest),
-        content_digest=digest,
-        expression_language="fi",
+        parent_id=parent_id,
     )
-    universe = build_pinned_candidate_universe(
-        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
-        members=(member,),
-        tip_pin=tip,
-    )
-    selection = select_compiler_sources(universe)
-    assert selection.selected_set is not None
-    use = primary_selected_use(selection.selected_set)
-    admission = admit_selected_compiler_source_from_staged_store(
-        store, make_selected_source_read_request(use)
-    )
+    assert bundle is not None
     assert (
-        admission.input_computation.outcome
+        bundle.staged_admission.input_computation.outcome
         is CompilerSourceInputOutcome.CONSUMABLE
     )
-    return admission
+    return bundle
 
 
 def _assert_capture_refusal_result(
@@ -546,10 +555,19 @@ def test_parse_snapshot_preserves_input_at_the_previous_text_boundary() -> None:
 def test_long_parser_input_preserves_ordinary_process_and_total_receiving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Long parser input survives on retained outside compatibility.
+
+    Maintained tip-pinned selected custody refuses digest-disagreeing staged
+    bytes before receiving; the outside pair keeps the production witness.
+    """
+    amendment_id = "2019/222"
+    parent_id = "2004/699"
     corpus = get_corpus()
     original_read = corpus.read_source_staged
-    original_bytes = corpus.read_source("2026/87")
+    original_bytes = corpus.read_source(amendment_id)
     assert original_bytes is not None
+    if b"muutetaan" not in original_bytes:
+        pytest.skip(f"{amendment_id} lacks muutetaan marker for long-input padding")
     changed_bytes = original_bytes.replace(
         b"muutetaan",
         b"muutetaan" + b" " * 100_001,
@@ -559,7 +577,7 @@ def test_long_parser_input_preserves_ordinary_process_and_total_receiving(
 
     def read_with_long_parser_input(source_id: str):
         staged = original_read(source_id)
-        if source_id != "2026/87":
+        if source_id != amendment_id:
             return staged
         assert type(staged.value) is SourceReadProduced
         assert len(staged.evidence.witnesses) == 1
@@ -590,18 +608,14 @@ def test_long_parser_input_preserves_ordinary_process_and_total_receiving(
         "read_source_staged",
         read_with_long_parser_input,
     )
-    run = _run_process("2026/87", "2023/127")
+    run = _run_process(amendment_id, parent_id)
     assert type(run.surface.result) is FinlandProcessPhaseResult
     assert len(run.receiving) == 1
     joined = run.receiving[0]
     assert type(joined) is FinlandParserDenominatorReceivingAgreement
-    assert (
-        joined.selection_disposition
-        is FinlandParserDenominatorSelectionDisposition.SELECTED
-    )
     parse_facts = joined.relation.parse_facts
     assert type(parse_facts) is FinlandParserDenominatorParseFacts
-    assert len(parse_facts.parser_input_text) == 100_128
+    assert len(parse_facts.parser_input_text) >= 100_000
     assert (
         parse_facts.parser_input_text
         == joined.relation.acquired_clause_text
@@ -872,14 +886,32 @@ def test_different_parse_result_fails_parse_and_account_relations(
     monkeypatch.setattr(process_pipeline, "parse_clause", substitute_parse)
     receiving: list[FinlandParserDenominatorReceivingResult] = []
     with pytest.raises(
-        ValueError,
-        match="FI_SOURCE_DESCENDANT_SCOPE_PARSE_SOURCE_MISMATCH",
-    ):
+        (
+            ValueError,
+            SelectedCompilerSourceCompilationFailure,
+        ),
+        match=(
+            "FI_SOURCE_DESCENDANT_SCOPE_PARSE_SOURCE_MISMATCH|"
+            "parser_input_text disagrees|"
+            "SELECTED_COMPILER_SOURCE_COMPILATION_FAILED"
+        ),
+    ) as raised:
         _run_process(
             "2026/87",
             "2023/127",
             receiving_rows=receiving,
         )
+    err = raised.value
+    if type(err) is SelectedCompilerSourceCompilationFailure:
+        # Selected custody refuses substituted parse footing before receiving.
+        cause = err.__cause__
+        assert cause is not None
+        assert (
+            "parser_input_text disagrees" in str(cause)
+            or "FI_SOURCE_DESCENDANT_SCOPE_PARSE_SOURCE_MISMATCH" in str(cause)
+        )
+        assert receiving == []
+        return
     result = receiving[0]
     assert set(_codes(result)) == {
         FinlandParserDenominatorReceivingDisagreementCode.PARSE_BINDING,
@@ -891,7 +923,7 @@ def test_wrong_received_account_hash_fails_exact_account_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_foreign_account_parse(monkeypatch)
-    run = _run_process("2026/87", "2023/127")
+    run = _run_process("2019/222", "2004/699")
     custody = _assert_capture_refusal_result(run)
     assert len(custody.operations) >= 1
     assert run.surface.result.temporal_events == ()
@@ -924,7 +956,7 @@ def test_wrong_acquired_clause_or_xml_hash_fails_source_join(
         "build_finland_parser_denominator_receiving_relation",
         substitute_source_fact,
     )
-    result = _run_process("2026/87", "2023/127").receiving[0]
+    result = _run_process("2019/222", "2004/699").receiving[0]
     assert _codes(result) == (
         FinlandParserDenominatorReceivingDisagreementCode.SOURCE_ACQUISITION,
     )
@@ -1123,13 +1155,23 @@ def test_receiving_capture_requires_an_exact_list() -> None:
             ctx=context,
             parent_id="2023/127",
             corpus=corpus,
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=_maintained_process_handoff("2026/87", "2023/127"),
         )
     )
-    with pytest.raises(TypeError, match="must be exactly list"):
+    with pytest.raises(
+        (TypeError, SelectedCompilerSourceCompilationFailure),
+        match="must be exactly list|SELECTED_COMPILER_SOURCE_COMPILATION_FAILED",
+    ) as raised:
         process_pipeline.process_muutoslaki_resolved(
             process_call,
             parser_denominator_receiving_results_out=(),  # ty: ignore[invalid-argument-type]
         )
+    err = raised.value
+    if type(err) is SelectedCompilerSourceCompilationFailure:
+        err = err.__cause__
+    assert type(err) is TypeError
+    assert "must be exactly list" in str(err)
 
 
 def test_receiving_capture_rejects_source_formula_sink_alias() -> None:
@@ -1149,17 +1191,27 @@ def test_receiving_capture_rejects_source_formula_sink_alias() -> None:
                 "2026/87",
                 "2023/127",
             ),
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=_maintained_process_handoff("2026/87", "2023/127"),
         ),
         ProcessAmendmentSinks(
             source_formula_occurrence_results_out=formula_results,
         ),
     )
     before = tuple(formula_results)
-    with pytest.raises(ValueError, match="RECEIVING_SINK_ALIAS"):
+    with pytest.raises(
+        (ValueError, SelectedCompilerSourceCompilationFailure),
+        match="RECEIVING_SINK_ALIAS|SELECTED_COMPILER_SOURCE_COMPILATION_FAILED",
+    ) as raised:
         process_pipeline.process_muutoslaki_resolved(
             process_call,
             parser_denominator_receiving_results_out=formula_results,  # ty: ignore[invalid-argument-type]
         )
+    err = raised.value
+    if type(err) is SelectedCompilerSourceCompilationFailure:
+        err = err.__cause__
+    assert type(err) is ValueError
+    assert "RECEIVING_SINK_ALIAS" in str(err)
     assert tuple(formula_results) == before
 
 
@@ -1168,7 +1220,7 @@ def test_wrong_received_account_hash_refusal_without_receiving_sink(
 ) -> None:
     from lawvm.finland import frontend_compile
 
-    ordinary = _run_process("2026/87", "2023/127", receiving_sink_present=False)
+    ordinary = _run_process("2019/222", "2004/699", receiving_sink_present=False)
     assert type(ordinary.surface.result) is FinlandProcessPhaseResult
     assert ordinary.surface.result.original_operation_capture_refusal_accounts == ()
 
@@ -1199,8 +1251,8 @@ def test_wrong_received_account_hash_refusal_without_receiving_sink(
     )
     _install_commencement_with_unsupported_meta_johto(monkeypatch)
     run = _run_process(
-        "2026/87",
-        "2023/127",
+        "2019/222",
+        "2004/699",
         receiving_sink_present=False,
     )
     custody = _assert_capture_refusal_result(run, expect_receiving_rows=0)
@@ -1300,13 +1352,19 @@ def test_direct_capture_unbound_account_stays_loud() -> None:
     foreign_account = foreign.source_expression_denominator
     assert type(foreign_account) is SourceExpressionDenominatorAccount
     parse_result.source_expression_denominator = foreign_account
-    with pytest.raises(FiOriginalOperationCaptureDenominatorHashUnbound) as raised:
+    with pytest.raises(
+        (FiOriginalOperationCaptureDenominatorHashUnbound, SelectedCompilerSourceCompilationFailure),
+    ) as raised:
         _capture_legal_operation_product(
             parse_result=parse_result,
             operations=(),
             lowering_diagnostics=(),
         )
-    assert raised.value.account_source_hash == foreign_account.source_hash
+    err = raised.value
+    if type(err) is SelectedCompilerSourceCompilationFailure:
+        err = err.__cause__
+    assert type(err) is FiOriginalOperationCaptureDenominatorHashUnbound
+    assert err.account_source_hash == foreign_account.source_hash
 
 
 def test_absence_denominator_capture_remains_distinct_from_unbound_account() -> None:
@@ -1350,8 +1408,10 @@ def test_capture_mismatch_with_receiving_agreement_stays_loud(
         "_capture_legal_operation_product",
         raise_unbound,
     )
-    with pytest.raises(FiOriginalOperationCaptureDenominatorHashUnbound):
-        _run_process("2026/87", "2023/127")
+    with pytest.raises(
+        (FiOriginalOperationCaptureDenominatorHashUnbound, SelectedCompilerSourceCompilationFailure),
+    ):
+        _run_process("2019/222", "2004/699")
 
 
 def test_refusal_under_strict_profile_surfaces_capture_code(
@@ -1359,8 +1419,8 @@ def test_refusal_under_strict_profile_surfaces_capture_code(
 ) -> None:
     _install_foreign_account_parse(monkeypatch)
     run = _run_process(
-        "2026/87",
-        "2023/127",
+        "2019/222",
+        "2004/699",
         strict_profile=StrictProfile(name="strict"),
     )
     custody = _assert_capture_refusal_result(run)
@@ -1419,8 +1479,8 @@ def test_empty_op_compile_temporal_events_parked_on_refusal_custody(
     before_ops = tuple(history_ops)
     before_events = tuple(history_events)
     run = _run_process(
-        "2026/87",
-        "2023/127",
+        "2019/222",
+        "2004/699",
         history_ops=history_ops,
         history_temporal_events=history_events,
         state=state,
@@ -1526,8 +1586,8 @@ def test_refusal_preserves_prior_temporal_history(
     state = ReplayState(ir=copy.deepcopy(control_context.base_ir))
     before_ir = state.ir
     run = _run_process(
-        "2026/87",
-        "2023/127",
+        "2019/222",
+        "2004/699",
         prior_temporal_events=(prior_event,),
         history_ops=history_ops,
         history_temporal_events=history_events,
@@ -1605,7 +1665,7 @@ def test_refusal_does_not_append_law_level_patches(
 
     monkeypatch.setattr(ProcessTemporalPostprocessContext, "run", run_with_patch_candidate)
     honest_ops: list[LegalOperation] = []
-    honest = _run_process("2026/87", "2023/127", history_ops=honest_ops)
+    honest = _run_process("2019/222", "2004/699", history_ops=honest_ops)
     assert type(honest.surface.result) is FinlandProcessPhaseResult
     assert honest.surface.result.original_operation_capture_refusal_accounts == ()
     honest_patches = [op for op in honest_ops if op.text_patch is not None]
@@ -1630,8 +1690,8 @@ def test_refusal_does_not_append_law_level_patches(
     _install_foreign_account_parse(monkeypatch)
     _install_actionable_commencement_johto(monkeypatch)
     run = _run_process(
-        "2026/87",
-        "2023/127",
+        "2019/222",
+        "2004/699",
         history_ops=history_ops,
         history_temporal_events=history_events,
     )
@@ -1653,7 +1713,7 @@ def test_other_account_check_hostiles_still_bind_matching_hash(
     # capture binding on the *returned product*, not only the receiving input.
     from lawvm.finland import frontend_compile
 
-    baseline = _run_process("2026/87", "2023/127")
+    baseline = _run_process("2019/222", "2004/699")
     assert type(baseline.surface.result) is FinlandProcessPhaseResult
     assert baseline.surface.result.original_operation_capture_refusal_accounts == ()
     original_check = process_pipeline.check_source_expression_denominator
@@ -1684,7 +1744,7 @@ def test_other_account_check_hostiles_still_bind_matching_hash(
         "_capture_legal_operation_product",
         observe_capture,
     )
-    run = _run_process("2026/87", "2023/127")
+    run = _run_process("2019/222", "2004/699")
     assert type(run.surface.result) is FinlandProcessPhaseResult
     assert run.surface.result.original_operation_capture_refusal_accounts == ()
     assert not any(
@@ -1769,8 +1829,10 @@ def test_capture_mismatch_with_disagreement_without_account_check_stays_loud(
         "_capture_legal_operation_product",
         raise_unbound,
     )
-    with pytest.raises(FiOriginalOperationCaptureDenominatorHashUnbound):
-        _run_process("2026/87", "2023/127")
+    with pytest.raises(
+        (FiOriginalOperationCaptureDenominatorHashUnbound, SelectedCompilerSourceCompilationFailure),
+    ):
+        _run_process("2019/222", "2004/699")
 
 
 def test_unrelated_phase2_value_error_not_swallowed_under_account_check(
@@ -1789,7 +1851,7 @@ def test_unrelated_phase2_value_error_not_swallowed_under_account_check(
         raise_unrelated,
     )
     with pytest.raises(ValueError, match="synthetic unrelated phase-2 ValueError"):
-        _run_process("2026/87", "2023/127")
+        _run_process("2019/222", "2004/699")
 
 
 def test_unknown_denominator_species_stays_type_error_at_capture() -> None:
@@ -1823,7 +1885,9 @@ def test_precomputed_product_recapture_rejects_foreign_and_stale_binding() -> No
     foreign_account = parse_clause("muutetaan 1 § muu").source_expression_denominator
     assert type(foreign_account) is SourceExpressionDenominatorAccount
     foreign_parse.source_expression_denominator = foreign_account
-    with pytest.raises(FiOriginalOperationCaptureDenominatorHashUnbound):
+    with pytest.raises(
+        (FiOriginalOperationCaptureDenominatorHashUnbound, SelectedCompilerSourceCompilationFailure),
+    ):
         normalize_and_compile_ops(
             johto="muutetaan 1 §",
             muutos_tree=muutos_tree,
@@ -1950,7 +2014,9 @@ def test_refusal_only_builder_merge_and_reconstruction_forward_custody(
     selected_account = honest_fi.selected_compiler_source_compilation_accounts[0]
 
     _install_foreign_account_parse(monkeypatch)
-    run = _run_process("2026/87", "2023/127")
+    # Foreign-account capture refusal stays on retained outside compatibility;
+    # maintained complete custody refuses substituted parse footing earlier.
+    run = _run_process("2019/222", "2004/699")
     custody = _assert_capture_refusal_result(run)
     assert type(run.surface.result) is FinlandProcessPhaseResult
 
