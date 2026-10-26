@@ -180,14 +180,60 @@ _LEGACY_FORWARD_HELPER_BY_METHOD: dict[str, str] = {
 }
 
 # Finite receiving-chain body pins (sha256 of ast.dump without attributes).
-# Tip drift of these four units invalidates LEGACY qualification until the
-# bodies are re-inspected and the digests updated deliberately.
+# Tip drift of any admitted context method or rewrite helper invalidates
+# LEGACY qualification until the bodies are re-inspected and the digests
+# updated deliberately. The two commencement forwarders are the only
+# permitted base_ir consult/forward sites; the other nine context methods
+# are negative pins (NO_BASE_IR bodies).
+_LEGACY_CONTEXT_METHODS: frozenset[str] = frozenset(
+    {
+        "run",
+        "reconcile_temporal_occupancy_observations",
+        "collect_law_level_text_patches",
+        "apply_commencement_expiry_overrides",
+        "apply_chapter_commencement_overrides",
+        "apply_section_commencement_overrides",
+        "apply_later_effective_group_rewrites",
+        "apply_kumotaan_replay_product_rewrites",
+        "_emit_pure_kumotaan_injection_findings",
+        "_append_scoped_commencement",
+        "_commence_event",
+    }
+)
+
 _LEGACY_RECEIVING_CHAIN_BODY_PINS: dict[str, str] = {
+    "run": (
+        "c01fd53920e0b7721b00403af81b3e97d7c2eadc3b25e0474f50fef0a59f166e"
+    ),
+    "reconcile_temporal_occupancy_observations": (
+        "fec5c465c22dc7ee89f4d45d31671f6f61ea5cfafca8550a88e7721e97aa7c34"
+    ),
+    "collect_law_level_text_patches": (
+        "cc8b328ba3b3e99cd868a1805cafe0fc45754316e315c788ccb4bbeab49772b8"
+    ),
+    "apply_commencement_expiry_overrides": (
+        "4b91f3a2f306fbdff85863069ebcb9235b76dd43f7e8dc4684b80c3d6eb16328"
+    ),
     "apply_chapter_commencement_overrides": (
         "cde30636a1a2a7ea77ff4ee45adc2ece4209acac77b0b5edf9b922902bc51674"
     ),
     "apply_section_commencement_overrides": (
         "696aa94d7a9f6e13edd049d7d1a4112fff32c3eca15cd05fc56c03c97254b642"
+    ),
+    "apply_later_effective_group_rewrites": (
+        "a1b4ad71f00331401dd88926abd92f5acaf53123957a2acd77a0634dfaf57292"
+    ),
+    "apply_kumotaan_replay_product_rewrites": (
+        "6e765f1cfb349ff87d3d8fffa7eb438064e597d7d5540061630bcf32cb3e4b56"
+    ),
+    "_emit_pure_kumotaan_injection_findings": (
+        "dfb6911da939e687d8a6ea6263e7d1a732dcea776dbdd8d74690065114a4dcb3"
+    ),
+    "_append_scoped_commencement": (
+        "1be2e0833c464ae7611ced9a42283caf38b7ff469e9f8b9a9eb0e42223323827"
+    ),
+    "_commence_event": (
+        "8f9c0e906bb9fd1779a61823345c6f8468521ba8829fdf179c1d7f8e4b0fe2e9"
     ),
     "_rewrite_lo_op_source_effective": (
         "5486eca514ac4aee9a422d49a9f4d9ccd4c6798f127a56f64664affc1846e49f"
@@ -3407,29 +3453,44 @@ def _legacy_base_ir_allowlist_entry() -> ProcessSelectedConeAllowlistEntry:
 
 
 def _function_def_by_name(tree: ast.AST, name: str) -> ast.FunctionDef:
-    node = next(
-        (
+    """Return the unique admitted FunctionDef binding for ``name``.
+
+    Module trees require exactly one top-level ``FunctionDef`` of that name
+    so the inspected AST is the effective module binding (a later duplicate
+    definition fails closed). Non-module trees require exactly one match.
+    """
+    if isinstance(tree, ast.Module):
+        matches = [
+            n
+            for n in tree.body
+            if isinstance(n, ast.FunctionDef) and n.name == name
+        ]
+    else:
+        matches = [
             n
             for n in ast.walk(tree)
             if isinstance(n, ast.FunctionDef) and n.name == name
-        ),
-        None,
+        ]
+    assert matches, f"missing function {name}"
+    assert len(matches) == 1, (
+        f"ambiguous function binding for {name}: "
+        f"expected exactly one definition, got {len(matches)}"
     )
-    assert node is not None, f"missing function {name}"
-    return node
+    return matches[0]
 
 
 def _class_def_by_name(tree: ast.Module, name: str) -> ast.ClassDef:
-    node = next(
-        (
-            n
-            for n in tree.body
-            if isinstance(n, ast.ClassDef) and n.name == name
-        ),
-        None,
+    matches = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.ClassDef) and n.name == name
+    ]
+    assert matches, f"missing class {name}"
+    assert len(matches) == 1, (
+        f"ambiguous class binding for {name}: "
+        f"expected exactly one definition, got {len(matches)}"
     )
-    assert node is not None, f"missing class {name}"
-    return node
+    return matches[0]
 
 
 def _name_loads_of(fn: ast.FunctionDef, name: str) -> list[ast.Name]:
@@ -3521,13 +3582,15 @@ def assert_legacy_base_ir_carriage_contract(
 ) -> None:
     """Finite inspected receiving-chain contract for LEGACY temporal base_ir.
 
-    Couples the exact process constructor keyword, pinned commencement
-    forwarder bodies (exact ``base_ir=self.base_ir`` edges only), and pinned
-    rewrite-helper bodies with zero Name Loads of the carried parameter.
-    Body-pin drift, context-alias ``*.base_ir`` loads, helper-body
-    consultation, or unsupported concealment forms fail closed. A
-    hard-coded zero alone is not the receiving-chain guard — process +
-    context + helpers are checked together against the finite pin.
+    Couples the exact process constructor keyword, the full admitted
+    ``ProcessTemporalPostprocessContext`` method population (per-method body
+    pins; only the two commencement forwarders may consult/forward
+    ``base_ir``), and uniquely bound rewrite-helper bodies with zero Name
+    Loads of the carried parameter. Body-pin drift, context-alias
+    ``*.base_ir`` loads, helper-body consultation, ambiguous helper
+    bindings, or unsupported concealment forms fail closed. A hard-coded
+    zero alone is not the receiving-chain guard — process + context +
+    helpers are checked together against the finite pin.
     """
     entry = _legacy_base_ir_allowlist_entry()
     assert entry.category == "LEGACY-UNUSED-CARRIAGE"
@@ -3541,6 +3604,12 @@ def assert_legacy_base_ir_carriage_contract(
     ]
     assert len(peer) == 1
     assert peer[0].category == "BYPASS-poisoned"
+    assert set(_LEGACY_RECEIVING_CHAIN_BODY_PINS) == (
+        _LEGACY_CONTEXT_METHODS | set(_LEGACY_REWRITE_HELPERS)
+    ), (
+        "receiving-chain body pin table must enumerate every admitted "
+        "context method and rewrite helper"
+    )
 
     pipeline_src = (
         process_pipeline_source
@@ -3582,56 +3651,62 @@ def assert_legacy_base_ir_carriage_contract(
 
     temporal_tree = ast.parse(temporal_src)
     ctx_cls = _class_def_by_name(temporal_tree, "ProcessTemporalPostprocessContext")
-    method_by_name = {
-        n.name: n
+    method_defs = [
+        n
         for n in ctx_cls.body
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    for method_name, helper_name in _LEGACY_FORWARD_HELPER_BY_METHOD.items():
+    ]
+    method_names = [n.name for n in method_defs]
+    assert len(method_names) == len(set(method_names)), (
+        "ambiguous ProcessTemporalPostprocessContext method binding: "
+        f"duplicate definitions among {method_names}"
+    )
+    method_by_name = {n.name: n for n in method_defs}
+    assert set(method_by_name) == _LEGACY_CONTEXT_METHODS, (
+        "ProcessTemporalPostprocessContext method population drifted from "
+        f"finite receiving-chain pin set; got {sorted(method_by_name)}"
+    )
+    for method_name in sorted(_LEGACY_CONTEXT_METHODS):
         method = method_by_name[method_name]
         _assert_legacy_receiving_chain_body_pin(method_name, method)
-        loads = _base_ir_attr_loads(method)
-        assert len(loads) == 1, (
-            f"{method_name} must forward exactly one base_ir Attribute Load; "
-            f"got {len(loads)}"
-        )
-        load = loads[0]
-        assert (
-            isinstance(load.value, ast.Name) and load.value.id == "self"
-        ), (
-            f"{method_name} base_ir Load must be literal self.base_ir "
-            f"(no context alias); got {ast.unparse(load)}"
-        )
-        parents_m = _build_parents(method)
-        parent = parents_m.get(load)
-        assert isinstance(parent, ast.keyword) and parent.arg == "base_ir", (
-            f"{method_name} self.base_ir must be the base_ir= keyword value"
-        )
-        call = parents_m.get(parent)
-        assert isinstance(call, ast.Call), method_name
-        assert ast.unparse(call.func) == helper_name, (
-            f"{method_name} must forward base_ir to {helper_name}; "
-            f"got {ast.unparse(call.func)}"
-        )
-        concealed = _concealed_base_ir_consultations(method)
-        assert not concealed, (
-            f"{method_name} concealed base_ir consultation: {concealed}"
-        )
-
-    other_methods = [
-        n
-        for name, n in method_by_name.items()
-        if name not in _LEGACY_FORWARD_HELPER_BY_METHOD
-    ]
-    for method in other_methods:
+        helper_name = _LEGACY_FORWARD_HELPER_BY_METHOD.get(method_name)
+        if helper_name is not None:
+            loads = _base_ir_attr_loads(method)
+            assert len(loads) == 1, (
+                f"{method_name} must forward exactly one base_ir Attribute "
+                f"Load; got {len(loads)}"
+            )
+            load = loads[0]
+            assert (
+                isinstance(load.value, ast.Name) and load.value.id == "self"
+            ), (
+                f"{method_name} base_ir Load must be literal self.base_ir "
+                f"(no context alias); got {ast.unparse(load)}"
+            )
+            parents_m = _build_parents(method)
+            parent = parents_m.get(load)
+            assert isinstance(parent, ast.keyword) and parent.arg == "base_ir", (
+                f"{method_name} self.base_ir must be the base_ir= keyword value"
+            )
+            call = parents_m.get(parent)
+            assert isinstance(call, ast.Call), method_name
+            assert ast.unparse(call.func) == helper_name, (
+                f"{method_name} must forward base_ir to {helper_name}; "
+                f"got {ast.unparse(call.func)}"
+            )
+            concealed = _concealed_base_ir_consultations(method)
+            assert not concealed, (
+                f"{method_name} concealed base_ir consultation: {concealed}"
+            )
+            continue
         loads = _base_ir_attr_loads(method)
         assert not loads, (
-            f"{method.name} must not Load *.base_ir outside the two "
+            f"{method_name} must not Load *.base_ir outside the two "
             f"commencement forwarders; got {len(loads)}"
         )
         concealed = _concealed_base_ir_consultations(method)
         assert not concealed, (
-            f"{method.name} concealed base_ir consultation: {concealed}"
+            f"{method_name} concealed base_ir consultation: {concealed}"
         )
 
     rewrites_tree = ast.parse(rewrites_src)
@@ -3857,7 +3932,7 @@ def test_legacy_base_ir_mismatched_witnesses_fail(
 def test_legacy_base_ir_kind_read_fails_native_qualification(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """L1: semantic base_ir.kind Load on the temporal run path fails LEGACY."""
+    """Semantic base_ir.kind Load on the temporal run path fails LEGACY."""
     original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
 
     def leaky_run(self: Any) -> None:
@@ -3884,7 +3959,7 @@ def test_legacy_base_ir_kind_read_fails_native_qualification(
 def test_legacy_base_ir_kind_read_fails_disposition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """L1 disposition entry: existing census/state qualification is not enough."""
+    """Disposition entry: existing census/state qualification is not enough."""
     original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
 
     def leaky_run(self: Any) -> None:
@@ -4011,7 +4086,7 @@ def test_legacy_hostile_getattr_concealment_fails_contract() -> None:
 
 
 def _legacy_mutate_forwarder_alias_source(tip: str) -> str:
-    """R1.a: context-alias receiver.base_ir.kind beside the permitted forward."""
+    """Context-alias receiver.base_ir.kind beside the permitted forward."""
     tree = ast.parse(tip)
     ctx_cls = _class_def_by_name(tree, "ProcessTemporalPostprocessContext")
     method = next(
@@ -4030,7 +4105,7 @@ def _legacy_mutate_forwarder_alias_source(tip: str) -> str:
 def _legacy_mutate_helper_locals_concealment_source(
     tip: str, helper_name: str
 ) -> str:
-    """R1.b/c: reflective parameter read that avoids Name Load of base_ir."""
+    """Reflective parameter read that avoids Name Load of base_ir."""
     tree = ast.parse(tip)
     helper = _function_def_by_name(tree, helper_name)
     helper.body[1:1] = ast.parse('_ = locals()["base_ir"].kind').body
@@ -4079,7 +4154,7 @@ def _legacy_install_mutated_unit(
 def test_legacy_hostile_forwarder_alias_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R1.a: context-alias base_ir Load fails structural + coupled entry."""
+    """Context-alias base_ir Load fails structural + coupled entry."""
     from types import SimpleNamespace
 
     tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
@@ -4160,7 +4235,7 @@ def test_legacy_hostile_helper_locals_concealment_fails_receiving_chain(
     helper_name: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R1.b/c: locals()['base_ir'] concealment fails structural + coupled entry."""
+    """locals()['base_ir'] concealment fails structural + coupled entry."""
     tip = _TEMPORAL_REWRITES.read_text(encoding="utf-8")
     mutated = _legacy_mutate_helper_locals_concealment_source(tip, helper_name)
     assert mutated != tip
@@ -4215,6 +4290,220 @@ def test_legacy_hostile_helper_locals_concealment_fails_receiving_chain(
                 base_ir=Unreadable(),
             )
     assert getattr(_temporal_rewrites, helper_name) is not original_helper
+
+
+def _legacy_mutate_context_getattr_alias_source(
+    tip: str, method_name: str
+) -> str:
+    """Insert getattr-alias base_ir.kind consultation into a NO_BASE_IR method."""
+    tree = ast.parse(tip)
+    ctx_cls = _class_def_by_name(tree, "ProcessTemporalPostprocessContext")
+    method = next(
+        n
+        for n in ctx_cls.body
+        if isinstance(n, ast.FunctionDef) and n.name == method_name
+    )
+    hostile = ast.parse(
+        'reader = getattr\n_ = reader(self, "base_ir").kind'
+    ).body
+    if method_name == "run":
+        branch = ast.parse(
+            "if self.source_model.section_commencement_effective_override("
+            "self.amendment_id) is not None:\n"
+            "    pass"
+        ).body[0]
+        assert isinstance(branch, ast.If)
+        branch.body = hostile
+        method.body.insert(0, branch)
+    elif method_name == "apply_commencement_expiry_overrides":
+        branch = next(
+            n
+            for n in method.body
+            if isinstance(n, ast.If)
+            and ast.unparse(n.test) == "accepted is not None"
+        )
+        branch.body[0:0] = hostile
+    else:
+        raise AssertionError(f"unsupported context hostile host {method_name}")
+    return ast.unparse(ast.fix_missing_locations(tree))
+
+
+def _legacy_mutate_duplicate_helper_definition_source(
+    tip: str, helper_name: str
+) -> str:
+    """Append a later same-name helper def that consults base_ir.kind."""
+    tree = ast.parse(tip)
+    original = _function_def_by_name(tree, helper_name)
+    duplicate = copy.deepcopy(original)
+    duplicate.body[1:1] = ast.parse("_ = base_ir.kind").body
+    tree.body.append(duplicate)
+    return ast.unparse(ast.fix_missing_locations(tree))
+
+
+@pytest.mark.parametrize(
+    "method_name",
+    (
+        "run",
+        "apply_commencement_expiry_overrides",
+    ),
+)
+def test_legacy_hostile_context_getattr_alias_fails_receiving_chain(
+    method_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """getattr alias in a NO_BASE_IR context method fails structural + coupled."""
+    from types import SimpleNamespace
+
+    tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
+    mutated = _legacy_mutate_context_getattr_alias_source(tip, method_name)
+    assert mutated != tip
+    with pytest.raises(
+        AssertionError,
+        match="receiving-chain body pin|concealed|must not Load",
+    ):
+        assert_legacy_base_ir_carriage_contract(
+            process_temporal_source=mutated
+        )
+
+    original_read = Path.read_text
+    original_method = getattr(
+        _temporal_postprocess.ProcessTemporalPostprocessContext, method_name
+    )
+    replacement = _legacy_install_mutated_unit(
+        path=_PROCESS_TEMPORAL,
+        unit_name=method_name,
+        mutated_source=mutated,
+        destination_module=_temporal_postprocess,
+        class_owner=_temporal_postprocess.ProcessTemporalPostprocessContext,
+    )
+    monkeypatch.setattr(
+        _temporal_postprocess.ProcessTemporalPostprocessContext,
+        method_name,
+        replacement,
+    )
+
+    def read_current(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == _PROCESS_TEMPORAL:
+            return mutated
+        return original_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_current)
+    with pytest.raises(
+        AssertionError,
+        match="receiving-chain body pin|concealed|must not Load",
+    ):
+        assert_legacy_unused_carriage_selected_profile_disposition(
+            monkeypatch,
+            process_temporal_source=mutated,
+        )
+
+    class Unreadable:
+        def __getattribute__(self, name: str) -> Any:
+            raise _LegacyBaseIrTouched(name)
+
+    ctx = _temporal_postprocess.ProcessTemporalPostprocessContext.__new__(
+        _temporal_postprocess.ProcessTemporalPostprocessContext
+    )
+    ctx.amendment_id = "synthetic-review-control"
+    ctx.base_ir = Unreadable()
+    ctx.section_expiry_overrides = ()
+    ctx.source_model = SimpleNamespace(
+        section_commencement_effective_override=lambda _: object(),
+        commencement_expiry_override=lambda *args, **kwargs: object(),
+    )
+    with pytest.raises(_LegacyBaseIrTouched, match="kind"):
+        replacement(ctx)
+    assert (
+        getattr(
+            _temporal_postprocess.ProcessTemporalPostprocessContext,
+            method_name,
+        )
+        is not original_method
+    )
+
+
+@pytest.mark.parametrize("helper_name", _LEGACY_REWRITE_HELPERS)
+def test_legacy_hostile_duplicate_helper_definition_fails_receiving_chain(
+    helper_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Later duplicate helper definition fails unique-binding receiving contract."""
+    tip = _TEMPORAL_REWRITES.read_text(encoding="utf-8")
+    mutated = _legacy_mutate_duplicate_helper_definition_source(tip, helper_name)
+    assert mutated != tip
+    with pytest.raises(
+        AssertionError,
+        match="ambiguous function binding|receiving-chain body pin",
+    ):
+        assert_legacy_base_ir_carriage_contract(
+            temporal_rewrites_source=mutated
+        )
+
+    original_read = Path.read_text
+    # Effective runtime binding is the last definition; compile that body.
+    tree = ast.parse(mutated)
+    last_def = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef) and n.name == helper_name
+    ][-1]
+    namespace = dict(vars(_temporal_rewrites))
+    unit = ast.Module(
+        body=[
+            ast.ImportFrom(
+                module="__future__",
+                names=[ast.alias(name="annotations")],
+                level=0,
+            ),
+            copy.deepcopy(last_def),
+        ],
+        type_ignores=[],
+    )
+    exec(
+        compile(ast.fix_missing_locations(unit), str(_TEMPORAL_REWRITES), "exec"),
+        namespace,
+    )
+    replacement = namespace[helper_name]
+    monkeypatch.setattr(_temporal_rewrites, helper_name, replacement)
+    monkeypatch.setattr(_temporal_postprocess, helper_name, replacement)
+
+    def read_current(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == _TEMPORAL_REWRITES:
+            return mutated
+        return original_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_current)
+    with pytest.raises(
+        AssertionError,
+        match="ambiguous function binding|receiving-chain body pin",
+    ):
+        assert_legacy_unused_carriage_selected_profile_disposition(
+            monkeypatch,
+            temporal_rewrites_source=mutated,
+        )
+
+    class Unreadable:
+        def __getattribute__(self, name: str) -> Any:
+            raise _LegacyBaseIrTouched(name)
+
+    with pytest.raises(_LegacyBaseIrTouched, match="kind"):
+        if helper_name == "_rewrite_lo_op_source_effective":
+            replacement(
+                _legacy_synthetic_section_ops(),
+                "1995/454",
+                dt.date(1995, 5, 1),
+                chapter_section_map={None: {"4a"}},
+                base_ir=Unreadable(),
+            )
+        else:
+            replacement(
+                _legacy_synthetic_chapter_ops(),
+                "2025/212",
+                dt.date(2026, 11, 20),
+                chapter_labels=frozenset({"7"}),
+                new_group_id="synthetic-review-control",
+                base_ir=Unreadable(),
+            )
 
 
 def _legacy_synthetic_section_ops() -> list[LegalOperation]:
