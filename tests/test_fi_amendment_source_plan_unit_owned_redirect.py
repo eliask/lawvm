@@ -5,6 +5,7 @@ Does not claim programme-complete.
 """
 
 
+import ast
 import copy
 
 import pytest
@@ -623,19 +624,59 @@ _FOREIGN_STATE_REENTRY_ATTRS = frozenset({"revision"})
 _FOREIGN_STATE_REENTRY_CALLS = frozenset({"from_xml", "with_ir"})
 _STATUTE_MODULE_NAME = "lawvm.finland.statute"
 _STATUTE_PACKAGE_NAME = "lawvm.finland"
+_AMENDMENT_SOURCE_UNIT_PACKAGE = "lawvm.finland.amendment_source_unit"
 
 
-def _foreign_state_call_site_hits(source: str, *, source_name: str) -> list[str]:
+def _resolve_import_from_absolute_module(
+    node: ast.ImportFrom, *, package: str | None
+) -> str | None:
+    """Resolve absolute / relative ImportFrom to an absolute module path.
+
+    Relative forms use ``ImportFrom.level`` against ``package`` the same way
+    importlib resolves ``from ..statute import …`` inside the unit package.
+    Unresolvable relative imports return ``None`` (caller may fail closed).
+    """
+    if node.level == 0:
+        return node.module
+    if package is None:
+        return None
+    bits = package.rsplit(".", node.level - 1)
+    if not bits[0]:
+        return None
+    base = bits[0]
+    if node.module:
+        return f"{base}.{node.module}"
+    return base
+
+
+def _import_from_looks_like_statute_owner_escape(
+    node: ast.ImportFrom, *, alias_name: str
+) -> bool:
+    """Fail-closed relative ImportFrom shapes when absolute resolution fails."""
+    if node.level <= 0:
+        return False
+    module = node.module or ""
+    if alias_name in _FOREIGN_STATE_OWNERS:
+        return module == "statute" or module.endswith(".statute")
+    if alias_name == "statute":
+        # ``from .. import statute`` / ``from ...finland import statute``.
+        return module == "" or module == "finland" or module.endswith(".finland")
+    return False
+
+
+def _foreign_state_call_site_hits(
+    source: str, *, source_name: str, package: str | None = None
+) -> list[str]:
     """Hits for foreign ReplayState / StatuteContext reaches in one module.
 
-    Recognizes bare names, ``ImportFrom`` aliases, and ordinary qualified
-    constructors such as ``import lawvm.finland.statute as m; m.ReplayState``.
-    Also refuses binding the statute module object and state re-entry attrs /
-    factory calls. This is a finite AST census of normal import/call shapes,
-    not a Python capability theorem.
+    Recognizes bare names, absolute and relative ``ImportFrom`` aliases
+    (``from ..statute import ReplayState as ForeignReplay``), and ordinary
+    qualified constructors such as
+    ``import lawvm.finland.statute as m; m.ReplayState``. Also refuses
+    binding the statute module object and state re-entry attrs / factory
+    calls. This is a finite AST census of normal import/call shapes, not a
+    Python capability theorem.
     """
-    import ast
-
     tree = ast.parse(source, filename=source_name)
     hits: list[str] = []
     forbidden_bindings: set[str] = set(_FOREIGN_STATE_OWNERS)
@@ -649,19 +690,55 @@ def _foreign_state_call_site_hits(source: str, *, source_name: str) -> list[str]
                     statute_module_aliases.add(bound)
                     hits.append(f"{source_name}:Import:{alias.name}")
         elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
+            resolved = _resolve_import_from_absolute_module(
+                node, package=package
+            )
             for alias in node.names:
                 if alias.name == "*":
-                    if module in {_STATUTE_MODULE_NAME, _STATUTE_PACKAGE_NAME}:
-                        hits.append(f"{source_name}:StarImport:{module}")
+                    star_module = resolved or (node.module or "")
+                    relative_statute_star = (
+                        resolved is None
+                        and node.level > 0
+                        and (
+                            (node.module or "") == "statute"
+                            or (node.module or "").endswith(".statute")
+                        )
+                    )
+                    if (
+                        star_module
+                        in {_STATUTE_MODULE_NAME, _STATUTE_PACKAGE_NAME}
+                        or relative_statute_star
+                    ):
+                        hits.append(
+                            f"{source_name}:StarImport:"
+                            f"{star_module or node.module or '.'}"
+                        )
                     continue
+                owner_hit = False
                 if (
-                    module == _STATUTE_MODULE_NAME
+                    resolved == _STATUTE_MODULE_NAME
                     and alias.name in _FOREIGN_STATE_OWNERS
                 ):
+                    owner_hit = True
+                elif resolved is None and _import_from_looks_like_statute_owner_escape(
+                    node, alias_name=alias.name
+                ):
+                    owner_hit = alias.name in _FOREIGN_STATE_OWNERS
+                if owner_hit:
                     forbidden_bindings.add(alias.asname or alias.name)
                     hits.append(f"{source_name}:ImportFrom:{alias.name}")
-                if module == _STATUTE_PACKAGE_NAME and alias.name == "statute":
+                statute_bind = False
+                if resolved == _STATUTE_PACKAGE_NAME and alias.name == "statute":
+                    statute_bind = True
+                elif (
+                    resolved is None
+                    and alias.name == "statute"
+                    and _import_from_looks_like_statute_owner_escape(
+                        node, alias_name="statute"
+                    )
+                ):
+                    statute_bind = True
+                if statute_bind:
                     statute_module_aliases.add(alias.asname or alias.name)
                     hits.append(f"{source_name}:ImportFrom:statute")
 
@@ -717,6 +794,7 @@ def _unit_modules_foreign_state_census_hits() -> list[str]:
             _foreign_state_call_site_hits(
                 path.read_text(encoding="utf-8"),
                 source_name=path.name,
+                package=_AMENDMENT_SOURCE_UNIT_PACKAGE,
             )
         )
     return hits
@@ -799,15 +877,91 @@ def test_foreign_state_census_rejects_bare_aliased_and_qualified_constructors() 
     assert any(h.endswith(":Attribute:StatuteContext") for h in ctx_hits)
     assert any(h.endswith(":Call:from_xml") for h in ctx_hits)
 
+    relative_replay = (
+        "from ..statute import ReplayState as ForeignReplay\n"
+        "def bad(ir):\n"
+        "    foreign_state = ForeignReplay(ir=ir)\n"
+        "    return len(foreign_state.index)\n"
+    )
+    relative_replay_hits = _foreign_state_call_site_hits(
+        relative_replay,
+        source_name="relative_replay.py",
+        package=_AMENDMENT_SOURCE_UNIT_PACKAGE,
+    )
+    assert any(
+        h.endswith(":ImportFrom:ReplayState") for h in relative_replay_hits
+    )
+    assert any(
+        h.endswith(":Call:ForeignReplay") for h in relative_replay_hits
+    )
 
-def test_unit_adapter_qualified_foreign_state_mutation_fails_census(
+    relative_ctx = (
+        "from ..statute import StatuteContext as ForeignCtx\n"
+        "def bad(xml):\n"
+        "    return ForeignCtx.from_xml(xml)\n"
+    )
+    relative_ctx_hits = _foreign_state_call_site_hits(
+        relative_ctx,
+        source_name="relative_ctx.py",
+        package=_AMENDMENT_SOURCE_UNIT_PACKAGE,
+    )
+    assert any(
+        h.endswith(":ImportFrom:StatuteContext") for h in relative_ctx_hits
+    )
+    assert any(h.endswith(":Name:ForeignCtx") for h in relative_ctx_hits)
+    assert any(h.endswith(":Call:from_xml") for h in relative_ctx_hits)
+
+    relative_statute_mod = (
+        "from .. import statute as foreign_statute\n"
+        "def bad(ir):\n"
+        "    return foreign_statute.ReplayState(ir=ir)\n"
+    )
+    relative_mod_hits = _foreign_state_call_site_hits(
+        relative_statute_mod,
+        source_name="relative_mod.py",
+        package=_AMENDMENT_SOURCE_UNIT_PACKAGE,
+    )
+    assert any(h.endswith(":ImportFrom:statute") for h in relative_mod_hits)
+    assert any(h.endswith(":Attribute:ReplayState") for h in relative_mod_hits)
+    assert any(
+        h.endswith(":ModuleAttr:foreign_statute.ReplayState")
+        for h in relative_mod_hits
+    )
+
+
+def test_foreign_state_census_relative_alias_fail_closed_without_package() -> (
+    None
+):
+    """Unresolved relative ImportFrom of forbidden owners still rejects."""
+    relative = (
+        "from ..statute import ReplayState as ForeignReplay\n"
+        "def bad(ir):\n"
+        "    return ForeignReplay(ir=ir)\n"
+    )
+    hits = _foreign_state_call_site_hits(
+        relative, source_name="relative_no_pkg.py"
+    )
+    assert any(h.endswith(":ImportFrom:ReplayState") for h in hits)
+    assert any(h.endswith(":Call:ForeignReplay") for h in hits)
+
+    ctx = (
+        "from ..statute import StatuteContext as ForeignCtx\n"
+        "def bad(xml):\n"
+        "    return ForeignCtx.from_xml(xml)\n"
+    )
+    ctx_hits = _foreign_state_call_site_hits(ctx, source_name="ctx_no_pkg.py")
+    assert any(h.endswith(":ImportFrom:StatuteContext") for h in ctx_hits)
+    assert any(h.endswith(":Name:ForeignCtx") for h in ctx_hits)
+    assert any(h.endswith(":Call:from_xml") for h in ctx_hits)
+
+
+def _assert_unit_adapter_foreign_state_mutation_fails_census(
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    injection: str,
+    expected_hit_suffix: str,
 ) -> None:
-    """Selected-path hostile: qualified constructor in the live adapter fails census.
-
-    Uses the real ``member_population_product`` source bytes and the production
-    unit-module census entry point, not a disconnected syntax-only fixture.
-    """
+    """Shared selected-path hostile: mutate live adapter bytes under real census."""
     from pathlib import Path
 
     import lawvm.finland.amendment_source_unit.member_population_product as product
@@ -817,25 +971,22 @@ def test_unit_adapter_qualified_foreign_state_mutation_fails_census(
     needle = "    compiled = adapt_finland_amendment_member_effect_population("
     assert original.count(needle) == 1
     assert (
-        _foreign_state_call_site_hits(original, source_name=path.name) == []
+        _foreign_state_call_site_hits(
+            original,
+            source_name=path.name,
+            package=_AMENDMENT_SOURCE_UNIT_PACKAGE,
+        )
+        == []
     )
 
-    mutated = original.replace(
-        needle,
-        (
-            "    import lawvm.finland.statute as foreign_statute\n"
-            "    foreign_state = foreign_statute.ReplayState("
-            "ir=_probe_foreign_ir)\n"
-            "    _ = len(foreign_state.index)\n"
-            + needle
-        ),
-        1,
-    )
+    mutated = original.replace(needle, injection + needle, 1)
     mutated_hits = _foreign_state_call_site_hits(
-        mutated, source_name=path.name
+        mutated,
+        source_name=path.name,
+        package=_AMENDMENT_SOURCE_UNIT_PACKAGE,
     )
     assert any(
-        h.endswith(":Attribute:ReplayState") for h in mutated_hits
+        h.endswith(expected_hit_suffix) for h in mutated_hits
     ), mutated_hits
 
     real_read_text = Path.read_text
@@ -856,6 +1007,59 @@ def test_unit_adapter_qualified_foreign_state_mutation_fails_census(
     with pytest.raises(AssertionError):
         test_unit_modules_forbid_replay_state_call_site_census()
     assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_unit_adapter_qualified_foreign_state_mutation_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Selected-path hostile: qualified constructor in the live adapter fails census.
+
+    Uses the real ``member_population_product`` source bytes and the production
+    unit-module census entry point, not a disconnected syntax-only fixture.
+    """
+    _assert_unit_adapter_foreign_state_mutation_fails_census(
+        monkeypatch,
+        injection=(
+            "    import lawvm.finland.statute as foreign_statute\n"
+            "    foreign_state = foreign_statute.ReplayState("
+            "ir=_probe_foreign_ir)\n"
+            "    _ = len(foreign_state.index)\n"
+        ),
+        expected_hit_suffix=":Attribute:ReplayState",
+    )
+
+
+def test_unit_adapter_relative_aliased_foreign_state_mutation_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Selected-path hostile: relative ImportFrom alias fails real unit census.
+
+    Astra counterexample: ``from ..statute import ReplayState as ForeignReplay``
+    inside ``amendment_source_unit`` previously escaped absolute-module matching.
+    """
+    _assert_unit_adapter_foreign_state_mutation_fails_census(
+        monkeypatch,
+        injection=(
+            "    from ..statute import ReplayState as ForeignReplay\n"
+            "    foreign_state = ForeignReplay(ir=_probe_foreign_ir)\n"
+            "    _ = len(foreign_state.index)\n"
+        ),
+        expected_hit_suffix=":Call:ForeignReplay",
+    )
+
+
+def test_unit_adapter_relative_aliased_statute_context_mutation_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Selected-path hostile: relative StatuteContext alias fails real unit census."""
+    _assert_unit_adapter_foreign_state_mutation_fails_census(
+        monkeypatch,
+        injection=(
+            "    from ..statute import StatuteContext as ForeignCtx\n"
+            "    _ = ForeignCtx.from_xml(_probe_foreign_xml)\n"
+        ),
+        expected_hit_suffix=":ImportFrom:StatuteContext",
+    )
 
 
 def test_unit_owned_path_does_not_call_peer_construct_on_primary_and_replication(
