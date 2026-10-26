@@ -18,6 +18,9 @@ if TYPE_CHECKING:
     from lawvm.finland.amendment_source_unit.compilation_account import (
         FinlandAmendmentSourceUnitCompilationAccount,
     )
+    from lawvm.finland.amendment_source_unit.incumbent_comparison import (
+        FinlandAmendmentUnitIncumbentComparisonAccount,
+    )
     from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
         FinlandSourceCompilationPlanCheckResult,
     )
@@ -109,11 +112,11 @@ class SelectedCompilationAttemptBinding:
     unpublished_terminal: SelectedCompilerSourceCompilationAccount | None = None
     effective_profile: StrictProfile | None = None
     mirror_sink_index: int | None = None
-    # Optional D1-R1 retained selection computation bundle for plan construction.
+    # Optional retained selection computation bundle for plan construction.
     selected_family_handoff_bundle: (
         "FinlandSelectedFamilyProcessHandoffBundle | None"
     ) = None
-    # S0 shadow plan / unit / ordinary-remainder retention (evidence only).
+    # Shadow plan / unit / ordinary-remainder retention (evidence only).
     selected_handoff_ready: "SelectedHandoffReady | None" = None
     amendment_vertical_plan_account: "FinlandAmendmentVerticalPlanAccount | None" = None
     amendment_vertical_plan_check: "FinlandSourceCompilationPlanCheckResult | None" = None
@@ -123,6 +126,9 @@ class SelectedCompilationAttemptBinding:
     amendment_source_unit_check: "FinlandAmendmentUnitCompilationCheckResult | None" = None
     ordinary_remainder_account: (
         "FinlandAmendmentVerticalOrdinaryRemainderAccount | None"
+    ) = None
+    unit_incumbent_comparison_account: (
+        "FinlandAmendmentUnitIncumbentComparisonAccount | None"
     ) = None
 
     @property

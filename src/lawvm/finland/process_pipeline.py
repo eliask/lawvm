@@ -531,6 +531,9 @@ def _record_source_formula_cleanup_failure(
             source_compilation_history_accounts=(
                 result.source_compilation_history_accounts
             ),
+            amendment_vertical_shadow_observations=(
+                result.amendment_vertical_shadow_observations
+            ),
         )
     return PhaseResult(
         output=result.output,
@@ -2310,6 +2313,9 @@ def process_muutoslaki(
                     source_compilation_history_accounts=(
                         result.source_compilation_history_accounts
                     ),
+                    amendment_vertical_shadow_observations=(
+                        result.amendment_vertical_shadow_observations
+                    ),
                 )
         return result
 
@@ -3184,7 +3190,7 @@ def _process_muutoslaki_resolved_body(
                 complete_open_selected_compilation_account,
             )
 
-            # D3-R4 refusal-plan shadow: construct non-positive plan when bundle retained.
+            # Refusal-plan shadow: construct non-positive plan when bundle retained.
             if selected_binding.selected_family_handoff_bundle is not None:
                 from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
                     check_finland_source_compilation_plan,
@@ -3192,19 +3198,39 @@ def _process_muutoslaki_resolved_body(
                 from lawvm.finland.source_compilation_plan.construct_amendment_vertical_plan import (
                     construct_finland_amendment_vertical_plan_from_refusal,
                 )
+                from lawvm.finland.source_compilation_plan.shadow_observation import (
+                    FinlandAmendmentVerticalShadowObservation,
+                )
 
                 refusal_plan = construct_finland_amendment_vertical_plan_from_refusal(
                     bundle=selected_binding.selected_family_handoff_bundle,
                     refusal=gate,
                     binding=selected_binding,
                 )
-                selected_binding.amendment_vertical_plan_account = refusal_plan
-                selected_binding.amendment_vertical_plan_check = (
-                    check_finland_source_compilation_plan(
-                        bundle=selected_binding.selected_family_handoff_bundle,
-                        plan_account=refusal_plan,
-                    )
+                refusal_check = check_finland_source_compilation_plan(
+                    bundle=selected_binding.selected_family_handoff_bundle,
+                    plan_account=refusal_plan,
+                    binding=selected_binding,
+                    ready=None,
                 )
+                selected_binding.amendment_vertical_plan_account = refusal_plan
+                selected_binding.amendment_vertical_plan_check = refusal_check
+                shadow = FinlandAmendmentVerticalShadowObservation.build(
+                    plan_account=refusal_plan,
+                    plan_check=refusal_check,
+                    unit_account=None,
+                    unit_check=None,
+                    ordinary_remainder_account=None,
+                    incumbent_comparison_account=None,
+                )
+                result_builder.amendment_vertical_shadow_observations = (shadow,)
+                if (
+                    process_call.amendment_vertical_shadow_observations_out
+                    is not None
+                ):
+                    process_call.amendment_vertical_shadow_observations_out.append(
+                        shadow
+                    )
 
             staged_refusal = complete_open_selected_compilation_account(
                 selected_binding.slot,
@@ -3245,7 +3271,7 @@ def _process_muutoslaki_resolved_body(
         if source_read_results_out is not None:
             source_read_results_out.append(source_staged)
         _selected_handoff_ready = True
-        # D1-R2 Ready-path plan construct + check (S0 shadow; incumbent compile retained).
+        # Ready-path plan construct + check (shadow; incumbent compile retained).
         if selected_binding.selected_family_handoff_bundle is not None:
             from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
                 check_finland_source_compilation_plan,
@@ -3264,6 +3290,8 @@ def _process_muutoslaki_resolved_body(
                 check_finland_source_compilation_plan(
                     bundle=selected_binding.selected_family_handoff_bundle,
                     plan_account=ready_plan,
+                    binding=selected_binding,
+                    ready=gate,
                 )
             )
             selected_binding.selected_handoff_ready = gate
@@ -5336,8 +5364,9 @@ def _process_muutoslaki_resolved_body(
         checked_handoff = _construct_checked_compiled_exact_section_replace(
             population=population,
         )
-        # S0 shadow: unit compile + independent check + ordinary remainder.
-        # Incumbent checked_handoff remains authoritative until S1 redirect.
+        # Shadow: unit compile + independent check + ordinary remainder +
+        # incumbent comparison. Incumbent checked_handoff remains authoritative
+        # until a later redirect lands.
         if (
             selected_binding is not None
             and selected_binding.amendment_vertical_plan_account is not None
@@ -5352,11 +5381,20 @@ def _process_muutoslaki_resolved_body(
                 FinlandAmendmentUnitCompileRequest,
                 compile_finland_amendment_whole_section_replace,
             )
-            from lawvm.finland.amendment_source_unit.compilation_value import (
-                label_scope_for_profile,
+            from lawvm.finland.amendment_source_unit.incumbent_comparison import (
+                compare_finland_amendment_unit_to_incumbent,
+            )
+            from lawvm.finland.amendment_source_unit.unit_closed_evidence import (
+                FinlandAmendmentUnitClosedEvidence,
+            )
+            from lawvm.finland.amendment_source_unit.compilation_account import (
+                FinlandAmendmentUnitCompilationOutcome,
             )
             from lawvm.finland.source_compilation_plan.ordinary_remainder import (
                 check_finland_amendment_vertical_ordinary_remainder_v0,
+            )
+            from lawvm.finland.source_compilation_plan.shadow_observation import (
+                FinlandAmendmentVerticalShadowObservation,
             )
 
             plan_account = selected_binding.amendment_vertical_plan_account
@@ -5372,6 +5410,25 @@ def _process_muutoslaki_resolved_body(
                     0
                 ].requirement_id
             )
+            closed_evidence = FinlandAmendmentUnitClosedEvidence(
+                receiving_agreement=(
+                    parser_denominator_receiving_result
+                    if type(parser_denominator_receiving_result)
+                    is FinlandParserDenominatorReceivingAgreement
+                    else None
+                ),
+                eligibility_agreement=(
+                    parser_denominator_eligibility_result
+                    if type(parser_denominator_eligibility_result)
+                    is FinlandParserDenominatorEligibilityAgreement
+                    else None
+                ),
+                formula_account=(
+                    None
+                    if member_effect_inputs is None
+                    else member_effect_inputs.formula_account
+                ),
+            )
             unit_value, unit_account = compile_finland_amendment_whole_section_replace(
                 FinlandAmendmentUnitCompileRequest(
                     plan_account=plan_account,
@@ -5379,6 +5436,7 @@ def _process_muutoslaki_resolved_body(
                     selected_input_root=ready_gate.selected_input.input_root,
                     member_population=population,
                     requirement_id=req_id,
+                    closed_evidence=closed_evidence,
                 )
             )
             from lawvm.core.source_witness import SourceWitness as _SourceWitness
@@ -5400,22 +5458,50 @@ def _process_muutoslaki_resolved_body(
                 producer_value=unit_value,
                 producer_account=unit_account,
                 requirement_id=req_id,
+                closed_evidence=closed_evidence,
             )
             selected_binding.amendment_source_unit_account = unit_account
             selected_binding.amendment_source_unit_check = unit_check
-            label_scope = label_scope_for_profile(plan_account.subject.profile_id)
-            selected_binding.ordinary_remainder_account = (
-                check_finland_amendment_vertical_ordinary_remainder_v0(
-                    plan_account=plan_account,
-                    label_scope=label_scope,
-                    covered_labels=unit_account.covered_labels,
-                    ordinary_op_count=0,
-                    unit_invoked=True,
-                    unit_accounted=(
-                        set(label_scope).issubset(set(unit_account.covered_labels))
-                    ),
-                )
+            remainder = check_finland_amendment_vertical_ordinary_remainder_v0(
+                plan_account=plan_account,
+                plan_check=plan_check,
+                unit_account=unit_account,
+                unit_check=unit_check,
+                receiving_agreement=closed_evidence.receiving_agreement,
+                eligibility_agreement=closed_evidence.eligibility_agreement,
+                ordinary_op_count=0,
             )
+            selected_binding.ordinary_remainder_account = remainder
+            comparison = compare_finland_amendment_unit_to_incumbent(
+                incumbent_compiled_account_root=checked_handoff.account.account_root,
+                unit_compiled_account_root=(
+                    None
+                    if unit_value is None
+                    else unit_value.compiled_product.account_root
+                ),
+                incumbent_population_root=population.population_root,
+                unit_population_root=(
+                    None
+                    if unit_value is None
+                    else unit_value.member_population.population_root
+                ),
+                unit_produced=(
+                    unit_account.outcome
+                    is FinlandAmendmentUnitCompilationOutcome.PRODUCED
+                ),
+            )
+            selected_binding.unit_incumbent_comparison_account = comparison
+            shadow = FinlandAmendmentVerticalShadowObservation.build(
+                plan_account=plan_account,
+                plan_check=plan_check,
+                unit_account=unit_account,
+                unit_check=unit_check,
+                ordinary_remainder_account=remainder,
+                incumbent_comparison_account=comparison,
+            )
+            result_builder.amendment_vertical_shadow_observations = (shadow,)
+            if process_call.amendment_vertical_shadow_observations_out is not None:
+                process_call.amendment_vertical_shadow_observations_out.append(shadow)
         checked_plan = _build_checked_fixed_date_plan(
             checked_handoff=checked_handoff,
             source_model=source_model,

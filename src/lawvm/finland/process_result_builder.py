@@ -48,6 +48,9 @@ if TYPE_CHECKING:
     from lawvm.finland.compiler_source_selection.selected_compilation_account import (
         SelectedCompilerSourceCompilationAccount,
     )
+    from lawvm.finland.source_compilation_plan.shadow_observation import (
+        FinlandAmendmentVerticalShadowObservation,
+    )
     from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
@@ -499,6 +502,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
     source_compilation_history_accounts: tuple[
         "TimelineCheckedTransitionHistoryInputAccount", ...
     ]
+    amendment_vertical_shadow_observations: tuple[
+        "FinlandAmendmentVerticalShadowObservation", ...
+    ]
 
     def __init__(
         self,
@@ -531,6 +537,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         source_compilation_history_accounts: tuple[
             "TimelineCheckedTransitionHistoryInputAccount", ...
         ] = (),
+        amendment_vertical_shadow_observations: tuple[
+            "FinlandAmendmentVerticalShadowObservation", ...
+        ] = (),
     ) -> None:
         from lawvm.core.timeline_results import (
             TimelineCheckedTransitionHistoryInputAccount,
@@ -547,6 +556,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             ParserOperationOutsideFamilyAgreement,
             ParserOperationPartitionAgreement,
             ParserOperationPartitionDisagreement,
+        )
+        from lawvm.finland.source_compilation_plan.shadow_observation import (
+            FinlandAmendmentVerticalShadowObservation,
         )
 
         if type(expected_source_waves) is not tuple or not all(
@@ -609,6 +621,13 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             raise ValueError(
                 "source compilation history accounts require source-compilation provenance"
             )
+        if type(amendment_vertical_shadow_observations) is not tuple or any(
+            type(observation) is not FinlandAmendmentVerticalShadowObservation
+            for observation in amendment_vertical_shadow_observations
+        ):
+            raise TypeError(
+                "amendment vertical shadow observations must be an exact typed tuple"
+            )
         if (
             not checked_transition_history_evidence
             and not composition_process_evidence
@@ -618,12 +637,13 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             and not original_operation_capture_refusal_accounts
             and not parent_source_slots
             and not source_compilation_history_accounts
+            and not amendment_vertical_shadow_observations
         ):
             raise ValueError(
                 "FinlandProcessPhaseResult requires retained source construction, "
                 "selected compiler-source compilation, transition, composition, "
-                "parser-partition, original-operation capture refusal, or "
-                "source-compilation evidence"
+                "parser-partition, original-operation capture refusal, "
+                "source-compilation, or amendment-vertical shadow evidence"
             )
         if type(parent_source_slots) is not tuple or any(
             type(slot) is not FinlandParentSourcePlanSlot for slot in parent_source_slots
@@ -689,6 +709,11 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             "source_compilation_history_accounts",
             source_compilation_history_accounts,
         )
+        object.__setattr__(
+            self,
+            "amendment_vertical_shadow_observations",
+            amendment_vertical_shadow_observations,
+        )
 
     def merge(
         self,
@@ -711,6 +736,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         other_source_compilation: tuple[
             "TimelineCheckedTransitionHistoryInputAccount", ...
         ] = ()
+        other_shadow: tuple["FinlandAmendmentVerticalShadowObservation", ...] = ()
         if type(other) is FinlandProcessPhaseResult:
             other_evidence = other.checked_transition_history_evidence
             other_expectations = other.expected_source_waves
@@ -721,6 +747,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             other_refusal_accounts = other.original_operation_capture_refusal_accounts
             other_parent_slots = other.parent_source_slots
             other_source_compilation = other.source_compilation_history_accounts
+            other_shadow = other.amendment_vertical_shadow_observations
         elif type(other) is not PhaseResult:
             raise TypeError("Finland process result can merge only a phase result")
         return FinlandProcessPhaseResult(
@@ -768,6 +795,9 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             parent_source_slots=self.parent_source_slots + other_parent_slots,
             source_compilation_history_accounts=(
                 self.source_compilation_history_accounts + other_source_compilation
+            ),
+            amendment_vertical_shadow_observations=(
+                self.amendment_vertical_shadow_observations + other_shadow
             ),
         )
 
@@ -1142,6 +1172,9 @@ class ProcessAmendmentSinks:
     selected_compiler_source_compilation_accounts_out: (
         list["SelectedCompilerSourceCompilationAccount"] | None
     ) = None
+    amendment_vertical_shadow_observations_out: (
+        list["FinlandAmendmentVerticalShadowObservation"] | None
+    ) = None
 
 
 @dataclass(slots=True)
@@ -1169,6 +1202,9 @@ class ProcessResultBuilder:
     parent_source_slots: tuple["FinlandParentSourcePlanSlot", ...] = ()
     source_compilation_history_accounts: tuple[
         "TimelineCheckedTransitionHistoryInputAccount", ...
+    ] = ()
+    amendment_vertical_shadow_observations: tuple[
+        "FinlandAmendmentVerticalShadowObservation", ...
     ] = ()
 
     def build(self, output_state: Any) -> PhaseResult[Any]:
@@ -1270,6 +1306,7 @@ class ProcessResultBuilder:
             or self.original_operation_capture_refusal_accounts
             or self.parent_source_slots
             or self.source_compilation_history_accounts
+            or self.amendment_vertical_shadow_observations
         ):
             return FinlandProcessPhaseResult(
                 output=output_state,
@@ -1301,6 +1338,9 @@ class ProcessResultBuilder:
                 parent_source_slots=self.parent_source_slots,
                 source_compilation_history_accounts=(
                     self.source_compilation_history_accounts
+                ),
+                amendment_vertical_shadow_observations=(
+                    self.amendment_vertical_shadow_observations
                 ),
             )
         return PhaseResult(

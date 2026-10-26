@@ -22,6 +22,9 @@ from lawvm.finland.source_compilation_plan.ordinary_remainder import (
     FinlandAmendmentVerticalOrdinaryRemainderOutcome,
     check_finland_amendment_vertical_ordinary_remainder_v0,
 )
+from lawvm.finland.source_compilation_plan.shadow_observation import (
+    FinlandAmendmentVerticalShadowObservation,
+)
 from lawvm.finland.source_compilation_plan.plan_account import (
     FinlandAmendmentVerticalPlanAccount,
     FinlandAmendmentVerticalPlanOutcome,
@@ -46,6 +49,7 @@ __all__ = (
     "FinlandAmendmentVerticalPlanAccount",
     "FinlandAmendmentVerticalPlanOutcome",
     "FinlandAmendmentVerticalPlanSubject",
+    "FinlandAmendmentVerticalShadowObservation",
     "FinlandSelectedFamilyProcessHandoffBundle",
     "FinlandSourceCompilationPlanCheckOutcome",
     "FinlandSourceCompilationPlanCheckResult",

@@ -1,4 +1,4 @@
-"""Inter-source dependency closure and policy exclusions (D2)."""
+"""Inter-source dependency closure and policy exclusions."""
 
 
 from dataclasses import dataclass

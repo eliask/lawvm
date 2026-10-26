@@ -66,6 +66,9 @@ if TYPE_CHECKING:
     from lawvm.finland.source_compilation_plan.handoff_bundle import (
         FinlandSelectedFamilyProcessHandoffBundle,
     )
+    from lawvm.finland.source_compilation_plan.shadow_observation import (
+        FinlandAmendmentVerticalShadowObservation,
+    )
     from lawvm.finland.compiler_source_selection.process_handoff import (
         SelectedCompilationAttemptBinding,
     )
@@ -211,6 +214,9 @@ class ResolvedProcessAmendmentCall:
     selected_compiler_source_compilation_accounts_out: (
         list["SelectedCompilerSourceCompilationAccount"] | None
     ) = None
+    amendment_vertical_shadow_observations_out: (
+        list["FinlandAmendmentVerticalShadowObservation"] | None
+    ) = None
 
 
 def resolve_process_amendment_call(
@@ -344,6 +350,10 @@ def resolve_process_amendment_call(
         (
             "selected_compiler_source_compilation_accounts_out",
             sinks.selected_compiler_source_compilation_accounts_out,
+        ),
+        (
+            "amendment_vertical_shadow_observations_out",
+            sinks.amendment_vertical_shadow_observations_out,
         ),
     )
     parser_partition_output = sinks.parser_operation_partition_results_out
@@ -501,5 +511,8 @@ def resolve_process_amendment_call(
         ),
         selected_compiler_source_compilation_accounts_out=(
             sinks.selected_compiler_source_compilation_accounts_out
+        ),
+        amendment_vertical_shadow_observations_out=(
+            sinks.amendment_vertical_shadow_observations_out
         ),
     )

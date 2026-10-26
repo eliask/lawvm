@@ -14,6 +14,9 @@ from lawvm.finland.amendment_source_unit.compilation_value import (
     compute_unit_crosswalk_root,
     label_scope_for_profile,
 )
+from lawvm.finland.amendment_source_unit.unit_closed_evidence import (
+    FinlandAmendmentUnitClosedEvidence,
+)
 from lawvm.finland.compiled_exact_section_replace import (
     adapt_finland_amendment_member_effect_population,
 )
@@ -45,6 +48,7 @@ class FinlandAmendmentUnitCompileRequest:
     selected_input_root: str
     member_population: FinlandAmendmentMemberEffectPopulation
     requirement_id: str
+    closed_evidence: FinlandAmendmentUnitClosedEvidence | None = None
 
 
 def _member_labels(population: FinlandAmendmentMemberEffectPopulation) -> tuple[str, ...]:
@@ -61,6 +65,7 @@ def compile_finland_amendment_whole_section_replace(
 
     Does not invent empty member-effect algebra. Does not trust selected
     CONSUMED as unit completeness. Empty population is withheld/unavailable.
+    Missing closed receiving/eligibility evidence withholds positive production.
     """
     plan = request.plan_account
     label_scope = label_scope_for_profile(plan.subject.profile_id)
@@ -118,6 +123,31 @@ def compile_finland_amendment_whole_section_replace(
 
     if row.disposition is not FinlandAmendmentSourcePlanDisposition.COMPILE_AMENDMENT_SOURCE:
         detail = f"plan row disposition is {row.disposition.value}; unit not produced"
+        outcome = FinlandAmendmentUnitCompilationOutcome.WITHHELD
+        account = FinlandAmendmentSourceUnitCompilationAccount(
+            outcome=outcome,
+            checked_plan_membership_ref=row.checked_plan_membership_ref,
+            selected_input_root=request.selected_input_root,
+            label_scope=label_scope,
+            covered_labels=(),
+            value=None,
+            detail=detail,
+            account_root=compute_unit_account_root(
+                outcome=outcome,
+                checked_plan_membership_ref=row.checked_plan_membership_ref,
+                selected_input_root=request.selected_input_root,
+                label_scope=label_scope,
+                covered_labels=(),
+                value_root=None,
+                detail=detail,
+            ),
+        )
+        return None, account
+
+    if request.closed_evidence is None or not request.closed_evidence.is_complete:
+        detail = (
+            "unit compile requires checked receiving and eligibility closed evidence"
+        )
         outcome = FinlandAmendmentUnitCompilationOutcome.WITHHELD
         account = FinlandAmendmentSourceUnitCompilationAccount(
             outcome=outcome,

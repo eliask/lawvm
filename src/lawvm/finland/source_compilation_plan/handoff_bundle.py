@@ -1,4 +1,4 @@
-"""Retained selected-family process handoff bundle (D1-R1).
+"""Retained selected-family process handoff bundle.
 
 Carries the selection computation (including universe population root) and the
 pinned universe needed to recompute selection roots, plus the staged admission.

@@ -1,14 +1,14 @@
 {
-  "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
+  "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json \u2014 see its provenance.refresh_command).",
   "counts": {
     "dead": 122,
     "live": 1704,
     "test_only_live": 95
   },
   "replay_counts": {
+    "in_scope": 627,
     "exercised": 241,
-    "cold": 383,
-    "in_scope": 624
+    "cold": 386
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -245,6 +245,8 @@
     "lawvm.finland.amendment_source_unit.compilation_account",
     "lawvm.finland.amendment_source_unit.compilation_value",
     "lawvm.finland.amendment_source_unit.compile_whole_section_replace",
+    "lawvm.finland.amendment_source_unit.unit_closed_evidence",
+    "lawvm.finland.amendment_source_unit.incumbent_comparison",
     "lawvm.finland.authority_basis",
     "lawvm.finland.base_source_set",
     "lawvm.finland.base_source_set.account",
@@ -520,6 +522,7 @@
     "lawvm.finland.source_compilation_plan.plan_account",
     "lawvm.finland.source_compilation_plan.plan_member",
     "lawvm.finland.source_compilation_plan.plan_subject",
+    "lawvm.finland.source_compilation_plan.shadow_observation",
     "lawvm.finland.source_coordinate_lexer",
     "lawvm.finland.source_coordinate_provenance",
     "lawvm.finland.source_document",
@@ -1371,6 +1374,9 @@
     "lawvm.finland.unit_registry": true,
     "lawvm.finland.vts": true,
     "lawvm.finland.xml_ir": true,
-    "lawvm.finland.xml_statute": false
+    "lawvm.finland.xml_statute": false,
+    "lawvm.finland.amendment_source_unit.incumbent_comparison": false,
+    "lawvm.finland.amendment_source_unit.unit_closed_evidence": false,
+    "lawvm.finland.source_compilation_plan.shadow_observation": false
   }
 }

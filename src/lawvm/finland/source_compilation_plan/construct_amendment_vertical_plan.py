@@ -1,4 +1,4 @@
-"""Construct amendment-vertical plans from Ready or gate-refusal (D1/D3-R4)."""
+"""Construct amendment-vertical plans from Ready or gate-refusal."""
 
 
 from lawvm.core.compile_result import StrictProfile
@@ -199,7 +199,7 @@ def construct_finland_amendment_vertical_plan_from_refusal(
     refusal: SelectedHandoffGateRefusal,
     binding: SelectedCompilationAttemptBinding,
 ) -> FinlandAmendmentVerticalPlanAccount:
-    """Non-positive plan account from gate refusal (D3-R4). Never invents Ready input."""
+    """Non-positive plan account from gate refusal. Never invents Ready input."""
     computation = bundle.selection_computation
     claim = computation.requirement_set.claim
     selected_set = computation.selected_set

@@ -16,6 +16,9 @@ from lawvm.finland.amendment_source_unit.compilation_value import (
     compute_unit_crosswalk_root,
     label_scope_for_profile,
 )
+from lawvm.finland.amendment_source_unit.unit_closed_evidence import (
+    FinlandAmendmentUnitClosedEvidence,
+)
 from lawvm.finland.compiled_exact_section_replace_verification import (
     FinlandCompiledExactSectionReplaceVerificationAgreement,
     verify_finland_compiled_exact_section_replace,
@@ -28,6 +31,13 @@ from lawvm.finland.compiler_source_selection.compiler_source_input import (
     bind_effective_policy_on_selected_compiler_source_input,
 )
 from lawvm.finland.compiler_source_selection.process_handoff import SelectedHandoffReady
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionDenominatorAccount,
+)
+from lawvm.finland.source_verb import SourceVerb
+from lawvm.finland.parser_denominator_eligibility import (
+    EligibleExactWholeSectionReplace,
+)
 from lawvm.finland.source_compilation_plan.check_source_compilation_plan import (
     FinlandSourceCompilationPlanCheckOutcome,
     FinlandSourceCompilationPlanCheckResult,
@@ -37,6 +47,9 @@ from lawvm.finland.source_compilation_plan.plan_account import (
 )
 from lawvm.finland.source_compilation_plan.plan_member import (
     FinlandAmendmentSourcePlanDisposition,
+)
+from lawvm.finland.source_formula_carriage import (
+    validate_finland_source_formula_occurrence_account,
 )
 from lawvm.core.source_witness import SourceWitness
 
@@ -60,7 +73,7 @@ def _policy_bind_ok(
     owned_bytes: bytes,
     source_witness: SourceWitness,
 ) -> list[str]:
-    """D4-R3: C0 check + bind → I1 root equality (no literal C0==I1)."""
+    """C0 check + bind → I1 root equality (no literal C0==I1)."""
     violations: list[str] = []
     c0_violations = check_selected_compiler_source_input(
         input_computation,
@@ -89,27 +102,120 @@ def _policy_bind_ok(
     return violations
 
 
-def _d4_r4_formula_subject_predicates(
+def _expression_labels(expression) -> tuple[str, ...]:
+    labels: list[str] = []
+    for number in expression.draft.numbers:
+        labels.append(number.number + number.suffix)
+    return tuple(labels)
+
+
+def _formula_subject_composition_predicates(
     *,
     label_scope: tuple[str, ...],
-    eligible_label_counts: dict[str, int],
-    denominator_expression_count: int,
-    denominator_residual_count: int,
-    sole_muuttaa_footing: bool,
+    closed_evidence: FinlandAmendmentUnitClosedEvidence,
 ) -> list[str]:
-    """D4-R4 predicates without calling producer helper."""
+    """Eligible-terminal / expression / sole-footing predicates from closed evidence.
+
+    Does not call the producer formula-assembly helper. Missing evidence is a
+    distinct non-positive violation, not a skipped predicate.
+    """
     violations: list[str] = []
+    if not closed_evidence.is_complete:
+        violations.append("formula_subject_closed_evidence_absent")
+        return violations
+    assert closed_evidence.receiving_agreement is not None
+    assert closed_evidence.eligibility_agreement is not None
+    receiving = closed_evidence.receiving_agreement
+    eligibility = closed_evidence.eligibility_agreement
+    denominator = receiving.relation.received_denominator
+    if type(denominator) is not SourceExpressionDenominatorAccount:
+        violations.append("receiving_denominator_absent")
+        return violations
+
+    eligible_by_label: dict[str, list[EligibleExactWholeSectionReplace]] = {
+        label: [] for label in label_scope
+    }
+    eligible_terminals = [
+        terminal
+        for terminal in eligibility.account.terminals
+        if type(terminal) is EligibleExactWholeSectionReplace
+    ]
+    for terminal in eligible_terminals:
+        for label in terminal.subject.profile.target_labels:
+            if label in eligible_by_label:
+                eligible_by_label[label].append(terminal)
+
     for label in label_scope:
-        count = eligible_label_counts.get(label, 0)
+        count = len(eligible_by_label[label])
         if count != 1:
             violations.append(f"eligible_terminal_not_unique:{label}:{count}")
-    # Extra same-label expressions / residuals must not silently drop.
-    if denominator_expression_count > len(label_scope):
-        violations.append("multi_expr_without_disposition")
-    if denominator_residual_count > 0:
+        else:
+            terminal = eligible_by_label[label][0]
+            matches = [
+                expression
+                for expression in denominator.expressions
+                if expression.root == terminal.source_unit_root
+                and expression.source_order == terminal.source_order
+            ]
+            if len(matches) != 1:
+                violations.append(
+                    f"eligible_terminal_expression_join_failed:{label}:{len(matches)}"
+                )
+            else:
+                expression = matches[0]
+                if set(_expression_labels(expression)) != set(
+                    terminal.subject.profile.target_labels
+                ):
+                    violations.append(f"eligible_terminal_label_join_mismatch:{label}")
+                if (
+                    terminal.subject.denominator_account_root
+                    != denominator.account_root
+                ):
+                    violations.append(
+                        f"eligible_terminal_denominator_root_mismatch:{label}"
+                    )
+                if (
+                    terminal.subject.receiving_relation_root
+                    != receiving.relation_root
+                ):
+                    violations.append(
+                        f"eligible_terminal_receiving_root_mismatch:{label}"
+                    )
+
+    # Same-label multi-expression / residual material in the full denominator.
+    for label in label_scope:
+        mentioning = [
+            expression
+            for expression in denominator.expressions
+            if label in _expression_labels(expression)
+        ]
+        if len(mentioning) > 1:
+            violations.append(f"multi_expr_without_disposition:{label}")
+    if denominator.residual_count > 0:
         violations.append("residual_without_disposition")
-    if not sole_muuttaa_footing:
+
+    if len(eligible_terminals) == 1:
+        terminal = eligible_terminals[0]
+        matches = [
+            expression
+            for expression in denominator.expressions
+            if expression.root == terminal.source_unit_root
+            and expression.source_order == terminal.source_order
+        ]
+        sole_ok = (
+            denominator.action_count == 1
+            and denominator.expression_count == 1
+            and denominator.residual_count == 0
+            and denominator.unit_count == 1
+            and len(denominator.overflows) == 0
+            and len(matches) == 1
+            and matches[0].action is SourceVerb.MUUTTAA
+        )
+        if not sole_ok:
+            violations.append("incomplete_sole_muuttaa_footing")
+    elif not eligible_terminals:
         violations.append("incomplete_sole_muuttaa_footing")
+
     return violations
 
 
@@ -124,12 +230,9 @@ def check_finland_amendment_whole_section_replace_compilation(
     producer_value: FinlandAmendmentCompilationValue | None,
     producer_account: FinlandAmendmentSourceUnitCompilationAccount,
     requirement_id: str,
-    eligible_label_counts: dict[str, int] | None = None,
-    denominator_expression_count: int | None = None,
-    denominator_residual_count: int | None = None,
-    sole_muuttaa_footing: bool | None = None,
+    closed_evidence: FinlandAmendmentUnitClosedEvidence | None = None,
 ) -> FinlandAmendmentUnitCompilationCheckResult:
-    """Independent unit check (D1-R2 admission + D4 composition joins)."""
+    """Independent unit check: plan admission + closed receiving/eligibility joins."""
     violations: list[str] = []
     if type(source_witness) is not SourceWitness:
         return FinlandAmendmentUnitCompilationCheckResult(
@@ -149,21 +252,25 @@ def check_finland_amendment_whole_section_replace_compilation(
             violations=tuple(violations) or ("plan_check_not_agreed",),
         )
 
+    if (
+        plan_check.checked_plan_account_root
+        != plan_account.checked_plan_account_root
+    ):
+        violations.append("checked_plan_account_root_mismatch")
+    if (
+        plan_check.checked_plan_row_population_root
+        != plan_account.checked_plan_row_population_root
+    ):
+        violations.append("checked_plan_row_population_root_mismatch")
+
     row = plan_account.row_for_requirement(requirement_id)
     if row is None:
         return FinlandAmendmentUnitCompilationCheckResult(
             outcome=FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED,
             violations=("checked_plan_row_absent",),
         )
-    if row.plan_row_root not in {
-        r.plan_row_root for r in plan_account.rows
-    }:
+    if row.plan_row_root not in {r.plan_row_root for r in plan_account.rows}:
         violations.append("checked_plan_row_ref_not_in_population")
-    if (
-        plan_check.checked_plan_row_population_root
-        != plan_account.checked_plan_row_population_root
-    ):
-        violations.append("checked_plan_row_population_root_mismatch")
 
     violations.extend(
         _policy_bind_ok(
@@ -186,8 +293,28 @@ def check_finland_amendment_whole_section_replace_compilation(
             violations=tuple(violations),
         )
 
+    if closed_evidence is None or not closed_evidence.is_complete:
+        # Missing required closed evidence is never a positive agreement.
+        if producer_account.outcome is FinlandAmendmentUnitCompilationOutcome.PRODUCED:
+            violations.append("produced_without_closed_evidence")
+        violations.append("formula_subject_closed_evidence_absent")
+        return FinlandAmendmentUnitCompilationCheckResult(
+            outcome=FinlandAmendmentUnitCompilationCheckOutcome.CHECK_UNAVAILABLE
+            if not violations
+            or violations == ["formula_subject_closed_evidence_absent"]
+            else FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED,
+            violations=tuple(dict.fromkeys(violations)),
+        )
+
+    label_scope = label_scope_for_profile(plan_account.subject.profile_id)
+    violations.extend(
+        _formula_subject_composition_predicates(
+            label_scope=label_scope,
+            closed_evidence=closed_evidence,
+        )
+    )
+
     if producer_account.outcome is not FinlandAmendmentUnitCompilationOutcome.PRODUCED:
-        # Honest withheld/unavailable accepted when evidence matches.
         if producer_value is not None:
             violations.append("non_produced_account_with_value")
         return FinlandAmendmentUnitCompilationCheckResult(
@@ -205,7 +332,6 @@ def check_finland_amendment_whole_section_replace_compilation(
             violations=("produced_without_value",),
         )
 
-    # D1-R2 admission against checked row (not locally reconstructed).
     if (
         producer_value.checked_plan_membership_ref
         != row.checked_plan_membership_ref
@@ -216,48 +342,52 @@ def check_finland_amendment_whole_section_replace_compilation(
     if producer_value.selected_input_root != ready.selected_input.input_root:
         violations.append("selected_input_root_vs_ready")
 
-    label_scope = label_scope_for_profile(plan_account.subject.profile_id)
     if producer_value.label_scope != label_scope:
         violations.append("label_scope_mismatch")
 
-    if (
-        eligible_label_counts is not None
-        and denominator_expression_count is not None
-        and denominator_residual_count is not None
-        and sole_muuttaa_footing is not None
-    ):
-        violations.extend(
-            _d4_r4_formula_subject_predicates(
-                label_scope=label_scope,
-                eligible_label_counts=eligible_label_counts,
-                denominator_expression_count=denominator_expression_count,
-                denominator_residual_count=denominator_residual_count,
-                sole_muuttaa_footing=sole_muuttaa_footing,
-            )
-        )
-    elif any(
-        x is not None
-        for x in (
-            eligible_label_counts,
-            denominator_expression_count,
-            denominator_residual_count,
-            sole_muuttaa_footing,
-        )
-    ):
-        return FinlandAmendmentUnitCompilationCheckResult(
-            outcome=FinlandAmendmentUnitCompilationCheckOutcome.CHECK_UNAVAILABLE,
-            violations=("d4_r4_evidence_incomplete",),
-        )
-
     population = producer_value.member_population
+    request = population.request
+    selected_use = ready.selected_input.selected_use
+    if request.affecting_work_id != selected_use.selected_amendment_id:
+        violations.append("population_affecting_work_vs_ready")
+    if request.affected_work_id != selected_use.work_binding_affected:
+        violations.append("population_affected_work_vs_ready")
+
+    assert closed_evidence.eligibility_agreement is not None
+    for terminal in closed_evidence.eligibility_agreement.account.terminals:
+        if type(terminal) is not EligibleExactWholeSectionReplace:
+            continue
+        if terminal.subject.affecting_work_id != selected_use.selected_amendment_id:
+            violations.append("eligibility_affecting_work_vs_ready")
+        if terminal.subject.affected_work_id != selected_use.work_binding_affected:
+            violations.append("eligibility_affected_work_vs_ready")
+
     if not population.members:
         violations.append("empty_member_population_forbidden")
     else:
-        # Independent member-population check (ignores producer success flags).
         try:
             check_finland_amendment_member_effect_population(population)
         except Exception as exc:  # noqa: BLE001 — surface as violation
             violations.append(f"member_population_check_failed:{type(exc).__name__}")
+
+    if closed_evidence.formula_account is not None:
+        try:
+            validate_finland_source_formula_occurrence_account(
+                closed_evidence.formula_account,
+                request=population.request,
+            )
+        except Exception as exc:  # noqa: BLE001 — surface as violation
+            violations.append(
+                f"formula_account_validation_failed:{type(exc).__name__}"
+            )
+        if (
+            population.formula_account is not None
+            and (
+                closed_evidence.formula_account.evidence_root
+                != population.formula_account.evidence_root
+            )
+        ):
+            violations.append("formula_account_vs_population_mismatch")
 
     verification = verify_finland_compiled_exact_section_replace(
         checked_population=population,
@@ -274,12 +404,10 @@ def check_finland_amendment_whole_section_replace_compilation(
     if expected_crosswalk != producer_value.unit_crosswalk_root:
         violations.append("unit_crosswalk_mismatch")
 
-    # Coverage: every label_scope label appears in covered_labels.
-    missing = tuple(
-        label
-        for label in label_scope
-        if label not in producer_account.covered_labels
-    )
+    actual_labels = tuple(member.label for member in population.members)
+    if producer_account.covered_labels != actual_labels:
+        violations.append("covered_labels_vs_population")
+    missing = tuple(label for label in label_scope if label not in actual_labels)
     if missing:
         violations.append(f"coverage_incomplete:{missing!r}")
 

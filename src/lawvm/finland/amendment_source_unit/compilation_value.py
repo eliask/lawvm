@@ -10,8 +10,9 @@ from lawvm.finland.compiled_exact_section_replace import (
 from lawvm.finland.source_formula_carriage import FINLAND_SOURCE_FORMULA_LABELS
 from lawvm.substrate.roots import leaf_hash
 
-# Replication unit-profile labels only — must stay out of requirement.py.
-FINLAND_W3B_REPLICATION_MEMBER_LABELS: tuple[str, ...] = ("1",)
+# Replication whole-section Replace unit-profile labels only — keep out of
+# requirement.py (primary labels live on FINLAND_SOURCE_FORMULA_LABELS).
+FINLAND_AMENDMENT_REPLICATION_MEMBER_LABELS: tuple[str, ...] = ("1",)
 
 _PRIMARY_PROFILE = "fi_amendment_instruction_w3a_primary_v0"
 _REPLICATION_PROFILE = "fi_amendment_instruction_w3a_replication_v0"
@@ -23,7 +24,7 @@ def label_scope_for_profile(profile_id: str) -> tuple[str, ...]:
     if profile_id == _PRIMARY_PROFILE:
         return FINLAND_SOURCE_FORMULA_LABELS
     if profile_id == _REPLICATION_PROFILE:
-        return FINLAND_W3B_REPLICATION_MEMBER_LABELS
+        return FINLAND_AMENDMENT_REPLICATION_MEMBER_LABELS
     raise ValueError(f"unknown amendment-vertical profile_id: {profile_id!r}")
 
 
