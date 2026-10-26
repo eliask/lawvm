@@ -64,17 +64,8 @@ _OWNERS = frozenset(
         "shadow_state",
     }
 )
-_INTEREST_ATTRS = frozenset(
-    {
-        "ir",
-        "revision",
-        "base_ir",
-        "base_xml_bytes",
-        "id",
-        "title",
-        "issue_date",
-    }
-)
+# Discovery accounts for every owner Attribute read (no interest whitelist).
+# Unknown attributes surface as uncategorized hits rather than silent omits.
 
 _PRED_PROFILE = (
     "ordinary_candidate_dossier_requested and "
@@ -84,6 +75,14 @@ _PRED_DOSSIER = (
     "ordinary_candidate_dossier_requested and "
     "not amendment_vertical_stage_unavailable_emitted"
 )
+# ast.unparse may parenthesize the `not` conjunct.
+_PRED_DOSSIER_UNPARSE = (
+    "ordinary_candidate_dossier_requested and "
+    "(not amendment_vertical_stage_unavailable_emitted)"
+)
+_PRED_HISTORY_BLOCKED = "shared_after_handoff+blocked_consumer"
+_PRED_HISTORY_ACCEPTED = "shared_after_handoff+accepted_consumer"
+_CONSTRUCTOR_BASENAMES = frozenset({"ReplayState", "StatuteContext"})
 
 _ALLOWED_CATEGORIES = frozenset(
     {
@@ -207,11 +206,96 @@ def _refine_consumer(
     return f"call:{cname}"
 
 
+def _and_conjuncts(expr: ast.AST) -> tuple[ast.AST, ...]:
+    """Flatten nested ``BoolOp(And)`` into conjunct expressions."""
+    if isinstance(expr, ast.BoolOp) and isinstance(expr.op, ast.And):
+        out: list[ast.AST] = []
+        for value in expr.values:
+            out.extend(_and_conjuncts(value))
+        return tuple(out)
+    return (expr,)
+
+
+def _profile_short_circuit_preconditions_hold(
+    parents: dict[ast.AST, ast.AST], node: ast.AST
+) -> bool:
+    """Require the profile identity read sit under the checked And chain.
+
+    Structural evidence (not the consumer label): assignment target is
+    ``ordinary_candidate_profile_bound``, and the RHS And-conjuncts include
+    both short-circuit guards plus the ``engine_statute_id(...)`` compare.
+    """
+    assign = _nearest(
+        parents,
+        node,
+        lambda p: (
+            isinstance(p, ast.Assign)
+            and len(p.targets) == 1
+            and isinstance(p.targets[0], ast.Name)
+            and p.targets[0].id == "ordinary_candidate_profile_bound"
+        ),
+    )
+    if assign is None or not isinstance(assign, ast.Assign):
+        return False
+    conjunct_texts = {ast.unparse(c) for c in _and_conjuncts(assign.value)}
+    required = {
+        "ordinary_candidate_dossier_requested",
+        "parent_id == FI_2026_87_AFFECTED_WORK_ID",
+    }
+    if not required.issubset(conjunct_texts):
+        return False
+    if not any(
+        text.startswith("engine_statute_id(")
+        and "FI_2026_87_AFFECTED_WORK_ID" in text
+        for text in conjunct_texts
+    ):
+        return False
+    # The identity attribute itself must participate in that RHS.
+    return node in set(ast.walk(assign.value))
+
+
+def _dossier_branch_side_holds(branch: tuple[tuple[str, str], ...]) -> bool:
+    """Dossier reads must sit in the positive ``if`` body, not ``else``."""
+    return any(
+        side == "body"
+        and test in {_PRED_DOSSIER, _PRED_DOSSIER_UNPARSE}
+        for side, test in branch
+    )
+
+
+def _history_consumer_branch_relation(
+    branch: tuple[tuple[str, str], ...]
+) -> str | None:
+    """Map history ingress to blocked vs accepted consumer type-check body."""
+    if any(
+        side == "body"
+        and test
+        == "type(consumer_result) is FinlandStructuralReplaceConsumerBlocked"
+        for side, test in branch
+    ):
+        return _PRED_HISTORY_BLOCKED
+    if any(
+        side == "body"
+        and test
+        == "type(consumer_result) is FinlandStructuralReplaceConsumerAccount"
+        for side, test in branch
+    ):
+        return _PRED_HISTORY_ACCEPTED
+    return None
+
+
 def _classify_branch(
     branch: tuple[tuple[str, str], ...],
     *,
     consumer: str,
+    parents: dict[ast.AST, ast.AST] | None = None,
+    node: ast.AST | None = None,
 ) -> str:
+    """Derive branch evidence from structure; category stays on the allowlist.
+
+    Unexpected profile/dossier/history shapes fail closed via labels that do
+    not match allowlist keys (uncategorized / population mismatch).
+    """
     if "verify_fi_draft_dry_run_transition" in consumer:
         return "draft_verification"
     if (
@@ -220,13 +304,19 @@ def _classify_branch(
     ):
         return "draft_admission"
     if "ordinary_candidate_profile_bound" in consumer:
-        return _PRED_PROFILE
+        if (
+            parents is not None
+            and node is not None
+            and _profile_short_circuit_preconditions_hold(parents, node)
+        ):
+            return _PRED_PROFILE
+        return "unexpected_profile_shape"
     if any(
-        "ordinary_candidate_dossier_requested and "
-        "(not amendment_vertical_stage_unavailable_emitted)" in test
-        for _side, test in branch
+        test in {_PRED_DOSSIER, _PRED_DOSSIER_UNPARSE} for _side, test in branch
     ):
-        return _PRED_DOSSIER
+        if _dossier_branch_side_holds(branch):
+            return _PRED_DOSSIER
+        return "unexpected_dossier_branch_side"
     if any(
         side == "orelse" and test == "unit_owned_selected_path"
         for side, test in branch
@@ -249,6 +339,14 @@ def _classify_branch(
     ):
         return "observer_non_unit"
     if any("checked_handoff is not None" in test for _side, test in branch):
+        if (
+            consumer
+            == "call:_build_checked_transition_history_process_evidence"
+        ):
+            relation = _history_consumer_branch_relation(branch)
+            if relation is not None:
+                return relation
+            return "unexpected_history_consumer_branch"
         return "shared_after_handoff"
     if any(
         "not original_operation_capture_refusal_active" in test
@@ -277,35 +375,119 @@ def _classify_branch(
     return "shared"
 
 
+def _branch_predicate_for(
+    parents: dict[ast.AST, ast.AST],
+    node: ast.AST,
+    *,
+    consumer: str,
+) -> str:
+    return _classify_branch(
+        _tagged_branch(parents, node),
+        consumer=consumer,
+        parents=parents,
+        node=node,
+    )
+
+
+def _record_owner_alias(
+    *,
+    target: str,
+    source: str,
+    owner_names: set[str],
+    alias_of: dict[str, str],
+) -> None:
+    if source not in owner_names or target in _OWNERS:
+        return
+    canonical = alias_of.get(source, source)
+    owner_names.add(target)
+    alias_of[target] = canonical
+
+
+def _is_constructor_call(
+    func: ast.AST, constructor_names: set[str]
+) -> bool:
+    full = ast.unparse(func)
+    if full in constructor_names:
+        return True
+    if full.endswith(tuple(f".{name}" for name in _CONSTRUCTOR_BASENAMES)):
+        return True
+    return False
+
+
+def _owner_names_in(expr: ast.AST, owner_names: set[str]) -> tuple[str, ...]:
+    found: list[str] = []
+    for sub in ast.walk(expr):
+        if isinstance(sub, ast.Name) and sub.id in owner_names:
+            found.append(sub.id)
+    return tuple(found)
+
+
 def _discover_function_hits(
     fn: ast.FunctionDef, *, owner_function: str
 ) -> list[ProcessSelectedConeHit]:
     parents = _build_parents(fn)
     hits: list[ProcessSelectedConeHit] = []
-    # Local aliases of owner names (alias = state) remain discoverable.
-    # First pass collects aliases so unordered ast.walk still sees them.
+    # Local aliases of owner names remain discoverable. First pass collects
+    # Assign + AnnAssign aliases and local constructor import aliases so
+    # unordered ast.walk still sees them.
     owner_names: set[str] = set(_OWNERS)
     alias_of: dict[str, str] = {}
+    constructor_names: set[str] = set(_CONSTRUCTOR_BASENAMES)
     for node in ast.walk(fn):
         if (
             isinstance(node, ast.Assign)
             and len(node.targets) == 1
             and isinstance(node.targets[0], ast.Name)
             and isinstance(node.value, ast.Name)
-            and node.value.id in owner_names
-            and node.targets[0].id not in _OWNERS
         ):
-            alias = node.targets[0].id
-            canonical = alias_of.get(node.value.id, node.value.id)
-            owner_names.add(alias)
-            alias_of[alias] = canonical
+            _record_owner_alias(
+                target=node.targets[0].id,
+                source=node.value.id,
+                owner_names=owner_names,
+                alias_of=alias_of,
+            )
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.value is not None
+            and isinstance(node.value, ast.Name)
+        ):
+            _record_owner_alias(
+                target=node.target.id,
+                source=node.value.id,
+                owner_names=owner_names,
+                alias_of=alias_of,
+            )
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name in _CONSTRUCTOR_BASENAMES:
+                    constructor_names.add(alias.asname or alias.name)
 
     def _is_owner_name(name: str) -> bool:
         return name in owner_names
 
+    def _emit(
+        *,
+        form: str,
+        receiver_or_arg: str,
+        consumer: str,
+        node: ast.AST,
+    ) -> None:
+        hits.append(
+            ProcessSelectedConeHit(
+                owner_function=owner_function,
+                form=form,
+                receiver_or_arg=receiver_or_arg,
+                consumer=consumer,
+                branch_predicate=_branch_predicate_for(
+                    parents, node, consumer=consumer
+                ),
+                lineno=getattr(node, "lineno", 0),
+            )
+        )
+
     for node in ast.walk(fn):
         if isinstance(node, ast.Assign):
-            # alias = <owner>  → emit bind hit for the alias
             if (
                 len(node.targets) == 1
                 and isinstance(node.targets[0], ast.Name)
@@ -313,37 +495,60 @@ def _discover_function_hits(
                 and node.targets[0].id in alias_of
             ):
                 alias = node.targets[0].id
-                branch = _tagged_branch(parents, node)
-                consumer = f"alias_of:{alias_of[alias]}"
-                hits.append(
-                    ProcessSelectedConeHit(
-                        owner_function=owner_function,
-                        form="bind",
-                        receiver_or_arg=alias,
-                        consumer=consumer,
-                        branch_predicate=_classify_branch(
-                            branch, consumer=consumer
-                        ),
-                        lineno=node.lineno,
-                    )
+                _emit(
+                    form="bind",
+                    receiver_or_arg=alias,
+                    consumer=f"alias_of:{alias_of[alias]}",
+                    node=node,
                 )
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id in _OWNERS:
-                    branch = _tagged_branch(parents, node)
-                    consumer = (
-                        f"from:{ast.unparse(node.value).split('(', 1)[0][:50]}"
+                    _emit(
+                        form="bind",
+                        receiver_or_arg=target.id,
+                        consumer=(
+                            "from:"
+                            + ast.unparse(node.value).split("(", 1)[0][:50]
+                        ),
+                        node=node,
                     )
-                    hits.append(
-                        ProcessSelectedConeHit(
-                            owner_function=owner_function,
-                            form="bind",
-                            receiver_or_arg=target.id,
-                            consumer=consumer,
-                            branch_predicate=_classify_branch(
-                                branch, consumer=consumer
-                            ),
-                            lineno=node.lineno,
-                        )
+        if isinstance(node, ast.AnnAssign):
+            if (
+                isinstance(node.target, ast.Name)
+                and node.value is not None
+                and isinstance(node.value, ast.Name)
+                and node.target.id in alias_of
+            ):
+                alias = node.target.id
+                _emit(
+                    form="bind",
+                    receiver_or_arg=alias,
+                    consumer=f"alias_of:{alias_of[alias]}",
+                    node=node,
+                )
+            if (
+                isinstance(node.target, ast.Name)
+                and node.target.id in _OWNERS
+                and node.value is not None
+            ):
+                _emit(
+                    form="bind",
+                    receiver_or_arg=node.target.id,
+                    consumer=(
+                        "from:"
+                        + ast.unparse(node.value).split("(", 1)[0][:50]
+                    ),
+                    node=node,
+                )
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name in _CONSTRUCTOR_BASENAMES:
+                    surface = alias.asname or alias.name
+                    _emit(
+                        form="import",
+                        receiver_or_arg=surface,
+                        consumer=f"from:{node.module}",
+                        node=node,
                     )
         if isinstance(node, ast.Call):
             if (
@@ -352,122 +557,83 @@ def _discover_function_hits(
                 and isinstance(node.func.value, ast.Name)
                 and _is_owner_name(node.func.value.id)
             ):
-                branch = _tagged_branch(parents, node)
-                consumer = "fold_commit"
                 surface = node.func.value.id
-                hits.append(
-                    ProcessSelectedConeHit(
-                        owner_function=owner_function,
-                        form="with_ir",
-                        receiver_or_arg=f"{surface}.with_ir",
-                        consumer=consumer,
-                        branch_predicate=_classify_branch(
-                            branch, consumer=consumer
-                        ),
-                        lineno=node.lineno,
-                    )
+                _emit(
+                    form="with_ir",
+                    receiver_or_arg=f"{surface}.with_ir",
+                    consumer="fold_commit",
+                    node=node,
                 )
-            full = ast.unparse(node.func)
-            if full in {"ReplayState", "StatuteContext"} or full.endswith(
-                (".ReplayState", ".StatuteContext")
-            ):
-                branch = _tagged_branch(parents, node)
-                hits.append(
-                    ProcessSelectedConeHit(
-                        owner_function=owner_function,
-                        form="construct",
-                        receiver_or_arg=full,
-                        consumer="local",
-                        branch_predicate=_classify_branch(
-                            branch, consumer="local"
-                        ),
-                        lineno=node.lineno,
-                    )
+            if _is_constructor_call(node.func, constructor_names):
+                _emit(
+                    form="construct",
+                    receiver_or_arg=ast.unparse(node.func),
+                    consumer="local",
+                    node=node,
                 )
             call_name = _short_call(node)
             for arg in node.args:
                 if isinstance(arg, ast.Name) and _is_owner_name(arg.id):
-                    branch = _tagged_branch(parents, node)
-                    consumer = f"call:{call_name}"
-                    surface = arg.id
-                    hits.append(
-                        ProcessSelectedConeHit(
-                            owner_function=owner_function,
-                            form="pass",
-                            receiver_or_arg=f"pos:{surface}",
-                            consumer=consumer,
-                            branch_predicate=_classify_branch(
-                                branch, consumer=consumer
-                            ),
-                            lineno=node.lineno,
-                        )
+                    _emit(
+                        form="pass",
+                        receiver_or_arg=f"pos:{arg.id}",
+                        consumer=f"call:{call_name}",
+                        node=node,
                     )
+                elif isinstance(arg, ast.Starred):
+                    for surface in _owner_names_in(arg.value, owner_names):
+                        _emit(
+                            form="unsupported_escape",
+                            receiver_or_arg=f"starred:{surface}",
+                            consumer=f"call:{call_name}",
+                            node=node,
+                        )
             for kw in node.keywords:
-                if (
+                if kw.arg is None and kw.value is not None:
+                    for surface in _owner_names_in(kw.value, owner_names):
+                        _emit(
+                            form="unsupported_escape",
+                            receiver_or_arg=f"kwargs_star:{surface}",
+                            consumer=f"call:{call_name}",
+                            node=node,
+                        )
+                elif (
                     kw.arg
                     and isinstance(kw.value, ast.Name)
                     and _is_owner_name(kw.value.id)
                 ):
-                    branch = _tagged_branch(parents, node)
-                    consumer = f"call:{call_name}"
-                    surface = kw.value.id
-                    hits.append(
-                        ProcessSelectedConeHit(
-                            owner_function=owner_function,
-                            form="pass",
-                            receiver_or_arg=f"kw:{kw.arg}={surface}",
-                            consumer=consumer,
-                            branch_predicate=_classify_branch(
-                                branch, consumer=consumer
-                            ),
-                            lineno=node.lineno,
-                        )
+                    _emit(
+                        form="pass",
+                        receiver_or_arg=f"kw:{kw.arg}={kw.value.id}",
+                        consumer=f"call:{call_name}",
+                        node=node,
                     )
         if (
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
             and _is_owner_name(node.value.id)
-            and node.attr in _INTEREST_ATTRS
         ):
             parent = parents.get(node)
-            if (
-                isinstance(parent, ast.Call)
-                and parent.func is node
-                and node.attr == "with_ir"
-            ):
+            if isinstance(parent, ast.Call) and parent.func is node:
+                # Method call site (e.g. state.with_ir(...)) — form owned above.
                 continue
-            branch = _tagged_branch(parents, node)
             consumer = _refine_consumer(parents, node)
-            surface = node.value.id
-            hits.append(
-                ProcessSelectedConeHit(
-                    owner_function=owner_function,
-                    form="attr",
-                    receiver_or_arg=f"{surface}.{node.attr}",
-                    consumer=consumer,
-                    branch_predicate=_classify_branch(
-                        branch, consumer=consumer
-                    ),
-                    lineno=node.lineno,
-                )
+            _emit(
+                form="attr",
+                receiver_or_arg=f"{node.value.id}.{node.attr}",
+                consumer=consumer,
+                node=node,
             )
         if isinstance(node, ast.Compare):
             text = ast.unparse(node)
             if text.startswith("type(") and (
                 "ReplayState" in text or "StatuteContext" in text
             ):
-                branch = _tagged_branch(parents, node)
-                hits.append(
-                    ProcessSelectedConeHit(
-                        owner_function=owner_function,
-                        form="typecheck",
-                        receiver_or_arg=text,
-                        consumer="local",
-                        branch_predicate=_classify_branch(
-                            branch, consumer="local"
-                        ),
-                        lineno=node.lineno,
-                    )
+                _emit(
+                    form="typecheck",
+                    receiver_or_arg=text,
+                    consumer="local",
+                    node=node,
                 )
         if (
             isinstance(node, ast.Call)
@@ -477,19 +643,11 @@ def _discover_function_hits(
             and isinstance(node.args[0], ast.Name)
             and _is_owner_name(node.args[0].id)
         ):
-            branch = _tagged_branch(parents, node)
-            surface = node.args[0].id
-            hits.append(
-                ProcessSelectedConeHit(
-                    owner_function=owner_function,
-                    form="unsupported_escape",
-                    receiver_or_arg=f"getattr:{surface}",
-                    consumer="local",
-                    branch_predicate=_classify_branch(
-                        branch, consumer="local"
-                    ),
-                    lineno=node.lineno,
-                )
+            _emit(
+                form="unsupported_escape",
+                receiver_or_arg=f"getattr:{node.args[0].id}",
+                consumer="local",
+                node=node,
             )
     return hits
 
@@ -903,10 +1061,19 @@ ALLOWLIST_ENTRIES = (
         form='pass',
         receiver_or_arg='kw:process_post_state=state',
         consumer='call:_build_checked_transition_history_process_evidence',
-        branch_predicate='shared_after_handoff',
+        branch_predicate=_PRED_HISTORY_BLOCKED,
         category='RETAIN-required',
-        expected_occurrence_population=2,
-    ),  # L[6066, 6096]
+        expected_occurrence_population=1,
+    ),  # blocked consumer history ingress
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:process_post_state=state',
+        consumer='call:_build_checked_transition_history_process_evidence',
+        branch_predicate=_PRED_HISTORY_ACCEPTED,
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # accepted consumer history ingress
     ProcessSelectedConeAllowlistEntry(
         owner_function='_process_muutoslaki_resolved_body',
         form='bind',
@@ -1438,7 +1605,7 @@ def test_process_selected_cone_census_unmodified_tip_categorized() -> None:
     assert profile and all(e.category == "RETAIN-observer" for e in profile)
     assert dossier and all(e.category == "RETAIN-observer" for e in dossier)
     assert profile[0].branch_predicate != dossier[0].branch_predicate
-    # History helper both call loci retained.
+    # History helper both call loci retained, distinguished by consumer branch.
     history_passes = [
         e
         for e in ALLOWLIST_ENTRIES
@@ -1446,8 +1613,11 @@ def test_process_selected_cone_census_unmodified_tip_categorized() -> None:
         == "call:_build_checked_transition_history_process_evidence"
         and e.form == "pass"
     ]
-    assert len(history_passes) == 1
-    assert history_passes[0].expected_occurrence_population == 2
+    assert {e.branch_predicate for e in history_passes} == {
+        _PRED_HISTORY_BLOCKED,
+        _PRED_HISTORY_ACCEPTED,
+    }
+    assert all(e.expected_occurrence_population == 1 for e in history_passes)
     # Route-entry checker body is not a followed root.
     assert all(
         e.owner_function != "_check_fixed_date_plan_route_entry"
@@ -1636,6 +1806,298 @@ def test_hostile_alias_receiver_rebinding_is_discovered_or_fails(
                     process_pipeline_source=escaped
                 )
             )
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def _profile_bound_assign_span(source: str) -> str:
+    """Exact source span of the profile-bound assignment (lineno-based)."""
+    tree = ast.parse(source)
+    for fn in tree.body:
+        if (
+            isinstance(fn, ast.FunctionDef)
+            and fn.name == "_process_muutoslaki_resolved_body"
+        ):
+            for node in ast.walk(fn):
+                if (
+                    isinstance(node, ast.Assign)
+                    and len(node.targets) == 1
+                    and isinstance(node.targets[0], ast.Name)
+                    and node.targets[0].id
+                    == "ordinary_candidate_profile_bound"
+                ):
+                    lines = source.splitlines(keepends=True)
+                    start = node.lineno - 1
+                    end = node.end_lineno or node.lineno
+                    span = "".join(lines[start:end])
+                    assert source.count(span) == 1
+                    return span
+    raise AssertionError("ordinary_candidate_profile_bound assign missing")
+
+
+def test_hostile_profile_guards_removed_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stripping profile short-circuit guards must not keep the profile label."""
+    path = _PROCESS_PIPELINE
+    base = path.read_text(encoding="utf-8")
+    span = _profile_bound_assign_span(base)
+    stripped = (
+        "    ordinary_candidate_profile_bound = (\n"
+        "        engine_statute_id(ctx.id) == FI_2026_87_AFFECTED_WORK_ID\n"
+        "    )\n"
+    )
+    mutated = base.replace(span, stripped, 1)
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(
+            AssertionError,
+            match="UNCATEGORIZED|unexpected_profile|population|stale",
+        ):
+            assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_dossier_moved_to_else_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Moving dossier body into else must not keep the positive dossier predicate."""
+    path = _PROCESS_PIPELINE
+    base = path.read_text(encoding="utf-8")
+    tree = ast.parse(base)
+    target: ast.If | None = None
+    for fn in tree.body:
+        if (
+            isinstance(fn, ast.FunctionDef)
+            and fn.name == "_process_muutoslaki_resolved_body"
+        ):
+            for node in ast.walk(fn):
+                if isinstance(node, ast.If) and ast.unparse(node.test) in {
+                    _PRED_DOSSIER,
+                    _PRED_DOSSIER_UNPARSE,
+                }:
+                    target = node
+                    break
+    assert target is not None
+    lines = base.splitlines(keepends=True)
+    start = target.lineno - 1
+    end = target.end_lineno or target.lineno
+    span = "".join(lines[start:end])
+    assert base.count(span) == 1
+    # Keep the original condition; move body into else; leave pass in body.
+    moved = ast.If(
+        test=target.test,
+        body=[ast.Pass()],
+        orelse=list(target.body),
+    )
+    lead = lines[start][: len(lines[start]) - len(lines[start].lstrip())]
+    moved_src = ast.unparse(moved)
+    moved_block = "".join(
+        (lead + line + "\n") if line else "\n"
+        for line in moved_src.splitlines()
+    )
+    mutated = base.replace(span, moved_block, 1)
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(
+            AssertionError,
+            match="UNCATEGORIZED|unexpected_dossier|population|stale",
+        ):
+            assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_blocked_history_moved_to_accepted_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Balanced move: blocked history into accepted branch must fail closed."""
+    path = _PROCESS_PIPELINE
+    base = path.read_text(encoding="utf-8")
+    # Unique contextual needles — the two history assigns are text-identical.
+    blocked_needle = (
+        "            if type(consumer_result) is "
+        "FinlandStructuralReplaceConsumerBlocked:\n"
+        "                # Selected-domain unresolved required effects "
+        "continue as history\n"
+        "                # evidence: keep the original unchanged process "
+        "state, withhold the\n"
+        "                # fold, and retain genuine positive/negative "
+        "terminals. Selected-\n"
+        "                # family AmendmentOps were already excluded by "
+        "partition.\n"
+        "                result_builder.checked_transition_history_evidence "
+        "= (\n"
+        "                    _build_checked_transition_history_process_"
+        "evidence(\n"
+    )
+    assert base.count(blocked_needle) == 1
+    blocked_pass = (
+        "            if type(consumer_result) is "
+        "FinlandStructuralReplaceConsumerBlocked:\n"
+        "                pass\n"
+    )
+    # After the accepted history assignment closes, duplicate it once.
+    accepted_close = (
+        "                        process_post_state=state,\n"
+        "                    )\n"
+        "                )\n"
+        "            else:\n"
+        '                raise TypeError("checked consumer result has '
+        'unknown species")\n'
+    )
+    assert base.count(accepted_close) == 1
+    accepted_dup = (
+        "                        process_post_state=state,\n"
+        "                    )\n"
+        "                )\n"
+        "                result_builder.checked_transition_history_evidence "
+        "= (\n"
+        "                    _build_checked_transition_history_process_"
+        "evidence(\n"
+        "                        checked_handoff=checked_handoff,\n"
+        "                        checked_plan=checked_plan,\n"
+        "                        expected_source_wave=expected_source_wave,\n"
+        "                        seal_result=seal_result,\n"
+        "                        transition_context=transition_context,\n"
+        "                        member_effect_population=population,\n"
+        "                        consumer_result=consumer_result,\n"
+        "                        initial_snapshot=initial_snapshot,\n"
+        "                        process_post_state=state,\n"
+        "                    )\n"
+        "                )\n"
+        "            else:\n"
+        '                raise TypeError("checked consumer result has '
+        'unknown species")\n'
+    )
+    # Replace blocked branch body first; then duplicate accepted ingress.
+    # Truncate blocked needle through the assignment opener and replace the
+    # whole blocked if-body via a unique prefix-to-elif window.
+    blocked_window_start = base.index(blocked_needle)
+    elif_marker = (
+        "            elif type(consumer_result) is "
+        "FinlandStructuralReplaceConsumerAccount:\n"
+    )
+    blocked_window_end = base.index(elif_marker, blocked_window_start)
+    mutated = (
+        base[:blocked_window_start]
+        + blocked_pass
+        + base[blocked_window_end:]
+    )
+    mutated = mutated.replace(accepted_close, accepted_dup, 1)
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(
+            AssertionError,
+            match=(
+                "UNCATEGORIZED|unexpected_history|population|stale|"
+                r"shared_after_handoff\+blocked"
+            ),
+        ):
+            assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_unlisted_real_context_field_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Declared StatuteContext field omitted from allowlist must surface."""
+    path = _PROCESS_PIPELINE
+    needle = "    ctx = process_call.ctx\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "    _ = ctx.base_body_xml_bytes\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNCATEGORIZED|population"):
+            assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_annotated_state_alias_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AnnAssign alias of state must not silently escape discovery."""
+    path = _PROCESS_PIPELINE
+    needle = "    ctx = process_call.ctx\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "    alias: object = state\n    _ = alias.ir\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNCATEGORIZED|population"):
+            assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_starred_whole_context_escape_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Star-unpack of whole context must be a blocking unsupported escape."""
+    path = _PROCESS_PIPELINE
+    needle = "    ctx = process_call.ctx\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "    _ = _census_unlisted_helper(*(ctx,))\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNSUPPORTED-ESCAPE"):
+            assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_local_aliased_state_constructor_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Local ImportFrom alias of ReplayState must still detect construction."""
+    path = _PROCESS_PIPELINE
+    needle = "    ctx = process_call.ctx\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle
+        + "    from lawvm.finland.statute import ReplayState as RS\n"
+        + "    _ = RS(ir=None)\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(
+            AssertionError, match="UNCATEGORIZED|construct|population"
+        ):
+            assert_process_selected_cone_census()
     finally:
         assert real_read_text(path, encoding="utf-8") == original
 
