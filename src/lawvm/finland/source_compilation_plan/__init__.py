@@ -6,6 +6,7 @@ amendment-instruction vertical. Does not mint replay authority.
 
 from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
     CanonicalStageUnavailableForAmendmentVerticalV0,
+    CompileDerivedSignalProfileAbsentForAmendmentVerticalV0,
     OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
     SourceGroupBindingUnavailable,
 )
@@ -47,6 +48,7 @@ from lawvm.finland.source_compilation_plan.plan_subject import (
 
 __all__ = (
     "CanonicalStageUnavailableForAmendmentVerticalV0",
+    "CompileDerivedSignalProfileAbsentForAmendmentVerticalV0",
     "FI_AMENDMENT_VERTICAL_COMPILATION_HORIZON_V0",
     "FinlandAmendmentSourcePlanDisposition",
     "FinlandAmendmentSourcePlanMember",

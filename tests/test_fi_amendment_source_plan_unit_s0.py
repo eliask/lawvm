@@ -473,10 +473,14 @@ def test_s0_native_plan_and_unit_through_production_entry(
         is FinlandAmendmentVerticalOrdinaryRemainderOutcome.PASS
     )
     assert shadow.incumbent_comparison_account is not None
+    # Unit-owned redirect computes no incumbent product; retain REFUSED
+    # rather than self-comparing unit roots as incumbent agreement.
     assert (
         shadow.incumbent_comparison_account.outcome
-        is FinlandAmendmentUnitIncumbentComparisonOutcome.AGREED
+        is FinlandAmendmentUnitIncumbentComparisonOutcome.REFUSED
     )
+    assert shadow.incumbent_comparison_account.incumbent_compiled_account_root is None
+    assert shadow.incumbent_comparison_account.incumbent_population_root is None
     accounts = result.selected_compiler_source_compilation_accounts
     assert accounts
     assert accounts[0].outcome is SelectedSourceCompilationOutcome.CONSUMED

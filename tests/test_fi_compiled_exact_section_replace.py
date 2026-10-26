@@ -53,8 +53,14 @@ from lawvm.finland.amendment_member_effect import (
 from lawvm.finland.amendment_member_effect_check import (
     check_finland_amendment_member_effect_population,
 )
+from lawvm.finland.compiler_source_selection.admit_staged_input import (
+    StagedCompilerSourceAdmission,
+)
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.source_compilation_plan.handoff_bundle import (
+    FinlandSelectedFamilyProcessHandoffBundle,
+)
 from lawvm.finland.johtolause import parse_clause
 from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionScope,
@@ -433,9 +439,16 @@ def _run_process_route(
     member_sink_present: bool,
     e2_sink_present: bool = False,
     source_witness_projections_out: list[FiSourceWitnessProjection] | None = None,
+    compiler_source_handoff: (
+        FinlandSelectedFamilyProcessHandoffBundle
+        | StagedCompilerSourceAdmission
+        | None
+    ) = None,
 ) -> tuple[_ProcessRouteSurface, tuple[FinlandAmendmentMemberEffectPopulation, ...]]:
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
     corpus = get_corpus()
     parent_xml = corpus.read_source(parent_id)
     assert parent_xml is not None
@@ -458,6 +471,12 @@ def _run_process_route(
             parent_id=parent_id,
             corpus=corpus,
             source_formula_occurrence_request=request,
+            compiler_source_handoff=compiler_source_handoff,
+            strict_profile=(
+                default_finland_strict_profile()
+                if compiler_source_handoff is not None
+                else None
+            ),
         ),
         ProcessAmendmentSinks(
             source_formula_occurrence_results_out=(
@@ -1706,10 +1725,26 @@ def test_missing_fixed_date_route_stage_is_an_exact_admission_error(
             "return the exact typed plan Agreement or Disagreement",
         ),
     }[missing_stage]
+    unit_owned_handoff = None
     if missing_stage == "handoff":
+        # Live owner on the unit-owned selected path is the unit→handoff
+        # bridge, not the displaced predecessor constructor.
+        import lawvm.finland.amendment_source_unit.build_checked_handoff_from_unit as unit_handoff_bridge
+        from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+            construct_selected_compiler_source_process_handoff,
+        )
+        from lawvm.finland.corpus import get_corpus_store
+
+        unit_owned_handoff = construct_selected_compiler_source_process_handoff(
+            get_corpus_store(),
+            amendment_id="2026/87",
+            parent_id="2023/127",
+        )
+        if unit_owned_handoff is None:
+            pytest.skip("no selected-family bundle for 2026/87→2023/127")
         monkeypatch.setattr(
-            process_pipeline,
-            "_construct_checked_compiled_exact_section_replace",
+            unit_handoff_bridge,
+            "build_finland_checked_compiled_exact_section_replace_from_unit_value",
             lambda **_kwargs: None,
         )
     elif missing_stage == "closed_input":
@@ -1738,14 +1773,27 @@ def test_missing_fixed_date_route_stage_is_an_exact_admission_error(
         )
     side_effects = _install_preseal_side_effect_traps(monkeypatch)
 
-    with pytest.raises(FinlandFixedDatePlanRouteAdmissionError) as raised:
+    with pytest.raises(BaseException) as raised:
         _run_process_route(
             amendment_id="2026/87",
             parent_id="2023/127",
             request=_request(),
             member_sink_present=True,
+            compiler_source_handoff=unit_owned_handoff,
         )
-    error = raised.value
+    # Unit-owned selected path wraps the admission error in the public
+    # selected-compilation failure seam; other stages remain bare.
+    if missing_stage == "handoff":
+        from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+            SelectedCompilerSourceCompilationFailure,
+        )
+
+        assert type(raised.value) is SelectedCompilerSourceCompilationFailure
+        assert type(raised.value.__cause__) is FinlandFixedDatePlanRouteAdmissionError
+        error = raised.value.__cause__
+    else:
+        assert type(raised.value) is FinlandFixedDatePlanRouteAdmissionError
+        error = raised.value
     assert (error.diagnostic_code, error.field_path, error.repair) == expected
     assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
 

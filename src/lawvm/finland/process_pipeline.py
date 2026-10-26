@@ -14,6 +14,7 @@ from datetime import date
 from typing import TYPE_CHECKING, NoReturn, Protocol, TypeVar
 
 if TYPE_CHECKING:
+    from lawvm.core.stage_result import StageResult
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
     )
@@ -30,6 +31,16 @@ if TYPE_CHECKING:
         FiDryRunTransitionVerificationResult,
     )
     from lawvm.finland.fi_substitutions_occurrence import FiOccurrenceResult
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossierResult,
+    )
+    from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        CanonicalStageUnavailableForAmendmentVerticalV0,
+        CompileDerivedSignalProfileAbsentForAmendmentVerticalV0,
+        OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
+        SourceGroupBindingUnavailable,
+    )
     from lawvm.finland.structural_replace_transition import (
         FinlandStructuralReplaceTransitionContext,
         FinlandStructuralReplaceTransitionPopulation,
@@ -872,7 +883,7 @@ def _construct_checked_compiled_exact_section_replace(
 def _amendment_vertical_unit_owns_selected_subject(
     *,
     selected_binding: "SelectedCompilationAttemptBinding | None",
-    member_effect_inputs: object | None,
+    member_effect_inputs: FinlandMemberEffectCompileInputs | None,
     vts_ops_enrich_done: bool,
 ) -> bool:
     """True when the checked unit product owns selected-family member meaning."""
@@ -898,12 +909,22 @@ def _emit_amendment_vertical_unavailable_stage_terminals(
     amendment_id: str,
     process_findings: list[Finding],
     source_group_binding_requested: bool,
-    source_group_binding_results_out: list | None,
+    source_group_binding_results_out: (
+        list[
+            "StageResult[tuple[FiSourceGroupBinding, ...]] | SourceGroupBindingUnavailable"
+        ]
+        | None
+    ),
     ordinary_candidate_dossier_requested: bool,
-    ordinary_candidate_dossiers_out: list | None,
+    ordinary_candidate_dossiers_out: (
+        list[
+            "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
+        ]
+        | None
+    ),
     stage_observation_requested: bool,
-) -> object | None:
-    """Emit D5-R5 unavailable terminals; never empty-stage success."""
+) -> "CanonicalStageUnavailableForAmendmentVerticalV0 | None":
+    """Emit unavailable stage/binding/dossier terminals; never empty-stage success."""
 
     from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
         CANONICAL_STAGE_UNAVAILABLE_FINDING_KIND,
@@ -965,6 +986,47 @@ def _emit_amendment_vertical_unavailable_stage_terminals(
                 evidence_refs=(amendment_id, terminal.terminal_id),
             )
         )
+    return terminal
+
+
+def _emit_amendment_vertical_compile_derived_signal_profile_absence(
+    *,
+    amendment_id: str,
+    process_findings: list[Finding],
+) -> "CompileDerivedSignalProfileAbsentForAmendmentVerticalV0":
+    """Record profile-absent compile-derived commencement/lifecycle signals."""
+
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        COMPILE_DERIVED_SIGNAL_PROFILE_ABSENT_FINDING_KIND,
+        CompileDerivedSignalProfileAbsentForAmendmentVerticalV0,
+    )
+
+    terminal = CompileDerivedSignalProfileAbsentForAmendmentVerticalV0.build(
+        amendment_id=amendment_id,
+        detail=(
+            "compile-derived commencement and lifecycle signals are profile-"
+            "absent under the unit-owned amendment vertical; empty compile "
+            "PhaseResult is not observed product. Fixed-date/history continues "
+            "from existing temporal-authority inputs only."
+        ),
+        evidence_refs=(amendment_id,),
+    )
+    process_findings.append(
+        Finding(
+            kind=COMPILE_DERIVED_SIGNAL_PROFILE_ABSENT_FINDING_KIND,
+            role="observation",
+            stage="amendment_vertical_observation",
+            source_statute=amendment_id,
+            blocking=False,
+            detail={
+                "reason_code": terminal.reason_code,
+                "terminal_id": terminal.terminal_id,
+                "detail": terminal.detail,
+                "evidence_refs": terminal.evidence_refs,
+                "strict_disposition": "observe",
+            },
+        )
+    )
     return terminal
 
 
@@ -5007,7 +5069,7 @@ def _process_muutoslaki_resolved_body(
         vts_ops_enrich_done=vts_ops_enrich_done,
     )
     if unit_owned_selected_path:
-        # S1: poison ProcessFrontendNormalizationContext.run as authority for
+        # Poison ProcessFrontendNormalizationContext.run as authority for
         # member meaning when the checked unit product owns the subject.
         ops = []
         frontend_normalization_findings = ()
@@ -5375,7 +5437,7 @@ def _process_muutoslaki_resolved_body(
     )
     amendment_vertical_stage_unavailable_emitted = False
     if unit_owned_selected_path:
-        # S1: do not arm empty capture as observed success; poison compile.
+        # Do not arm empty capture as observed success; poison compile.
         canonical_stage_capture = None
         canonical_stage_sink = None
         _emit_amendment_vertical_unavailable_stage_terminals(
@@ -5418,14 +5480,15 @@ def _process_muutoslaki_resolved_body(
         # closed member-effect population so the direct consumer can seal
         # and fold (sink append remains optional).
         call_member_effect_populations = []
+    compile_result: PhaseResult[list[ResolvedOp]] | None = None
     if unit_owned_selected_path:
-        from lawvm.core.phase_result import PhaseResult as _EmptyCompilePhaseResult
         from lawvm.finland.amendment_member_effect import (
             observe_finland_member_effect_population,
         )
 
-        # S1: poison compile_amendment_ops as member-meaning authority; build
-        # the population from source-only member-effect inputs.
+        # Poison compile_amendment_ops as member-meaning authority; build
+        # the population from source-only member-effect inputs. No empty
+        # PhaseResult is retained as observed compile product.
         assert member_effect_inputs is not None
         assert call_member_effect_populations is not None
         population_from_unit_inputs = observe_finland_member_effect_population(
@@ -5433,7 +5496,6 @@ def _process_muutoslaki_resolved_body(
             source_model=source_model,
         )
         call_member_effect_populations.append(population_from_unit_inputs)
-        compile_result = _EmptyCompilePhaseResult(output=[])
     else:
         if (
             observer_full_normalized_ops is not None
@@ -5666,18 +5728,17 @@ def _process_muutoslaki_resolved_body(
                     )
                 )
                 population = unit_value.member_population
+            # No incumbent handoff is computed on the unit-owned path
+            # (predecessor constructor stays poisoned). Do not feed unit
+            # roots as both sides of incumbent agreement.
             comparison = compare_finland_amendment_unit_to_incumbent(
-                incumbent_compiled_account_root=(
-                    None
-                    if checked_handoff is None
-                    else checked_handoff.account.account_root
-                ),
+                incumbent_compiled_account_root=None,
                 unit_compiled_account_root=(
                     None
                     if unit_value is None
                     else unit_value.compiled_product.account_root
                 ),
-                incumbent_population_root=population.population_root,
+                incumbent_population_root=None,
                 unit_population_root=(
                     None
                     if unit_value is None
@@ -5704,6 +5765,14 @@ def _process_muutoslaki_resolved_body(
                     sink[-1] = shadow
                 else:
                     sink.append(shadow)
+            if unit_ok and type(checked_handoff) is not (
+                FinlandCheckedCompiledExactSectionReplace
+            ):
+                _raise_fixed_date_plan_route_admission(
+                    "FI_FIXED_DATE_PLAN_ROUTE_HANDOFF_SPECIES",
+                    "checked_handoff",
+                    "supply the exact checked W2A handoff before closing the plan",
+                )
         else:
             checked_handoff = _construct_checked_compiled_exact_section_replace(
                 population=population,
@@ -5858,6 +5927,12 @@ def _process_muutoslaki_resolved_body(
                 qualification=qualification,
                 temporal_authority=temporal_authority,
             )
+            if type(checked_plan) is not FinlandCheckedActualEnactedFixedDatePlan:
+                _raise_fixed_date_plan_route_admission(
+                    "FI_FIXED_DATE_PLAN_ROUTE_CHECKED_PLAN_SPECIES",
+                    "checked_plan",
+                    "supply FinlandCheckedActualEnactedFixedDatePlan",
+                )
             from lawvm.finland.checked_transition_history_ingress import (
                 expected_history_composition_wave_from_checked_plan,
             )
@@ -6034,7 +6109,13 @@ def _process_muutoslaki_resolved_body(
                 )
             else:
                 raise TypeError("checked consumer result has unknown species")
-    resolved = compile_result.output
+    if unit_owned_selected_path:
+        # Profile-absent compile product: no ResolvedOp list from
+        # compile_amendment_ops on the unit-owned selected path.
+        resolved = []
+    else:
+        assert compile_result is not None
+        resolved = compile_result.output
     # Selected-family ResolvedOp exclusion is owned by eligibility→partition
     # typed unit-to-lowered-operation correspondence before compile. Ordinary
     # ops reaching compile mint ordinarily; no request-label omit or
@@ -6414,6 +6495,7 @@ def _process_muutoslaki_resolved_body(
                     draft_authorization_assessment_emitted = True
 
     if original_operation_capture_refusal_active:
+        assert compile_result is not None
         refused_compile_temporal_events = (
             project_process_compile_signals_without_temporal_authority(
                 amendment_id=amendment_id,
@@ -6454,29 +6536,38 @@ def _process_muutoslaki_resolved_body(
                 "AmendmentTemporalAuthority"
             )
         ordinary_temporal_authority = temporal_authority
-        _run_process_stage(
-            "fi.process.compile_signals",
-            lambda: ProcessCompileSignalsContext(
+        if unit_owned_selected_path:
+            # Do not project an empty PhaseResult as observed compile product.
+            # Fixed-date/history already consumed real temporal-authority inputs.
+            _emit_amendment_vertical_compile_derived_signal_profile_absence(
                 amendment_id=amendment_id,
-                parent_id=parent_id,
-                resolved=resolved,
-                compile_result=compile_result,
-                temporal_authority=ordinary_temporal_authority,
-                amendment_temporal_events=amendment_temporal_events,
-                source_effects=runtime.source_effects,
-                effect_relations=runtime.effect_relations,
-                effect_lifecycle_events=runtime.effect_lifecycle_events,
-                source_pathologies=compat_source_pathologies,
-                elaboration_observations=compat_elaboration_observations,
-                sparse_slot_bindings=compat_sparse_slot_bindings,
-                sparse_leftovers=compat_sparse_leftovers,
                 process_findings=process_findings,
-                record_finding=record_process_finding,
-            ).project(),
-            process_findings=process_findings,
-            parent_id=parent_id,
-            amendment_id=amendment_id,
-        )
+            )
+        else:
+            assert compile_result is not None
+            _run_process_stage(
+                "fi.process.compile_signals",
+                lambda: ProcessCompileSignalsContext(
+                    amendment_id=amendment_id,
+                    parent_id=parent_id,
+                    resolved=resolved,
+                    compile_result=compile_result,
+                    temporal_authority=ordinary_temporal_authority,
+                    amendment_temporal_events=amendment_temporal_events,
+                    source_effects=runtime.source_effects,
+                    effect_relations=runtime.effect_relations,
+                    effect_lifecycle_events=runtime.effect_lifecycle_events,
+                    source_pathologies=compat_source_pathologies,
+                    elaboration_observations=compat_elaboration_observations,
+                    sparse_slot_bindings=compat_sparse_slot_bindings,
+                    sparse_leftovers=compat_sparse_leftovers,
+                    process_findings=process_findings,
+                    record_finding=record_process_finding,
+                ).project(),
+                process_findings=process_findings,
+                parent_id=parent_id,
+                amendment_id=amendment_id,
+            )
 
     observed_touch_results: list[MutationAccountingResult] = []
     primary_timeline_ownership: list[PrimaryTimelineOwnership] = []

@@ -54,6 +54,7 @@ _ALLOWED_LEGACY_SOURCE_GROUP_CONSUMER_PATHS = frozenset(
         "finland/replay_entrypoint.py",
         "finland/replay_pipeline.py",
         "finland/replay_request.py",
+        "finland/source_compilation_plan/amendment_vertical_unavailable.py",
         "finland/source_group_binding.py",
     }
 )

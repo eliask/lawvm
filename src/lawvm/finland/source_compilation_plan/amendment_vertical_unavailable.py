@@ -1,8 +1,8 @@
-"""D5-R5 unavailable observation terminals for the amendment vertical.
+"""Unavailable observation terminals for the unit-owned amendment vertical.
 
 Evidence-plane outcomes when normalize/compile member-meaning producers are
-poisoned and canonical-stage capture is not restored. Observation only —
-does not mint mutation or serving authority.
+poisoned and canonical-stage / compile-derived signal capture is not restored.
+Observation only — does not mint mutation or serving authority.
 """
 
 from dataclasses import dataclass
@@ -18,9 +18,15 @@ _SOURCE_GROUP_BINDING_DOMAIN = (
 _ORDINARY_DOSSIER_DOMAIN = (
     "fi.amendment_vertical.ordinary_dossier_observation_unavailable.v0"
 )
+_COMPILE_SIGNAL_PROFILE_ABSENT_DOMAIN = (
+    "fi.amendment_vertical.compile_derived_signal_profile_absent.v0"
+)
 
 CANONICAL_STAGE_UNAVAILABLE_FINDING_KIND = (
     "EVID.FI_AMENDMENT_VERTICAL_CANONICAL_STAGE_UNAVAILABLE"
+)
+COMPILE_DERIVED_SIGNAL_PROFILE_ABSENT_FINDING_KIND = (
+    "EVID.FI_AMENDMENT_VERTICAL_COMPILE_DERIVED_SIGNAL_PROFILE_ABSENT"
 )
 SOURCE_GROUP_BINDING_UNAVAILABLE_CODE = (
     "FI_AMENDMENT_VERTICAL_SOURCE_GROUP_BINDING_UNAVAILABLE"
@@ -161,4 +167,51 @@ class OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0:
             evidence_refs=bounded_refs,
             terminal_id=terminal_id,
             blocking=True,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CompileDerivedSignalProfileAbsentForAmendmentVerticalV0:
+    """Compile-derived commencement/lifecycle signals are profile-absent.
+
+    Distinguishes withheld compile-signal production from an observed empty
+    compile PhaseResult. Fixed-date / temporal-authority inputs already used
+    by the checked plan remain separate; this terminal does not mint them.
+    """
+
+    amendment_id: str
+    reason_code: str
+    detail: str
+    evidence_refs: tuple[str, ...]
+    terminal_id: str
+
+    authorizes_mutation: bool = False
+    replay_authorized: bool = False
+    grants_execution_permit: bool = False
+
+    @staticmethod
+    def build(
+        *,
+        amendment_id: str,
+        reason_code: str = "unit_owned_compile_derived_signal_profile_absent",
+        detail: str,
+        evidence_refs: tuple[str, ...] = (),
+    ) -> CompileDerivedSignalProfileAbsentForAmendmentVerticalV0:
+        bounded_detail = detail[:400]
+        bounded_refs = tuple(ref[:400] for ref in evidence_refs)
+        terminal_id = leaf_hash(
+            _COMPILE_SIGNAL_PROFILE_ABSENT_DOMAIN,
+            {
+                "amendment_id": amendment_id,
+                "reason_code": reason_code,
+                "detail": bounded_detail,
+                "evidence_refs": bounded_refs,
+            },
+        )
+        return CompileDerivedSignalProfileAbsentForAmendmentVerticalV0(
+            amendment_id=amendment_id,
+            reason_code=reason_code,
+            detail=bounded_detail,
+            evidence_refs=bounded_refs,
+            terminal_id=terminal_id,
         )
