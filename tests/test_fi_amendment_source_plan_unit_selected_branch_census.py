@@ -390,22 +390,23 @@ def _draft_sink_requested_positive_body_holds(
 ) -> bool:
     """Require draft ``context=ctx`` pass in a positive body with bare flag.
 
-    Finite accepted shape: some enclosing ``if`` owns ``node`` on the body
-    side (not ``orelse``), and its And-flattened conjuncts include the bare
-    name ``draft_sink_requested`` as a necessary positive conjunct. Consumer
-    name alone, textual presence inside ``not`` / ``or`` / a sibling arm, or
-    an opposite-arm move must fail closed.
+    Finite accepted shape: some enclosing ``if`` owns ``node`` inside its
+    ``body`` statement subtree (not ``test``, not ``orelse``), and its
+    And-flattened conjuncts include the bare name ``draft_sink_requested``
+    as a necessary positive conjunct. Consumer name alone, placement in the
+    guard condition, textual presence inside ``not`` / ``or`` / a sibling
+    arm, or an opposite-arm move must fail closed.
     """
     cur: ast.AST | None = node
     while cur in parents:
         parent = parents[cur]
         if isinstance(parent, ast.If):
-            orelse_nodes: set[ast.AST] = set()
-            for item in parent.orelse:
-                orelse_nodes.add(item)
+            body_nodes: set[ast.AST] = set()
+            for item in parent.body:
+                body_nodes.add(item)
                 for nested in ast.walk(item):
-                    orelse_nodes.add(nested)
-            if cur not in orelse_nodes:
+                    body_nodes.add(nested)
+            if cur in body_nodes:
                 for conjunct in _and_conjuncts(parent.test):
                     if (
                         isinstance(conjunct, ast.Name)
@@ -3183,9 +3184,10 @@ def assert_draft_sink_flag_producer_contract(
     """Bind nonfiring qualification to the exact draft flag producer shape.
 
     Accepted finite shape only: initial ``False``, then exactly one sink-armed
-    ``amendment_id == FI_DRAFT_AMENDING_WORK_ID`` assignment, with the pilot
-    constant equal to ``2000/1021`` and no further reassignment. Forced-true
-    or pilot-id mismatch must fail closed here.
+    ``amendment_id == FI_DRAFT_AMENDING_WORK_ID`` assignment, each a direct
+    ``Name`` Assign target, with the pilot constant equal to ``2000/1021``
+    and no further store. Tuple/list targets, AnnAssign, AugAssign, and any
+    other binding form that stores the flag must fail closed here.
     """
     assert FI_DRAFT_AMENDING_WORK_ID == _DRAFT_PILOT_WORK_ID
     source = (
@@ -3200,31 +3202,38 @@ def assert_draft_sink_flag_producer_contract(
         if isinstance(n, ast.FunctionDef)
         and n.name == "_process_muutoslaki_resolved_body"
     )
+    parents = _build_parents(root)
+    stores = [
+        node
+        for node in ast.walk(root)
+        if isinstance(node, ast.Name)
+        and node.id == "draft_sink_requested"
+        and isinstance(node.ctx, ast.Store)
+    ]
     assignments: list[ast.Assign] = []
-    for node in ast.walk(root):
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "draft_sink_requested"
-            for target in node.targets
+    for store in stores:
+        parent = parents.get(store)
+        if (
+            not isinstance(parent, ast.Assign)
+            or store not in parent.targets
         ):
-            assignments.append(node)
-        if isinstance(node, (ast.AnnAssign, ast.AugAssign)):
-            target = node.target
-            if (
-                isinstance(target, ast.Name)
-                and target.id == "draft_sink_requested"
-            ):
-                raise AssertionError(
-                    "draft_sink_requested AnnAssign/AugAssign is not an "
-                    "accepted flag-producer shape"
-                )
+            raise AssertionError(
+                "draft_sink_requested write is not a direct Assign Name "
+                f"target; got {type(parent).__name__ if parent is not None else None}"
+            )
+        if parent not in assignments:
+            assignments.append(parent)
     assignments.sort(key=lambda node: (node.lineno, node.col_offset))
     assert len(assignments) == 2, (
         "draft_sink_requested must have exactly two assignments; "
         f"got {[ast.unparse(a.value) for a in assignments]}"
     )
+    assert len(stores) == 2, (
+        "draft_sink_requested must have exactly two Store names; "
+        f"got {len(stores)}"
+    )
     assert ast.unparse(assignments[0].value) == _DRAFT_FLAG_INITIAL
     assert ast.unparse(assignments[1].value) == _DRAFT_FLAG_ARMED
-    parents = _build_parents(root)
     armed = assignments[1]
     guard = parents.get(armed)
     while guard is not None and not isinstance(guard, ast.If):
@@ -3270,6 +3279,85 @@ def _move_draft_consumer_call_to_orelse(
     guard.orelse = list(guard.body)
     guard.body = [ast.Pass()]
     return ast.unparse(ast.fix_missing_locations(tree))
+
+
+def _move_draft_consumer_call_to_condition(
+    source: str, consumer_name: str
+) -> str:
+    """Balanced move of one draft ``context=ctx`` call into its outer ``If.test``.
+
+    Removes the original call expression and inserts a single
+    ``consumer(context=ctx)`` as the leading conjunct of the enclosing
+    ``draft_sink_requested`` guard. The occurrence then sits in the condition
+    arm, not the positive body.
+    """
+    tree = ast.parse(source)
+    root = next(
+        n
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef)
+        and n.name == "_process_muutoslaki_resolved_body"
+    )
+    call = next(
+        n
+        for n in ast.walk(root)
+        if isinstance(n, ast.Call) and ast.unparse(n.func) == consumer_name
+    )
+    parents = _build_parents(root)
+    assert _draft_sink_requested_positive_body_holds(parents, call)
+    guard = next(
+        n
+        for n in root.body
+        if isinstance(n, ast.If)
+        and call in set(ast.walk(n))
+        and any(
+            isinstance(conjunct, ast.Name)
+            and conjunct.id == "draft_sink_requested"
+            for conjunct in _and_conjuncts(n.test)
+        )
+    )
+    parent = parents[call]
+    for field, value in ast.iter_fields(parent):
+        if value is call:
+            setattr(parent, field, ast.Constant(value=None))
+        elif isinstance(value, list):
+            setattr(
+                parent,
+                field,
+                [
+                    ast.Constant(value=None) if item is call else item
+                    for item in value
+                ],
+            )
+    moved = ast.Call(
+        func=ast.Name(id=consumer_name, ctx=ast.Load()),
+        args=[],
+        keywords=[
+            ast.keyword(
+                arg="context",
+                value=ast.Name(id="ctx", ctx=ast.Load()),
+            )
+        ],
+    )
+    guard.test = ast.BoolOp(op=ast.And(), values=[moved, guard.test])
+    mutated = ast.unparse(ast.fix_missing_locations(tree))
+    parents_after = _build_parents(
+        next(
+            n
+            for n in ast.parse(mutated).body
+            if isinstance(n, ast.FunctionDef)
+            and n.name == "_process_muutoslaki_resolved_body"
+        )
+    )
+    moved_after = next(
+        n
+        for n in parents_after
+        if isinstance(n, ast.Call) and ast.unparse(n.func) == consumer_name
+    )
+    assert not _draft_sink_requested_positive_body_holds(
+        parents_after, moved_after
+    )
+    return mutated
 
 
 def _place_draft_consumer_outside_guard(
@@ -3428,7 +3516,10 @@ def assert_proved_nonfiring_draft_selected_profile_disposition(
     """Qualify the three draft terminals only with matching native proofs.
 
     Omitted, mismatched, skipped, or failing witnesses cannot leave the
-    PROVED-NONFIRING-SELECTED-PROFILE draft labels standing alone.
+    PROVED-NONFIRING-SELECTED-PROFILE draft labels standing alone. Native
+    evidence always executes the tip ``process_pipeline`` implementation; an
+    alternate ``process_pipeline_source`` may be checked structurally but
+    cannot silently certify via a different subject's native run.
     """
     entries = _draft_context_allowlist_entries()
     assert all(
@@ -3442,6 +3533,16 @@ def assert_proved_nonfiring_draft_selected_profile_disposition(
         1 for e in entries if e.branch_predicate == "draft_admission"
     ) == 2
     assert_draft_sink_flag_producer_contract(process_pipeline_source)
+    tip_source = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    if (
+        process_pipeline_source is not None
+        and process_pipeline_source != tip_source
+    ):
+        raise AssertionError(
+            "draft nonfiring native evidence requires the tip "
+            "process_pipeline implementation; alternate "
+            "process_pipeline_source is not bound to native execution"
+        )
     assert witnesses == _PROVED_NONFIRING_DRAFT_CONTEXT_WITNESSES, (
         "draft disposition witnesses must match the checked selected Replace "
         f"profile; got {witnesses!r}"
@@ -3502,6 +3603,39 @@ def test_hostile_draft_consumer_moved_to_else_fails_census(
     assert len(control) == 96
     moved = _move_draft_consumer_call_to_orelse(base, consumer_name)
     assert moved != base
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, moved
+    )
+    try:
+        with pytest.raises(
+            AssertionError,
+            match=(
+                "UNCATEGORIZED|unexpected_draft|population|stale"
+            ),
+        ):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=moved
+                )
+            )
+    finally:
+        assert real_read_text(_PROCESS_PIPELINE, encoding="utf-8") == original
+
+
+@pytest.mark.parametrize("consumer_name", _DRAFT_CONSUMER_CALLEES)
+def test_hostile_draft_consumer_moved_to_condition_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+    consumer_name: str,
+) -> None:
+    """Condition-arm placement must not keep draft_verification/admission labels."""
+    base = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    control = assert_process_selected_cone_census(
+        discover_process_selected_cone_hits()
+    )
+    assert len(control) == 96
+    moved = _move_draft_consumer_call_to_condition(base, consumer_name)
+    assert moved != base
+    assert_draft_sink_flag_producer_contract(moved)
     original, real_read_text = _with_substituted_process_pipeline(
         monkeypatch, moved
     )
@@ -3624,6 +3758,76 @@ def test_hostile_draft_pilot_id_mismatch_fails_qualification(
         assert_proved_nonfiring_draft_selected_profile_disposition(
             monkeypatch,
             process_pipeline_source=mismatched,
+        )
+
+
+def test_hostile_draft_flag_tuple_reassignment_fails_qualification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tuple-target flag store must refuse producer and coupled qualification."""
+    base = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    anchor = (
+        "        draft_sink_requested = "
+        "amendment_id == FI_DRAFT_AMENDING_WORK_ID\n"
+    )
+    assert base.count(anchor) == 1
+    mutated = base.replace(
+        anchor,
+        anchor + "        draft_sink_requested, = (True,)\n",
+        1,
+    )
+    assert mutated != base
+    tree = ast.parse(mutated)
+    root = next(
+        n
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef)
+        and n.name == "_process_muutoslaki_resolved_body"
+    )
+    stores = [
+        n
+        for n in ast.walk(root)
+        if isinstance(n, ast.Name)
+        and n.id == "draft_sink_requested"
+        and isinstance(n.ctx, ast.Store)
+    ]
+    assert len(stores) == 3
+    hits = assert_process_selected_cone_census(
+        discover_process_selected_cone_hits(process_pipeline_source=mutated)
+    )
+    assert len(hits) == 96
+    with pytest.raises(
+        AssertionError,
+        match="direct Assign Name|Tuple|draft_sink_requested",
+    ):
+        assert_draft_sink_flag_producer_contract(mutated)
+    with pytest.raises(AssertionError):
+        assert_proved_nonfiring_draft_selected_profile_disposition(
+            monkeypatch,
+            process_pipeline_source=mutated,
+        )
+
+
+def test_hostile_draft_alternate_source_not_natively_qualified(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Alternate source must not certify via tip native execution."""
+    base = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    # Comment-only delta: AST flag producer stays exact; subject differs.
+    altered = base.replace(
+        "    draft_sink_requested = False\n",
+        "    draft_sink_requested = False  # census-subject-probe\n",
+        1,
+    )
+    assert altered != base
+    assert_draft_sink_flag_producer_contract(altered)
+    with pytest.raises(
+        AssertionError,
+        match="alternate process_pipeline_source|not bound to native",
+    ):
+        assert_proved_nonfiring_draft_selected_profile_disposition(
+            monkeypatch,
+            process_pipeline_source=altered,
         )
 
 
