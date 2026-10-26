@@ -840,10 +840,17 @@ def test_unit_adapter_qualified_foreign_state_mutation_fails_census(
 
     real_read_text = Path.read_text
 
-    def _read_text(self: Path, *args: object, **kwargs: object) -> str:
+    def _read_text(
+        self: Path,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> str:
         if self.resolve() == path.resolve():
             return mutated
-        return real_read_text(self, *args, **kwargs)
+        return real_read_text(
+            self, encoding=encoding, errors=errors, newline=newline
+        )
 
     monkeypatch.setattr(Path, "read_text", _read_text)
     with pytest.raises(AssertionError):
