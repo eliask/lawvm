@@ -3,14 +3,17 @@
 Finite AST census over the CLEAR-accepted followed bodies for the amendment
 vertical selected Replace cone. Categories are evidence/accounting only —
 not mint, serving, or programme-complete claims. Explicit residuals remain
-LEGACY-UNUSED-CARRIAGE; the shared-temporal ``kw:state=state`` pass and the
-three draft ``kw:context=ctx`` verification/admission passes are
-proved-nonfiring selected-profile terminals on the two checked Replace
-witnesses (Route B), not open blocks or draft-pilot deletions.
+LEGACY-UNUSED-CARRIAGE with a maintained Route B qualification that the
+temporal ``ctx.base_ir`` carriage is not semantically consulted on the two
+checked Replace witnesses; the shared-temporal ``kw:state=state`` pass and
+the three draft ``kw:context=ctx`` verification/admission passes are
+proved-nonfiring selected-profile terminals on those same witnesses
+(Route B), not open blocks or draft-pilot deletions.
 
-Governing: notes_internal temporal + draft residual disposition CLEAR
-(GO_IMPL YES, chosen_route B). Does not claim cutover-complete, Route A
-draft ownership, mint/serving, or temporal-stage / draft-pilot deletion.
+Governing: notes_internal temporal + draft + LEGACY residual disposition
+CLEAR (GO_IMPL YES, chosen_route B). Does not claim cutover-complete,
+Route A draft ownership, mint/serving, §4.4 deletion, or temporal-stage /
+draft-pilot / ``StatuteContext.base_ir`` field deletion.
 """
 
 import ast
@@ -26,10 +29,13 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+from lawvm.core.semantic_types import StructuralAction
 import lawvm.finland.fi_dry_run_shadow as _fi_dry_run_shadow
 import lawvm.finland.fi_local_execution_admission as _fi_local_admission
 import lawvm.finland.process_pipeline as _process_pipeline
 import lawvm.finland.process_temporal_postprocessing as _temporal_postprocess
+import lawvm.finland.temporal_rewrites as _temporal_rewrites
 from lawvm.finland.amendment_source_unit import (
     FinlandAmendmentUnitCompilationCheckOutcome,
 )
@@ -63,6 +69,16 @@ from lawvm.finland.strict_profile import default_finland_strict_profile
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _PROCESS_PIPELINE = (
     _REPO_ROOT / "src" / "lawvm" / "finland" / "process_pipeline.py"
+)
+_PROCESS_TEMPORAL = (
+    _REPO_ROOT
+    / "src"
+    / "lawvm"
+    / "finland"
+    / "process_temporal_postprocessing.py"
+)
+_TEMPORAL_REWRITES = (
+    _REPO_ROOT / "src" / "lawvm" / "finland" / "temporal_rewrites.py"
 )
 _PROCESS_HANDOFF = (
     _REPO_ROOT
@@ -137,6 +153,30 @@ _TEMPORAL_STATE_PASS_KEY = (
     "call:ProcessTemporalPostprocessContext",
     "shared_temporal",
 )
+
+_LEGACY_BASE_IR_KEY = (
+    "_process_muutoslaki_resolved_body",
+    "attr",
+    "ctx.base_ir",
+    "assign:temporal_postprocess/call:ProcessTemporalPostprocessContext",
+    "shared_temporal",
+)
+
+# Same two checked Replace witnesses as temporal-state Route B. Category stays
+# LEGACY-UNUSED-CARRIAGE (not upgraded to PROVED-NONFIRING / RETAIN by label).
+_LEGACY_BASE_IR_WITNESSES = _PROVED_NONFIRING_TEMPORAL_STATE_WITNESSES
+
+_LEGACY_REWRITE_HELPERS: tuple[str, ...] = (
+    "_rewrite_lo_op_source_effective",
+    "_rewrite_lo_op_source_effective_for_chapters",
+)
+
+_LEGACY_FORWARD_HELPER_BY_METHOD: dict[str, str] = {
+    "apply_chapter_commencement_overrides": (
+        "_rewrite_lo_op_source_effective_for_chapters"
+    ),
+    "apply_section_commencement_overrides": "_rewrite_lo_op_source_effective",
+}
 
 _DRAFT_CONTEXT_PASS_KEYS: tuple[tuple[str, str, str, str, str], ...] = (
     (
@@ -3331,6 +3371,788 @@ def test_shared_temporal_identity_and_legacy_carriage_preserved() -> None:
     assert "OUT-OF-SCOPE-DRAFT-VERIFICATION" not in {
         e.category for e in ALLOWLIST_ENTRIES
     }
+
+
+class _LegacyBaseIrTouched(AssertionError):
+    """Tripwire: semantic consultation of carried temporal base_ir."""
+
+
+def _legacy_base_ir_allowlist_entry() -> ProcessSelectedConeAllowlistEntry:
+    matches = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if _hit_match_key_from_entry(e) == _LEGACY_BASE_IR_KEY
+    ]
+    assert len(matches) == 1, matches
+    return matches[0]
+
+
+def _function_def_by_name(tree: ast.AST, name: str) -> ast.FunctionDef:
+    node = next(
+        (
+            n
+            for n in ast.walk(tree)
+            if isinstance(n, ast.FunctionDef) and n.name == name
+        ),
+        None,
+    )
+    assert node is not None, f"missing function {name}"
+    return node
+
+
+def _class_def_by_name(tree: ast.Module, name: str) -> ast.ClassDef:
+    node = next(
+        (
+            n
+            for n in tree.body
+            if isinstance(n, ast.ClassDef) and n.name == name
+        ),
+        None,
+    )
+    assert node is not None, f"missing class {name}"
+    return node
+
+
+def _name_loads_of(fn: ast.FunctionDef, name: str) -> list[ast.Name]:
+    return [
+        n
+        for n in ast.walk(fn)
+        if isinstance(n, ast.Name)
+        and n.id == name
+        and isinstance(n.ctx, ast.Load)
+    ]
+
+
+def _self_attr_loads(fn: ast.AST, attr: str) -> list[ast.Attribute]:
+    return [
+        n
+        for n in ast.walk(fn)
+        if isinstance(n, ast.Attribute)
+        and n.attr == attr
+        and isinstance(n.ctx, ast.Load)
+        and isinstance(n.value, ast.Name)
+        and n.value.id == "self"
+    ]
+
+
+def _concealed_base_ir_consultations(fn: ast.AST) -> list[str]:
+    """Fail-closed residual forms that could hide base_ir consultation."""
+    hits: list[str] = []
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Call):
+            func = n.func
+            if isinstance(func, ast.Name) and func.id in {
+                "getattr",
+                "hasattr",
+                "vars",
+                "dir",
+            }:
+                if any(
+                    isinstance(arg, ast.Constant) and arg.value == "base_ir"
+                    for arg in n.args[1:]
+                ) or any(
+                    isinstance(kw.value, ast.Constant)
+                    and kw.value.value == "base_ir"
+                    for kw in n.keywords
+                ):
+                    hits.append(f"call:{func.id}")
+            if isinstance(func, ast.Attribute) and func.attr in {
+                "getattr",
+                "hasattr",
+            }:
+                if any(
+                    isinstance(arg, ast.Constant) and arg.value == "base_ir"
+                    for arg in n.args[1:]
+                ):
+                    hits.append(f"attr_call:{func.attr}")
+        if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load):
+            # Reflective string-attr via getattr already covered; bare
+            # ``.__dict__["base_ir"]`` / subscript on self is unsupported.
+            pass
+        if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load):
+            if (
+                isinstance(n.value, ast.Attribute)
+                and n.value.attr == "__dict__"
+                and isinstance(n.slice, ast.Constant)
+                and n.slice.value == "base_ir"
+            ):
+                hits.append("dict_subscript:base_ir")
+    return hits
+
+
+def assert_legacy_base_ir_carriage_contract(
+    *,
+    process_pipeline_source: str | None = None,
+    process_temporal_source: str | None = None,
+    temporal_rewrites_source: str | None = None,
+) -> None:
+    """Finite inspected receiving-chain contract for LEGACY temporal base_ir.
+
+    Couples the exact process constructor keyword, the two commencement
+    forwarders' ``base_ir=self.base_ir`` passes, and zero Name Loads of the
+    carried parameter inside the two rewrite helpers. New uses, alias
+    escapes, helper-body consultation, or unsupported concealment forms
+    fail closed. A hard-coded zero alone is not the receiving-chain guard —
+    process + context + helpers are checked together.
+    """
+    entry = _legacy_base_ir_allowlist_entry()
+    assert entry.category == "LEGACY-UNUSED-CARRIAGE"
+    assert entry.expected_occurrence_population == 1
+    # §4.4 peer remains a distinct BYPASS-poisoned residual (not this contract).
+    peer = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if e.receiver_or_arg == "ctx.base_ir"
+        and e.branch_predicate == "residual_§4.4"
+    ]
+    assert len(peer) == 1
+    assert peer[0].category == "BYPASS-poisoned"
+
+    pipeline_src = (
+        process_pipeline_source
+        if process_pipeline_source is not None
+        else _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    )
+    temporal_src = (
+        process_temporal_source
+        if process_temporal_source is not None
+        else _PROCESS_TEMPORAL.read_text(encoding="utf-8")
+    )
+    rewrites_src = (
+        temporal_rewrites_source
+        if temporal_rewrites_source is not None
+        else _TEMPORAL_REWRITES.read_text(encoding="utf-8")
+    )
+
+    pipeline_tree = ast.parse(pipeline_src)
+    resolved = _function_def_by_name(
+        pipeline_tree, "_process_muutoslaki_resolved_body"
+    )
+    parents = _build_parents(resolved)
+    ctor_calls = [
+        n
+        for n in ast.walk(resolved)
+        if isinstance(n, ast.Call)
+        and ast.unparse(n.func) == "ProcessTemporalPostprocessContext"
+    ]
+    assert len(ctor_calls) == 1, (
+        "expected exactly one ProcessTemporalPostprocessContext construction"
+    )
+    ctor = ctor_calls[0]
+    assert _temporal_branch_side_holds(_tagged_branch(parents, ctor)), (
+        "temporal base_ir constructor must sit under shared_temporal body"
+    )
+    base_ir_keywords = [kw for kw in ctor.keywords if kw.arg == "base_ir"]
+    assert len(base_ir_keywords) == 1
+    assert ast.unparse(base_ir_keywords[0].value) == "ctx.base_ir"
+
+    temporal_tree = ast.parse(temporal_src)
+    ctx_cls = _class_def_by_name(temporal_tree, "ProcessTemporalPostprocessContext")
+    method_by_name = {
+        n.name: n
+        for n in ctx_cls.body
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    for method_name, helper_name in _LEGACY_FORWARD_HELPER_BY_METHOD.items():
+        method = method_by_name[method_name]
+        loads = _self_attr_loads(method, "base_ir")
+        assert len(loads) == 1, (
+            f"{method_name} must forward exactly one self.base_ir; "
+            f"got {len(loads)}"
+        )
+        parents_m = _build_parents(method)
+        load = loads[0]
+        parent = parents_m.get(load)
+        assert isinstance(parent, ast.keyword) and parent.arg == "base_ir", (
+            f"{method_name} self.base_ir must be the base_ir= keyword value"
+        )
+        call = parents_m.get(parent)
+        assert isinstance(call, ast.Call), method_name
+        assert ast.unparse(call.func) == helper_name, (
+            f"{method_name} must forward base_ir to {helper_name}; "
+            f"got {ast.unparse(call.func)}"
+        )
+        concealed = _concealed_base_ir_consultations(method)
+        assert not concealed, (
+            f"{method_name} concealed base_ir consultation: {concealed}"
+        )
+
+    other_methods = [
+        n
+        for name, n in method_by_name.items()
+        if name not in _LEGACY_FORWARD_HELPER_BY_METHOD
+    ]
+    for method in other_methods:
+        loads = _self_attr_loads(method, "base_ir")
+        assert not loads, (
+            f"{method.name} must not Load self.base_ir outside the two "
+            f"commencement forwarders; got {len(loads)}"
+        )
+        concealed = _concealed_base_ir_consultations(method)
+        assert not concealed, (
+            f"{method.name} concealed base_ir consultation: {concealed}"
+        )
+
+    rewrites_tree = ast.parse(rewrites_src)
+    for helper_name in _LEGACY_REWRITE_HELPERS:
+        helper = _function_def_by_name(rewrites_tree, helper_name)
+        loads = _name_loads_of(helper, "base_ir")
+        assert not loads, (
+            f"{helper_name} must not Name-Load base_ir "
+            f"(carriage-only parameter); got {len(loads)}"
+        )
+        concealed = _concealed_base_ir_consultations(helper)
+        assert not concealed, (
+            f"{helper_name} concealed base_ir consultation: {concealed}"
+        )
+
+
+def _run_legacy_base_ir_profile_case(
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    amendment_id: str,
+    parent_id: str,
+    labels: tuple[str, ...],
+) -> dict[str, Any]:
+    """Drive production process path with temporal base_ir tripwire.
+
+    Instruments stage entry and chapter/section rewrite helpers. Nonclaim:
+    does not prove overrides unreachable on other sources; records whether
+    they fire on this exact witness.
+    """
+    from tests.test_fi_amendment_source_plan_unit_owned_redirect import (
+        _poison_normalize_and_compile,
+    )
+
+    poison = _poison_normalize_and_compile(monkeypatch)
+    active: dict[str, Any] = {
+        "stage": 0,
+        "section": 0,
+        "chapter": 0,
+        "reads": [],
+        "restored": 0,
+    }
+
+    class Tripwire:
+        def __getattribute__(self, name: str) -> Any:
+            active["reads"].append(name)
+            raise _LegacyBaseIrTouched(name)
+
+    original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
+    original_section = _temporal_postprocess._rewrite_lo_op_source_effective
+    original_chapter = (
+        _temporal_postprocess._rewrite_lo_op_source_effective_for_chapters
+    )
+
+    def wrapped_run(self: Any) -> None:
+        active["stage"] += 1
+        frame = inspect.currentframe()
+        assert frame is not None
+        caller = frame.f_back
+        try:
+            while (
+                caller is not None
+                and caller.f_code.co_name != "_process_muutoslaki_resolved_body"
+            ):
+                caller = caller.f_back
+            assert caller is not None
+            assert caller.f_locals["unit_owned_selected_path"] is True
+            assert (
+                caller.f_locals["original_operation_capture_refusal_active"]
+                is False
+            )
+        finally:
+            del caller
+            del frame
+        old_base = self.base_ir
+        self.base_ir = Tripwire()
+        try:
+            return original_run(self)
+        finally:
+            self.base_ir = old_base
+            active["restored"] += 1
+
+    def wrapped_section(*args: Any, **kwargs: Any) -> Any:
+        active["section"] += 1
+        return original_section(*args, **kwargs)
+
+    def wrapped_chapter(*args: Any, **kwargs: Any) -> Any:
+        active["chapter"] += 1
+        return original_chapter(*args, **kwargs)
+
+    monkeypatch.setattr(
+        _temporal_postprocess.ProcessTemporalPostprocessContext,
+        "run",
+        wrapped_run,
+    )
+    monkeypatch.setattr(
+        _temporal_postprocess,
+        "_rewrite_lo_op_source_effective",
+        wrapped_section,
+    )
+    monkeypatch.setattr(
+        _temporal_postprocess,
+        "_rewrite_lo_op_source_effective_for_chapters",
+        wrapped_chapter,
+    )
+
+    touched = False
+    result = None
+    try:
+        result, _sinks = _process(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            labels=labels,
+        )
+    except SelectedCompilerSourceCompilationFailure as failure:
+        assert isinstance(failure.__cause__, _LegacyBaseIrTouched), failure
+        touched = True
+    except _LegacyBaseIrTouched:
+        raise AssertionError(
+            "legacy base_ir tripwire escaped without SelectedCompilerSource"
+            "CompilationFailure wrapper"
+        ) from None
+
+    assert active["stage"] == 1
+    assert active["restored"] == 1
+    assert poison == {"normalize": 0, "compile": 0}
+    active["touched"] = touched
+    active["result"] = result
+    return active
+
+
+def assert_legacy_unused_carriage_selected_profile_disposition(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    witnesses: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+        _LEGACY_BASE_IR_WITNESSES
+    ),
+    process_pipeline_source: str | None = None,
+    process_temporal_source: str | None = None,
+    temporal_rewrites_source: str | None = None,
+) -> None:
+    """Qualify LEGACY-UNUSED-CARRIAGE only with matching native + structural proofs.
+
+    Missing, skipped, mismatched, or hostile-consulting witnesses must not
+    leave the LEGACY label standing alone. Alternate inspected sources may
+    be checked structurally but cannot silently certify via a different
+    subject's native run.
+    """
+    entry = _legacy_base_ir_allowlist_entry()
+    assert entry.category == "LEGACY-UNUSED-CARRIAGE"
+    assert entry.expected_occurrence_population == 1
+    assert_legacy_base_ir_carriage_contract(
+        process_pipeline_source=process_pipeline_source,
+        process_temporal_source=process_temporal_source,
+        temporal_rewrites_source=temporal_rewrites_source,
+    )
+    tip_pipeline = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    tip_temporal = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
+    tip_rewrites = _TEMPORAL_REWRITES.read_text(encoding="utf-8")
+    if process_pipeline_source is not None and process_pipeline_source != tip_pipeline:
+        raise AssertionError(
+            "legacy base_ir native evidence requires the tip "
+            "process_pipeline implementation; alternate "
+            "process_pipeline_source is not bound to native execution"
+        )
+    if process_temporal_source is not None and process_temporal_source != tip_temporal:
+        raise AssertionError(
+            "legacy base_ir native evidence requires the tip "
+            "process_temporal_postprocessing implementation; alternate "
+            "process_temporal_source is not bound to native execution"
+        )
+    if (
+        temporal_rewrites_source is not None
+        and temporal_rewrites_source != tip_rewrites
+    ):
+        raise AssertionError(
+            "legacy base_ir native evidence requires the tip "
+            "temporal_rewrites implementation; alternate "
+            "temporal_rewrites_source is not bound to native execution"
+        )
+    assert witnesses == _LEGACY_BASE_IR_WITNESSES, (
+        "legacy disposition witnesses must match the checked selected Replace "
+        f"profile; got {witnesses!r}"
+    )
+    for amendment_id, parent_id, labels in witnesses:
+        active = _run_legacy_base_ir_profile_case(
+            monkeypatch=monkeypatch,
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            labels=labels,
+        )
+        assert active["touched"] is False
+        assert active["reads"] == []
+        assert active["section"] == 0
+        assert active["chapter"] == 0
+        result = active["result"]
+        assert result is not None
+        unit_check = result.amendment_vertical_shadow_observations[0].unit_check
+        assert (
+            unit_check.outcome
+            is FinlandAmendmentUnitCompilationCheckOutcome.AGREED
+        )
+
+
+def test_legacy_base_ir_unused_carriage_native_witnesses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both checked Replace witnesses: temporal stage runs; base_ir unused."""
+    assert_legacy_unused_carriage_selected_profile_disposition(monkeypatch)
+
+
+def test_legacy_base_ir_mismatched_witnesses_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deleted/mismatched witness set must not qualify the LEGACY terminal."""
+    with pytest.raises(AssertionError, match="legacy disposition witnesses"):
+        assert_legacy_unused_carriage_selected_profile_disposition(
+            monkeypatch,
+            witnesses=(("2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS),),
+        )
+
+
+def test_legacy_base_ir_kind_read_fails_native_qualification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """L1: semantic base_ir.kind Load on the temporal run path fails LEGACY."""
+    original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
+
+    def leaky_run(self: Any) -> None:
+        _ = self.base_ir.kind
+        return original_run(self)
+
+    # Install before the profile harness captures original_run so the wrapped
+    # stage still consults the carried tree on the actual entry point.
+    monkeypatch.setattr(
+        _temporal_postprocess.ProcessTemporalPostprocessContext,
+        "run",
+        leaky_run,
+    )
+    active = _run_legacy_base_ir_profile_case(
+        monkeypatch=monkeypatch,
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        labels=FINLAND_SOURCE_FORMULA_LABELS,
+    )
+    assert active["touched"] is True
+    assert "kind" in active["reads"]
+
+
+def test_legacy_base_ir_kind_read_fails_disposition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """L1 disposition entry: existing census/state qualification is not enough."""
+    original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
+
+    def leaky_run(self: Any) -> None:
+        _ = self.base_ir.kind
+        return original_run(self)
+
+    monkeypatch.setattr(
+        _temporal_postprocess.ProcessTemporalPostprocessContext,
+        "run",
+        leaky_run,
+    )
+    # Banked gap: census + temporal-state qualification still PASS under this
+    # hostile. LEGACY disposition must refuse it.
+    assert_process_selected_cone_census()
+    assert_proved_nonfiring_selected_profile_disposition(monkeypatch)
+    with pytest.raises(AssertionError):
+        assert_legacy_unused_carriage_selected_profile_disposition(monkeypatch)
+
+
+def test_legacy_base_ir_carriage_contract_on_tip() -> None:
+    """Unmodified tip satisfies the finite LEGACY receiving-chain contract."""
+    assert_legacy_base_ir_carriage_contract()
+
+
+@pytest.mark.parametrize("helper_name", _LEGACY_REWRITE_HELPERS)
+def test_legacy_hostile_helper_base_ir_name_load_fails_contract(
+    helper_name: str,
+) -> None:
+    """Helper-body base_ir Name Load fails structural contract (native may stay green)."""
+    tip = _TEMPORAL_REWRITES.read_text(encoding="utf-8")
+    tree = ast.parse(tip)
+    helper = _function_def_by_name(tree, helper_name)
+    # Insert a semantic Load at the top of the body; restores nothing on tip.
+    helper.body.insert(
+        0,
+        ast.Expr(
+            value=ast.Attribute(
+                value=ast.Name(id="base_ir", ctx=ast.Load()),
+                attr="kind",
+                ctx=ast.Load(),
+            )
+        ),
+    )
+    mutated = ast.unparse(ast.fix_missing_locations(tree))
+    assert mutated != tip
+    with pytest.raises(AssertionError, match="Name-Load base_ir|concealed"):
+        assert_legacy_base_ir_carriage_contract(
+            temporal_rewrites_source=mutated
+        )
+    # Tip runtime helpers remain zero-Load; native census unchanged.
+    assert_process_selected_cone_census()
+
+
+def test_legacy_hostile_forwarding_escape_fails_contract() -> None:
+    """Extra self.base_ir Load outside the two forwarders fails structural guard."""
+    tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
+    tree = ast.parse(tip)
+    ctx_cls = _class_def_by_name(tree, "ProcessTemporalPostprocessContext")
+    run = next(
+        n
+        for n in ctx_cls.body
+        if isinstance(n, ast.FunctionDef) and n.name == "run"
+    )
+    run.body.insert(
+        0,
+        ast.Expr(
+            value=ast.Attribute(
+                value=ast.Attribute(
+                    value=ast.Name(id="self", ctx=ast.Load()),
+                    attr="base_ir",
+                    ctx=ast.Load(),
+                ),
+                attr="kind",
+                ctx=ast.Load(),
+            )
+        ),
+    )
+    mutated = ast.unparse(ast.fix_missing_locations(tree))
+    assert mutated != tip
+    with pytest.raises(
+        AssertionError,
+        match="must not Load self.base_ir|concealed",
+    ):
+        assert_legacy_base_ir_carriage_contract(
+            process_temporal_source=mutated
+        )
+
+
+def test_legacy_hostile_getattr_concealment_fails_contract() -> None:
+    """getattr(self, 'base_ir') concealment in a forwarder fails closed."""
+    tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
+    tree = ast.parse(tip)
+    ctx_cls = _class_def_by_name(tree, "ProcessTemporalPostprocessContext")
+    method = next(
+        n
+        for n in ctx_cls.body
+        if isinstance(n, ast.FunctionDef)
+        and n.name == "apply_section_commencement_overrides"
+    )
+    method.body.insert(
+        0,
+        ast.Expr(
+            value=ast.Call(
+                func=ast.Name(id="getattr", ctx=ast.Load()),
+                args=[
+                    ast.Name(id="self", ctx=ast.Load()),
+                    ast.Constant(value="base_ir"),
+                ],
+                keywords=[],
+            )
+        ),
+    )
+    mutated = ast.unparse(ast.fix_missing_locations(tree))
+    with pytest.raises(AssertionError, match="concealed"):
+        assert_legacy_base_ir_carriage_contract(
+            process_temporal_source=mutated
+        )
+
+
+def _legacy_synthetic_section_ops() -> list[LegalOperation]:
+    return [
+        LegalOperation(
+            op_id="legacy_synth_section_4a",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "4a"),)),
+            source=OperationSource(
+                statute_id="1995/454",
+                enacted="1995-03-24",
+                effective="1995-04-01",
+            ),
+            group_id="finland-johto:1995/454",
+        ),
+        LegalOperation(
+            op_id="legacy_synth_unrelated",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "9"),)),
+            source=OperationSource(
+                statute_id="1995/454",
+                enacted="1995-03-24",
+                effective="1995-04-01",
+            ),
+            group_id="finland-johto:1995/454",
+        ),
+    ]
+
+
+def _legacy_synthetic_chapter_ops() -> list[LegalOperation]:
+    return [
+        LegalOperation(
+            op_id="legacy_synth_ch7",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("chapter", "7"), ("section", "2"))),
+            source=OperationSource(
+                statute_id="2025/212",
+                effective="2025-07-01",
+            ),
+            group_id="finland-johto:2025/212",
+        ),
+        LegalOperation(
+            op_id="legacy_synth_ch6",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("chapter", "6"), ("section", "1"))),
+            source=OperationSource(
+                statute_id="2025/212",
+                effective="2025-07-01",
+            ),
+            group_id="finland-johto:2025/212",
+        ),
+    ]
+
+
+def test_legacy_synthetic_section_override_unreadable_base_ir_still_rewrites() -> None:
+    """Synthetic control: honest section rewrite ignores unreadable carried tree."""
+    class Tripwire:
+        def __getattribute__(self, name: str) -> Any:
+            raise _LegacyBaseIrTouched(name)
+
+    ops = _legacy_synthetic_section_ops()
+    changed = _temporal_rewrites._rewrite_lo_op_source_effective(
+        ops,
+        "1995/454",
+        dt.date(1995, 5, 1),
+        chapter_section_map={None: {"4a"}},
+        base_ir=cast(Any, Tripwire()),
+    )
+    assert changed is True
+    assert ops[0].source is not None
+    assert ops[0].source.effective == "1995-05-01"
+    assert ops[0].action is StructuralAction.REPLACE
+    assert ops[1].source is not None
+    assert ops[1].source.effective == "1995-04-01"
+    assert ops[1].action is StructuralAction.REPLACE
+
+
+def test_legacy_synthetic_chapter_override_unreadable_base_ir_still_rewrites() -> None:
+    """Synthetic control: honest chapter rewrite ignores unreadable carried tree."""
+    class Tripwire:
+        def __getattribute__(self, name: str) -> Any:
+            raise _LegacyBaseIrTouched(name)
+
+    ops = _legacy_synthetic_chapter_ops()
+    touched = _temporal_rewrites._rewrite_lo_op_source_effective_for_chapters(
+        ops,
+        "2025/212",
+        dt.date(2026, 11, 20),
+        chapter_labels=frozenset({"7"}),
+        new_group_id="finland-johto:2025/212:chapter_commencement",
+        base_ir=cast(Any, Tripwire()),
+    )
+    assert touched == (
+        LegalAddress(path=(("chapter", "7"), ("section", "2"))),
+    )
+    assert ops[0].source is not None
+    assert ops[0].source.effective == "2026-11-20"
+    assert ops[0].action is StructuralAction.REPLACE
+    assert ops[1].source is not None
+    assert ops[1].source.effective == "2025-07-01"
+
+
+def test_legacy_synthetic_section_override_deliberate_tree_read_trips(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Synthetic control: deliberate section-helper base_ir.kind read trips."""
+    class Tripwire:
+        def __getattribute__(self, name: str) -> Any:
+            raise _LegacyBaseIrTouched(name)
+
+    original = _temporal_rewrites._rewrite_lo_op_source_effective
+
+    def leaky(
+        lo_ops_out: Any,
+        target_source_statute: str,
+        effective_date: dt.date,
+        *,
+        chapter_section_map: Any = None,
+        base_ir: Any = None,
+        exact_addresses: tuple[LegalAddress, ...] = (),
+    ) -> Any:
+        assert base_ir is not None
+        _ = base_ir.kind
+        return original(
+            lo_ops_out,
+            target_source_statute,
+            effective_date,
+            chapter_section_map=chapter_section_map,
+            base_ir=base_ir,
+            exact_addresses=exact_addresses,
+        )
+
+    monkeypatch.setattr(
+        _temporal_rewrites, "_rewrite_lo_op_source_effective", leaky
+    )
+    with pytest.raises(_LegacyBaseIrTouched, match="kind"):
+        leaky(
+            _legacy_synthetic_section_ops(),
+            "1995/454",
+            dt.date(1995, 5, 1),
+            chapter_section_map={None: {"4a"}},
+            base_ir=Tripwire(),
+        )
+
+
+def test_legacy_synthetic_chapter_override_deliberate_tree_read_trips(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Synthetic control: deliberate chapter-helper base_ir.kind read trips."""
+    class Tripwire:
+        def __getattribute__(self, name: str) -> Any:
+            raise _LegacyBaseIrTouched(name)
+
+    original = _temporal_rewrites._rewrite_lo_op_source_effective_for_chapters
+
+    def leaky(
+        lo_ops_out: Any,
+        target_source_statute: str,
+        effective_date: dt.date,
+        *,
+        chapter_labels: frozenset[str],
+        new_group_id: str,
+        base_ir: Any = None,
+    ) -> Any:
+        assert base_ir is not None
+        _ = base_ir.kind
+        return original(
+            lo_ops_out,
+            target_source_statute,
+            effective_date,
+            chapter_labels=chapter_labels,
+            new_group_id=new_group_id,
+            base_ir=base_ir,
+        )
+
+    monkeypatch.setattr(
+        _temporal_rewrites,
+        "_rewrite_lo_op_source_effective_for_chapters",
+        leaky,
+    )
+    with pytest.raises(_LegacyBaseIrTouched, match="kind"):
+        leaky(
+            _legacy_synthetic_chapter_ops(),
+            "2025/212",
+            dt.date(2026, 11, 20),
+            chapter_labels=frozenset({"7"}),
+            new_group_id="finland-johto:2025/212:chapter_commencement",
+            base_ir=Tripwire(),
+        )
 
 
 def _draft_context_allowlist_entries() -> tuple[
