@@ -3,30 +3,43 @@
 Finite AST census over the CLEAR-accepted followed bodies for the amendment
 vertical selected Replace cone. Categories are evidence/accounting only —
 not mint, serving, or programme-complete claims. Explicit residuals remain
-OPEN-BLOCKING / OUT-OF-SCOPE-* / LEGACY-UNUSED-CARRIAGE.
+OUT-OF-SCOPE-* / LEGACY-UNUSED-CARRIAGE; the shared-temporal ``kw:state=state``
+pass is a proved-nonfiring selected-profile terminal on the two checked
+Replace witnesses (Route B), not an open block.
 
-Governing: notes_internal disposition annex + rework + rework2 CLEAR
-(GO_IMPL YES). Does not claim cutover-complete.
+Governing: notes_internal temporal residual disposition CLEAR
+(GO_IMPL YES, chosen_route B). Does not claim cutover-complete, Route A
+pre-apply snapshot binding, or temporal-stage deletion.
 """
 
 import ast
 import copy
+import datetime as dt
+import inspect
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
+import lawvm.finland.process_temporal_postprocessing as _temporal_postprocess
+from lawvm.finland.amendment_source_unit import (
+    FinlandAmendmentUnitCompilationCheckOutcome,
+)
 from lawvm.finland.compiler_source_selection import (
     FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
 )
 from lawvm.finland.compiler_source_selection.construct_process_handoff import (
     construct_selected_compiler_source_process_handoff,
 )
+from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+    SelectedCompilerSourceCompilationFailure,
+)
 from lawvm.finland.corpus import get_corpus, get_corpus_store
 from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.ops import OpType
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import (
@@ -91,9 +104,53 @@ _ALLOWED_CATEGORIES = frozenset(
         "BYPASS-poisoned",
         "LEGACY-UNUSED-CARRIAGE",
         "OPEN-BLOCKING",
+        "PROVED-NONFIRING-SELECTED-PROFILE",
         "OUT-OF-SCOPE-DRAFT-ADMISSION",
         "OUT-OF-SCOPE-DRAFT-VERIFICATION",
     }
+)
+
+# Route B witnesses: native selected Replace profile only. Disposition is not
+# a theorem for all whole-section Replace sources, histories, or sinks.
+_PROVED_NONFIRING_TEMPORAL_STATE_WITNESSES: tuple[
+    tuple[str, str, tuple[str, ...]],
+    ...,
+] = (
+    ("2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS),
+    ("2026/100", "2024/716", ("1",)),
+)
+
+_TEMPORAL_STATE_PASS_KEY = (
+    "_process_muutoslaki_resolved_body",
+    "pass",
+    "kw:state=state",
+    "call:ProcessTemporalPostprocessContext",
+    "shared_temporal",
+)
+
+_KUMOTAAN_INJECTOR_NAMES = (
+    "_inject_authorized_pure_kumotaan_repeal_ops",
+    "_inject_pure_kumotaan_subsection_repeal_ops",
+    "_inject_pure_kumotaan_item_repeal_ops",
+)
+
+# Synthetic temporal-ingress hostiles (johto splice on production process
+# shape). Not checked selected-source artifacts.
+_TEMPORAL_KUMOTAAN_GUARD_LIVENESS_CLAUSES: tuple[
+    tuple[str, tuple[str, ...]],
+    ...,
+] = (
+    ("kumotaan 1 §.", ()),
+    (
+        "kumotaan 1 §:n 1 momentti.",
+        ("_inject_pure_kumotaan_subsection_repeal_ops",),
+    ),
+    (
+        "kumotaan 1 §:n 1 momentin 1 kohta.",
+        ("_inject_pure_kumotaan_item_repeal_ops",),
+    ),
+    # Explicit-chapter numeric-range path (index walk in account builder).
+    ("kumotaan 4 luvun 27-39 §.", ()),
 )
 
 
@@ -1353,9 +1410,9 @@ ALLOWLIST_ENTRIES = (
         receiver_or_arg='kw:state=state',
         consumer='call:ProcessTemporalPostprocessContext',
         branch_predicate='shared_temporal',
-        category='OPEN-BLOCKING',
+        category='PROVED-NONFIRING-SELECTED-PROFILE',
         expected_occurrence_population=1,
-    ),  # L[7259]
+    ),  # L[7259] Route B: stage entry retained; kumotaan live-state nonfiring on checked witnesses
     ProcessSelectedConeAllowlistEntry(
         owner_function='_process_muutoslaki_resolved_body',
         form='attr',
@@ -1653,10 +1710,20 @@ def test_process_selected_cone_census_unmodified_tip_categorized() -> None:
     assert "RETAIN-required" in categories
     assert "RETAIN-observer" in categories
     assert "BYPASS-poisoned" in categories
-    assert "OPEN-BLOCKING" in categories
+    assert "PROVED-NONFIRING-SELECTED-PROFILE" in categories
     assert "OUT-OF-SCOPE-DRAFT-ADMISSION" in categories
     assert "OUT-OF-SCOPE-DRAFT-VERIFICATION" in categories
     assert "LEGACY-UNUSED-CARRIAGE" in categories
+    # Route B replaced the sole former OPEN-BLOCKING tip entry; keep residual
+    # accounting explicit rather than asserting a global "no residuals".
+    assert "OPEN-BLOCKING" not in categories
+    temporal_state = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if _hit_match_key_from_entry(e) == _TEMPORAL_STATE_PASS_KEY
+    ]
+    assert len(temporal_state) == 1
+    assert temporal_state[0].category == "PROVED-NONFIRING-SELECTED-PROFILE"
     # R3: profile vs dossier predicates stay split.
     profile = [
         e
@@ -2513,3 +2580,380 @@ def test_followed_roots_exclude_route_entry_checker_body() -> None:
         and ast.unparse(n.func) == "_check_fixed_date_plan_route_entry"
     ]
     assert len(calls) == 1
+
+
+class _TemporalStateTouched(AssertionError):
+    """Tripwire: live ReplayState consultation during temporal kumotaan."""
+
+
+def _temporal_state_pass_allowlist_entry() -> ProcessSelectedConeAllowlistEntry:
+    matches = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if _hit_match_key_from_entry(e) == _TEMPORAL_STATE_PASS_KEY
+    ]
+    assert len(matches) == 1, matches
+    return matches[0]
+
+
+def _assert_empty_selector_builder_skips_state_loads() -> None:
+    """Mechanism pin: builder call ≠ state Load when selectors/ranges empty."""
+
+    class _TripwireState:
+        def __getattribute__(self, name: str) -> Any:
+            raise _TemporalStateTouched(name)
+
+    account = _temporal_postprocess._build_kumotaan_target_candidate_account(
+        labels=[],
+        chapter_section_map=None,
+        state=cast(ReplayState, _TripwireState()),
+        amendment_id="probe/empty-selector",
+        default_effective_date=dt.date(2026, 1, 1),
+        primary_ownership=(),
+        numeric_ranges=(),
+    )
+    assert account.candidates == ()
+    assert account.numeric_ranges == ()
+
+
+def _assert_nonempty_selector_builder_loads_state() -> None:
+    """Guard for empty-selector distinction: nonempty labels do Load state."""
+
+    reads: list[str] = []
+
+    class _TripwireState:
+        def __getattribute__(self, name: str) -> Any:
+            reads.append(name)
+            raise _TemporalStateTouched(name)
+
+    with pytest.raises(_TemporalStateTouched):
+        _temporal_postprocess._build_kumotaan_target_candidate_account(
+            labels=["1"],
+            chapter_section_map=None,
+            state=cast(ReplayState, _TripwireState()),
+            amendment_id="probe/nonempty-selector",
+            default_effective_date=dt.date(2026, 1, 1),
+            primary_ownership=(),
+            numeric_ranges=(),
+        )
+    assert "provision_index" in reads
+
+
+def _run_temporal_state_profile_case(
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    amendment_id: str,
+    parent_id: str,
+    labels: tuple[str, ...],
+    johto_override: str | None,
+) -> dict[str, Any]:
+    """Drive production process path with temporal tripwire instrumentation.
+
+    Nonclaim: does not settle Route A pre-apply ``process_call.state`` vs
+    ``final_state`` binding. Stage entry remains reachable; only kumotaan
+    live-state consultation / product mutation is under proof.
+    """
+    from tests.test_fi_amendment_source_plan_unit_owned_redirect import (
+        _poison_normalize_and_compile,
+    )
+
+    poison = _poison_normalize_and_compile(monkeypatch)
+    active: dict[str, Any] = {
+        "stage": 0,
+        "kumotaan": 0,
+        "accounts": 0,
+        "reads": [],
+        "injectors": [],
+        "restored": 0,
+        "clause": johto_override,
+        "selectors": None,
+    }
+
+    class Tripwire:
+        def __getattribute__(self, name: str) -> Any:
+            active["reads"].append(name)
+            raise _TemporalStateTouched(name)
+
+    original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
+    original_kumotaan = (
+        _temporal_postprocess.ProcessTemporalPostprocessContext
+        .apply_kumotaan_replay_product_rewrites
+    )
+    original_account = _temporal_postprocess._build_kumotaan_target_candidate_account
+    original_injectors = {
+        name: getattr(_temporal_postprocess, name)
+        for name in _KUMOTAAN_INJECTOR_NAMES
+    }
+
+    def wrapped_run(self: Any) -> None:
+        active["stage"] += 1
+        frame = inspect.currentframe()
+        assert frame is not None
+        caller = frame.f_back
+        try:
+            while (
+                caller is not None
+                and caller.f_code.co_name != "_process_muutoslaki_resolved_body"
+            ):
+                caller = caller.f_back
+            assert caller is not None
+            assert caller.f_locals["unit_owned_selected_path"] is True
+            assert (
+                caller.f_locals["original_operation_capture_refusal_active"]
+                is False
+            )
+        finally:
+            del caller
+            del frame
+        old_state = self.state
+        self.state = Tripwire()
+        try:
+            return original_run(self)
+        finally:
+            self.state = old_state
+            active["restored"] += 1
+
+    def wrapped_account(**kwargs: Any) -> Any:
+        active["accounts"] += 1
+        active["selectors"] = (
+            tuple(kwargs["labels"]),
+            kwargs["chapter_section_map"],
+            kwargs["numeric_ranges"],
+        )
+        if johto_override is None:
+            assert not kwargs["labels"]
+            assert not kwargs["chapter_section_map"]
+            assert not kwargs["numeric_ranges"]
+        result = original_account(**kwargs)
+        if johto_override is None:
+            assert not result.candidates
+            assert not result.numeric_ranges
+            assert not result.accepted
+        return result
+
+    def wrapped_kumotaan(self: Any) -> None:
+        active["kumotaan"] += 1
+        assert self.lo_ops_out is not None
+        assert self.amendment_effective_date is not None
+        assert not any(
+            ownership.action is OpType.REPEAL
+            for ownership in self.primary_timeline_ownership
+        )
+        before = copy.deepcopy(
+            (
+                self.lo_ops_out,
+                self.process_findings,
+                self.commencement_expiry_override_notes,
+                self.amendment_temporal_events,
+                self.compiled_ops_out,
+            )
+        )
+        old_johto = self.johto
+        if johto_override is not None:
+            self.johto = johto_override
+        try:
+            result = original_kumotaan(self)
+            after = (
+                self.lo_ops_out,
+                self.process_findings,
+                self.commencement_expiry_override_notes,
+                self.amendment_temporal_events,
+                self.compiled_ops_out,
+            )
+            if johto_override is None:
+                assert before == after
+            return result
+        finally:
+            self.johto = old_johto
+
+    def injector_wrapper(name: str, original: Callable[..., Any]) -> Callable[..., Any]:
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            active["injectors"].append(name)
+            return original(*args, **kwargs)
+
+        return wrapped
+
+    monkeypatch.setattr(
+        _temporal_postprocess.ProcessTemporalPostprocessContext,
+        "run",
+        wrapped_run,
+    )
+    monkeypatch.setattr(
+        _temporal_postprocess.ProcessTemporalPostprocessContext,
+        "apply_kumotaan_replay_product_rewrites",
+        wrapped_kumotaan,
+    )
+    monkeypatch.setattr(
+        _temporal_postprocess,
+        "_build_kumotaan_target_candidate_account",
+        wrapped_account,
+    )
+    for name, original in original_injectors.items():
+        monkeypatch.setattr(
+            _temporal_postprocess,
+            name,
+            injector_wrapper(name, original),
+        )
+
+    touched = False
+    result = None
+    try:
+        result, _sinks = _process(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            labels=labels,
+        )
+    except SelectedCompilerSourceCompilationFailure as failure:
+        assert isinstance(failure.__cause__, _TemporalStateTouched), failure
+        touched = True
+    except _TemporalStateTouched:
+        raise AssertionError(
+            "temporal state tripwire escaped without SelectedCompilerSource"
+            "CompilationFailure wrapper"
+        ) from None
+
+    assert active["stage"] == 1
+    assert active["kumotaan"] == 1
+    assert active["accounts"] == 1
+    assert active["restored"] == 1
+    assert poison == {"normalize": 0, "compile": 0}
+    active["touched"] = touched
+    active["result"] = result
+    return active
+
+
+def assert_proved_nonfiring_selected_profile_disposition(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    witnesses: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+        _PROVED_NONFIRING_TEMPORAL_STATE_WITNESSES
+    ),
+) -> None:
+    """Qualify the allowlist terminal only with matching native proofs.
+
+    A missing, skipped, mismatched, or failed witness must not leave the
+    PROVED-NONFIRING-SELECTED-PROFILE label standing alone.
+    """
+    entry = _temporal_state_pass_allowlist_entry()
+    assert entry.category == "PROVED-NONFIRING-SELECTED-PROFILE"
+    assert entry.expected_occurrence_population == 1
+    assert witnesses == _PROVED_NONFIRING_TEMPORAL_STATE_WITNESSES, (
+        "disposition witnesses must match the checked selected Replace "
+        f"profile; got {witnesses!r}"
+    )
+    _assert_empty_selector_builder_skips_state_loads()
+    for amendment_id, parent_id, labels in witnesses:
+        active = _run_temporal_state_profile_case(
+            monkeypatch=monkeypatch,
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+            labels=labels,
+            johto_override=None,
+        )
+        assert active["touched"] is False
+        assert active["reads"] == []
+        assert active["injectors"] == []
+        result = active["result"]
+        assert result is not None
+        unit_check = result.amendment_vertical_shadow_observations[0].unit_check
+        assert (
+            unit_check.outcome
+            is FinlandAmendmentUnitCompilationCheckOutcome.AGREED
+        )
+
+
+def test_temporal_state_proved_nonfiring_native_witnesses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both checked Replace witnesses: stage runs; kumotaan state nonfiring."""
+    assert_proved_nonfiring_selected_profile_disposition(monkeypatch)
+
+
+def test_temporal_state_proved_nonfiring_mismatched_witnesses_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deleted/mismatched witness set must not qualify the terminal."""
+    with pytest.raises(AssertionError, match="disposition witnesses"):
+        assert_proved_nonfiring_selected_profile_disposition(
+            monkeypatch,
+            witnesses=(("2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS),),
+        )
+
+
+@pytest.mark.parametrize(
+    ("clause", "expected_injectors"),
+    _TEMPORAL_KUMOTAAN_GUARD_LIVENESS_CLAUSES,
+    ids=("section", "subsection", "item", "chapter_numeric_range"),
+)
+def test_temporal_kumotaan_guard_liveness_trips_state(
+    monkeypatch: pytest.MonkeyPatch,
+    clause: str,
+    expected_injectors: tuple[str, ...],
+) -> None:
+    """Synthetic kumotaan ingress on the same process shape does hit state."""
+    active = _run_temporal_state_profile_case(
+        monkeypatch=monkeypatch,
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        labels=FINLAND_SOURCE_FORMULA_LABELS,
+        johto_override=clause,
+    )
+    assert active["touched"] is True
+    assert active["reads"]
+    assert "provision_index" in active["reads"] or "resolve" in active["reads"]
+    assert tuple(active["injectors"]) == expected_injectors
+
+
+def test_temporal_empty_selector_builder_call_is_not_state_load() -> None:
+    """Account-builder call with empty selectors does not Load live state."""
+    _assert_empty_selector_builder_skips_state_loads()
+    _assert_nonempty_selector_builder_loads_state()
+
+
+def test_temporal_unconditional_state_read_fails_native_nonfiring(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Future unconditional temporal state Load must fail the positive probe."""
+    original_account = _temporal_postprocess._build_kumotaan_target_candidate_account
+
+    def leaky_account(**kwargs: Any) -> Any:
+        _ = kwargs["state"].provision_index
+        return original_account(**kwargs)
+
+    # Install before the profile harness captures original_account so the
+    # wrapped builder still consults live state even with empty selectors.
+    monkeypatch.setattr(
+        _temporal_postprocess,
+        "_build_kumotaan_target_candidate_account",
+        leaky_account,
+    )
+    active = _run_temporal_state_profile_case(
+        monkeypatch=monkeypatch,
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        labels=FINLAND_SOURCE_FORMULA_LABELS,
+        johto_override=None,
+    )
+    assert active["touched"] is True
+    assert "provision_index" in active["reads"]
+    assert active["injectors"] == []
+
+
+def test_shared_temporal_identity_and_legacy_carriage_preserved() -> None:
+    """Route B does not delete ctx.id RETAIN or base_ir LEGACY carriage."""
+    temporal = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if e.branch_predicate == "shared_temporal"
+    ]
+    by_receiver = {e.receiver_or_arg: e for e in temporal}
+    assert by_receiver["kw:state=state"].category == (
+        "PROVED-NONFIRING-SELECTED-PROFILE"
+    )
+    assert by_receiver["ctx.id"].category == "RETAIN-required"
+    assert by_receiver["ctx.base_ir"].category == "LEGACY-UNUSED-CARRIAGE"
+    draft = {e.category for e in ALLOWLIST_ENTRIES if "DRAFT" in e.category}
+    assert draft == {
+        "OUT-OF-SCOPE-DRAFT-ADMISSION",
+        "OUT-OF-SCOPE-DRAFT-VERIFICATION",
+    }
