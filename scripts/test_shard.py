@@ -1279,6 +1279,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Amendment-vertical source-plan + source-unit S0/S1 owners (Finland-local).
         "test_fi_amendment_source_plan_unit_s0.py",
         "test_fi_amendment_source_plan_unit_owned_redirect.py",
+        "test_fi_amendment_source_plan_unit_selected_branch_census.py",
         "test_fi_filter_conservation.py",
         "test_fi_source_xml_label_policy_audit.py",
         "test_fi_audit_verified_finlex_yaml.py",

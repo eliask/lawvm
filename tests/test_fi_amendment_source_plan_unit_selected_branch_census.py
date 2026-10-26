@@ -1,0 +1,1884 @@
+"""Process selected-cone StatuteContext/ReplayState census allowlist.
+
+Finite AST census over the CLEAR-accepted followed bodies for the amendment
+vertical selected Replace cone. Categories are evidence/accounting only —
+not mint, serving, or programme-complete claims. Explicit residuals remain
+OPEN-BLOCKING / OUT-OF-SCOPE-* / LEGACY-UNUSED-CARRIAGE.
+
+Governing: notes_internal disposition annex + rework + rework2 CLEAR
+(GO_IMPL YES). Does not claim cutover-complete.
+"""
+
+import ast
+import copy
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from lawvm.finland.compiler_source_selection import (
+    FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+)
+from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+    construct_selected_compiler_source_process_handoff,
+)
+from lawvm.finland.corpus import get_corpus, get_corpus_store
+from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.process_pipeline import process_muutoslaki
+from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.process_result_builder import (
+    FinlandProcessPhaseResult,
+    ProcessAmendmentSinks,
+)
+from lawvm.finland.source_formula_carriage import (
+    FINLAND_SOURCE_FORMULA_LABELS,
+    FinlandSourceFormulaOccurrenceRequest,
+)
+from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.strict_profile import default_finland_strict_profile
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_PROCESS_PIPELINE = (
+    _REPO_ROOT / "src" / "lawvm" / "finland" / "process_pipeline.py"
+)
+_PROCESS_HANDOFF = (
+    _REPO_ROOT
+    / "src"
+    / "lawvm"
+    / "finland"
+    / "compiler_source_selection"
+    / "process_handoff.py"
+)
+
+_OWNERS = frozenset(
+    {
+        "state",
+        "ctx",
+        "process_post_state",
+        "final_state",
+        "attempted_state",
+        "shadow_state",
+    }
+)
+_INTEREST_ATTRS = frozenset(
+    {
+        "ir",
+        "revision",
+        "base_ir",
+        "base_xml_bytes",
+        "id",
+        "title",
+        "issue_date",
+    }
+)
+
+_PRED_PROFILE = (
+    "ordinary_candidate_dossier_requested and "
+    "parent_id == FI_2026_87_AFFECTED_WORK_ID"
+)
+_PRED_DOSSIER = (
+    "ordinary_candidate_dossier_requested and "
+    "not amendment_vertical_stage_unavailable_emitted"
+)
+
+_ALLOWED_CATEGORIES = frozenset(
+    {
+        "RETAIN-required",
+        "RETAIN-observer",
+        "BYPASS-poisoned",
+        "LEGACY-UNUSED-CARRIAGE",
+        "OPEN-BLOCKING",
+        "OUT-OF-SCOPE-DRAFT-ADMISSION",
+        "OUT-OF-SCOPE-DRAFT-VERIFICATION",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessSelectedConeAllowlistEntry:
+    owner_function: str
+    form: str
+    receiver_or_arg: str
+    consumer: str
+    branch_predicate: str
+    category: str
+    expected_occurrence_population: int
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessSelectedConeHit:
+    owner_function: str
+    form: str
+    receiver_or_arg: str
+    consumer: str
+    branch_predicate: str
+    lineno: int
+
+
+def _short_call(call: ast.Call) -> str:
+    func = call.func
+    if isinstance(func, ast.Attribute):
+        if isinstance(func.value, ast.Call):
+            return f".{func.attr}"
+        if isinstance(func.value, ast.Name):
+            return f"{func.value.id}.{func.attr}"
+        return f".{func.attr}"
+    return ast.unparse(func)
+
+
+def _build_parents(fn: ast.AST) -> dict[ast.AST, ast.AST]:
+    parents: dict[ast.AST, ast.AST] = {}
+    for parent in ast.walk(fn):
+        for child in ast.iter_child_nodes(parent):
+            parents[child] = parent
+    return parents
+
+
+def _tagged_branch(
+    parents: dict[ast.AST, ast.AST], node: ast.AST
+) -> tuple[tuple[str, str], ...]:
+    items: list[tuple[str, str]] = []
+    cur: ast.AST | None = node
+    while cur in parents:
+        parent = parents[cur]
+        if isinstance(parent, ast.If):
+            orelse_nodes: set[ast.AST] = set()
+            for item in parent.orelse:
+                orelse_nodes.add(item)
+                for nested in ast.walk(item):
+                    orelse_nodes.add(nested)
+            side = "orelse" if cur in orelse_nodes else "body"
+            items.append((side, ast.unparse(parent.test)))
+        cur = parent
+    return tuple(reversed(items))
+
+
+def _nearest(
+    parents: dict[ast.AST, ast.AST],
+    node: ast.AST,
+    pred,
+) -> ast.AST | None:
+    cur: ast.AST | None = node
+    while cur in parents:
+        parent = parents[cur]
+        if pred(parent):
+            return parent
+        cur = parent
+    return None
+
+
+def _refine_consumer(
+    parents: dict[ast.AST, ast.AST], node: ast.AST
+) -> str:
+    assign = _nearest(parents, node, lambda p: isinstance(p, ast.Assign))
+    call = _nearest(parents, node, lambda p: isinstance(p, ast.Call))
+    if call is None or not isinstance(call, ast.Call):
+        return "local"
+    cname = _short_call(call)
+    if assign is not None and isinstance(assign, ast.Assign):
+        targets = ",".join(ast.unparse(t) for t in assign.targets)
+        outer = _nearest(
+            parents,
+            call,
+            lambda p: isinstance(p, ast.Call) and p is not call,
+        )
+        if isinstance(outer, ast.Call):
+            for kw in outer.keywords:
+                if kw.arg and (
+                    kw.value is call or call in set(ast.walk(kw.value))
+                ):
+                    return f"assign:{targets}/kw:{kw.arg}/call:{cname}"
+        return f"assign:{targets}/call:{cname}"
+    outer = _nearest(
+        parents,
+        call,
+        lambda p: isinstance(p, ast.Call) and p is not call,
+    )
+    if isinstance(outer, ast.Call):
+        for kw in outer.keywords:
+            if kw.arg and (
+                kw.value is call or call in set(ast.walk(kw.value))
+            ):
+                return f"kw:{kw.arg}/call:{cname}"
+    return f"call:{cname}"
+
+
+def _classify_branch(
+    branch: tuple[tuple[str, str], ...],
+    *,
+    consumer: str,
+) -> str:
+    if "verify_fi_draft_dry_run_transition" in consumer:
+        return "draft_verification"
+    if (
+        "try_admit_and_commit_fi_draft_transition" in consumer
+        or "try_admit_fi_draft_transition" in consumer
+    ):
+        return "draft_admission"
+    if "ordinary_candidate_profile_bound" in consumer:
+        return _PRED_PROFILE
+    if any(
+        "ordinary_candidate_dossier_requested and "
+        "(not amendment_vertical_stage_unavailable_emitted)" in test
+        for _side, test in branch
+    ):
+        return _PRED_DOSSIER
+    if any(
+        side == "orelse" and test == "unit_owned_selected_path"
+        for side, test in branch
+    ):
+        if any(
+            "observer_full_normalized_ops" in test for _side, test in branch
+        ):
+            return "observer_non_unit"
+        if "ProcessFrontendNormalizationContext" in consumer:
+            return "residual_§4.4"
+        if "compile_amendment_ops" in consumer:
+            return "residual_§4.4"
+        if any(
+            "draft_section_attempt_recorder" in test for _side, test in branch
+        ):
+            return "observer_non_unit"
+        return "residual_§4.4"
+    if any(
+        "draft_section_attempt_recorder" in test for _side, test in branch
+    ):
+        return "observer_non_unit"
+    if any("checked_handoff is not None" in test for _side, test in branch):
+        return "shared_after_handoff"
+    if any(
+        "not original_operation_capture_refusal_active" in test
+        for _side, test in branch
+    ):
+        return "shared_temporal"
+    if any(
+        "final_candidate_admission.rejected_items" in test
+        for _side, test in branch
+    ):
+        return "shared_apply_rollback"
+    if any(
+        "retain_composition_process_evidence" in test
+        for _side, test in branch
+    ):
+        return "shared_composition"
+    if any(
+        "compiler_source_handoff" in test
+        or "SelectedHandoff" in test
+        or "not _selected_handoff_ready" in test
+        or "should_apply" in test
+        or "precompile_selection" in test
+        for _side, test in branch
+    ):
+        return "shared_admission"
+    return "shared"
+
+
+def _discover_function_hits(
+    fn: ast.FunctionDef, *, owner_function: str
+) -> list[ProcessSelectedConeHit]:
+    parents = _build_parents(fn)
+    hits: list[ProcessSelectedConeHit] = []
+    # Local aliases of owner names (alias = state) remain discoverable.
+    # First pass collects aliases so unordered ast.walk still sees them.
+    owner_names: set[str] = set(_OWNERS)
+    alias_of: dict[str, str] = {}
+    for node in ast.walk(fn):
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in owner_names
+            and node.targets[0].id not in _OWNERS
+        ):
+            alias = node.targets[0].id
+            canonical = alias_of.get(node.value.id, node.value.id)
+            owner_names.add(alias)
+            alias_of[alias] = canonical
+
+    def _is_owner_name(name: str) -> bool:
+        return name in owner_names
+
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Assign):
+            # alias = <owner>  → emit bind hit for the alias
+            if (
+                len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Name)
+                and node.targets[0].id in alias_of
+            ):
+                alias = node.targets[0].id
+                branch = _tagged_branch(parents, node)
+                consumer = f"alias_of:{alias_of[alias]}"
+                hits.append(
+                    ProcessSelectedConeHit(
+                        owner_function=owner_function,
+                        form="bind",
+                        receiver_or_arg=alias,
+                        consumer=consumer,
+                        branch_predicate=_classify_branch(
+                            branch, consumer=consumer
+                        ),
+                        lineno=node.lineno,
+                    )
+                )
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id in _OWNERS:
+                    branch = _tagged_branch(parents, node)
+                    consumer = (
+                        f"from:{ast.unparse(node.value).split('(', 1)[0][:50]}"
+                    )
+                    hits.append(
+                        ProcessSelectedConeHit(
+                            owner_function=owner_function,
+                            form="bind",
+                            receiver_or_arg=target.id,
+                            consumer=consumer,
+                            branch_predicate=_classify_branch(
+                                branch, consumer=consumer
+                            ),
+                            lineno=node.lineno,
+                        )
+                    )
+        if isinstance(node, ast.Call):
+            if (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "with_ir"
+                and isinstance(node.func.value, ast.Name)
+                and _is_owner_name(node.func.value.id)
+            ):
+                branch = _tagged_branch(parents, node)
+                consumer = "fold_commit"
+                surface = node.func.value.id
+                hits.append(
+                    ProcessSelectedConeHit(
+                        owner_function=owner_function,
+                        form="with_ir",
+                        receiver_or_arg=f"{surface}.with_ir",
+                        consumer=consumer,
+                        branch_predicate=_classify_branch(
+                            branch, consumer=consumer
+                        ),
+                        lineno=node.lineno,
+                    )
+                )
+            full = ast.unparse(node.func)
+            if full in {"ReplayState", "StatuteContext"} or full.endswith(
+                (".ReplayState", ".StatuteContext")
+            ):
+                branch = _tagged_branch(parents, node)
+                hits.append(
+                    ProcessSelectedConeHit(
+                        owner_function=owner_function,
+                        form="construct",
+                        receiver_or_arg=full,
+                        consumer="local",
+                        branch_predicate=_classify_branch(
+                            branch, consumer="local"
+                        ),
+                        lineno=node.lineno,
+                    )
+                )
+            call_name = _short_call(node)
+            for arg in node.args:
+                if isinstance(arg, ast.Name) and _is_owner_name(arg.id):
+                    branch = _tagged_branch(parents, node)
+                    consumer = f"call:{call_name}"
+                    surface = arg.id
+                    hits.append(
+                        ProcessSelectedConeHit(
+                            owner_function=owner_function,
+                            form="pass",
+                            receiver_or_arg=f"pos:{surface}",
+                            consumer=consumer,
+                            branch_predicate=_classify_branch(
+                                branch, consumer=consumer
+                            ),
+                            lineno=node.lineno,
+                        )
+                    )
+            for kw in node.keywords:
+                if (
+                    kw.arg
+                    and isinstance(kw.value, ast.Name)
+                    and _is_owner_name(kw.value.id)
+                ):
+                    branch = _tagged_branch(parents, node)
+                    consumer = f"call:{call_name}"
+                    surface = kw.value.id
+                    hits.append(
+                        ProcessSelectedConeHit(
+                            owner_function=owner_function,
+                            form="pass",
+                            receiver_or_arg=f"kw:{kw.arg}={surface}",
+                            consumer=consumer,
+                            branch_predicate=_classify_branch(
+                                branch, consumer=consumer
+                            ),
+                            lineno=node.lineno,
+                        )
+                    )
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and _is_owner_name(node.value.id)
+            and node.attr in _INTEREST_ATTRS
+        ):
+            parent = parents.get(node)
+            if (
+                isinstance(parent, ast.Call)
+                and parent.func is node
+                and node.attr == "with_ir"
+            ):
+                continue
+            branch = _tagged_branch(parents, node)
+            consumer = _refine_consumer(parents, node)
+            surface = node.value.id
+            hits.append(
+                ProcessSelectedConeHit(
+                    owner_function=owner_function,
+                    form="attr",
+                    receiver_or_arg=f"{surface}.{node.attr}",
+                    consumer=consumer,
+                    branch_predicate=_classify_branch(
+                        branch, consumer=consumer
+                    ),
+                    lineno=node.lineno,
+                )
+            )
+        if isinstance(node, ast.Compare):
+            text = ast.unparse(node)
+            if text.startswith("type(") and (
+                "ReplayState" in text or "StatuteContext" in text
+            ):
+                branch = _tagged_branch(parents, node)
+                hits.append(
+                    ProcessSelectedConeHit(
+                        owner_function=owner_function,
+                        form="typecheck",
+                        receiver_or_arg=text,
+                        consumer="local",
+                        branch_predicate=_classify_branch(
+                            branch, consumer="local"
+                        ),
+                        lineno=node.lineno,
+                    )
+                )
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and node.args
+            and isinstance(node.args[0], ast.Name)
+            and _is_owner_name(node.args[0].id)
+        ):
+            branch = _tagged_branch(parents, node)
+            surface = node.args[0].id
+            hits.append(
+                ProcessSelectedConeHit(
+                    owner_function=owner_function,
+                    form="unsupported_escape",
+                    receiver_or_arg=f"getattr:{surface}",
+                    consumer="local",
+                    branch_predicate=_classify_branch(
+                        branch, consumer="local"
+                    ),
+                    lineno=node.lineno,
+                )
+            )
+    return hits
+
+
+def _load_function(source: str, *, filename: str, name: str) -> ast.FunctionDef:
+    tree = ast.parse(source, filename=filename)
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            return node
+    raise AssertionError(f"missing function {name} in {filename}")
+
+
+def discover_process_selected_cone_hits(
+    *,
+    process_pipeline_source: str | None = None,
+    process_handoff_source: str | None = None,
+) -> list[ProcessSelectedConeHit]:
+    """Discover recognized state/context forms in the followed selected cone."""
+    pipeline_src = (
+        process_pipeline_source
+        if process_pipeline_source is not None
+        else _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    )
+    handoff_src = (
+        process_handoff_source
+        if process_handoff_source is not None
+        else _PROCESS_HANDOFF.read_text(encoding="utf-8")
+    )
+    hits: list[ProcessSelectedConeHit] = []
+    pipeline_tree = ast.parse(
+        pipeline_src, filename=str(_PROCESS_PIPELINE)
+    )
+    for node in pipeline_tree.body:
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name in {"ReplayState", "StatuteContext"}:
+                    hits.append(
+                        ProcessSelectedConeHit(
+                            owner_function="process_pipeline",
+                            form="import",
+                            receiver_or_arg=alias.name,
+                            consumer=f"from:{node.module}",
+                            branch_predicate="shared",
+                            lineno=node.lineno,
+                        )
+                    )
+    root = _load_function(
+        pipeline_src,
+        filename=str(_PROCESS_PIPELINE),
+        name="_process_muutoslaki_resolved_body",
+    )
+    history = _load_function(
+        pipeline_src,
+        filename=str(_PROCESS_PIPELINE),
+        name="_build_checked_transition_history_process_evidence",
+    )
+    handoff = _load_function(
+        handoff_src,
+        filename=str(_PROCESS_HANDOFF),
+        name="evaluate_selected_process_handoff_gates",
+    )
+    hits.extend(
+        _discover_function_hits(
+            root, owner_function="_process_muutoslaki_resolved_body"
+        )
+    )
+    hits.extend(
+        _discover_function_hits(
+            history,
+            owner_function="_build_checked_transition_history_process_evidence",
+        )
+    )
+    hits.extend(
+        _discover_function_hits(
+            handoff,
+            owner_function="evaluate_selected_process_handoff_gates",
+        )
+    )
+    return hits
+
+
+def _hit_match_key(hit: ProcessSelectedConeHit) -> tuple:
+    return (
+        hit.owner_function,
+        hit.form,
+        hit.receiver_or_arg,
+        hit.consumer,
+        hit.branch_predicate,
+    )
+
+
+
+ALLOWLIST_ENTRIES = (
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='process_pipeline',
+        form='import',
+        receiver_or_arg='ReplayState',
+        consumer='from:lawvm.finland.statute',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[327]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='evaluate_selected_process_handoff_gates',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='local',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[466]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='evaluate_selected_process_handoff_gates',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='call:_finland_work_canonical_id',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[466]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='evaluate_selected_process_handoff_gates',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='call:SelectedHandoffGateRefusal',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[473]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_build_checked_transition_history_process_evidence',
+        form='typecheck',
+        receiver_or_arg='type(process_post_state) is not ReplayState',
+        consumer='local',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[1256]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_build_checked_transition_history_process_evidence',
+        form='pass',
+        receiver_or_arg='pos:process_post_state',
+        consumer='call:type',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[1256]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_build_checked_transition_history_process_evidence',
+        form='attr',
+        receiver_or_arg='process_post_state.ir',
+        consumer='assign:process_post_snapshot/call:ImmutableIRStateSnapshot',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[1261]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_build_checked_transition_history_process_evidence',
+        form='attr',
+        receiver_or_arg='process_post_state.revision',
+        consumer='assign:checkpoint/call:HistoryIngressProcessCheckpointExpectation',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[1267]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='bind',
+        receiver_or_arg='state',
+        consumer='from:process_call.state',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[2605]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.ir',
+        consumer='assign:composition_initial_snapshot/call:ImmutableIRStateSnapshot',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[2628]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='bind',
+        receiver_or_arg='ctx',
+        consumer='from:process_call.ctx',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[2644]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='assign:fi_member_slot_account_requested/call:engine_statute_id',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[2996]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:ctx=ctx',
+        consumer='call:evaluate_selected_process_handoff_gates',
+        branch_predicate='shared_admission',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[3338]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='pos:state',
+        consumer='call:_finish_process_amendment',
+        branch_predicate='shared_admission',
+        category='RETAIN-required',
+        expected_occurrence_population=3,
+    ),  # L[3410, 3727, 3836]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.title',
+        consumer='assign:acquired/call:ProcessAcquisitionContext',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[4075]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.issue_date',
+        consumer='assign:acquired/call:ProcessAcquisitionContext',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[4076]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.title',
+        consumer='assign:route_rejection/call:ProcessRouteRejectionContext',
+        branch_predicate='shared_admission',
+        category='RETAIN-required',
+        expected_occurrence_population=2,
+    ),  # L[4156, 4218]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='pos:state',
+        consumer='call:_finish_and_publish_selected',
+        branch_predicate='shared_admission',
+        category='RETAIN-required',
+        expected_occurrence_population=3,
+    ),  # L[4199, 4264, 4334]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.title',
+        consumer='call:_accepted_route_should_use_vts_side_repeal_only',
+        branch_predicate='shared_admission',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[4206]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.title',
+        consumer='assign:precompile_selection/call:ProcessPrecompileSelectionContext',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[4285]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:state=state',
+        consumer='call:ProcessFrontendNormalizationContext',
+        branch_predicate='residual_§4.4',
+        category='BYPASS-poisoned',
+        expected_occurrence_population=1,
+    ),  # L[5082]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.base_ir',
+        consumer='assign:phase2_result/call:ProcessFrontendNormalizationContext',
+        branch_predicate='residual_§4.4',
+        category='BYPASS-poisoned',
+        expected_occurrence_population=1,
+    ),  # L[5087]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='assign:ops/call:ProcessStructuralPrepareContext',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[5378]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='assign:ordinary_candidate_profile_bound/call:engine_statute_id',
+        branch_predicate='ordinary_candidate_dossier_requested and parent_id == FI_2026_87_AFFECTED_WORK_ID',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[5420]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.revision',
+        consumer='local',
+        branch_predicate='observer_non_unit',
+        category='RETAIN-observer',
+        expected_occurrence_population=2,
+    ),  # L[5504, 5523]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='pos:state',
+        consumer='call:compile_amendment_ops',
+        branch_predicate='observer_non_unit',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[5506]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='assign:observer_compile_result/call:compile_amendment_ops',
+        branch_predicate='observer_non_unit',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[5516]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='pos:state',
+        consumer='call:compile_amendment_ops',
+        branch_predicate='residual_§4.4',
+        category='BYPASS-poisoned',
+        expected_occurrence_population=1,
+    ),  # L[5548]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='assign:compile_result/call:compile_amendment_ops',
+        branch_predicate='residual_§4.4',
+        category='BYPASS-poisoned',
+        expected_occurrence_population=1,
+    ),  # L[5558]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='kw:current_affected_work_id/call:engine_statute_id',
+        branch_predicate='shared_after_handoff',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[5952]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.ir',
+        consumer='assign:initial_snapshot/call:_ConsumerBeforeSnapshot',
+        branch_predicate='shared_after_handoff',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[5955]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.revision',
+        consumer='assign:transition_context/call:FinlandStructuralReplaceTransitionContext',
+        branch_predicate='shared_after_handoff',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[5960]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.ir',
+        consumer='assign:e2_capture/call:begin_finland_e2_capture_buffer',
+        branch_predicate='shared_after_handoff',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[5971]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.ir',
+        consumer='assign:seal_result/call:seal_finland_structural_replace_transition_population',
+        branch_predicate='shared_after_handoff',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[5978]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.revision',
+        consumer='assign:seal_result/call:seal_finland_structural_replace_transition_population',
+        branch_predicate='shared_after_handoff',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[5979]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:process_post_state=state',
+        consumer='call:_build_checked_transition_history_process_evidence',
+        branch_predicate='shared_after_handoff',
+        category='RETAIN-required',
+        expected_occurrence_population=2,
+    ),  # L[6066, 6096]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='bind',
+        receiver_or_arg='state',
+        consumer='from:state.with_ir',
+        branch_predicate='shared_after_handoff',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[6088]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='with_ir',
+        receiver_or_arg='state.with_ir',
+        consumer='fold_commit',
+        branch_predicate='shared_after_handoff',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[6088]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.base_xml_bytes',
+        consumer='assign:source_population/call:build_fi_2026_87_source_history_population',
+        branch_predicate='ordinary_candidate_dossier_requested and not amendment_vertical_stage_unavailable_emitted',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[6270]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.base_xml_bytes',
+        consumer='assign:actual_affected_hash/call:hashlib.sha256',
+        branch_predicate='ordinary_candidate_dossier_requested and not amendment_vertical_stage_unavailable_emitted',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[6282]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='call:FiHistoricalSourceResidual',
+        branch_predicate='ordinary_candidate_dossier_requested and not amendment_vertical_stage_unavailable_emitted',
+        category='RETAIN-observer',
+        expected_occurrence_population=2,
+    ),  # L[6326, 6328]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.ir',
+        consumer='local',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[6595]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.revision',
+        consumer='local',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[6596]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='bind',
+        receiver_or_arg='shadow_state',
+        consumer='from:replace',
+        branch_predicate='observer_non_unit',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[6688]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='pos:state',
+        consumer='call:replace',
+        branch_predicate='observer_non_unit',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[6688]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.ir',
+        consumer='assign:shadow_state/kw:ir/call:_copy.deepcopy',
+        branch_predicate='observer_non_unit',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[6690]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.revision',
+        consumer='assign:shadow_state/call:replace',
+        branch_predicate='observer_non_unit',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[6691]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:state=shadow_state',
+        consumer='call:ApplyOpsRequest',
+        branch_predicate='observer_non_unit',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[6707]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:ctx=ctx',
+        consumer='call:ApplyOpsRequest',
+        branch_predicate='observer_non_unit',
+        category='RETAIN-observer',
+        expected_occurrence_population=1,
+    ),  # L[6707]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='bind',
+        receiver_or_arg='final_state',
+        consumer='from:_apply_ops_to_tree_typed',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[6775]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:state=state',
+        consumer='call:ApplyOpsRequest',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[6776]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:ctx=ctx',
+        consumer='call:ApplyOpsRequest',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[6776]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.ir',
+        consumer='call:ImmutableIRStateSnapshot',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[6976]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.revision',
+        consumer='local',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=2,
+    ),  # L[6977, 7529]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='bind',
+        receiver_or_arg='final_state',
+        consumer='from:replace',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=2,
+    ),  # L[6978, 7563]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='pos:final_state',
+        consumer='call:replace',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=2,
+    ),  # L[6978, 7563]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:context=ctx',
+        consumer='call:verify_fi_draft_dry_run_transition',
+        branch_predicate='draft_verification',
+        category='OUT-OF-SCOPE-DRAFT-VERIFICATION',
+        expected_occurrence_population=1,
+    ),  # L[7138]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:context=ctx',
+        consumer='call:try_admit_and_commit_fi_draft_transition',
+        branch_predicate='draft_admission',
+        category='OUT-OF-SCOPE-DRAFT-ADMISSION',
+        expected_occurrence_population=1,
+    ),  # L[7196]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:context=ctx',
+        consumer='call:try_admit_fi_draft_transition',
+        branch_predicate='draft_admission',
+        category='OUT-OF-SCOPE-DRAFT-ADMISSION',
+        expected_occurrence_population=1,
+    ),  # L[7218]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='kw:state=state',
+        consumer='call:ProcessTemporalPostprocessContext',
+        branch_predicate='shared_temporal',
+        category='OPEN-BLOCKING',
+        expected_occurrence_population=1,
+    ),  # L[7259]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.id',
+        consumer='assign:temporal_postprocess/call:ProcessTemporalPostprocessContext',
+        branch_predicate='shared_temporal',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7262]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='ctx.base_ir',
+        consumer='assign:temporal_postprocess/call:ProcessTemporalPostprocessContext',
+        branch_predicate='shared_temporal',
+        category='LEGACY-UNUSED-CARRIAGE',
+        expected_occurrence_population=1,
+    ),  # L[7266]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='bind',
+        receiver_or_arg='composition_attempted_state',
+        consumer='alias_of:final_state',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7315]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='bind',
+        receiver_or_arg='attempted_state',
+        consumer='from:final_state',
+        branch_predicate='shared_apply_rollback',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7322]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='bind',
+        receiver_or_arg='final_state',
+        consumer='from:state',
+        branch_predicate='shared_apply_rollback',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7376]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.revision',
+        consumer='call:replace',
+        branch_predicate='shared_apply_rollback',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7402]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='attempted_state.revision',
+        consumer='call:replace',
+        branch_predicate='shared_apply_rollback',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7403]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.revision',
+        consumer='call:replace',
+        branch_predicate='shared_apply_rollback',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7404]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='state.ir',
+        consumer='call:closed_ir_projection',
+        branch_predicate='shared_apply_rollback',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7406]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='attempted_state.ir',
+        consumer='call:closed_ir_projection',
+        branch_predicate='shared_apply_rollback',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7409]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.ir',
+        consumer='call:closed_ir_projection',
+        branch_predicate='shared_apply_rollback',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7412]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='pos:final_state',
+        consumer='call:.govern_all',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7480]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='bind',
+        receiver_or_arg='final_state',
+        consumer='from:_run_process_stage',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7493]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='pos:final_state',
+        consumer='call:normalize_process_apply_fold',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7495]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.ir',
+        consumer='assign:returned_snapshot/call:ImmutableIRStateSnapshot',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7524]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.ir',
+        consumer='assign:projected_ir/call:strip_fi_projection_markers',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7558]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.ir',
+        consumer='local',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7559]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.ir',
+        consumer='call:payload_realization_findings',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7576]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='composition_attempted_state.ir',
+        consumer='assign:attempted_snapshot/call:ImmutableIRStateSnapshot',
+        branch_predicate='shared_composition',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7652]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.ir',
+        consumer='assign:returned_snapshot/call:ImmutableIRStateSnapshot',
+        branch_predicate='shared_composition',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7655]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='composition_attempted_state.revision',
+        consumer='assign:emission_projection_account/call:FiProcessEmissionProjectionAccount',
+        branch_predicate='shared_composition',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7670]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.revision',
+        consumer='assign:emission_projection_account/call:FiProcessEmissionProjectionAccount',
+        branch_predicate='shared_composition',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7672]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='composition_attempted_state.revision',
+        consumer='assign:result_builder.composition_process_evidence/call:FinlandCompositionProcessEvidence',
+        branch_predicate='shared_composition',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7679]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='attr',
+        receiver_or_arg='final_state.revision',
+        consumer='assign:result_builder.composition_process_evidence/call:FinlandCompositionProcessEvidence',
+        branch_predicate='shared_composition',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7681]
+    ProcessSelectedConeAllowlistEntry(
+        owner_function='_process_muutoslaki_resolved_body',
+        form='pass',
+        receiver_or_arg='pos:final_state',
+        consumer='call:_finish_and_publish_selected',
+        branch_predicate='shared',
+        category='RETAIN-required',
+        expected_occurrence_population=1,
+    ),  # L[7739]
+)
+
+
+
+def assert_process_selected_cone_census(
+    hits: list[ProcessSelectedConeHit] | None = None,
+) -> list[ProcessSelectedConeHit]:
+    """Fail closed on uncategorized, stale, or multiply-owned hits."""
+    discovered = (
+        hits if hits is not None else discover_process_selected_cone_hits()
+    )
+    for entry in ALLOWLIST_ENTRIES:
+        assert entry.category in _ALLOWED_CATEGORIES, entry
+        assert entry.expected_occurrence_population >= 1, entry
+
+    allow_by_key: dict[tuple, ProcessSelectedConeAllowlistEntry] = {}
+    for entry in ALLOWLIST_ENTRIES:
+        key = _hit_match_key_from_entry(entry)
+        assert key not in allow_by_key, f"duplicate allowlist ownership: {key}"
+        allow_by_key[key] = entry
+
+    grouped: dict[tuple, list[ProcessSelectedConeHit]] = defaultdict(list)
+    for hit in discovered:
+        if hit.form == "unsupported_escape":
+            raise AssertionError(
+                f"UNSUPPORTED-ESCAPE blocking residual: {hit}"
+            )
+        grouped[_hit_match_key(hit)].append(hit)
+
+    uncategorized = sorted(
+        key for key in grouped if key not in allow_by_key
+    )
+    assert not uncategorized, (
+        "UNCATEGORIZED process selected-cone hits:\n"
+        + "\n".join(repr(k) for k in uncategorized)
+    )
+
+    stale = sorted(key for key in allow_by_key if key not in grouped)
+    assert not stale, (
+        "stale allowlist entries with zero tip occurrences:\n"
+        + "\n".join(repr(k) for k in stale)
+    )
+
+    for key, entry in allow_by_key.items():
+        observed = len(grouped[key])
+        assert observed == entry.expected_occurrence_population, (
+            f"occurrence population mismatch for {key}: "
+            f"expected {entry.expected_occurrence_population}, got {observed}"
+        )
+    return discovered
+
+
+def _hit_match_key_from_entry(
+    entry: ProcessSelectedConeAllowlistEntry,
+) -> tuple:
+    return (
+        entry.owner_function,
+        entry.form,
+        entry.receiver_or_arg,
+        entry.consumer,
+        entry.branch_predicate,
+    )
+
+
+def test_process_selected_cone_census_unmodified_tip_categorized() -> None:
+    """Unmodified tip selected cone: every hit has unique allowlist ownership."""
+    hits = assert_process_selected_cone_census()
+    assert hits
+    categories = {e.category for e in ALLOWLIST_ENTRIES}
+    assert "RETAIN-required" in categories
+    assert "RETAIN-observer" in categories
+    assert "BYPASS-poisoned" in categories
+    assert "OPEN-BLOCKING" in categories
+    assert "OUT-OF-SCOPE-DRAFT-ADMISSION" in categories
+    assert "OUT-OF-SCOPE-DRAFT-VERIFICATION" in categories
+    assert "LEGACY-UNUSED-CARRIAGE" in categories
+    # R3: profile vs dossier predicates stay split.
+    profile = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if e.branch_predicate == _PRED_PROFILE
+    ]
+    dossier = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if e.branch_predicate == _PRED_DOSSIER
+    ]
+    assert profile and all(e.category == "RETAIN-observer" for e in profile)
+    assert dossier and all(e.category == "RETAIN-observer" for e in dossier)
+    assert profile[0].branch_predicate != dossier[0].branch_predicate
+    # History helper both call loci retained.
+    history_passes = [
+        e
+        for e in ALLOWLIST_ENTRIES
+        if e.consumer
+        == "call:_build_checked_transition_history_process_evidence"
+        and e.form == "pass"
+    ]
+    assert len(history_passes) == 1
+    assert history_passes[0].expected_occurrence_population == 2
+    # Route-entry checker body is not a followed root.
+    assert all(
+        e.owner_function != "_check_fixed_date_plan_route_entry"
+        for e in ALLOWLIST_ENTRIES
+    )
+
+
+def test_process_selected_cone_profile_dossier_predicate_split() -> None:
+    """Profile identity read is not gated by the dossier unavailable flag."""
+    hits = discover_process_selected_cone_hits()
+    profile_hits = [
+        h
+        for h in hits
+        if "ordinary_candidate_profile_bound" in h.consumer
+        and h.receiver_or_arg == "ctx.id"
+    ]
+    dossier_hits = [
+        h for h in hits if h.branch_predicate == _PRED_DOSSIER
+    ]
+    assert len(profile_hits) == 1
+    assert profile_hits[0].branch_predicate == _PRED_PROFILE
+    assert dossier_hits
+    assert all(h.branch_predicate == _PRED_DOSSIER for h in dossier_hits)
+
+
+def _with_substituted_process_pipeline(
+    monkeypatch: pytest.MonkeyPatch, mutated: str
+) -> tuple[str, Callable[..., str]]:
+    """In-memory substitute process_pipeline source; restore via real read."""
+    path = _PROCESS_PIPELINE.resolve()
+    real_read_text: Callable[..., str] = Path.read_text
+    original = real_read_text(path, encoding="utf-8")
+
+    def _read_text(
+        self: Path,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> str:
+        if self.resolve() == path:
+            return mutated
+        return real_read_text(
+            self, encoding=encoding, errors=errors, newline=newline
+        )
+
+    monkeypatch.setattr(Path, "read_text", _read_text)
+    return original, real_read_text
+
+
+def test_hostile_constructor_insertion_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = _PROCESS_PIPELINE
+    needle = "    state = process_call.state\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "    _census_probe = ReplayState(ir=state.ir)\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNCATEGORIZED|construct"):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=mutated
+                )
+            )
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_unlisted_state_read_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = _PROCESS_PIPELINE
+    needle = "    ctx = process_call.ctx\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "    _ = state.revision  # census unlisted read probe\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNCATEGORIZED|population"):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=mutated
+                )
+            )
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_whole_context_helper_escape_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = _PROCESS_PIPELINE
+    needle = "    ctx = process_call.ctx\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "    _ = _census_unlisted_helper(context=ctx)\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNCATEGORIZED"):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=mutated
+                )
+            )
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_duplicate_retained_read_into_compile_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Moving/copying a retained fold read into compile args must not inherit."""
+    path = _PROCESS_PIPELINE
+    needle = "            compile_result = compile_amendment_ops(\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        "            _ = state.ir  # duplicated retained fold read\n" + needle,
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNCATEGORIZED|population"):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=mutated
+                )
+            )
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_alias_receiver_rebinding_is_discovered_or_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Local receiver alias of state must not silently escape the census."""
+    path = _PROCESS_PIPELINE
+    needle = "    state = process_call.state\n"
+    base = path.read_text(encoding="utf-8")
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "    alias = state\n    _ = alias.ir\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNCATEGORIZED|population"):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=mutated
+                )
+            )
+        escaped = base.replace(
+            needle,
+            needle + '    _ = getattr(state, "ir")\n',
+            1,
+        )
+        with pytest.raises(AssertionError, match="UNSUPPORTED-ESCAPE"):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=escaped
+                )
+            )
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def _formula_request(amendment_id: str, parent_id: str, labels: tuple[str, ...]):
+    return FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+        affecting_work_id=amendment_id,
+        affected_work_id=parent_id,
+        labels=labels,
+    )
+
+
+def _parent_context(parent_id: str) -> StatuteContext:
+    corpus = get_corpus()
+    parent_xml = corpus.read_source(parent_id)
+    if parent_xml is None:
+        pytest.skip(f"parent {parent_id} not present in local farchive")
+    return StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+
+
+def _require_bundle(amendment_id: str, parent_id: str):
+    store = get_corpus_store()
+    bundle = construct_selected_compiler_source_process_handoff(
+        store, amendment_id=amendment_id, parent_id=parent_id
+    )
+    if bundle is None:
+        pytest.skip(f"no selected-family bundle for {amendment_id}→{parent_id}")
+    return bundle
+
+
+def _process(*, amendment_id: str, parent_id: str, labels: tuple[str, ...]):
+    bundle = _require_bundle(amendment_id, parent_id)
+    ctx = _parent_context(parent_id)
+    sinks = ProcessAmendmentSinks(
+        member_effect_populations_out=[],
+        source_formula_occurrence_results_out=[],
+        selected_compiler_source_compilation_accounts_out=[],
+        amendment_vertical_shadow_observations_out=[],
+    )
+    result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id=amendment_id,
+            state=ReplayState(ir=copy.deepcopy(ctx.base_ir)),
+            ctx=ctx,
+            replay_mode="legal_pit",
+            parent_id=parent_id,
+            corpus=get_corpus(),
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=bundle,
+            source_formula_occurrence_request=_formula_request(
+                amendment_id, parent_id, labels
+            ),
+        ),
+        sinks=sinks,
+    )
+    return result, sinks
+
+
+def test_unit_owned_normalize_compile_poison_nonregress(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unit-owned selected path still poisons normalize/compile (S1/S2)."""
+    import lawvm.finland.compile_amendment as compile_mod
+    import lawvm.finland.process_frontend_normalization as norm_mod
+    import lawvm.finland.process_pipeline as pipeline_mod
+
+    counts = {"normalize": 0, "compile": 0}
+
+    def _boom_normalize(*_a, **_k):
+        counts["normalize"] += 1
+        raise AssertionError("normalize must stay poisoned on unit-owned path")
+
+    def _boom_compile(*_a, **_k):
+        counts["compile"] += 1
+        raise AssertionError("compile must stay poisoned on unit-owned path")
+
+    monkeypatch.setattr(
+        norm_mod.ProcessFrontendNormalizationContext, "run", _boom_normalize
+    )
+    monkeypatch.setattr(compile_mod, "compile_amendment_ops", _boom_compile)
+    monkeypatch.setattr(pipeline_mod, "compile_amendment_ops", _boom_compile)
+    result, _sinks = _process(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        labels=FINLAND_SOURCE_FORMULA_LABELS,
+    )
+    assert counts["normalize"] == 0
+    assert counts["compile"] == 0
+    assert type(result) is FinlandProcessPhaseResult
+    assert FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0
+
+
+def test_residual_section_4_4_history_still_runs_normalize_compile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Residual plan-non-AGREED history retains normalize/compile (not deleted)."""
+    import lawvm.finland.compile_amendment as compile_mod
+    import lawvm.finland.process_frontend_normalization as norm_mod
+    import lawvm.finland.process_pipeline as pipeline_mod
+
+    counts = {"normalize": 0, "compile": 0}
+    real_normalize = norm_mod.ProcessFrontendNormalizationContext.run
+    real_compile = compile_mod.compile_amendment_ops
+
+    def _count_normalize(self, *a, **k):
+        counts["normalize"] += 1
+        return real_normalize(self, *a, **k)
+
+    def _count_compile(*a, **k):
+        counts["compile"] += 1
+        return real_compile(*a, **k)
+
+    monkeypatch.setattr(
+        pipeline_mod,
+        "_amendment_vertical_unit_owns_selected_subject",
+        lambda **_k: False,
+    )
+    monkeypatch.setattr(
+        norm_mod.ProcessFrontendNormalizationContext, "run", _count_normalize
+    )
+    monkeypatch.setattr(compile_mod, "compile_amendment_ops", _count_compile)
+    monkeypatch.setattr(pipeline_mod, "compile_amendment_ops", _count_compile)
+    result, _sinks = _process(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        labels=FINLAND_SOURCE_FORMULA_LABELS,
+    )
+    assert type(result) is FinlandProcessPhaseResult
+    assert counts["normalize"] >= 1
+    assert counts["compile"] >= 1
+
+
+def test_hostile_normalize_compile_across_unit_owned_guard_poisoned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Invoking compile on the unit-owned path trips runtime poison.
+
+    Also substitutes source that moves ``compile_amendment_ops(state)`` into
+    the unit-owned ``if`` body and asserts the process census fails closed.
+    """
+    import lawvm.finland.compile_amendment as compile_mod
+    import lawvm.finland.process_frontend_normalization as norm_mod
+    import lawvm.finland.process_pipeline as pipeline_mod
+
+    def _boom_normalize(*_a, **_k):
+        raise AssertionError("normalize crossed unit-owned guard")
+
+    def _boom_compile(*_a, **_k):
+        raise AssertionError("compile crossed unit-owned guard")
+
+    monkeypatch.setattr(
+        norm_mod.ProcessFrontendNormalizationContext, "run", _boom_normalize
+    )
+    monkeypatch.setattr(compile_mod, "compile_amendment_ops", _boom_compile)
+    monkeypatch.setattr(pipeline_mod, "compile_amendment_ops", _boom_compile)
+
+    path = _PROCESS_PIPELINE
+    base = path.read_text(encoding="utf-8")
+    needle = (
+        "    if unit_owned_selected_path:\n"
+        "        # Poison ProcessFrontendNormalizationContext.run as authority for\n"
+        "        # member meaning when the checked unit product owns the subject.\n"
+        "        ops = []\n"
+    )
+    assert base.count(needle) == 1
+    mutated = base.replace(
+        needle,
+        needle + "        compile_amendment_ops(state)\n",
+        1,
+    )
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, mutated
+    )
+    try:
+        with pytest.raises(AssertionError, match="UNCATEGORIZED|population"):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=mutated
+                )
+            )
+        real_owns = pipeline_mod._amendment_vertical_unit_owns_selected_subject
+
+        def _owns_then_cross(**kwargs: Any) -> bool:
+            owned = real_owns(**kwargs)
+            if owned:
+                # Drive the poisoned compile binding; args are irrelevant
+                # because the monkeypatched boom raises first.
+                compile_fn: Any = pipeline_mod.compile_amendment_ops
+                compile_fn(None)
+            return owned
+
+        monkeypatch.setattr(
+            pipeline_mod,
+            "_amendment_vertical_unit_owns_selected_subject",
+            _owns_then_cross,
+        )
+        with pytest.raises(Exception) as raised:
+            _process(
+                amendment_id="2026/87",
+                parent_id="2023/127",
+                labels=FINLAND_SOURCE_FORMULA_LABELS,
+            )
+        chain: list[BaseException] = []
+        cur: BaseException | None = raised.value
+        while cur is not None and cur not in chain:
+            chain.append(cur)
+            cur = cur.__cause__ or cur.__context__
+        assert any(
+            isinstance(err, AssertionError)
+            and "compile crossed unit-owned" in str(err)
+            for err in chain
+        ), chain
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_unit_module_foreign_state_census_nonregress() -> None:
+    """S2 unit-package census remains closed (does not scan process branch)."""
+    from tests.test_fi_amendment_source_plan_unit_owned_redirect import (
+        _unit_modules_foreign_state_census_hits,
+    )
+
+    assert _unit_modules_foreign_state_census_hits() == []
+
+
+def test_followed_roots_exclude_route_entry_checker_body() -> None:
+    """Route-entry checker body is TERMINAL-TYPED-INPUT, not followed."""
+    source = _PROCESS_PIPELINE.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    functions = {
+        n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)
+    }
+    assert "_check_fixed_date_plan_route_entry" in functions
+    root = functions["_process_muutoslaki_resolved_body"]
+    assert not any(
+        isinstance(n, ast.FunctionDef)
+        and n.name == "_check_fixed_date_plan_route_entry"
+        for n in ast.walk(root)
+    )
+    calls = [
+        n
+        for n in ast.walk(root)
+        if isinstance(n, ast.Call)
+        and ast.unparse(n.func) == "_check_fixed_date_plan_route_entry"
+    ]
+    assert len(calls) == 1
