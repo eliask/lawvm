@@ -440,7 +440,12 @@ def _run_process(
     request_present: bool = False,
     sink_present: bool = True,
     sinks_out: dict[str, list[Any]] | None = None,
+    attach_maintained_handoff: bool = True,
 ) -> _ProcessEligibilityRun:
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+
     corpus = get_corpus()
     parent_xml = corpus.read_source(parent_id)
     assert parent_xml is not None
@@ -450,6 +455,17 @@ def _run_process(
     formula_request = (
         _formula_request(amendment_id, parent_id)
         if request_present
+        else None
+    )
+    # Maintained pairs require the complete handoff bundle; absence is a typed
+    # missing-binding terminal. Tests that exercise the ordinary partition
+    # adversary on an outside pair leave attach_maintained_handoff True and
+    # simply get None for unbound pairs.
+    handoff = (
+        construct_selected_compiler_source_process_handoff(
+            corpus, amendment_id=amendment_id, parent_id=parent_id
+        )
+        if attach_maintained_handoff
         else None
     )
     sink_arguments: dict[str, Any] = {
@@ -465,6 +481,8 @@ def _run_process(
             "member_effect_populations_out",
             member_populations,
         )
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
     process_call = resolve_process_amendment_call(
         ProcessAmendmentRequest(
             amendment_id=amendment_id,
@@ -473,7 +491,9 @@ def _run_process(
             replay_mode="legal_pit",
             parent_id=parent_id,
             corpus=corpus,
+            strict_profile=default_finland_strict_profile(),
             source_formula_occurrence_request=formula_request,
+            compiler_source_handoff=handoff,
         ),
         ProcessAmendmentSinks(**sink_arguments),
     )
@@ -660,9 +680,17 @@ def test_observer_storage_handed_to_a_sink_receives_no_observation() -> None:
     # a caller who reads its storage and passes it to an ordinary sink hands
     # over an inert snapshot.  This is the counterexample that a
     # wrapper-versus-list type argument does NOT rule out.
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
     corpus = get_corpus()
     parent_xml = corpus.read_source("2023/127")
     assert parent_xml is not None
+    handoff = construct_selected_compiler_source_process_handoff(
+        corpus, amendment_id="2026/87", parent_id="2023/127"
+    )
     for sink_name in (
         "compiled_ops_out",
         "lo_ops_out",
@@ -681,13 +709,24 @@ def test_observer_storage_handed_to_a_sink_receives_no_observation() -> None:
                 replay_mode="legal_pit",
                 parent_id="2023/127",
                 corpus=corpus,
+                strict_profile=default_finland_strict_profile(),
+                compiler_source_handoff=handoff,
             ),
             ProcessAmendmentSinks(**{sink_name: shared}),  # ty: ignore[invalid-argument-type]
         )
         # Whether the incumbent sink contract tolerates the snapshot or
         # refuses it, the snapshot must not become a channel: recording
         # rebinds, so what the sink holds can never receive an observation.
-        with contextlib.suppress(TypeError, AttributeError, ValueError):
+        from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+            SelectedCompilerSourceCompilationFailure,
+        )
+
+        with contextlib.suppress(
+            TypeError,
+            AttributeError,
+            ValueError,
+            SelectedCompilerSourceCompilationFailure,
+        ):
             process_pipeline.process_muutoslaki_resolved(
                 process_call,
                 parser_denominator_eligibility_observer=observer,
@@ -860,14 +899,17 @@ def test_unaccepted_receiving_result_neither_classifies_nor_changes_ordinary_res
     assert row.account.occurrence is None
     assert "account_check" in row.account.detail
     assert "emitted account-check result was non-positive or did not reconstruct" in row.account.detail
+    # Maintained handoff poisons ordinary partition; receiving disagreement still
+    # withholds eligibility/member meaning without restoring predecessor partition.
     for result in (baseline, requested):
-        blocking = [
+        partition_findings = [
             finding for finding in result.result.findings()
             if finding.detail.get("rule_id") == "fi.parser_operation_partition.v1"
         ]
-        assert blocking
-        assert all(finding.blocking for finding in blocking)
-        assert all(finding.detail.get("strict_disposition") == "block" for finding in blocking)
+        assert partition_findings == []
+        phase = result.result
+        assert type(phase) is FinlandProcessPhaseResult
+        assert phase.checked_transition_history_evidence == ()
 
 
 @pytest.mark.parametrize("boundary", ("receiving", "eligibility"))
@@ -1035,12 +1077,20 @@ def capture_checked_subject_products(
     monkeypatch.setattr(process_pipeline, "parse_clause", capture_parse)
     monkeypatch.setattr(ProcessAcquisitionContext, "acquire", capture_acquire)
 
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
     receiving_rows: list[Any] = []
     corpus = get_corpus()
     parent_xml = corpus.read_source(parent_id)
     assert parent_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
     observer = FinlandParserDenominatorEligibilityObserver()
+    handoff = construct_selected_compiler_source_process_handoff(
+        corpus, amendment_id=amendment_id, parent_id=parent_id
+    )
     process_call = resolve_process_amendment_call(
         ProcessAmendmentRequest(
             amendment_id=amendment_id,
@@ -1049,7 +1099,9 @@ def capture_checked_subject_products(
             replay_mode="legal_pit",
             parent_id=parent_id,
             corpus=corpus,
+            strict_profile=default_finland_strict_profile(),
             source_formula_occurrence_request=None,
+            compiler_source_handoff=handoff,
         ),
         ProcessAmendmentSinks(),
     )
@@ -2662,23 +2714,38 @@ def test_process_refuses_selected_partition_agreement_without_checked_spine_or_h
     monkeypatch: pytest.MonkeyPatch,
     request_present: bool,
 ) -> None:
-    """Agreement+failed VERIFIED must not strip selected without checked custody."""
+    """Failed VERIFIED / missing formula custody cannot restore selected meaning.
+
+    Maintained obligation with a complete handoff poisons predecessor
+    normalize/partition/residual. The ordinary FI_SELECTED_PARTITION_CUSTODY_LOSS
+    raise is therefore not the maintained fail-closed terminal; poison + withheld
+    consumer is.
+    """
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
 
-    from lawvm.finland.parser_operation_partition_check import (
-        ParserOperationPartitionAgreement,
-    )
+    import lawvm.finland.compile_amendment as compile_mod
+    import lawvm.finland.process_frontend_normalization as norm_mod
     from lawvm.finland.source_revision_physical_occurrence import (
         build_finland_source_formula_occurrence_terminal_account,
     )
 
+    counts = {"normalize": 0, "compile": 0, "residual": 0}
+
+    def _boom_normalize(*_a: Any, **_k: Any) -> Never:
+        counts["normalize"] += 1
+        raise AssertionError("normalize must stay poisoned on maintained attempt")
+
+    def _boom_compile(*_a: Any, **_k: Any) -> Never:
+        counts["compile"] += 1
+        raise AssertionError("compile must stay poisoned on maintained attempt")
+
+    def _boom_residual(**_k: Any) -> Never:
+        counts["residual"] += 1
+        raise AssertionError("residual must stay poisoned on maintained attempt")
+
     real_helper = process_pipeline._route_checked_subject_member_effect_compile_inputs
-    real_retain = process_pipeline._retain_source_compilation_history_account
-    real_partition = process_pipeline.check_parser_operation_partition
-    retained_calls = {"count": 0}
-    partition_selected_seen = {"count": 0}
 
     def refuse_construction(**kwargs: Any) -> Any:
         compile_inputs = real_helper(**kwargs)
@@ -2690,50 +2757,36 @@ def test_process_refuses_selected_partition_agreement_without_checked_spine_or_h
         )
         return dataclasses.replace(compile_inputs, formula_account=refused)
 
-    def drop_history_retention(**kwargs: Any) -> None:
-        retained_calls["count"] += 1
-        # Deliberately omit retention so Agreement selected rows have no spine.
-        _ = kwargs
-
-    def observe_partition(*args: Any, **kwargs: Any) -> Any:
-        result = real_partition(*args, **kwargs)
-        if type(result) is ParserOperationPartitionAgreement:
-            assert result.selected_operations
-            partition_selected_seen["count"] += 1
-        return result
-
     monkeypatch.setattr(
         process_pipeline,
         "_route_checked_subject_member_effect_compile_inputs",
         refuse_construction,
     )
     monkeypatch.setattr(
-        process_pipeline,
-        "_retain_source_compilation_history_account",
-        drop_history_retention,
+        norm_mod.ProcessFrontendNormalizationContext, "run", _boom_normalize
     )
+    monkeypatch.setattr(compile_mod, "compile_amendment_ops", _boom_compile)
+    monkeypatch.setattr(process_pipeline, "compile_amendment_ops", _boom_compile)
     monkeypatch.setattr(
         process_pipeline,
-        "check_parser_operation_partition",
-        observe_partition,
+        "_construct_checked_compiled_exact_section_replace",
+        _boom_residual,
     )
-    with pytest.raises(
-        RuntimeError,
-        match="FI_SELECTED_PARTITION_CUSTODY_LOSS",
-    ):
-        _run_process("2026/87", "2023/127", request_present=request_present)
-    assert retained_calls["count"] >= 1
-    assert partition_selected_seen["count"] == 1
-    # Control: honest retention still succeeds on the same refusal.
-    monkeypatch.setattr(
-        process_pipeline,
-        "_retain_source_compilation_history_account",
-        real_retain,
+    sinks_out: dict[str, list[Any]] = {
+        "structural_replace_consumer_accounts_out": [],
+    }
+    run = _run_process(
+        "2026/87",
+        "2023/127",
+        request_present=request_present,
+        sinks_out=sinks_out,
     )
-    control = _run_process("2026/87", "2023/127", request_present=request_present)
-    assert type(control.result) is FinlandProcessPhaseResult
-    assert len(control.result.source_compilation_history_accounts) == 1
-    assert control.result.checked_transition_history_evidence == ()
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert counts["normalize"] == 0
+    assert counts["compile"] == 0
+    assert counts["residual"] == 0
+    assert sinks_out["structural_replace_consumer_accounts_out"] == []
+    assert run.result.checked_transition_history_evidence == ()
 
 
 def test_process_retains_eligible_real_helper_revision_unavailable_as_unresolved(
@@ -2854,12 +2907,19 @@ def test_requested_process_substituted_multiple_eligible_checker_return_is_profi
         forbidden_checked_helper,
     )
     # Duplicate eligibility terminal roots are a malformed substitution: retain
-    # the loud refusal rather than inventing a second history owner.
-    with pytest.raises(
-        ValueError,
-        match="source-compilation unit specs repeat an eligibility terminal root",
-    ):
+    # the loud refusal rather than inventing a second history owner. Bound
+    # selected compilation wraps the ValueError in the selected-failure carrier.
+    from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+        SelectedCompilerSourceCompilationFailure,
+    )
+
+    with pytest.raises(SelectedCompilerSourceCompilationFailure) as raised:
         _run_process("2026/87", "2023/127", request_present=True)
+    cause = raised.value.__cause__
+    assert type(cause) is ValueError
+    assert "source-compilation unit specs repeat an eligibility terminal root" in str(
+        cause
+    )
 
 
 def test_requested_process_caller_label_mismatch_is_profile_mismatch(

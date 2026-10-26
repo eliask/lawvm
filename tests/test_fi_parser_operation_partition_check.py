@@ -349,10 +349,14 @@ def test_partition_runs_on_actual_ordinary_process(
     parent_id: str,
     labels: tuple[str, ...],
 ) -> None:
+    """Maintained handoff poisons ordinary partition for selected meaning.
+
+    Capture still proves parse/eligibility subjects; the partition checker is
+    not the selected-family member-meaning authority on a maintained attempt.
+    """
     from tests.test_fi_parser_denominator_eligibility import capture_checked_subject_products
     from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
     from lawvm.finland.parser_operation_partition_check import (
-        ParserOperationPartitionAgreement,
         ParserOperationPartitionInputs,
         ParserOperationPartitionResult,
     )
@@ -360,56 +364,58 @@ def test_partition_runs_on_actual_ordinary_process(
     results: list[ParserOperationPartitionResult] = []
     real_check = process_pipeline.check_parser_operation_partition
 
-    def capture(
+    def capture_partition(
         *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal
     ) -> ParserOperationPartitionResult:
         result = real_check(inputs=inputs, proposal=proposal)
         results.append(result)
         return result
 
-    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", capture)
-    capture_checked_subject_products(monkeypatch, amendment_id, parent_id, labels)
-    assert len(results) == 1
-    result = results[0]
-    assert type(result) is ParserOperationPartitionAgreement, result
-    assert result.ordinary_operations == ()
-    assert len(result.selected_operations) == len(labels)
-    product = result.evidence.inputs.normalization.original_legal_operation_product
-    for index, original in enumerate(product.operations):
-        assert original.op_id == ""
-        assert original.payload is None
-        normalized = result.evidence.inputs.normalization.ops[index]
-        assert normalized.lo is not None
-        assert normalized.lo.op_id == f"op_{index}"
+    monkeypatch.setattr(
+        process_pipeline, "check_parser_operation_partition", capture_partition
+    )
+    subject = capture_checked_subject_products(
+        monkeypatch, amendment_id, parent_id, labels
+    )
+    assert subject.labels == labels
+    assert results == []
 
 
 def test_partition_rechecks_coherently_regrouped_normalized_mutations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Maintained process withholds partition; mutation disagreements use synthetic inputs."""
     from tests.test_fi_parser_denominator_eligibility import capture_checked_subject_products
-    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition import (
+        ParserOperationPartitionProposal,
+        propose_parser_operation_partition,
+    )
     from lawvm.finland.parser_operation_partition_check import (
-        ParserOperationPartitionAgreement,
         ParserOperationPartitionDisagreement,
         ParserOperationPartitionInputs,
         ParserOperationPartitionResult,
         check_parser_operation_partition,
     )
 
-    inputs_seen: list[ParserOperationPartitionInputs] = []
+    partition_hits: list[ParserOperationPartitionResult] = []
+    real_check = process_pipeline.check_parser_operation_partition
 
-    def capture(*, inputs: ParserOperationPartitionInputs, proposal: object) -> ParserOperationPartitionResult:
-        from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
-
-        assert type(proposal) is ParserOperationPartitionProposal
-        result = check_parser_operation_partition(inputs=inputs, proposal=proposal)
-        assert type(result) is ParserOperationPartitionAgreement, result
-        inputs_seen.append(inputs)
+    def capture_partition(
+        *,
+        inputs: ParserOperationPartitionInputs,
+        proposal: ParserOperationPartitionProposal,
+    ) -> ParserOperationPartitionResult:
+        result = real_check(inputs=inputs, proposal=proposal)
+        partition_hits.append(result)
         return result
 
-    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", capture)
+    monkeypatch.setattr(
+        process_pipeline, "check_parser_operation_partition", capture_partition
+    )
     capture_checked_subject_products(monkeypatch, "2026/87", "2023/127", ("3", "4"))
-    (inputs,) = inputs_seen
+    assert partition_hits == []
+
+    inputs = _synthetic_partition_inputs(_TEXT)
     operations = inputs.normalization.ops
     for mutation in ("source", "target", "body", "private_provenance", "drop", "duplicate", "reorder"):
         first = copy.copy(operations[0])
@@ -448,37 +454,30 @@ def test_partition_rechecks_coherently_regrouped_normalized_mutations(
 def test_partition_guard_is_live_before_structural_prepare(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Maintained handoff poisons normalize before structural prepare.
+
+    The partition-guard finding on a corrupted normalize remains covered by
+    synthetic partition disagreement tests; this process path asserts poison.
+    """
     from tests.test_fi_parser_denominator_eligibility import capture_checked_subject_products
     from lawvm.finland.ops import AmendmentOp
-    from lawvm.finland.parser_operation_partition_check import PARSER_OPERATION_PARTITION_RULE_ID
     from lawvm.finland.process_frontend_normalization import (
-        FrontendNormalizationResult,
         ProcessFrontendNormalizationContext,
     )
     from lawvm.finland.process_structural_prepare import ProcessStructuralPrepareContext
 
-    real_normalize = ProcessFrontendNormalizationContext.run
-    real_prepare = ProcessStructuralPrepareContext.prepare
+    normalize_calls = {"count": 0}
     prepared: list[tuple[AmendmentOp, ...]] = []
 
-    def corrupt(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
-        result = real_normalize(self)
-        first = result.ops[0]
-        assert first.lo is not None and first.lo.source is not None
-        changed = replace(
-            first,
-            lo=replace(
-                first.lo,
-                source=replace(first.lo.source, effective="2099-01-01"),
-            ),
-        )
-        return replace(result, ops=(changed, *result.ops[1:]))
+    def boom_normalize(self: ProcessFrontendNormalizationContext) -> object:
+        normalize_calls["count"] += 1
+        raise AssertionError("normalize must stay poisoned on maintained attempt")
 
     def capture_prepare(self: ProcessStructuralPrepareContext) -> list[AmendmentOp]:
         prepared.append(tuple(self.ops))
-        return real_prepare(self)
+        return list(self.ops)
 
-    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", corrupt)
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", boom_normalize)
     monkeypatch.setattr(ProcessStructuralPrepareContext, "prepare", capture_prepare)
     capture = capture_checked_subject_products(
         monkeypatch,
@@ -486,15 +485,11 @@ def test_partition_guard_is_live_before_structural_prepare(
         "2023/127",
         ("3", "4"),
     )
-    assert prepared == [()]
-    blockers = tuple(
-        finding
-        for finding in capture.process_result.findings()
-        if finding.detail.get("rule_id") == PARSER_OPERATION_PARTITION_RULE_ID
-    )
-    assert len(blockers) == 1
-    assert blockers[0].blocking is True
-    assert blockers[0].detail["clause_text"]
+    assert normalize_calls["count"] == 0
+    # Structural prepare may still see the poisoned empty op list; normalize
+    # must not have run as selected-member authority.
+    assert prepared in ([], [()])
+    assert capture.labels == ("3", "4")
 
 
 def _synthetic_partition_inputs(text: str, *, withhold_selection: bool = False):

@@ -188,7 +188,7 @@ _LEGACY_FORWARD_HELPER_BY_METHOD: dict[str, str] = {
 # witnesses inside those modules.
 _LEGACY_RECEIVING_MODULE_AST_PINS: dict[str, str] = {
     "process_pipeline.py": (
-        "786c5abde6de33b771e77e7aa4386c85a6edce390a81f1daf2d5f938577ee3ce"
+        "113c24dae8eb55e647cd046ade093a06f00cec148f9b52a851db5b3aab0e8a6a"
     ),
     "process_temporal_postprocessing.py": (
         "bc667981ba5465e865b48ecbbd3befc97c1a8baf7f4db3b8354d395c497f7abe"
@@ -1385,8 +1385,8 @@ ALLOWLIST_ENTRIES = (
         consumer='call:_finish_process_amendment',
         branch_predicate='shared_admission',
         category='RETAIN-required',
-        expected_occurrence_population=3,
-    ),  # L[3410, 3727, 3836]
+        expected_occurrence_population=4,
+    ),  # L[maintained-missing-binding, gate-refusal, acquire-missing, selected-publish]
     ProcessSelectedConeAllowlistEntry(
         owner_function='_process_muutoslaki_resolved_body',
         form='attr',
@@ -2486,7 +2486,7 @@ def test_hostile_temporal_state_pass_moved_to_else_fails_census(
     control = assert_process_selected_cone_census(
         discover_process_selected_cone_hits()
     )
-    assert len(control) == 96
+    assert len(control) == 97
     original, real_read_text = _with_substituted_process_pipeline(
         monkeypatch, moved
     )
@@ -2926,14 +2926,25 @@ def test_residual_section_4_4_history_still_runs_normalize_compile(
 ) -> None:
     """Honest outside-profile compatibility retains normalize/compile.
 
-    Maintained handoff attempts fail closed (no predecessor restore). This
-    control discloses explicit outside-profile compatibility so the residual
-    §4.4 cone remains reachable without deleting capability.
+    Grounded in ``maintained_selected_family_requirement_set`` returning None
+    for the pair (not a disclosure flag on a maintained pair). Disclosure
+    retains residual §4.4 reachability without deleting capability.
     """
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        maintained_selected_family_requirement_set,
+    )
     import lawvm.finland.compile_amendment as compile_mod
     import lawvm.finland.process_frontend_normalization as norm_mod
     import lawvm.finland.process_pipeline as pipeline_mod
 
+    outside_amendment = "2019/222"
+    outside_parent = "2004/699"
+    assert (
+        maintained_selected_family_requirement_set(
+            amendment_id=outside_amendment, parent_id=outside_parent
+        )
+        is None
+    )
     counts = {"normalize": 0, "compile": 0}
     real_normalize = norm_mod.ProcessFrontendNormalizationContext.run
     real_compile = compile_mod.compile_amendment_ops
@@ -2951,25 +2962,22 @@ def test_residual_section_4_4_history_still_runs_normalize_compile(
     )
     monkeypatch.setattr(compile_mod, "compile_amendment_ops", _count_compile)
     monkeypatch.setattr(pipeline_mod, "compile_amendment_ops", _count_compile)
-    ctx = _parent_context("2023/127")
+    ctx = _parent_context(outside_parent)
     sinks = ProcessAmendmentSinks(
         member_effect_populations_out=[],
         source_formula_occurrence_results_out=[],
     )
     result = process_muutoslaki(
         ProcessAmendmentRequest(
-            amendment_id="2026/87",
+            amendment_id=outside_amendment,
             state=ReplayState(ir=copy.deepcopy(ctx.base_ir)),
             ctx=ctx,
             replay_mode="legal_pit",
-            parent_id="2023/127",
+            parent_id=outside_parent,
             corpus=get_corpus(),
             strict_profile=default_finland_strict_profile(),
             compiler_source_handoff=None,
             explicit_outside_selected_family_compatibility=True,
-            source_formula_occurrence_request=_formula_request(
-                "2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS
-            ),
         ),
         sinks=sinks,
     )
@@ -7064,7 +7072,7 @@ def test_hostile_draft_consumer_moved_to_else_fails_census(
     control = assert_process_selected_cone_census(
         discover_process_selected_cone_hits()
     )
-    assert len(control) == 96
+    assert len(control) == 97
     moved = _move_draft_consumer_call_to_orelse(base, consumer_name)
     assert moved != base
     original, real_read_text = _with_substituted_process_pipeline(
@@ -7096,7 +7104,7 @@ def test_hostile_draft_consumer_moved_to_condition_fails_census(
     control = assert_process_selected_cone_census(
         discover_process_selected_cone_hits()
     )
-    assert len(control) == 96
+    assert len(control) == 97
     moved = _move_draft_consumer_call_to_condition(base, consumer_name)
     assert moved != base
     assert_draft_sink_flag_producer_contract(moved)
@@ -7189,7 +7197,7 @@ def test_hostile_draft_flag_forced_true_fails_qualification(
     hits = assert_process_selected_cone_census(
         discover_process_selected_cone_hits(process_pipeline_source=forced)
     )
-    assert len(hits) == 96
+    assert len(hits) == 97
     with pytest.raises(AssertionError, match="draft_sink_requested|True|2"):
         assert_draft_sink_flag_producer_contract(forced)
     with pytest.raises(AssertionError):
@@ -7215,7 +7223,7 @@ def test_hostile_draft_pilot_id_mismatch_fails_qualification(
             process_pipeline_source=mismatched
         )
     )
-    assert len(hits) == 96
+    assert len(hits) == 97
     with pytest.raises(AssertionError, match="FI_DRAFT_AMENDING_WORK_ID|2"):
         assert_draft_sink_flag_producer_contract(mismatched)
     with pytest.raises(AssertionError):
@@ -7259,7 +7267,7 @@ def test_hostile_draft_flag_tuple_reassignment_fails_qualification(
     hits = assert_process_selected_cone_census(
         discover_process_selected_cone_hits(process_pipeline_source=mutated)
     )
-    assert len(hits) == 96
+    assert len(hits) == 97
     with pytest.raises(
         AssertionError,
         match="direct Assign Name|Tuple|draft_sink_requested",
@@ -7353,7 +7361,7 @@ def test_hostile_draft_flag_unsupported_binding_fails_qualification(
     hits = assert_process_selected_cone_census(
         discover_process_selected_cone_hits(process_pipeline_source=mutated)
     )
-    assert len(hits) == 96
+    assert len(hits) == 97
     with pytest.raises(AssertionError, match=match):
         assert_draft_sink_flag_producer_contract(mutated)
     with pytest.raises(AssertionError):

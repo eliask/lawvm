@@ -409,14 +409,54 @@ def test_unbound_execute_replay_plan_still_uses_incumbent_waist1(
 def test_direct_process_unbound_still_reads_staged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Control: handoff None on process still uses incumbent WAIST #1."""
-    context = _parent_context("2023/127")
-    seen = _instrument_semantic_amendment_reads(monkeypatch, parent_id="2023/127")
+    """Outside pair without handoff retains incumbent WAIST #1 staged read.
+
+    Maintained pairs without a complete handoff refuse early (typed missing
+    binding); they are not evidence that optional custody omission is outside.
+    """
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        maintained_selected_family_requirement_set,
+    )
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        MAINTAINED_BINDING_MISSING_FINDING_KIND,
+    )
+
+    outside_amendment = "2019/222"
+    outside_parent = "2004/699"
+    assert (
+        maintained_selected_family_requirement_set(
+            amendment_id=outside_amendment, parent_id=outside_parent
+        )
+        is None
+    )
+    context = _parent_context(outside_parent)
+    seen = _instrument_semantic_amendment_reads(
+        monkeypatch, parent_id=outside_parent
+    )
     process_muutoslaki(
         ProcessAmendmentRequest(
-            amendment_id="2026/87",
+            amendment_id=outside_amendment,
             state=ReplayState(ir=copy.deepcopy(context.base_ir)),
             ctx=context,
+            replay_mode="legal_pit",
+            parent_id=outside_parent,
+            corpus=get_corpus(),
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=None,
+        )
+    )
+    assert outside_amendment in seen["staged"]
+
+    # Maintained pair without complete handoff: typed refusal, no staged restore.
+    maintained_ctx = _parent_context("2023/127")
+    maintained_seen = _instrument_semantic_amendment_reads(
+        monkeypatch, parent_id="2023/127"
+    )
+    maintained_result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(maintained_ctx.base_ir)),
+            ctx=maintained_ctx,
             replay_mode="legal_pit",
             parent_id="2023/127",
             corpus=get_corpus(),
@@ -424,4 +464,7 @@ def test_direct_process_unbound_still_reads_staged(
             compiler_source_handoff=None,
         )
     )
-    assert "2026/87" in seen["staged"]
+    assert MAINTAINED_BINDING_MISSING_FINDING_KIND in {
+        finding.kind for finding in maintained_result.findings()
+    }
+    assert "2026/87" not in maintained_seen["staged"]

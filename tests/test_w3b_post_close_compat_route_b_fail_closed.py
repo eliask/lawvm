@@ -1,6 +1,6 @@
 """Route B fail-closed maintained-compat obligation at the consuming boundary.
 
-Hostile axes H1–H6 plus native positives and an honestly outside-profile
+Hostile axes H1–H9 plus native positives and an honestly outside-profile
 control. Does not claim mint, serving, §4.4 deletion, capability-trim, or
 compat retirement.
 """
@@ -291,7 +291,7 @@ def test_h2_plan_check_unavailable_fail_closed(
 def test_h3_missing_maintained_binding_fail_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """H3: maintained + formula without handoff is typed refusal, not outside."""
+    """H3: maintained obligation without complete handoff is typed refusal."""
     counts = _poison_predecessor_paths(monkeypatch)
     assert (
         maintained_selected_family_requirement_set(
@@ -331,6 +331,148 @@ def test_h3_missing_maintained_binding_fail_closed(
         (),
         None,
     ) or not getattr(result, "amendment_vertical_shadow_observations", ())
+
+
+def test_h7_disclosed_retry_after_maintained_failure_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H7: disclosure after contradicted maintained attempt cannot restore compat."""
+    import lawvm.finland.source_compilation_plan.check_source_compilation_plan as checker
+
+    counts = _poison_predecessor_paths(monkeypatch)
+    real_check = checker.check_finland_source_compilation_plan
+
+    def _contradict(**kwargs):
+        checked = real_check(**kwargs)
+        return replace(
+            checked,
+            outcome=FinlandSourceCompilationPlanCheckOutcome.CONTRADICTED,
+            violations=("hostile_injected_plan_disagreement",),
+            checked_plan_account_root=None,
+            checked_plan_row_population_root=None,
+        )
+
+    monkeypatch.setattr(checker, "check_finland_source_compilation_plan", _contradict)
+    ctx = _parent_context("2023/127")
+    state = ReplayState(ir=copy.deepcopy(ctx.base_ir))
+    before = state.revision
+    sinks = _empty_sinks()
+    first, sinks, state = _process_maintained(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        labels=FINLAND_SOURCE_FORMULA_LABELS,
+        sinks=sinks,
+        state=state,
+    )
+    _assert_fail_closed(
+        result=first,
+        sinks=sinks,
+        state=state,
+        revision_before=before,
+        counts=counts,
+    )
+    # Retry without handoff, with disclosure flag: still maintained-obligated.
+    sinks = _empty_sinks()
+    retry = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=state,
+            ctx=ctx,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=get_corpus(),
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=None,
+            explicit_outside_selected_family_compatibility=True,
+            source_formula_occurrence_request=_formula_request(
+                "2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS
+            ),
+        ),
+        sinks=sinks,
+    )
+    kinds = {finding.kind for finding in retry.findings()}
+    assert MAINTAINED_BINDING_MISSING_FINDING_KIND in kinds
+    assert counts["normalize"] == 0
+    assert counts["compile"] == 0
+    assert counts["residual"] == 0
+    assert sinks.structural_replace_consumer_accounts_out == []
+    assert state.revision == before
+
+
+def test_h8_bare_staged_admission_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H8: bare staged admission is not complete maintained custody."""
+    counts = _poison_predecessor_paths(monkeypatch)
+    bundle = _require_bundle("2026/87", "2023/127")
+    ctx = _parent_context("2023/127")
+    state = ReplayState(ir=copy.deepcopy(ctx.base_ir))
+    before = state.revision
+    sinks = _empty_sinks()
+    result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=state,
+            ctx=ctx,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=get_corpus(),
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=bundle.staged_admission,
+            source_formula_occurrence_request=_formula_request(
+                "2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS
+            ),
+        ),
+        sinks=sinks,
+    )
+    kinds = {finding.kind for finding in result.findings()}
+    assert MAINTAINED_BINDING_MISSING_FINDING_KIND in kinds
+    assert counts["normalize"] == 0
+    assert counts["compile"] == 0
+    assert counts["residual"] == 0
+    assert sinks.structural_replace_consumer_accounts_out == []
+    assert state.revision == before
+
+
+def test_h9_maintained_bundle_survives_formula_custody_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H9: missing/wrong formula custody still poisons predecessor meaning."""
+    counts = _poison_predecessor_paths(monkeypatch)
+    bundle = _require_bundle("2026/87", "2023/127")
+    ctx = _parent_context("2023/127")
+
+    for name, formula in (
+        ("missing_request", None),
+        (
+            "wrong_labels",
+            _formula_request("2026/87", "2023/127", ("1",)),
+        ),
+    ):
+        state = ReplayState(ir=copy.deepcopy(ctx.base_ir))
+        before = state.revision
+        sinks = _empty_sinks()
+        result = process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="2026/87",
+                state=state,
+                ctx=ctx,
+                replay_mode="legal_pit",
+                parent_id="2023/127",
+                corpus=get_corpus(),
+                strict_profile=default_finland_strict_profile(),
+                compiler_source_handoff=bundle,
+                source_formula_occurrence_request=formula,
+            ),
+            sinks=sinks,
+        )
+        assert type(result) is FinlandProcessPhaseResult, name
+        assert counts["normalize"] == 0, name
+        assert counts["compile"] == 0, name
+        assert counts["residual"] == 0, name
+        assert sinks.structural_replace_consumer_accounts_out == [], name
+        assert state.revision == before, name
+        assert result.checked_transition_history_evidence == (), name
 
 
 def test_h4_unit_withheld_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -555,15 +697,23 @@ def test_native_replication_positive_still_unit_owned(
 def test_honest_outside_profile_compatibility_control(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Explicit outside disclosure retains bounded compat; not migrated authority."""
+    """Genuine outside pair + disclosure retains bounded compat."""
     import lawvm.finland.compile_amendment as compile_mod
     import lawvm.finland.process_frontend_normalization as norm_mod
     import lawvm.finland.process_pipeline as pipeline_mod
 
-    counts = {"normalize": 0, "compile": 0, "residual": 0}
+    # Requirement-owner outside (not a disclosed maintained pair).
+    outside_amendment = "2019/222"
+    outside_parent = "2004/699"
+    assert (
+        maintained_selected_family_requirement_set(
+            amendment_id=outside_amendment, parent_id=outside_parent
+        )
+        is None
+    )
+    counts = {"normalize": 0, "compile": 0}
     real_normalize = norm_mod.ProcessFrontendNormalizationContext.run
     real_compile = compile_mod.compile_amendment_ops
-    real_residual = pipeline_mod._construct_checked_compiled_exact_section_replace
 
     def _count_normalize(self, *a, **k):
         counts["normalize"] += 1
@@ -573,44 +723,28 @@ def test_honest_outside_profile_compatibility_control(
         counts["compile"] += 1
         return real_compile(*a, **k)
 
-    def _count_residual(**k):
-        counts["residual"] += 1
-        return real_residual(**k)
-
     monkeypatch.setattr(
         norm_mod.ProcessFrontendNormalizationContext, "run", _count_normalize
     )
     monkeypatch.setattr(compile_mod, "compile_amendment_ops", _count_compile)
     monkeypatch.setattr(pipeline_mod, "compile_amendment_ops", _count_compile)
-    monkeypatch.setattr(
-        pipeline_mod,
-        "_construct_checked_compiled_exact_section_replace",
-        _count_residual,
-    )
-    ctx = _parent_context("2023/127")
+    ctx = _parent_context(outside_parent)
     sinks = ProcessAmendmentSinks(
         member_effect_populations_out=[],
         source_formula_occurrence_results_out=[],
         structural_replace_consumer_accounts_out=[],
     )
-    # Explicit outside-profile disclosure on a maintained statute pair without
-    # handoff: retained compatibility under disclosed profile, not migrated
-    # unit authority and not silent reclassification of a failed maintained
-    # attempt (contrast H3, which omits disclosure).
     result = process_muutoslaki(
         ProcessAmendmentRequest(
-            amendment_id="2026/87",
+            amendment_id=outside_amendment,
             state=ReplayState(ir=copy.deepcopy(ctx.base_ir)),
             ctx=ctx,
             replay_mode="legal_pit",
-            parent_id="2023/127",
+            parent_id=outside_parent,
             corpus=get_corpus(),
             strict_profile=default_finland_strict_profile(),
             compiler_source_handoff=None,
             explicit_outside_selected_family_compatibility=True,
-            source_formula_occurrence_request=_formula_request(
-                "2026/87", "2023/127", FINLAND_SOURCE_FORMULA_LABELS
-            ),
         ),
         sinks=sinks,
     )
@@ -618,7 +752,6 @@ def test_honest_outside_profile_compatibility_control(
     assert MAINTAINED_BINDING_MISSING_FINDING_KIND not in kinds
     assert counts["normalize"] >= 1
     assert counts["compile"] >= 1
-    assert counts["residual"] >= 1
     assert type(result) is FinlandProcessPhaseResult
 
 

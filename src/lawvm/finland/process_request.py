@@ -132,9 +132,12 @@ class ProcessAmendmentRequest:
         "FinlandSelectedFamilyProcessHandoffBundle | StagedCompilerSourceAdmission | None"
     ) = None
     # Explicit outside-profile disclosure for retained compatibility-route
-    # invokers (tools / diagnose / oracle). When False (default), a maintained
-    # requirement + formula-eligible attempt without handoff is a typed
-    # negative terminal and cannot relabel itself outside-profile. When True,
-    # the caller discloses honest outside-profile compatibility under existing
-    # validation/transition contracts; this is not migrated unit authority.
+    # invokers (tools / diagnose / oracle) on pairs that are *not* maintained
+    # by ``maintained_selected_family_requirement_set``. Disclosure does not
+    # waive a maintained obligation: a maintained pair still requires the
+    # complete FinlandSelectedFamilyProcessHandoffBundle, and a bare staged
+    # admission or absent handoff remains a typed missing-binding terminal.
+    # When True on a genuine outside pair, the caller retains compatibility
+    # under existing validation/transition contracts; this is not migrated
+    # unit authority.
     explicit_outside_selected_family_compatibility: bool = False

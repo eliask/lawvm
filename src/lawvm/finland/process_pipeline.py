@@ -902,21 +902,36 @@ def _amendment_vertical_unit_owns_selected_subject(
     )
 
 
+def _complete_maintained_selected_family_handoff(
+    compiler_source_handoff: object | None,
+) -> bool:
+    """True only for the complete maintained bundle carrier (not bare admission)."""
+
+    from lawvm.finland.source_compilation_plan.handoff_bundle import (
+        FinlandSelectedFamilyProcessHandoffBundle,
+    )
+
+    return type(compiler_source_handoff) is FinlandSelectedFamilyProcessHandoffBundle
+
+
 def _maintained_selected_family_blocks_predecessor_member_meaning(
     *,
     selected_binding: "SelectedCompilationAttemptBinding | None",
-    member_effect_inputs: FinlandMemberEffectCompileInputs | None,
     vts_ops_enrich_done: bool,
 ) -> bool:
     """True when a maintained handoff attempt must poison predecessor meaning.
 
-    Independent of plan AGREED / unit PRODUCED. A failed maintained-profile
+    Independent of plan AGREED / unit PRODUCED and of whether member/formula
+    inputs were successfully constructed. A failed or incomplete maintained
     attempt stays fail-closed: normalize, compile, and the residual constructor
     cannot restore selected-family member meaning or fold.
     """
 
-    if vts_ops_enrich_done or member_effect_inputs is None or selected_binding is None:
+    if vts_ops_enrich_done or selected_binding is None:
         return False
+    # Complete bundle is the maintained custody carrier. Bare staged admission
+    # leaves selected_family_handoff_bundle None and is refused earlier by the
+    # missing-binding terminal when the pair is maintained-obligated.
     return selected_binding.selected_family_handoff_bundle is not None
 
 
@@ -925,32 +940,27 @@ def _maintained_selected_family_missing_binding_blocks(
     amendment_id: str,
     parent_id: str,
     compiler_source_handoff: object | None,
-    source_formula_occurrence_request: object | None,
-    explicit_outside_selected_family_compatibility: bool,
 ) -> bool:
-    """True when maintained obligation + formula eligibility lack a handoff.
+    """True when maintained obligation lacks a complete maintained handoff.
 
-    Explicit outside-profile disclosure opts into retained compatibility.
-    Absence of formula eligibility is not a selected-family fold attempt.
+    Obligation is owned by ``maintained_selected_family_requirement_set``.
+    Caller disclosure and optional formula-request custody do not waive it.
+    Bare ``StagedCompilerSourceAdmission`` is not complete maintained custody.
     """
 
-    if explicit_outside_selected_family_compatibility:
-        return False
-    if compiler_source_handoff is not None:
-        return False
-    if source_formula_occurrence_request is None:
-        return False
     from lawvm.finland.compiler_source_selection.construct_process_handoff import (
         maintained_selected_family_requirement_set,
     )
 
-    return (
+    if (
         maintained_selected_family_requirement_set(
             amendment_id=amendment_id,
             parent_id=parent_id,
         )
-        is not None
-    )
+        is None
+    ):
+        return False
+    return not _complete_maintained_selected_family_handoff(compiler_source_handoff)
 
 
 def _emit_amendment_vertical_unavailable_stage_terminals(
@@ -2856,10 +2866,6 @@ def _process_muutoslaki_resolved_body(
         amendment_id=amendment_id,
         parent_id=parent_id,
         compiler_source_handoff=process_call.compiler_source_handoff,
-        source_formula_occurrence_request=source_formula_request,
-        explicit_outside_selected_family_compatibility=(
-            process_call.explicit_outside_selected_family_compatibility
-        ),
     ):
         from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
             MAINTAINED_BINDING_MISSING_FINDING_KIND,
@@ -2870,9 +2876,11 @@ def _process_muutoslaki_resolved_body(
             amendment_id=amendment_id,
             parent_id=parent_id,
             detail=(
-                "maintained selected-family requirement and formula eligibility "
-                "apply, but compiler_source_handoff is absent without explicit "
-                "outside-profile compatibility disclosure; predecessor member "
+                "maintained selected-family requirement applies, but the "
+                "complete FinlandSelectedFamilyProcessHandoffBundle is absent "
+                "(missing handoff or bare staged admission only); caller "
+                "outside-profile disclosure and optional formula-request "
+                "custody do not waive the obligation; predecessor member "
                 "meaning and selected-family fold stay withheld"
             ),
             evidence_refs=(amendment_id, parent_id),
@@ -2891,7 +2899,10 @@ def _process_muutoslaki_resolved_body(
                     "detail": missing.detail,
                     "evidence_refs": missing.evidence_refs,
                     "strict_disposition": "block",
-                    "explicit_outside_selected_family_compatibility": False,
+                    "explicit_outside_selected_family_compatibility": (
+                        process_call.explicit_outside_selected_family_compatibility
+                    ),
+                    "complete_maintained_handoff": False,
                 },
             )
         )
@@ -5173,7 +5184,6 @@ def _process_muutoslaki_resolved_body(
         unit_owned_selected_path
         or _maintained_selected_family_blocks_predecessor_member_meaning(
             selected_binding=selected_binding,
-            member_effect_inputs=member_effect_inputs,
             vts_ops_enrich_done=vts_ops_enrich_done,
         )
     )
@@ -5596,16 +5606,17 @@ def _process_muutoslaki_resolved_body(
             observe_finland_member_effect_population,
         )
 
-        # Poison compile_amendment_ops as member-meaning authority; build
-        # the population from source-only member-effect inputs. No empty
-        # PhaseResult is retained as observed compile product.
-        assert member_effect_inputs is not None
-        assert call_member_effect_populations is not None
-        population_from_unit_inputs = observe_finland_member_effect_population(
-            member_effect_inputs=member_effect_inputs,
-            source_model=source_model,
-        )
-        call_member_effect_populations.append(population_from_unit_inputs)
+        # Poison compile_amendment_ops as member-meaning authority. When
+        # member/formula inputs were established, build the population from
+        # those inputs only. When inputs failed or were omitted, withhold
+        # population/compile entirely — do not restore predecessor meaning.
+        if member_effect_inputs is not None:
+            assert call_member_effect_populations is not None
+            population_from_unit_inputs = observe_finland_member_effect_population(
+                member_effect_inputs=member_effect_inputs,
+                source_model=source_model,
+            )
+            call_member_effect_populations.append(population_from_unit_inputs)
     else:
         if (
             observer_full_normalized_ops is not None
