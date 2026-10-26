@@ -95,6 +95,8 @@ _PRED_DOSSIER_UNPARSE = (
 )
 _PRED_HISTORY_BLOCKED = "shared_after_handoff+blocked_consumer"
 _PRED_HISTORY_ACCEPTED = "shared_after_handoff+accepted_consumer"
+# Exact structural guard for the shared temporal construction/run body.
+_PRED_TEMPORAL = "not original_operation_capture_refusal_active"
 _CONSTRUCTOR_BASENAMES = frozenset({"ReplayState", "StatuteContext"})
 
 _ALLOWED_CATEGORIES = frozenset(
@@ -329,6 +331,17 @@ def _dossier_branch_side_holds(branch: tuple[tuple[str, str], ...]) -> bool:
     )
 
 
+def _temporal_branch_side_holds(branch: tuple[tuple[str, str], ...]) -> bool:
+    """Temporal state pass must sit in the refusal-inactive ``if`` body.
+
+    Opposite-arm (``else``) placement under the same guard string must not
+    inherit ``shared_temporal`` — Exact GO_IMPL item 4 moved-state-pass.
+    """
+    return any(
+        side == "body" and test == _PRED_TEMPORAL for side, test in branch
+    )
+
+
 def _history_consumer_branch_relation(
     branch: tuple[tuple[str, str], ...]
 ) -> str | None:
@@ -414,11 +427,10 @@ def _classify_branch(
                 return relation
             return "unexpected_history_consumer_branch"
         return "shared_after_handoff"
-    if any(
-        "not original_operation_capture_refusal_active" in test
-        for _side, test in branch
-    ):
-        return "shared_temporal"
+    if any(test == _PRED_TEMPORAL for _side, test in branch):
+        if _temporal_branch_side_holds(branch):
+            return "shared_temporal"
+        return "unexpected_temporal_branch_side"
     if any(
         "final_candidate_admission.rejected_items" in test
         for _side, test in branch
@@ -2042,6 +2054,90 @@ def test_hostile_dossier_moved_to_else_fails_census(
             match="UNCATEGORIZED|unexpected_dossier|population|stale",
         ):
             assert_process_selected_cone_census()
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_temporal_state_pass_moved_to_else_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Balanced move of temporal construction into the refusal-active else.
+
+    Exact GO_IMPL item 4: opposite-arm placement must not keep
+    ``shared_temporal`` / the proved-nonfiring state-pass disposition.
+    """
+    path = _PROCESS_PIPELINE
+    base = path.read_text(encoding="utf-8")
+    # Balanced textual move matching the acceptance counterexample: keep the
+    # guard, leave ``pass`` in the body, and shift construction/run to else.
+    needle = (
+        "    if not original_operation_capture_refusal_active:\n"
+        "        temporal_postprocess = ProcessTemporalPostprocessContext(\n"
+    )
+    assert base.count(needle) == 1
+    moved = base.replace(
+        needle,
+        "    if not original_operation_capture_refusal_active:\n"
+        "        pass\n"
+        "    else:\n"
+        "        temporal_postprocess = ProcessTemporalPostprocessContext(\n",
+        1,
+    )
+    ast.parse(moved)
+    control = assert_process_selected_cone_census(
+        discover_process_selected_cone_hits()
+    )
+    assert len(control) == 96
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, moved
+    )
+    try:
+        with pytest.raises(
+            AssertionError,
+            match=(
+                "UNCATEGORIZED|unexpected_temporal|population|stale"
+            ),
+        ):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=moved
+                )
+            )
+    finally:
+        assert real_read_text(path, encoding="utf-8") == original
+
+
+def test_hostile_temporal_state_pass_duplicated_fails_census(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Added/duplicated temporal ``state=state`` pass must fail census population."""
+    path = _PROCESS_PIPELINE
+    base = path.read_text(encoding="utf-8")
+    needle = (
+        "        temporal_postprocess = ProcessTemporalPostprocessContext(\n"
+    )
+    assert base.count(needle) == 1
+    # Minimal second constructor in the same refusal-inactive body: same
+    # ``kw:state=state`` / ``call:ProcessTemporalPostprocessContext`` key.
+    duplicated = base.replace(
+        needle,
+        "        _census_dup_temporal = ProcessTemporalPostprocessContext(\n"
+        "            state=state,\n"
+        "        )\n"
+        + needle,
+        1,
+    )
+    ast.parse(duplicated)
+    original, real_read_text = _with_substituted_process_pipeline(
+        monkeypatch, duplicated
+    )
+    try:
+        with pytest.raises(AssertionError, match="population|UNCATEGORIZED"):
+            assert_process_selected_cone_census(
+                discover_process_selected_cone_hits(
+                    process_pipeline_source=duplicated
+                )
+            )
     finally:
         assert real_read_text(path, encoding="utf-8") == original
 
