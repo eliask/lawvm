@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING
 from lawvm.finland.amendment_source_unit.compilation_value import (
     label_scope_for_profile,
 )
+from lawvm.finland.johtolause.source_expression_denominator import (
+    SourceExpressionDenominatorAccount,
+)
 from lawvm.finland.parser_denominator_eligibility import (
     EligibleExactWholeSectionReplace,
 )
@@ -20,6 +23,7 @@ from lawvm.finland.source_compilation_plan.plan_account import (
 from lawvm.finland.source_compilation_plan.plan_member import (
     FinlandAmendmentSourcePlanDisposition,
 )
+from lawvm.finland.source_verb import SourceVerb
 from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
@@ -115,6 +119,85 @@ def _make(
     )
 
 
+def _unit_check_binds_supplied_evidence(
+    *,
+    unit_check: "FinlandAmendmentUnitCompilationCheckResult",
+    plan_account: "FinlandAmendmentVerticalPlanAccount",
+    unit_account: "FinlandAmendmentSourceUnitCompilationAccount",
+    receiving_agreement: "FinlandParserDenominatorReceivingAgreement",
+    eligibility_agreement: "FinlandParserDenominatorEligibilityAgreement",
+) -> str | None:
+    """Return a withhold detail when unit check is unbound from supplied evidence."""
+    if (
+        unit_check.checked_plan_account_root
+        != plan_account.checked_plan_account_root
+    ):
+        return "unit check plan account root unbound from supplied plan"
+    if (
+        unit_check.checked_plan_row_population_root
+        != plan_account.checked_plan_row_population_root
+    ):
+        return "unit check plan row population unbound from supplied plan"
+    if (
+        unit_check.checked_selected_input_root
+        != unit_account.selected_input_root
+    ):
+        return "unit check selected input unbound from unit account"
+    if (
+        unit_check.checked_receiving_relation_root
+        != receiving_agreement.relation_root
+    ):
+        return "unit check receiving relation unbound from supplied receiving"
+    if (
+        unit_check.checked_eligibility_account_root
+        != eligibility_agreement.account_root
+    ):
+        return "unit check eligibility account unbound from supplied eligibility"
+    if unit_check.checked_covered_labels != unit_account.covered_labels:
+        return "unit check covered labels unbound from unit account coverage"
+    return None
+
+
+def _full_source_population_has_unbound_remainder(
+    *,
+    receiving_agreement: "FinlandParserDenominatorReceivingAgreement",
+    eligibility_agreement: "FinlandParserDenominatorEligibilityAgreement",
+    label_scope: tuple[str, ...],
+    covered_labels: tuple[str, ...],
+) -> str | None:
+    """Derive leftover ordinary/source material from the full denominator population."""
+    denominator = receiving_agreement.relation.received_denominator
+    if type(denominator) is not SourceExpressionDenominatorAccount:
+        return "receiving denominator absent for ordinary remainder population"
+    if (
+        denominator.action_count != 1
+        or denominator.expression_count != 1
+        or denominator.residual_count != 0
+        or denominator.unit_count != 1
+        or len(denominator.overflows) != 0
+        or denominator.actions != (SourceVerb.MUUTTAA,)
+    ):
+        return (
+            "full source population is not sole-MUUTTAA footing; "
+            "ordinary remainder withheld"
+        )
+    eligible_labels: set[str] = set()
+    for terminal in eligibility_agreement.account.terminals:
+        if type(terminal) is EligibleExactWholeSectionReplace:
+            eligible_labels.update(terminal.subject.profile.target_labels)
+    uncovered_eligible = tuple(
+        label for label in label_scope if label in eligible_labels and label not in covered_labels
+    )
+    if uncovered_eligible:
+        return f"eligible source labels uncovered by unit: {uncovered_eligible!r}"
+    foreign_eligible = tuple(
+        sorted(label for label in eligible_labels if label not in label_scope)
+    )
+    if foreign_eligible:
+        return f"source population has out-of-scope eligible labels: {foreign_eligible!r}"
+    return None
+
+
 def check_finland_amendment_vertical_ordinary_remainder_v0(
     *,
     plan_account: "FinlandAmendmentVerticalPlanAccount",
@@ -129,9 +212,11 @@ def check_finland_amendment_vertical_ordinary_remainder_v0(
     """Prove empty ordinary remainder from checked source and plan/unit dispositions.
 
     Derives label scope from the plan profile and coverage from the unit account.
-    Does not accept caller-shrunk scope or fabricated coverage booleans. Does not
-    call ``check_parser_operation_partition`` and does not fabricate
-    ``FrontendNormalizationResult``.
+    Requires a positive exact-subject unit check for positive coverage and binds
+    plan/unit/source evidence to the same selected attempt. Derives remainder
+    from the full source population. Does not accept caller-shrunk scope or
+    fabricated coverage booleans. Does not call ``check_parser_operation_partition``
+    and does not fabricate ``FrontendNormalizationResult``.
     """
     from lawvm.finland.amendment_source_unit.compilation_account import (
         FinlandAmendmentUnitCompilationOutcome,
@@ -230,6 +315,18 @@ def check_finland_amendment_vertical_ordinary_remainder_v0(
                 ordinary_op_count=ordinary_op_count,
                 detail="produced plan requires unit account and unit check for remainder",
             )
+        if (
+            unit_check.outcome
+            is FinlandAmendmentUnitCompilationCheckOutcome.CHECK_UNAVAILABLE
+        ):
+            return _make(
+                outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD,
+                profile_id=profile_id,
+                label_scope=label_scope,
+                covered_labels=unit_account.covered_labels,
+                ordinary_op_count=ordinary_op_count,
+                detail="unit check unavailable; ordinary remainder withheld",
+            )
         if unit_check.outcome is FinlandAmendmentUnitCompilationCheckOutcome.CONTRADICTED:
             return _make(
                 outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD,
@@ -239,8 +336,39 @@ def check_finland_amendment_vertical_ordinary_remainder_v0(
                 ordinary_op_count=ordinary_op_count,
                 detail="unit check contradicted; ordinary remainder withheld",
             )
+        if unit_check.outcome is not FinlandAmendmentUnitCompilationCheckOutcome.AGREED:
+            return _make(
+                outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD,
+                profile_id=profile_id,
+                label_scope=label_scope,
+                covered_labels=unit_account.covered_labels,
+                ordinary_op_count=ordinary_op_count,
+                detail="unit check not agreed; ordinary remainder withheld",
+            )
+        unbound = _unit_check_binds_supplied_evidence(
+            unit_check=unit_check,
+            plan_account=plan_account,
+            unit_account=unit_account,
+            receiving_agreement=receiving_agreement,
+            eligibility_agreement=eligibility_agreement,
+        )
+        if unbound is not None:
+            return _make(
+                outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD,
+                profile_id=profile_id,
+                label_scope=label_scope,
+                covered_labels=unit_account.covered_labels,
+                ordinary_op_count=ordinary_op_count,
+                detail=unbound,
+            )
         covered = unit_account.covered_labels
         missing = tuple(label for label in label_scope if label not in covered)
+        population_gap = _full_source_population_has_unbound_remainder(
+            receiving_agreement=receiving_agreement,
+            eligibility_agreement=eligibility_agreement,
+            label_scope=label_scope,
+            covered_labels=covered,
+        )
         if unit_account.outcome is FinlandAmendmentUnitCompilationOutcome.PRODUCED:
             if missing:
                 return _make(
@@ -251,6 +379,15 @@ def check_finland_amendment_vertical_ordinary_remainder_v0(
                     ordinary_op_count=ordinary_op_count,
                     detail=f"in-scope labels uncovered: {missing!r}",
                 )
+            if population_gap is not None:
+                return _make(
+                    outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD,
+                    profile_id=profile_id,
+                    label_scope=label_scope,
+                    covered_labels=covered,
+                    ordinary_op_count=ordinary_op_count,
+                    detail=population_gap,
+                )
             return _make(
                 outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.PASS,
                 profile_id=profile_id,
@@ -259,6 +396,7 @@ def check_finland_amendment_vertical_ordinary_remainder_v0(
                 ordinary_op_count=0,
                 detail=None,
             )
+        # Known non-positive unit with bound AGREED check and complete coverage.
         if missing:
             return _make(
                 outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD,
@@ -271,6 +409,15 @@ def check_finland_amendment_vertical_ordinary_remainder_v0(
                     "ordinary remainder withheld"
                 ),
             )
+        if population_gap is not None:
+            return _make(
+                outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD,
+                profile_id=profile_id,
+                label_scope=label_scope,
+                covered_labels=covered,
+                ordinary_op_count=ordinary_op_count,
+                detail=population_gap,
+            )
         return _make(
             outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.PASS,
             profile_id=profile_id,
@@ -280,17 +427,41 @@ def check_finland_amendment_vertical_ordinary_remainder_v0(
             detail="non-positive unit with complete non-positive coverage",
         )
 
-    if unit_account is not None:
-        covered = unit_account.covered_labels
-        if not (set(label_scope) - set(covered)):
+    if unit_account is not None and unit_check is not None:
+        if (
+            unit_check.outcome
+            is FinlandAmendmentUnitCompilationCheckOutcome.CHECK_UNAVAILABLE
+        ):
             return _make(
-                outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.PASS,
+                outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD,
                 profile_id=profile_id,
                 label_scope=label_scope,
-                covered_labels=covered,
-                ordinary_op_count=0,
-                detail="non-positive plan with complete non-positive coverage",
+                covered_labels=unit_account.covered_labels,
+                ordinary_op_count=ordinary_op_count,
+                detail=(
+                    "refusal/non-positive plan with unavailable unit check; "
+                    "ordinary remainder withheld"
+                ),
             )
+        if unit_check.outcome is FinlandAmendmentUnitCompilationCheckOutcome.AGREED:
+            unbound = _unit_check_binds_supplied_evidence(
+                unit_check=unit_check,
+                plan_account=plan_account,
+                unit_account=unit_account,
+                receiving_agreement=receiving_agreement,
+                eligibility_agreement=eligibility_agreement,
+            )
+            if unbound is None:
+                covered = unit_account.covered_labels
+                if not (set(label_scope) - set(covered)):
+                    return _make(
+                        outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.PASS,
+                        profile_id=profile_id,
+                        label_scope=label_scope,
+                        covered_labels=covered,
+                        ordinary_op_count=0,
+                        detail="non-positive plan with complete non-positive coverage",
+                    )
     elif in_scope_eligible and not (set(label_scope) - set(in_scope_eligible)):
         return _make(
             outcome=FinlandAmendmentVerticalOrdinaryRemainderOutcome.WITHHELD,

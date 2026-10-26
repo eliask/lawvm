@@ -1,4 +1,4 @@
-"""Closed receiving/eligibility evidence for amendment unit composition."""
+"""Closed receiving/eligibility/formula evidence for amendment unit composition."""
 
 
 from dataclasses import dataclass
@@ -18,8 +18,9 @@ from lawvm.finland.source_revision_physical_occurrence import (
 class FinlandAmendmentUnitClosedEvidence:
     """Typed closed evidence required for independent unit composition check.
 
-    Missing required receiving/eligibility agreements is non-positive evidence,
-    not permission to skip formula-subject predicates.
+    Missing required receiving/eligibility/formula evidence is non-positive
+    evidence, not permission to skip formula-subject predicates. Formula
+    evidence is non-optional for positive composition.
     """
 
     receiving_agreement: FinlandParserDenominatorReceivingAgreement | None
@@ -33,4 +34,5 @@ class FinlandAmendmentUnitClosedEvidence:
             is FinlandParserDenominatorReceivingAgreement
             and type(self.eligibility_agreement)
             is FinlandParserDenominatorEligibilityAgreement
+            and type(self.formula_account) is FinlandSourceFormulaOccurrenceAccount
         )

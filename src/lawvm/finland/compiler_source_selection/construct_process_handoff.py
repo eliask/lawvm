@@ -7,7 +7,7 @@ consume helpers. Unmatched parent/amendment pairs return None so the
 incumbent unbound WAIST #1 path remains available.
 
 Retains ``FinlandCompilerSourceSelectionComputation`` and the pinned universe
-on ``FinlandSelectedFamilyProcessHandoffBundle`` (D1-R1) — no reselection.
+on ``FinlandSelectedFamilyProcessHandoffBundle`` — no reselection.
 """
 
 from lawvm.finland.compiler_source_selection.admit_staged_input import (

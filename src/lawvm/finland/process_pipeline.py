@@ -3285,16 +3285,37 @@ def _process_muutoslaki_resolved_body(
                 ready=gate,
                 binding=selected_binding,
             )
-            selected_binding.amendment_vertical_plan_account = ready_plan
-            selected_binding.amendment_vertical_plan_check = (
-                check_finland_source_compilation_plan(
-                    bundle=selected_binding.selected_family_handoff_bundle,
-                    plan_account=ready_plan,
-                    binding=selected_binding,
-                    ready=gate,
-                )
+            ready_plan_check = check_finland_source_compilation_plan(
+                bundle=selected_binding.selected_family_handoff_bundle,
+                plan_account=ready_plan,
+                binding=selected_binding,
+                ready=gate,
             )
+            selected_binding.amendment_vertical_plan_account = ready_plan
+            selected_binding.amendment_vertical_plan_check = ready_plan_check
             selected_binding.selected_handoff_ready = gate
+            # Plan-only observation on Ready, independent of formula/unit
+            # invocation. Unit path enriches the same public slot later.
+            # CONSUMED remains distinct from unit completion.
+            from lawvm.finland.source_compilation_plan.shadow_observation import (
+                FinlandAmendmentVerticalShadowObservation as _ReadyShadow,
+            )
+
+            ready_shadow = _ReadyShadow.build(
+                plan_account=ready_plan,
+                plan_check=ready_plan_check,
+                unit_account=None,
+                unit_check=None,
+                ordinary_remainder_account=None,
+                incumbent_comparison_account=None,
+            )
+            result_builder.amendment_vertical_shadow_observations = (ready_shadow,)
+            if process_call.amendment_vertical_shadow_observations_out is not None:
+                sink = process_call.amendment_vertical_shadow_observations_out
+                if sink:
+                    sink[-1] = ready_shadow
+                else:
+                    sink.append(ready_shadow)
 
     # Filled after operative parse / formula route for §13.3 occurrence bind.
     @dataclass(slots=True)
@@ -5499,9 +5520,14 @@ def _process_muutoslaki_resolved_body(
                 ordinary_remainder_account=remainder,
                 incumbent_comparison_account=comparison,
             )
+            # Enrich the Ready plan-only observation; keep a single public slot.
             result_builder.amendment_vertical_shadow_observations = (shadow,)
             if process_call.amendment_vertical_shadow_observations_out is not None:
-                process_call.amendment_vertical_shadow_observations_out.append(shadow)
+                sink = process_call.amendment_vertical_shadow_observations_out
+                if sink:
+                    sink[-1] = shadow
+                else:
+                    sink.append(shadow)
         checked_plan = _build_checked_fixed_date_plan(
             checked_handoff=checked_handoff,
             source_model=source_model,

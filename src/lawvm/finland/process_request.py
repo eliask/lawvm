@@ -126,8 +126,8 @@ class ProcessAmendmentRequest:
     # Optional selected-compiler-source handoff (W3A C1). None keeps the
     # incumbent staged corpus read. Presence selects the bound lane; a
     # CONSUMABLE outcome does not authorize parse or mutation by itself.
-    # Bundle retains selection computation (D1-R1); bare admission remains
-    # accepted for gate-only tests that do not construct plans.
+    # Bundle retains selection computation; bare admission remains accepted
+    # for gate-only tests that do not construct plans.
     compiler_source_handoff: (
         "FinlandSelectedFamilyProcessHandoffBundle | StagedCompilerSourceAdmission | None"
     ) = None

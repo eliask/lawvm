@@ -146,7 +146,8 @@ def compile_finland_amendment_whole_section_replace(
 
     if request.closed_evidence is None or not request.closed_evidence.is_complete:
         detail = (
-            "unit compile requires checked receiving and eligibility closed evidence"
+            "unit compile requires checked receiving, eligibility, and formula "
+            "closed evidence"
         )
         outcome = FinlandAmendmentUnitCompilationOutcome.WITHHELD
         account = FinlandAmendmentSourceUnitCompilationAccount(

@@ -18,7 +18,7 @@ class FinlandAmendmentUnitIncumbentComparisonOutcome(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class FinlandAmendmentUnitIncumbentComparisonAccount:
-    """Retained S0 observation comparing unit product to incumbent handoff."""
+    """Retained observation comparing unit product to incumbent handoff."""
 
     outcome: FinlandAmendmentUnitIncumbentComparisonOutcome
     incumbent_compiled_account_root: str | None
