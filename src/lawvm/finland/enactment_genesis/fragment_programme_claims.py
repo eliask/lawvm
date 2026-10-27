@@ -1228,12 +1228,53 @@ def check_fragment_programme_claims(
             if (atom.atom_id, relation) not in disp_keys:
                 violations.append(FpcpCheckViolation.ATOM_TOTALITY)
 
+    # Re-admit commencement independently from horizon text.
+    readmitted: dict[str, TemporalApplicabilityClaimOccurrence] = {}
+    atom_text_by_id: dict[str, str] = {}
+    for atom in expected_atoms:
+        text = _atom_text(request, atom)
+        atom_text_by_id[atom.atom_id] = text
+        for clause in _observe_meta_clauses(text):
+            occ = _admit_fixed_date_commencement(
+                clause, atom=atom, text=text
+            )
+            if occ is not None:
+                readmitted[occ.occurrence_id] = occ
+
+    # Independently re-derive disposition kinds from reconstructed horizon
+    # text + admitted occurrences (§3.3.4 / §6.3). Claimed kinds alone are
+    # never authority — resealed PROVED_IRRELEVANT_WHOLE_ATOM must still
+    # satisfy empty-channel premises (whitespace-stripped emptiness).
+    expected_dispositions: dict[tuple[str, str], AtomDispositionRow] = {}
+    for atom in expected_atoms:
+        text = atom_text_by_id[atom.atom_id]
+        admitted_for_atom = tuple(
+            occ
+            for occ in readmitted.values()
+            if occ.syntax_witness.coverage_atom_id == atom.atom_id
+        )
+        rows, _named = _dispose_atom_relations(
+            atom=atom,
+            text=text,
+            admitted_for_atom=admitted_for_atom,
+        )
+        for row in rows:
+            expected_dispositions[(row.atom_id, row.relation_id)] = row
+
     for row in account.atom_dispositions:
-        if (
+        expected_row = expected_dispositions.get((row.atom_id, row.relation_id))
+        claimed_irrel = (
             row.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
-            and row.irrelevance_rule_id != FPCP_IRREL_EMPTY_CHANNEL_V1
-        ):
-            violations.append(FpcpCheckViolation.IRRELEVANCE_LEMMA)
+        )
+        if claimed_irrel:
+            if row.irrelevance_rule_id != FPCP_IRREL_EMPTY_CHANNEL_V1:
+                violations.append(FpcpCheckViolation.IRRELEVANCE_LEMMA)
+            else:
+                # §3.3.4 premises: empty-channel ⇒ stripped reconstructed text
+                # is empty. Refuse invented emptiness on nonempty atoms.
+                text = atom_text_by_id.get(row.atom_id)
+                if text is None or text.strip():
+                    violations.append(FpcpCheckViolation.IRRELEVANCE_LEMMA)
         if (
             row.disposition
             is AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
@@ -1242,6 +1283,23 @@ def check_fragment_programme_claims(
             )
         ):
             violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+        if expected_row is None:
+            violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+        elif (
+            row.disposition != expected_row.disposition
+            or row.irrelevance_rule_id != expected_row.irrelevance_rule_id
+            or row.residual_id != expected_row.residual_id
+            or row.consumed_span_start != expected_row.consumed_span_start
+            or row.consumed_span_end != expected_row.consumed_span_end
+        ):
+            if (
+                claimed_irrel
+                or expected_row.disposition
+                is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+            ):
+                violations.append(FpcpCheckViolation.IRRELEVANCE_LEMMA)
+            else:
+                violations.append(FpcpCheckViolation.ATOM_TOTALITY)
         expected_witness = atom_disposition_witness_root_for(
             atom_id=row.atom_id,
             relation_id=row.relation_id,
@@ -1253,17 +1311,6 @@ def check_fragment_programme_claims(
         )
         if row.witness_root != expected_witness:
             violations.append(FpcpCheckViolation.ATOM_TOTALITY)
-
-    # Re-admit commencement independently from horizon text.
-    readmitted: dict[str, TemporalApplicabilityClaimOccurrence] = {}
-    for atom in expected_atoms:
-        text = _atom_text(request, atom)
-        for clause in _observe_meta_clauses(text):
-            occ = _admit_fixed_date_commencement(
-                clause, atom=atom, text=text
-            )
-            if occ is not None:
-                readmitted[occ.occurrence_id] = occ
 
     claimed_occ = {o.occurrence_id: o for o in account.temporal_occurrences}
     for occ_id, occ in readmitted.items():

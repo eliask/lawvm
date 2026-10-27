@@ -24,14 +24,23 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     _source_owned_temporal_claim_available,
 )
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+    AtomDispositionKind,
     BindingKind,
+    FPCP_IRREL_EMPTY_CHANNEL_V1,
+    FragmentProgrammeClaimAccount,
     FragmentProgrammeClaimOutcome,
     FpcpCheckViolation,
+    GENESIS_GROUPING_DEPENDENCY_POPULATION,
     MemberCompositionResult,
     OccurrenceDisposition,
     RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
     RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5,
     SummaryClaimKind,
+    TEMPORAL_APPLICABILITY_POPULATION,
+    _atom_text,
+    atom_disposition_witness_root_for,
+    coverage_account_root_for,
+    fragment_programme_claim_account_root_for,
     occurrence_evidence_root_for,
 )
 
@@ -68,6 +77,75 @@ def _assert_cut4_missing_semantics(composition) -> None:
         == "missing_semantics"
     )
     assert composition.cut4.commitment.grouping_dependency_evidence_root is None
+
+
+def _reseal_account_dispositions(
+    account: FragmentProgrammeClaimAccount,
+    dispositions: tuple,
+) -> FragmentProgrammeClaimAccount:
+    """Reseal disposition witnesses + coverage/account roots after a forge."""
+    resealed_rows = []
+    for row in dispositions:
+        witness = atom_disposition_witness_root_for(
+            atom_id=row.atom_id,
+            relation_id=row.relation_id,
+            disposition=row.disposition,
+            irrelevance_rule_id=row.irrelevance_rule_id,
+            residual_id=row.residual_id,
+            consumed_span_start=row.consumed_span_start,
+            consumed_span_end=row.consumed_span_end,
+        )
+        resealed_rows.append(replace(row, witness_root=witness))
+    dispositions = tuple(resealed_rows)
+    coverage_root = coverage_account_root_for(
+        atom_roots=tuple(a.atom_root for a in account.coverage_atoms),
+        disposition_witness_roots=tuple(d.witness_root for d in dispositions),
+    )
+    account_root = fragment_programme_claim_account_root_for(
+        profile_id=account.profile_id,
+        work_id=account.work_id,
+        bound_bss_claim_root=account.bound_bss_claim_root,
+        bound_bss_source_set_root=account.bound_bss_source_set_root,
+        int_p_bank_root=account.int_p_bank_root,
+        cut2_account_root=account.cut2_account_root,
+        ordered_contribution_keys=account.ordered_contribution_keys,
+        occurrence_evidence_roots=tuple(
+            o.occurrence_evidence_root for o in account.temporal_occurrences
+        ),
+        member_summary_roots=tuple(
+            b.summary_evidence_root for b in account.member_bundles
+        ),
+        attachment_evidence_root=(
+            None
+            if account.act_level_attachment is None
+            else account.act_level_attachment.attachment_evidence_root
+        ),
+        grouping_disposition=account.grouping.disposition,
+        grouping_evidence_root=account.grouping.grouping_evidence_root,
+        residual_roots=tuple(r.residual_root for r in account.named_residuals),
+        coverage_account_root=coverage_root,
+        empty_coverage_roots=tuple(
+            c.coverage_root for c in account.empty_coverages
+        ),
+        outcome=account.outcome,
+    )
+    return replace(
+        account,
+        atom_dispositions=dispositions,
+        coverage_account_root=coverage_root,
+        account_root=account_root,
+    )
+
+
+def _forge_empty_channel_irrel(row):
+    return replace(
+        row,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=FPCP_IRREL_EMPTY_CHANNEL_V1,
+        residual_id=None,
+        consumed_span_start=None,
+        consumed_span_end=None,
+    )
 
 
 @pytest.mark.parametrize(
@@ -402,3 +480,123 @@ def test_producer_does_not_claim_produced_under_first_profile_natives() -> None:
             ),
         )
         assert account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
+
+
+def test_a_i1_forged_empty_channel_on_expiry_residual_prose_refused() -> None:
+    """A-I1 — invent empty-channel PROVED_IRRELEVANT on expiry prose → refuse."""
+    request, genesis, composition = _native_composition("2023/127")
+    fpcp = composition.fpcp
+    assert fpcp is not None
+    account = fpcp.account
+    assert fpcp.check_violations == ()
+
+    residual_atom_ids = {
+        row.atom_id
+        for row in account.named_residuals
+        if row.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    }
+    assert residual_atom_ids
+    atoms = {a.atom_id: a for a in account.coverage_atoms}
+    for atom_id in residual_atom_ids:
+        text = _atom_text(request, atoms[atom_id])
+        assert text.strip(), "expiry residual prose must be nonempty"
+
+    forged_rows = []
+    flipped = 0
+    for row in account.atom_dispositions:
+        if row.atom_id in residual_atom_ids:
+            forged_rows.append(_forge_empty_channel_irrel(row))
+            flipped += 1
+        else:
+            forged_rows.append(row)
+    assert flipped >= 1
+    # Keep named residual rows; only disposition kinds are forged + resealed.
+    forged = _reseal_account_dispositions(account, tuple(forged_rows))
+    violations = check_fragment_programme_claims(
+        request,
+        genesis,
+        forged,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in violations
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_a_i1_grouping_empty_channel_on_nonempty_consumed_atom_refused() -> None:
+    """A-I1 — grouping-row empty-channel on commencement-consumed atom → refuse."""
+    request, genesis, composition = _native_composition("2023/127")
+    fpcp = composition.fpcp
+    assert fpcp is not None
+    account = fpcp.account
+
+    consumed = [
+        row
+        for row in account.atom_dispositions
+        if row.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+        and row.disposition
+        is AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
+    ]
+    assert len(consumed) == 1
+    target_atom_id = consumed[0].atom_id
+    atoms = {a.atom_id: a for a in account.coverage_atoms}
+    text = _atom_text(request, atoms[target_atom_id])
+    assert text.strip()
+    assert "voimaan" in text.casefold()
+
+    forged_rows = []
+    flipped = 0
+    for row in account.atom_dispositions:
+        if (
+            row.atom_id == target_atom_id
+            and row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+        ):
+            forged_rows.append(_forge_empty_channel_irrel(row))
+            flipped += 1
+        else:
+            forged_rows.append(row)
+    assert flipped == 1
+    forged = _reseal_account_dispositions(account, tuple(forged_rows))
+    violations = check_fragment_programme_claims(
+        request,
+        genesis,
+        forged,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in violations
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_a_i1_honest_whitespace_only_empty_channel_still_passes() -> None:
+    """A-I1 — honest whitespace-only empty-channel control remains checker-clean."""
+    request, genesis, composition = _native_composition("2023/127")
+    fpcp = composition.fpcp
+    assert fpcp is not None
+    account = fpcp.account
+    assert fpcp.check_violations == ()
+
+    atoms = {a.atom_id: a for a in account.coverage_atoms}
+    whitespace_irrel = [
+        row
+        for row in account.atom_dispositions
+        if row.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+        and row.irrelevance_rule_id == FPCP_IRREL_EMPTY_CHANNEL_V1
+        and _atom_text(request, atoms[row.atom_id]) != ""
+        and not _atom_text(request, atoms[row.atom_id]).strip()
+    ]
+    assert whitespace_irrel, "need a whitespace-only empty-channel control atom"
+    # Public checker re-entry stays clean on the honest native account.
+    assert (
+        check_fragment_programme_claims(
+            request,
+            genesis,
+            account,
+            cut2_account_root=composition.cut2.account.account_root,
+            ordered_contribution_keys=(
+                composition.cut2.account.ordered_contribution_keys
+            ),
+        )
+        == ()
+    )
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
