@@ -58,7 +58,6 @@ from typing import Any, cast
 import pytest
 
 import lawvm.core.promotion_chain_carriers as pcc
-import lawvm.core.promotion_chain as promotion_chain_facade
 from lawvm.core.promotion_chain_carriers import (
     LEGACY_EXECUTION_PERMIT_SCHEMA,
     LegacyExecutionPermitRejected,
@@ -86,8 +85,6 @@ def _src(module_relpath: str) -> str:
 def test_execution_permit_and_permit_status_not_public() -> None:
     assert "ExecutionPermit" not in pcc.__all__
     assert "PermitStatus" not in pcc.__all__
-    assert "ExecutionPermit" not in promotion_chain_facade.__all__
-    assert "PermitStatus" not in promotion_chain_facade.__all__
     # The legacy replacement IS exported (loadable), and so is the rejection helper.
     assert "LegacyExecutionPermitV1" in pcc.__all__
     assert "reject_legacy_execution_permit" in pcc.__all__
@@ -507,7 +504,6 @@ def test_minter_has_no_mint_path_and_is_verifier_absent() -> None:
 # helper or construct a legacy permit. The package IS eagerly re-exported/imported,
 # so this is NOT an import-graph unreachability fence.
 _CARRIER_PACKAGE_ALLOWLIST = {
-    "core/promotion_chain.py",
     "core/promotion_chain_carriers/__init__.py",
     "core/promotion_chain_carriers/permit.py",
     "core/promotion_chain_carriers/mint.py",

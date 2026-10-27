@@ -7,7 +7,7 @@ import pytest
 
 from lawvm.core.candidate_set_coverage import CandidateSetCoverage
 from lawvm.core.filter_result import FilterResult
-from lawvm.core.promotion_chain import (
+from lawvm.core.promotion_chain_carriers import (
     AdjudicationDecision,
     AdjudicationStatus,
     AssessmentStatus,
