@@ -92,9 +92,35 @@ def make_scoped_source_legal_topology_request(
 ) -> FinlandScopedSourceLegalTopologyRequest:
     """Seal a scoped topology-evidence request from a fixed exact-source computation."""
     topology_request: FinlandExactSourceTopologyRequest = exact_source_topology.request
-    if revision_syntax_bindings is None:
-        revision_syntax_bindings = admit_revision_syntax_bindings(topology_request)
-    # Re-seal binding roots so a caller-supplied tuple cannot smuggle foreign roots.
+    # Always re-admit from bound owned bytes. Caller-supplied bindings may only
+    # match the authentic freeze; stripped/mystery-mutated trees are rejected
+    # rather than resealed under a stale syntax_root label (B-I1).
+    authentic_bindings = admit_revision_syntax_bindings(topology_request)
+    if revision_syntax_bindings is not None:
+        supplied_by_revision = {
+            binding.revision_id: binding for binding in revision_syntax_bindings
+        }
+        if set(supplied_by_revision) != {
+            binding.revision_id for binding in authentic_bindings
+        }:
+            raise ValueError(
+                "scoped source-legal topology request rejects syntax bindings "
+                "that do not cover the exact owned-byte revision population"
+            )
+        for authentic in authentic_bindings:
+            supplied = supplied_by_revision[authentic.revision_id]
+            if (
+                supplied.owned_bytes_digest != authentic.owned_bytes_digest
+                or supplied.parser_freeze_policy_id
+                != authentic.parser_freeze_policy_id
+                or supplied.admission != authentic.admission
+                or supplied.syntax != authentic.syntax
+            ):
+                raise ValueError(
+                    "scoped source-legal topology request rejects syntax "
+                    "bindings whose content diverges from the re-admitted "
+                    "freeze of bound owned bytes"
+                )
     sealed_bindings = tuple(
         FinlandRevisionSyntaxBinding(
             revision_id=binding.revision_id,
@@ -112,7 +138,7 @@ def make_scoped_source_legal_topology_request(
                 ),
             ),
         )
-        for binding in revision_syntax_bindings
+        for binding in authentic_bindings
     )
     request_root = scoped_source_legal_topology_request_root(
         profile_id=profile_id,

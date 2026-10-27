@@ -2040,6 +2040,7 @@ def _synthetic_assembly_evaluation(
         scoped_source_legal_topology_outcome=None,
         scoped_source_legal_topology_profile_id=None,
         scoped_source_legal_topology_check_violations=(),
+        scoped_source_legal_topology_check_root=None,
         scoped_source_legal_topology_residual_codes=(),
         genesis_check_violations=genesis_check_violations,
         composition_check_violations=composition_check_violations,

@@ -163,6 +163,7 @@ class TransparentFamilyAssemblyEvaluation:
     scoped_source_legal_topology_check_violations: tuple[
         ScopedSourceLegalTopologyCheckViolation, ...
     ]
+    scoped_source_legal_topology_check_root: str | None
     scoped_source_legal_topology_residual_codes: tuple[str, ...]
     genesis_check_violations: tuple[EnactmentGenesisCheckFinding, ...]
     composition_check_violations: tuple[FragmentCompositionCheckViolation, ...]
@@ -237,6 +238,7 @@ def _protective_unavailable(
     scoped_source_legal_topology_check_violations: tuple[
         ScopedSourceLegalTopologyCheckViolation, ...
     ] = (),
+    scoped_source_legal_topology_check_root: str | None = None,
     scoped_source_legal_topology_residual_codes: tuple[str, ...] = (),
     genesis_check_violations: tuple[EnactmentGenesisCheckFinding, ...] = (),
     composition_check_violations: tuple[FragmentCompositionCheckViolation, ...] = (),
@@ -259,6 +261,9 @@ def _protective_unavailable(
         scoped_source_legal_topology_profile_id=scoped_source_legal_topology_profile_id,
         scoped_source_legal_topology_check_violations=(
             scoped_source_legal_topology_check_violations
+        ),
+        scoped_source_legal_topology_check_root=(
+            scoped_source_legal_topology_check_root
         ),
         scoped_source_legal_topology_residual_codes=(
             scoped_source_legal_topology_residual_codes
@@ -411,6 +416,7 @@ def evaluate_transparent_direct_section_family_assembly(
             scoped_source_legal_topology_outcome=None,
             scoped_source_legal_topology_profile_id=None,
             scoped_source_legal_topology_check_violations=(),
+            scoped_source_legal_topology_check_root=None,
             scoped_source_legal_topology_residual_codes=(),
         )
 
@@ -423,9 +429,11 @@ def evaluate_transparent_direct_section_family_assembly(
         profile_id=FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0,
     )
     scoped_topology = compute_finland_scoped_source_legal_topology(scoped_request)
-    scoped_violations = check_finland_scoped_source_legal_topology(
+    scoped_check = check_finland_scoped_source_legal_topology(
         scoped_request, scoped_topology
     )
+    scoped_violations = scoped_check.violations
+    scoped_check_root = scoped_check.check_root
     scoped_outcome = scoped_topology.outcome
     scoped_residuals = scoped_topology.account.residual_codes
     scoped_profile_id = scoped_request.profile_id
@@ -497,6 +505,7 @@ def evaluate_transparent_direct_section_family_assembly(
             scoped_source_legal_topology_outcome=scoped_outcome,
             scoped_source_legal_topology_profile_id=scoped_profile_id,
             scoped_source_legal_topology_check_violations=tuple(scoped_violations),
+            scoped_source_legal_topology_check_root=scoped_check_root,
             scoped_source_legal_topology_residual_codes=tuple(scoped_residuals),
             genesis_check_violations=tuple(genesis_violations),
             composition_check_violations=(),
@@ -542,6 +551,7 @@ def evaluate_transparent_direct_section_family_assembly(
             scoped_source_legal_topology_outcome=scoped_outcome,
             scoped_source_legal_topology_profile_id=scoped_profile_id,
             scoped_source_legal_topology_check_violations=tuple(scoped_violations),
+            scoped_source_legal_topology_check_root=scoped_check_root,
             scoped_source_legal_topology_residual_codes=tuple(scoped_residuals),
             genesis_check_violations=(),
             composition_check_violations=(),
@@ -565,6 +575,7 @@ def evaluate_transparent_direct_section_family_assembly(
             scoped_source_legal_topology_outcome=scoped_outcome,
             scoped_source_legal_topology_profile_id=scoped_profile_id,
             scoped_source_legal_topology_check_violations=tuple(scoped_violations),
+            scoped_source_legal_topology_check_root=scoped_check_root,
             scoped_source_legal_topology_residual_codes=tuple(scoped_residuals),
             genesis_check_violations=(),
             composition_check_violations=(),
@@ -599,6 +610,7 @@ def evaluate_transparent_direct_section_family_assembly(
             scoped_source_legal_topology_outcome=scoped_outcome,
             scoped_source_legal_topology_profile_id=scoped_profile_id,
             scoped_source_legal_topology_check_violations=tuple(scoped_violations),
+            scoped_source_legal_topology_check_root=scoped_check_root,
             scoped_source_legal_topology_residual_codes=tuple(scoped_residuals),
             genesis_check_violations=(),
             composition_check_violations=tuple(composition_check),
@@ -646,6 +658,7 @@ def evaluate_transparent_direct_section_family_assembly(
         scoped_source_legal_topology_outcome=scoped_outcome,
         scoped_source_legal_topology_profile_id=scoped_profile_id,
         scoped_source_legal_topology_check_violations=tuple(scoped_violations),
+        scoped_source_legal_topology_check_root=scoped_check_root,
         scoped_source_legal_topology_residual_codes=tuple(scoped_residuals),
         genesis_check_violations=(),
         composition_check_violations=(),
@@ -687,6 +700,9 @@ def refuse_protected_transparent_family_assembly(
                 ),
                 scoped_source_legal_topology_check_violations=(
                     evaluation.scoped_source_legal_topology_check_violations
+                ),
+                scoped_source_legal_topology_check_root=(
+                    evaluation.scoped_source_legal_topology_check_root
                 ),
                 scoped_source_legal_topology_residual_codes=(
                     evaluation.scoped_source_legal_topology_residual_codes

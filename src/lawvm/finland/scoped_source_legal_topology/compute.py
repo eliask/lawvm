@@ -20,6 +20,7 @@ from lawvm.finland.exact_source_topology.population import (
 from lawvm.finland.exact_source_topology.syntax import (
     FinlandFrozenSyntaxUnit,
     FrozenSyntaxUnitKind,
+    admit_finland_frozen_source_syntax,
 )
 from lawvm.finland.scoped_source_legal_topology.account import (
     FinlandScopedSourceToLegalTopologyAccount,
@@ -33,6 +34,7 @@ from lawvm.finland.scoped_source_legal_topology.account import (
     computation_root_for,
     disposition_root_for,
     relation_root_for,
+    residual_summary_codes_for,
     support_edge_root_for,
 )
 from lawvm.finland.scoped_source_legal_topology.profile import (
@@ -855,8 +857,8 @@ def compute_finland_scoped_source_legal_topology(
             ),
         )
 
-    bindings_by_revision = {
-        binding.revision_id: binding for binding in request.revision_syntax_bindings
+    owned_by_revision = {
+        row.revision_id: row for row in topology_request.owned_byte_rows
     }
     all_dispositions: list[ScopedSourceLegalDispositionRow] = []
     all_edges: list[ScopedSupportEdgeRow] = []
@@ -868,18 +870,29 @@ def compute_finland_scoped_source_legal_topology(
             all_residuals.append(f"attempt_not_produced:{attempt.revision_id}")
             continue
         denominator_count += len(attempt.occurrences)
-        binding = bindings_by_revision.get(attempt.revision_id)
-        syntax = None if binding is None else binding.syntax
-        if syntax is None:
-            units: dict[str, FinlandFrozenSyntaxUnit] = {}
+        # Classify from re-admitted owned bytes — never trust caller-supplied
+        # syntax trees that may diverge from their stored syntax_root label.
+        owned_row = owned_by_revision.get(attempt.revision_id)
+        units: dict[str, FinlandFrozenSyntaxUnit]
+        if owned_row is None:
+            units = {}
             syntax_available = False
         else:
-            units = _index_units(
-                syntax.document_element,
-                leading=syntax.leading_units,
-                trailing=syntax.trailing_units,
+            admission = admit_finland_frozen_source_syntax(
+                owned_row.owned_bytes,
+                parser_freeze_policy_id=request.parser_freeze_policy_id,
             )
-            syntax_available = True
+            syntax = admission.syntax
+            if syntax is None:
+                units = {}
+                syntax_available = False
+            else:
+                units = _index_units(
+                    syntax.document_element,
+                    leading=syntax.leading_units,
+                    trailing=syntax.trailing_units,
+                )
+                syntax_available = True
         dispositions, edges, residuals = _classify_attempt(
             attempt=attempt,
             units=units,
@@ -907,7 +920,10 @@ def compute_finland_scoped_source_legal_topology(
             ),
         )
     )
-    residual_codes = tuple(dict.fromkeys(all_residuals))
+    residual_codes = residual_summary_codes_for(
+        dispositions=sealed_dispositions,
+        producer_residuals=tuple(dict.fromkeys(all_residuals)),
+    )
     account = _seal_account(
         dispositions=sealed_dispositions,
         support_edges=sealed_edges,

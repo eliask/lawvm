@@ -136,7 +136,7 @@ def test_bq1_transparent_carrier_and_section_maps_to_legal_node() -> None:
     payload = _akn_act(_wrapper_sections(""))
     request, computation, _topology = _bss_topology_and_scoped(payload)
     assert computation.outcome is ScopedSourceToLegalOutcome.PRODUCED
-    assert check_finland_scoped_source_legal_topology(request, computation) == ()
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
     account = computation.account
     assert account.transparent_carrier_count == 1
     assert account.legal_node_candidate_count >= 1
@@ -168,7 +168,7 @@ def test_bq2_nested_section_content_not_second_locus() -> None:
     )
     request, computation, topology = _bss_topology_and_scoped(payload)
     assert computation.outcome is ScopedSourceToLegalOutcome.PRODUCED
-    assert check_finland_scoped_source_legal_topology(request, computation) == ()
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
     legal_nodes = [
         row
         for row in computation.account.dispositions
@@ -204,7 +204,7 @@ def _corpus_scoped(work_id: str):
 def test_bq3_corpus_2023_127_accounted() -> None:
     """B-Q3: corpus 2023/127 scoped account Produced or precise withhold."""
     request, computation, topology = _corpus_scoped("2023/127")
-    assert check_finland_scoped_source_legal_topology(request, computation) == ()
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
     assert computation.outcome in (
         ScopedSourceToLegalOutcome.PRODUCED,
         ScopedSourceToLegalOutcome.WITHHELD,
@@ -229,7 +229,7 @@ def test_bq3_corpus_2023_127_accounted() -> None:
 def test_bq4_corpus_2024_716_attachments_and_conclusions() -> None:
     """B-Q4: attachments region + conclusions accounted; no silent annex drop."""
     request, computation, topology = _corpus_scoped("2024/716")
-    assert check_finland_scoped_source_legal_topology(request, computation) == ()
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
     denom = sum(len(a.occurrences) for a in topology.account.attempts)
     assert computation.account.disposition_count == denom
     # Finlex encodes attachments/conclusions as named hcontainers under body.
@@ -263,13 +263,27 @@ def test_bq4_corpus_2024_716_attachments_and_conclusions() -> None:
         assert row.kind is not ScopedSourceLegalDispositionKind.SOURCE_NODE_MAPS_TO_LEGAL_NODE
     assert computation.account.annex_disposition_count >= 1
     assert computation.account.publication_only_count >= 1
+    withheld = [
+        row
+        for row in computation.account.dispositions
+        if row.kind is ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_WITHHELD
+    ]
+    assert len(withheld) == 6
+    residual_withheld = [
+        code
+        for code in computation.account.residual_codes
+        if code.startswith(
+            f"{ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_WITHHELD.value}:"
+        )
+    ]
+    assert len(residual_withheld) == 6
     del topology  # denominator already checked via disposition_count
 
 
 def test_bq5_corpus_2009_1182_annex_sibling_conservation() -> None:
     """B-Q5: annex/sibling conservation under non-scout family pressure."""
     request, computation, topology = _corpus_scoped("2009/1182")
-    assert check_finland_scoped_source_legal_topology(request, computation) == ()
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
     denom = sum(len(a.occurrences) for a in topology.account.attempts)
     assert computation.account.disposition_count == denom
     annex_or_pub = [
@@ -292,6 +306,20 @@ def test_bq5_corpus_2009_1182_annex_sibling_conservation() -> None:
         row.source_occurrence_id for row in computation.account.dispositions
     }
     assert len(accounted) == denom
+    withheld = [
+        row
+        for row in computation.account.dispositions
+        if row.kind is ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_WITHHELD
+    ]
+    assert len(withheld) == 399
+    residual_withheld = [
+        code
+        for code in computation.account.residual_codes
+        if code.startswith(
+            f"{ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_WITHHELD.value}:"
+        )
+    ]
+    assert len(residual_withheld) == 399
 
 
 def test_bh1_drop_attachments_child_fails_checker() -> None:
@@ -354,7 +382,7 @@ def test_bh1_drop_attachments_child_fails_checker() -> None:
             relation_root=relation,
         ),
     )
-    violations = check_finland_scoped_source_legal_topology(request, tampered)
+    violations = check_finland_scoped_source_legal_topology(request, tampered).violations
     assert ScopedSourceLegalTopologyCheckViolation.DISPOSITION_COVERAGE_GAP in violations
     assert ScopedSourceLegalTopologyCheckViolation.ANNEX_SILENT_OMISSION in violations
 
@@ -367,7 +395,7 @@ def test_bh2_attachments_hcontainer_not_transparent() -> None:
         "</hcontainer>"
     )
     request, computation, _topology = _bss_topology_and_scoped(payload)
-    assert check_finland_scoped_source_legal_topology(request, computation) == ()
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
     for row in computation.account.dispositions:
         if row.residual_code == "attachments_named_hcontainer_not_transparent":
             assert row.kind is not ScopedSourceLegalDispositionKind.TRANSPARENT_SOURCE_CARRIER
@@ -446,7 +474,7 @@ def test_bh2_attachments_hcontainer_not_transparent() -> None:
             relation_root=relation,
         ),
     )
-    violations = check_finland_scoped_source_legal_topology(request, forged_comp)
+    violations = check_finland_scoped_source_legal_topology(request, forged_comp).violations
     assert (
         ScopedSourceLegalTopologyCheckViolation.BLANKET_HCONTAINER_TRANSPARENCY
         in violations
@@ -462,7 +490,7 @@ def test_bh3_conclusions_not_body_legal_locus() -> None:
         + '<hcontainer name="conclusions" eId="conc"><p>sig</p></hcontainer>'
     )
     request, computation, _topology = _bss_topology_and_scoped(payload)
-    assert check_finland_scoped_source_legal_topology(request, computation) == ()
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
     publication_rows = [
         row
         for row in computation.account.dispositions
@@ -523,7 +551,7 @@ def test_bh3_conclusions_not_body_legal_locus() -> None:
             relation_root=relation,
         ),
     )
-    violations = check_finland_scoped_source_legal_topology(request, tampered)
+    violations = check_finland_scoped_source_legal_topology(request, tampered).violations
     assert (
         ScopedSourceLegalTopologyCheckViolation.PUBLICATION_PROMOTED_TO_BODY_LOCUS
         in violations
@@ -601,7 +629,7 @@ def test_bh5_forge_section_without_support_fails() -> None:
             relation_root=relation,
         ),
     )
-    violations = check_finland_scoped_source_legal_topology(request, tampered)
+    violations = check_finland_scoped_source_legal_topology(request, tampered).violations
     assert ScopedSourceLegalTopologyCheckViolation.DISPOSITION_SURPLUS in violations
     assert (
         ScopedSourceLegalTopologyCheckViolation.FORGED_LEGAL_NODE_WITHOUT_SUPPORT
@@ -661,7 +689,7 @@ def test_bh6_dual_count_fanout_fails() -> None:
             relation_root=relation,
         ),
     )
-    violations = check_finland_scoped_source_legal_topology(request, tampered)
+    violations = check_finland_scoped_source_legal_topology(request, tampered).violations
     assert ScopedSourceLegalTopologyCheckViolation.FANOUT_NOT_ONE in violations
 
 
@@ -747,7 +775,7 @@ def test_bh8_permute_support_order_fails() -> None:
             relation_root=relation,
         ),
     )
-    violations = check_finland_scoped_source_legal_topology(request, tampered)
+    violations = check_finland_scoped_source_legal_topology(request, tampered).violations
     assert (
         ScopedSourceLegalTopologyCheckViolation.SUPPORT_EDGE_ORDER_MISMATCH
         in violations
@@ -841,4 +869,506 @@ def test_abridged_gap_withholds_topology_denominator() -> None:
     assert topology.outcome is not SourceTopologyOutcome.PRODUCED
     assert computation.outcome is ScopedSourceToLegalOutcome.UNAVAILABLE
     assert computation.account.dispositions == ()
-    assert check_finland_scoped_source_legal_topology(request, computation) == ()
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
+
+
+def _strip_mystery_attrs(unit):
+    cleaned_attrs = tuple(
+        pair
+        for pair in unit.attributes
+        if pair[0] != "mystery" and not pair[0].endswith("}mystery")
+    )
+    return replace(
+        unit,
+        attributes=cleaned_attrs,
+        children=tuple(_strip_mystery_attrs(child) for child in unit.children),
+    )
+
+
+def test_bi1_mystery_attr_strip_with_stale_syntax_root_rejected() -> None:
+    """B-I1: stripped mystery attr + retained syntax_root must not launder."""
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper" eId="wrap" mystery="x">'
+        '<section eId="s1"><num>1</num></section>'
+        "</hcontainer>"
+    )
+    request, computation, _topology = _bss_topology_and_scoped(payload)
+    assert computation.outcome is ScopedSourceToLegalOutcome.PRODUCED
+    assert computation.account.transparent_carrier_count == 0
+    assert any(
+        code.startswith("wrapper_qualification:carrier_text_tail_or_unknown_attribute:")
+        for code in computation.account.residual_codes
+    )
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
+
+    binding = request.revision_syntax_bindings[0]
+    assert binding.syntax is not None
+    stripped_doc = _strip_mystery_attrs(binding.syntax.document_element)
+    # Retain the old syntax_root label while mutating carried content.
+    hostile_syntax = replace(
+        binding.syntax,
+        document_element=stripped_doc,
+        # Keep syntax_root / unit_count / digests as sealed on the honest freeze.
+    )
+    from lawvm.finland.enactment_genesis.request import FinlandRevisionSyntaxBinding
+
+    hostile_binding = FinlandRevisionSyntaxBinding(
+        revision_id=binding.revision_id,
+        owned_bytes_digest=binding.owned_bytes_digest,
+        parser_freeze_policy_id=binding.parser_freeze_policy_id,
+        admission=binding.admission,
+        syntax=hostile_syntax,
+        binding_root=binding.binding_root,
+    )
+    with pytest.raises(ValueError, match="diverges from the re-admitted"):
+        make_scoped_source_legal_topology_request(
+            tip_pin=_TIP,
+            exact_source_topology=request.exact_source_topology,
+            revision_syntax_bindings=(hostile_binding,),
+        )
+    # Replace-based request smuggling: same request_root labels, mutated syntax.
+    hostile_request = replace(
+        request,
+        revision_syntax_bindings=(hostile_binding,),
+    )
+    hostile_computation = compute_finland_scoped_source_legal_topology(hostile_request)
+    # Producer re-admits bytes → still no transparent laundering.
+    assert hostile_computation.account.transparent_carrier_count == 0
+    violations = check_finland_scoped_source_legal_topology(
+        hostile_request, hostile_computation
+    ).violations
+    assert ScopedSourceLegalTopologyCheckViolation.SYNTAX_CONTENT_MISMATCH in violations
+
+
+def test_bi1_annex_denominator_shrink_rejected() -> None:
+    """B-I1: annex occurrence deletion with retained topology roots fails check."""
+    payload = _akn_act(
+        _wrapper_sections("")
+        + '<hcontainer name="attachments" eId="atts">'
+        '<hcontainer name="attachment" eId="att1">'
+        "<paragraph eId='p1'><content/></paragraph>"
+        "</hcontainer>"
+        "</hcontainer>"
+    )
+    request, computation, topology = _bss_topology_and_scoped(payload)
+    assert computation.outcome is ScopedSourceToLegalOutcome.PRODUCED
+    assert computation.account.annex_disposition_count >= 1
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
+
+    attempt = topology.account.attempts[0]
+    annex_ids = {
+        row.source_occurrence_id
+        for row in computation.account.dispositions
+        if row.kind is ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_WITHHELD
+        or (
+            row.kind
+            is ScopedSourceLegalDispositionKind.SOURCE_REGION_MAPS_TO_LEGAL_COMPARTMENT
+            and row.legal_compartment is LegalCompartmentKind.ANNEX
+        )
+        or row.residual_code
+        in {"attachments_region_child", "attachments_named_hcontainer_region"}
+    }
+    assert annex_ids
+    kept_occs = tuple(
+        occ for occ in attempt.occurrences if occ.occurrence_id not in annex_ids
+    )
+    # Drop parent child references that pointed at deleted annex nodes.
+    rewritten = []
+    for occ in kept_occs:
+        new_children = tuple(
+            cid for cid in occ.ordered_child_ids if cid not in annex_ids
+        )
+        rewritten.append(replace(occ, ordered_child_ids=new_children))
+    shrunk_attempt = replace(attempt, occurrences=tuple(rewritten))
+    shrunk_account = replace(
+        topology.account,
+        attempts=(shrunk_attempt,),
+    )
+    # Retain original topology/account/computation roots (stale labels).
+    shrunk_topology = replace(
+        topology,
+        account=shrunk_account,
+    )
+    hostile_request = replace(request, exact_source_topology=shrunk_topology)
+    hostile_computation = compute_finland_scoped_source_legal_topology(hostile_request)
+    violations = check_finland_scoped_source_legal_topology(
+        hostile_request, hostile_computation
+    ).violations
+    assert (
+        ScopedSourceLegalTopologyCheckViolation.TOPOLOGY_CONTENT_MISMATCH in violations
+    )
+
+
+def test_bi1_stale_disposition_and_edge_leaf_rejected() -> None:
+    """B-I1: forged revision/id under retained leaf roots fails authentication."""
+    payload = _akn_act(_wrapper_sections(""))
+    request, computation, _topology = _bss_topology_and_scoped(payload)
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
+    target = computation.account.dispositions[0]
+    forged_disp = replace(
+        target,
+        revision_id="rev:foreign",
+        disposition_id="forged-disposition",
+        # Retain original leaf root deliberately.
+    )
+    new_disps = tuple(
+        forged_disp if row is target else row for row in computation.account.dispositions
+    )
+    # Keep aggregate roots stale as well (relation/account/computation labels).
+    tampered_account = replace(computation.account, dispositions=new_disps)
+    tampered = replace(computation, account=tampered_account)
+    violations = check_finland_scoped_source_legal_topology(request, tampered).violations
+    assert ScopedSourceLegalTopologyCheckViolation.DISPOSITION_ROOT_MISMATCH in violations
+
+    edge = computation.account.support_edges[0]
+    forged_edge = replace(
+        edge,
+        revision_id="rev:foreign",
+        edge_id="forged-edge",
+        # Retain original edge leaf root.
+    )
+    edge_account = replace(
+        computation.account,
+        support_edges=(forged_edge, *computation.account.support_edges[1:]),
+    )
+    edge_tampered = replace(computation, account=edge_account)
+    edge_violations = check_finland_scoped_source_legal_topology(
+        request, edge_tampered
+    ).violations
+    assert (
+        ScopedSourceLegalTopologyCheckViolation.SUPPORT_EDGE_ROOT_MISMATCH
+        in edge_violations
+    )
+
+
+def test_bi2_same_occurrence_duplicate_disposition_rejected() -> None:
+    """B-I2: resealed same-occurrence/different-leaf duplicate fails before collapse."""
+    payload = _akn_act(_wrapper_sections(""))
+    request, computation, _topology = _bss_topology_and_scoped(payload)
+    assert check_finland_scoped_source_legal_topology(request, computation).violations == ()
+    target = next(
+        row
+        for row in computation.account.dispositions
+        if row.kind is ScopedSourceLegalDispositionKind.OUT_OF_POPULATION_RETAINED
+    )
+    dup_id = target.disposition_id + ":dup"
+    duplicate = replace(
+        target,
+        disposition_id=dup_id,
+        disposition_root=disposition_root_for(
+            disposition_id=dup_id,
+            revision_id=target.revision_id,
+            source_occurrence_id=target.source_occurrence_id,
+            kind=target.kind,
+            legal_compartment=target.legal_compartment,
+            residual_code=target.residual_code,
+        ),
+    )
+    new_disps = (duplicate, *computation.account.dispositions)
+    relation = relation_root_for(
+        dispositions=new_disps, support_edges=computation.account.support_edges
+    )
+    tampered_account = replace(
+        computation.account,
+        dispositions=new_disps,
+        disposition_count=len(new_disps),
+        relation_root=relation,
+        account_root=account_root_for(
+            dispositions=new_disps,
+            support_edges=computation.account.support_edges,
+            disposition_count=len(new_disps),
+            support_edge_count=computation.account.support_edge_count,
+            transparent_carrier_count=computation.account.transparent_carrier_count,
+            legal_node_candidate_count=computation.account.legal_node_candidate_count,
+            annex_disposition_count=computation.account.annex_disposition_count,
+            publication_only_count=computation.account.publication_only_count,
+            residual_codes=computation.account.residual_codes,
+            relation_root=relation,
+        ),
+    )
+    tampered = replace(
+        computation,
+        account=tampered_account,
+        relation_root=relation,
+        computation_root=computation_root_for(
+            request_root=request.request_root,
+            outcome=computation.outcome,
+            account_root=tampered_account.account_root,
+            relation_root=relation,
+        ),
+    )
+    violations = check_finland_scoped_source_legal_topology(request, tampered).violations
+    assert (
+        ScopedSourceLegalTopologyCheckViolation.DISPOSITION_OCCURRENCE_MULTIPLICITY
+        in violations
+    )
+
+
+def test_bi2_evaluator_delivery_rejects_duplicate_disposition() -> None:
+    """B-I2: evaluator seam records multiplicity violation for resealed duplicate."""
+    from unittest.mock import patch
+
+    payload = _akn_act(_wrapper_sections(""))
+    honest = evaluate_transparent_direct_section_family_assembly(
+        work_id="lab/bi2-honest", owned_bytes=payload
+    )
+    assert (
+        honest.scoped_source_legal_topology_outcome
+        is ScopedSourceToLegalOutcome.PRODUCED
+    )
+    assert honest.scoped_source_legal_topology_check_violations == ()
+
+    def _hostile_compute(request):
+        computation = compute_finland_scoped_source_legal_topology(request)
+        target = next(
+            row
+            for row in computation.account.dispositions
+            if row.kind is ScopedSourceLegalDispositionKind.OUT_OF_POPULATION_RETAINED
+        )
+        dup_id = target.disposition_id + ":dup"
+        duplicate = replace(
+            target,
+            disposition_id=dup_id,
+            disposition_root=disposition_root_for(
+                disposition_id=dup_id,
+                revision_id=target.revision_id,
+                source_occurrence_id=target.source_occurrence_id,
+                kind=target.kind,
+                legal_compartment=target.legal_compartment,
+                residual_code=target.residual_code,
+            ),
+        )
+        new_disps = (duplicate, *computation.account.dispositions)
+        relation = relation_root_for(
+            dispositions=new_disps, support_edges=computation.account.support_edges
+        )
+        tampered_account = replace(
+            computation.account,
+            dispositions=new_disps,
+            disposition_count=len(new_disps),
+            relation_root=relation,
+            account_root=account_root_for(
+                dispositions=new_disps,
+                support_edges=computation.account.support_edges,
+                disposition_count=len(new_disps),
+                support_edge_count=computation.account.support_edge_count,
+                transparent_carrier_count=computation.account.transparent_carrier_count,
+                legal_node_candidate_count=(
+                    computation.account.legal_node_candidate_count
+                ),
+                annex_disposition_count=computation.account.annex_disposition_count,
+                publication_only_count=computation.account.publication_only_count,
+                residual_codes=computation.account.residual_codes,
+                relation_root=relation,
+            ),
+        )
+        return replace(
+            computation,
+            account=tampered_account,
+            relation_root=relation,
+            computation_root=computation_root_for(
+                request_root=request.request_root,
+                outcome=computation.outcome,
+                account_root=tampered_account.account_root,
+                relation_root=relation,
+            ),
+        )
+
+    with patch(
+        "lawvm.finland.transparent_direct_section_family_assembly"
+        ".compute_finland_scoped_source_legal_topology",
+        side_effect=_hostile_compute,
+    ):
+        evaluation = evaluate_transparent_direct_section_family_assembly(
+            work_id="lab/bi2-hostile", owned_bytes=payload
+        )
+    assert (
+        ScopedSourceLegalTopologyCheckViolation.DISPOSITION_OCCURRENCE_MULTIPLICITY
+        in evaluation.scoped_source_legal_topology_check_violations
+    )
+    assert evaluation.selected_legal_state_present is False
+
+
+def test_bi3_synthetic_annex_residuals_on_consumer_surface() -> None:
+    """B-I3: annex withheld residuals reach the evaluator residual codes."""
+    payload = _akn_act(
+        _wrapper_sections("")
+        + '<hcontainer name="attachments" eId="atts">'
+        '<hcontainer name="attachment" eId="att1"><content/></hcontainer>'
+        "</hcontainer>"
+    )
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="lab/bi3-annex", owned_bytes=payload
+    )
+    assert (
+        evaluation.scoped_source_legal_topology_outcome
+        is ScopedSourceToLegalOutcome.PRODUCED
+    )
+    assert evaluation.scoped_source_legal_topology_check_violations == ()
+    assert any(
+        code.startswith(
+            f"{ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_WITHHELD.value}:"
+        )
+        for code in evaluation.scoped_source_legal_topology_residual_codes
+    )
+    assert evaluation.selected_legal_state_present is False
+
+
+def test_bi3_summary_erasure_rejected() -> None:
+    """B-I3: clearing residual summary while retaining annex rows fails check."""
+    payload = _akn_act(
+        _wrapper_sections("")
+        + '<hcontainer name="attachments" eId="atts">'
+        '<hcontainer name="attachment" eId="att1"><content/></hcontainer>'
+        "</hcontainer>"
+    )
+    request, computation, _topology = _bss_topology_and_scoped(payload)
+    assert any(
+        code.startswith(
+            f"{ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_WITHHELD.value}:"
+        )
+        for code in computation.account.residual_codes
+    )
+    # Erase disposition residual witnesses but keep producer-only residuals empty.
+    erased_codes = tuple(
+        code
+        for code in computation.account.residual_codes
+        if not code.startswith("AnnexInterpretation")
+    )
+    tampered_account = replace(
+        computation.account,
+        residual_codes=erased_codes,
+        account_root=account_root_for(
+            dispositions=computation.account.dispositions,
+            support_edges=computation.account.support_edges,
+            disposition_count=computation.account.disposition_count,
+            support_edge_count=computation.account.support_edge_count,
+            transparent_carrier_count=computation.account.transparent_carrier_count,
+            legal_node_candidate_count=computation.account.legal_node_candidate_count,
+            annex_disposition_count=computation.account.annex_disposition_count,
+            publication_only_count=computation.account.publication_only_count,
+            residual_codes=erased_codes,
+            relation_root=computation.account.relation_root,
+        ),
+    )
+    tampered = replace(
+        computation,
+        account=tampered_account,
+        computation_root=computation_root_for(
+            request_root=request.request_root,
+            outcome=computation.outcome,
+            account_root=tampered_account.account_root,
+            relation_root=computation.relation_root,
+        ),
+    )
+    violations = check_finland_scoped_source_legal_topology(request, tampered).violations
+    assert (
+        ScopedSourceLegalTopologyCheckViolation.RESIDUAL_SUMMARY_INCOMPLETE
+        in violations
+    )
+
+
+def test_bi3_corpus_receiving_residuals_on_consumer() -> None:
+    """B-I3: corpus 2024/716 (6) and 2009/1182 (399) reach residual surface."""
+    for work_id, expected in (("2024/716", 6), ("2009/1182", 399)):
+        owned = get_corpus().read_source(work_id)
+        if owned is None:
+            pytest.skip(f"corpus source {work_id} unavailable")
+        evaluation = evaluate_transparent_direct_section_family_assembly(
+            work_id=work_id, owned_bytes=owned
+        )
+        assert evaluation.scoped_source_legal_topology_check_violations == ()
+        withheld = [
+            code
+            for code in evaluation.scoped_source_legal_topology_residual_codes
+            if code.startswith(
+                f"{ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_WITHHELD.value}:"
+            )
+        ]
+        assert len(withheld) == expected
+        assert evaluation.selected_legal_state_present is False
+
+
+def test_bi4_check_root_binds_subject_and_result() -> None:
+    """B-I4: domain-separated check root bound to subject/result, not a label."""
+    from lawvm.finland.scoped_source_legal_topology.account import check_root_for
+
+    payload = _akn_act(_wrapper_sections(""))
+    request, computation, _topology = _bss_topology_and_scoped(payload)
+    result = check_finland_scoped_source_legal_topology(request, computation)
+    assert result.violations == ()
+    assert result.check_root == check_root_for(
+        request_root=request.request_root,
+        computation_root=computation.computation_root,
+        account_root=computation.account.account_root,
+        relation_root=computation.relation_root,
+        outcome=computation.outcome,
+        profile_id=request.profile_id,
+        violations=(),
+    )
+    # Deterministic re-check.
+    again = check_finland_scoped_source_legal_topology(request, computation)
+    assert again.check_root == result.check_root
+    # Adverse result changes the commitment.
+    target = computation.account.dispositions[0]
+    drop = tuple(
+        row
+        for row in computation.account.dispositions
+        if row.source_occurrence_id != target.source_occurrence_id
+    )
+    relation = relation_root_for(
+        dispositions=drop, support_edges=computation.account.support_edges
+    )
+    adverse_account = replace(
+        computation.account,
+        dispositions=drop,
+        disposition_count=len(drop),
+        relation_root=relation,
+        account_root=account_root_for(
+            dispositions=drop,
+            support_edges=computation.account.support_edges,
+            disposition_count=len(drop),
+            support_edge_count=computation.account.support_edge_count,
+            transparent_carrier_count=computation.account.transparent_carrier_count,
+            legal_node_candidate_count=computation.account.legal_node_candidate_count,
+            annex_disposition_count=computation.account.annex_disposition_count,
+            publication_only_count=computation.account.publication_only_count,
+            residual_codes=computation.account.residual_codes,
+            relation_root=relation,
+        ),
+    )
+    adverse = replace(
+        computation,
+        account=adverse_account,
+        relation_root=relation,
+        computation_root=computation_root_for(
+            request_root=request.request_root,
+            outcome=computation.outcome,
+            account_root=adverse_account.account_root,
+            relation_root=relation,
+        ),
+    )
+    adverse_result = check_finland_scoped_source_legal_topology(request, adverse)
+    assert adverse_result.violations
+    assert adverse_result.check_root != result.check_root
+    # Subject substitution changes the commitment.
+    other_payload = _akn_act(_wrapper_sections("", ""))
+    other_request, other_computation, _ = _bss_topology_and_scoped(
+        other_payload, work_id="lab/bi4-other", revision_id="rev:lab-other"
+    )
+    other_result = check_finland_scoped_source_legal_topology(
+        other_request, other_computation
+    )
+    assert other_result.violations == ()
+    assert other_result.check_root != result.check_root
+    # Consumer surface retains a real subject-bound check root (non-granting).
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="lab/bi4-eval", owned_bytes=payload
+    )
+    assert evaluation.scoped_source_legal_topology_check_root is not None
+    assert evaluation.scoped_source_legal_topology_check_violations == ()
+    assert (
+        evaluation.scoped_source_legal_topology_check_root
+        != "fi.scoped_source_legal_topology.check"
+    )
+    assert evaluation.selected_legal_state_present is False

@@ -16,8 +16,10 @@ from lawvm.finland.scoped_source_legal_topology.account import (
     ScopedSourceLegalDispositionRow,
     ScopedSourceToLegalOutcome,
     ScopedSupportEdgeRow,
+    check_root_for,
 )
 from lawvm.finland.scoped_source_legal_topology.check import (
+    FinlandScopedSourceLegalTopologyCheckResult,
     ScopedSourceLegalTopologyCheckViolation,
     check_finland_scoped_source_legal_topology,
 )
@@ -34,6 +36,7 @@ from lawvm.finland.scoped_source_legal_topology.request import (
 
 __all__ = (
     "FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0",
+    "FinlandScopedSourceLegalTopologyCheckResult",
     "FinlandScopedSourceLegalTopologyRequest",
     "FinlandScopedSourceToLegalTopologyAccount",
     "FinlandScopedSourceToLegalTopologyComputation",
@@ -44,6 +47,7 @@ __all__ = (
     "ScopedSourceToLegalOutcome",
     "ScopedSupportEdgeRow",
     "check_finland_scoped_source_legal_topology",
+    "check_root_for",
     "compute_finland_scoped_source_legal_topology",
     "make_scoped_source_legal_topology_request",
 )

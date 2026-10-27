@@ -236,7 +236,83 @@ def computation_root_for(
     )
 
 
+# Disposition kinds that must surface as conserved typed residual witnesses on
+# the account summary / consumer residual codes (READY §4.1 non-positive pop.).
+_DISPOSITION_RESIDUAL_WITNESS_KINDS = frozenset(
+    {
+        ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_WITHHELD,
+        ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_UNAVAILABLE,
+        ScopedSourceLegalDispositionKind.ANNEX_INTERPRETATION_CONTRADICTED,
+    }
+)
+
+
+def disposition_residual_witness_codes(
+    dispositions: tuple[ScopedSourceLegalDispositionRow, ...],
+) -> tuple[str, ...]:
+    """Typed residual witnesses derived from nonpositive disposition rows."""
+    codes: list[str] = []
+    for row in dispositions:
+        if row.kind in _DISPOSITION_RESIDUAL_WITNESS_KINDS:
+            codes.append(f"{row.kind.value}:{row.source_occurrence_id}")
+    return tuple(dict.fromkeys(codes))
+
+
+def residual_summary_codes_for(
+    *,
+    dispositions: tuple[ScopedSourceLegalDispositionRow, ...],
+    producer_residuals: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Seal residual summary = producer residuals ∪ disposition witnesses."""
+    codes: list[str] = list(producer_residuals)
+    codes.extend(disposition_residual_witness_codes(dispositions))
+    return tuple(dict.fromkeys(codes))
+
+
+_CHECK_DOMAIN = "fi.scoped_source_legal_topology.check"
+
+
+def check_root_for(
+    *,
+    request_root: str,
+    computation_root: str,
+    account_root: str,
+    relation_root: str | None,
+    outcome: ScopedSourceToLegalOutcome,
+    profile_id: str,
+    violations: tuple[str, ...],
+) -> str:
+    """Domain-separated independent-check commitment (READY §4.3).
+
+    Binds subject request / computation / account / relation / outcome /
+    profile and the ordered violation result. Non-granting evidence only —
+    not a selected-state or permit root.
+    """
+    return leaf_hash(
+        _CHECK_DOMAIN,
+        {
+            "request_root": request_root,
+            "computation_root": computation_root,
+            "account_root": account_root,
+            "relation_root": relation_root,
+            "outcome": str(outcome),
+            "profile_id": profile_id,
+            "violations_root": seq_root(
+                f"{_CHECK_DOMAIN}.violations",
+                [
+                    leaf_hash(
+                        f"{_CHECK_DOMAIN}.violation",
+                        {"code": code},
+                    )
+                    for code in violations
+                ],
+            ),
+            "policy": FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0,
+        },
+    )
+
+
 # Domain-separated root name aliases (READY §4.3).
 ScopedSourceLegalTopologyRelationRoot = relation_root_for
 ScopedSourceLegalTopologyComputationRoot = computation_root_for
-ScopedSourceLegalTopologyCheckRoot = "fi.scoped_source_legal_topology.check"
+ScopedSourceLegalTopologyCheckRoot = check_root_for

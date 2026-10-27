@@ -1,16 +1,20 @@
 """Independent checker for scoped source→legal topology accounts.
 
-Re-derives dispositions from declarative profile rules + frozen syntax /
-topology rows without calling the producer classifier
+Re-derives dispositions from declarative profile rules + authenticated frozen
+syntax / §2.1 topology rows without calling the producer classifier
 (``LAWVM_LEGAL_TOPOLOGY_PROGRAM.md`` §6). Does not import ``compute``.
 """
 
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from lawvm.finland.exact_source_topology.account import (
     FinlandSourceTopologyAttempt,
     SourceAttemptDisposition,
     SourceTopologyOutcome,
+)
+from lawvm.finland.exact_source_topology.check import (
+    check_finland_exact_source_topology,
 )
 from lawvm.finland.exact_source_topology.population import (
     FinlandSourceStructuralOccurrence,
@@ -19,9 +23,11 @@ from lawvm.finland.exact_source_topology.population import (
     SourceRegionKind,
 )
 from lawvm.finland.exact_source_topology.syntax import (
+    FinlandFrozenSourceSyntax,
     FinlandFrozenSyntaxUnit,
     FrozenSyntaxUnitKind,
     admit_finland_frozen_source_syntax,
+    syntax_root_for,
 )
 from lawvm.finland.scoped_source_legal_topology.account import (
     FinlandScopedSourceToLegalTopologyComputation,
@@ -31,7 +37,9 @@ from lawvm.finland.scoped_source_legal_topology.account import (
     ScopedSourceToLegalOutcome,
     ScopedSupportEdgeRow,
     account_root_for,
+    check_root_for,
     computation_root_for,
+    disposition_residual_witness_codes,
     disposition_root_for,
     relation_root_for,
     support_edge_root_for,
@@ -63,9 +71,12 @@ class ScopedSourceLegalTopologyCheckViolation(StrEnum):
     TOPOLOGY_NOT_PRODUCED_BUT_ACCOUNT_PRESENT = (
         "topology_not_produced_but_account_present"
     )
+    TOPOLOGY_CONTENT_MISMATCH = "topology_content_mismatch"
+    SYNTAX_CONTENT_MISMATCH = "syntax_content_mismatch"
     OUTCOME_INCONSISTENT = "outcome_inconsistent"
     DISPOSITION_COVERAGE_GAP = "disposition_coverage_gap"
     DISPOSITION_SURPLUS = "disposition_surplus"
+    DISPOSITION_OCCURRENCE_MULTIPLICITY = "disposition_occurrence_multiplicity"
     DISPOSITION_KIND_MISMATCH = "disposition_kind_mismatch"
     DISPOSITION_ROOT_MISMATCH = "disposition_root_mismatch"
     SUPPORT_EDGE_ORDER_MISMATCH = "support_edge_order_mismatch"
@@ -77,6 +88,7 @@ class ScopedSourceLegalTopologyCheckViolation(StrEnum):
     BLANKET_HCONTAINER_TRANSPARENCY = "blanket_hcontainer_transparency"
     PUBLICATION_PROMOTED_TO_BODY_LOCUS = "publication_promoted_to_body_locus"
     ANNEX_SILENT_OMISSION = "annex_silent_omission"
+    RESIDUAL_SUMMARY_INCOMPLETE = "residual_summary_incomplete"
     ACCOUNT_ROOT_MISMATCH = "account_root_mismatch"
     RELATION_ROOT_MISMATCH = "relation_root_mismatch"
     RELATION_ROOT_UNEXPECTED = "relation_root_unexpected"
@@ -86,6 +98,39 @@ class ScopedSourceLegalTopologyCheckViolation(StrEnum):
     EMPTY_SUCCESS_MAP = "empty_success_map"
     REFREEZE_MISMATCH = "refreeze_mismatch"
     DUAL_AUTHORITY_INTP_CLAIM = "dual_authority_intp_claim"
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandScopedSourceLegalTopologyCheckResult:
+    """Independent check result bound to the exact subject (READY §4.3).
+
+    Non-granting topology-evidence commitment — not a selected-state or
+    permit root.
+    """
+
+    request_root: str
+    computation_root: str
+    account_root: str
+    relation_root: str | None
+    outcome: ScopedSourceToLegalOutcome
+    profile_id: str
+    violations: tuple[ScopedSourceLegalTopologyCheckViolation, ...]
+    check_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "check_root",
+            check_root_for(
+                request_root=self.request_root,
+                computation_root=self.computation_root,
+                account_root=self.account_root,
+                relation_root=self.relation_root,
+                outcome=self.outcome,
+                profile_id=self.profile_id,
+                violations=tuple(str(item) for item in self.violations),
+            ),
+        )
 
 
 def _checker_attr(unit: FinlandFrozenSyntaxUnit, expanded_name: str) -> str | None:
@@ -602,11 +647,25 @@ def _checker_derive_attempt(
     return dispositions, edges
 
 
+def _checker_syntax_content_root(
+    syntax: FinlandFrozenSourceSyntax,
+) -> str:
+    return syntax_root_for(
+        owned_bytes_digest=syntax.owned_bytes_digest,
+        parser_freeze_policy_id=syntax.parser_freeze_policy_id,
+        document_element=syntax.document_element,
+        leading_units=syntax.leading_units,
+        trailing_units=syntax.trailing_units,
+        doctype_string=syntax.doctype_string,
+        unit_count=syntax.unit_count,
+    )
+
+
 def check_finland_scoped_source_legal_topology(
     request: FinlandScopedSourceLegalTopologyRequest,
     computation: FinlandScopedSourceToLegalTopologyComputation,
-) -> tuple[ScopedSourceLegalTopologyCheckViolation, ...]:
-    """Return independent violations for ``computation`` against ``request``."""
+) -> FinlandScopedSourceLegalTopologyCheckResult:
+    """Return independent check result for ``computation`` against ``request``."""
     violations: list[ScopedSourceLegalTopologyCheckViolation] = []
     account = computation.account
     embedded = computation.request
@@ -644,24 +703,81 @@ def check_finland_scoped_source_legal_topology(
         or all(len(row.owned_bytes) == 0 for row in topology_request.owned_byte_rows)
     )
 
-    # Re-freeze owned bytes and compare syntax roots (refreeze integrity).
+    # Authenticate embedded §2.1 topology via the existing owner/checker — do
+    # not invent a second source-topology owner (B-I1).
+    if (
+        request.bound_topology_request_root != topology_request.request_root
+        or request.bound_topology_account_root != topology.account.account_root
+        or request.bound_topology_computation_root != topology.computation_root
+        or request.bound_topology_root != topology.topology_root
+        or request.topology_outcome != topology.outcome
+    ):
+        violations.append(
+            ScopedSourceLegalTopologyCheckViolation.TOPOLOGY_CONTENT_MISMATCH
+        )
+    topology_check = check_finland_exact_source_topology(topology_request, topology)
+    if topology_check:
+        violations.append(
+            ScopedSourceLegalTopologyCheckViolation.TOPOLOGY_CONTENT_MISMATCH
+        )
+
+    # Re-freeze owned bytes; classify from authenticated syntax only (B-I1).
     owned_by_revision = {
         row.revision_id: row for row in topology_request.owned_byte_rows
     }
-    for binding in request.revision_syntax_bindings:
-        row = owned_by_revision.get(binding.revision_id)
-        if row is None:
-            continue
+    authentic_syntax_by_revision: dict[str, FinlandFrozenSourceSyntax | None] = {}
+    binding_by_revision = {
+        binding.revision_id: binding for binding in request.revision_syntax_bindings
+    }
+    for revision_id, row in owned_by_revision.items():
         admission = admit_finland_frozen_source_syntax(
             row.owned_bytes,
             parser_freeze_policy_id=request.parser_freeze_policy_id,
         )
+        authentic_syntax_by_revision[revision_id] = admission.syntax
+        binding = binding_by_revision.get(revision_id)
+        if binding is None:
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.SYNTAX_CONTENT_MISMATCH
+            )
+            continue
         if (
-            binding.syntax is not None
-            and admission.syntax is not None
-            and binding.syntax.syntax_root != admission.syntax.syntax_root
+            binding.owned_bytes_digest != row.observed_content_digest
+            or binding.parser_freeze_policy_id != request.parser_freeze_policy_id
         ):
-            violations.append(ScopedSourceLegalTopologyCheckViolation.REFREEZE_MISMATCH)
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.SYNTAX_CONTENT_MISMATCH
+            )
+        if binding.admission != admission:
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.SYNTAX_CONTENT_MISMATCH
+            )
+        if binding.syntax != admission.syntax:
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.SYNTAX_CONTENT_MISMATCH
+            )
+        if binding.syntax is not None:
+            recomputed = _checker_syntax_content_root(binding.syntax)
+            if (
+                binding.syntax.syntax_root != recomputed
+                or admission.syntax is None
+                or binding.syntax.syntax_root != admission.syntax.syntax_root
+            ):
+                violations.append(
+                    ScopedSourceLegalTopologyCheckViolation.REFREEZE_MISMATCH
+                )
+                violations.append(
+                    ScopedSourceLegalTopologyCheckViolation.SYNTAX_CONTENT_MISMATCH
+                )
+        elif admission.syntax is not None:
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.SYNTAX_CONTENT_MISMATCH
+            )
+    for binding in request.revision_syntax_bindings:
+        if binding.revision_id not in owned_by_revision:
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.SYNTAX_CONTENT_MISMATCH
+            )
 
     expected_dispositions: list[ScopedSourceLegalDispositionRow] = []
     expected_edges: list[ScopedSupportEdgeRow] = []
@@ -671,18 +787,14 @@ def check_finland_scoped_source_legal_topology(
         topology.outcome is SourceTopologyOutcome.PRODUCED
         and not empty_owned
         and topology.topology_root is not None
+        and not topology_check
     ):
-        bindings_by_revision = {
-            binding.revision_id: binding
-            for binding in request.revision_syntax_bindings
-        }
         for attempt in topology.account.attempts:
             if attempt.disposition is not SourceAttemptDisposition.PRODUCED:
                 continue
             for occ in attempt.occurrences:
                 denominator_ids.add(occ.occurrence_id)
-            binding = bindings_by_revision.get(attempt.revision_id)
-            syntax = None if binding is None else binding.syntax
+            syntax = authentic_syntax_by_revision.get(attempt.revision_id)
             if syntax is None:
                 units: dict[str, FinlandFrozenSyntaxUnit] = {}
                 syntax_available = False
@@ -704,6 +816,31 @@ def check_finland_scoped_source_legal_topology(
         violations.append(
             ScopedSourceLegalTopologyCheckViolation.TOPOLOGY_NOT_PRODUCED_BUT_ACCOUNT_PRESENT
         )
+
+    # B-I2: exact one disposition per occurrence before any dict collapse.
+    actual_occ_ids = [row.source_occurrence_id for row in account.dispositions]
+    if len(actual_occ_ids) != len(set(actual_occ_ids)):
+        violations.append(
+            ScopedSourceLegalTopologyCheckViolation.DISPOSITION_OCCURRENCE_MULTIPLICITY
+        )
+    if denominator_ids and len(account.dispositions) != len(denominator_ids):
+        violations.append(
+            ScopedSourceLegalTopologyCheckViolation.DISPOSITION_OCCURRENCE_MULTIPLICITY
+        )
+    for row in account.dispositions:
+        canonical_id = _checker_disposition_id(row.kind, row.source_occurrence_id)
+        canonical_root = disposition_root_for(
+            disposition_id=canonical_id,
+            revision_id=row.revision_id,
+            source_occurrence_id=row.source_occurrence_id,
+            kind=row.kind,
+            legal_compartment=row.legal_compartment,
+            residual_code=row.residual_code,
+        )
+        if row.disposition_id != canonical_id or row.disposition_root != canonical_root:
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.DISPOSITION_ROOT_MISMATCH
+            )
 
     expected_by_occ = {
         row.source_occurrence_id: row for row in expected_dispositions
@@ -838,11 +975,39 @@ def check_finland_scoped_source_legal_topology(
         violations.append(
             ScopedSourceLegalTopologyCheckViolation.SUPPORT_EDGE_ORDER_MISMATCH
         )
+    for actual_edge in account.support_edges:
+        recomputed_edge_root = support_edge_root_for(
+            edge_id=actual_edge.edge_id,
+            revision_id=actual_edge.revision_id,
+            carrier_occurrence_id=actual_edge.carrier_occurrence_id,
+            child_occurrence_id=actual_edge.child_occurrence_id,
+            child_disposition_id=actual_edge.child_disposition_id,
+            ordinal=actual_edge.ordinal,
+        )
+        if actual_edge.edge_root != recomputed_edge_root:
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.SUPPORT_EDGE_ROOT_MISMATCH
+            )
+        # Canonical edge id must bind carrier/ordinal/child — reject stale
+        # labels that retain an old leaf under a forged edge_id/revision.
+        canonical_edge_id = _checker_edge_id(
+            actual_edge.carrier_occurrence_id,
+            actual_edge.ordinal,
+            actual_edge.child_occurrence_id,
+        )
+        if actual_edge.edge_id != canonical_edge_id:
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.SUPPORT_EDGE_ROOT_MISMATCH
+            )
     for key, expected_edge in expected_edge_keys.items():
         actual_edge = actual_edge_keys.get(key)
         if actual_edge is None:
             continue
         if actual_edge.edge_root != expected_edge.edge_root:
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.SUPPORT_EDGE_ROOT_MISMATCH
+            )
+        if actual_edge.revision_id != expected_edge.revision_id:
             violations.append(
                 ScopedSourceLegalTopologyCheckViolation.SUPPORT_EDGE_ROOT_MISMATCH
             )
@@ -963,6 +1128,31 @@ def check_finland_scoped_source_legal_topology(
     ):
         violations.append(ScopedSourceLegalTopologyCheckViolation.COUNT_FIELD_MISMATCH)
 
+    # B-I3: residual summary must conserve disposition residual witnesses.
+    expected_witnesses = set(
+        disposition_residual_witness_codes(tuple(expected_dispositions))
+    )
+    actual_witnesses = set(disposition_residual_witness_codes(account.dispositions))
+    summary_codes = set(account.residual_codes)
+    if not actual_witnesses.issubset(summary_codes):
+        violations.append(
+            ScopedSourceLegalTopologyCheckViolation.RESIDUAL_SUMMARY_INCOMPLETE
+        )
+    annex_summary = {
+        code
+        for code in summary_codes
+        if code.startswith("AnnexInterpretation")
+    }
+    if annex_summary != actual_witnesses or (
+        expected_witnesses and expected_witnesses != actual_witnesses
+    ):
+        # Expected≠actual already covered by kind mismatch; summary must not
+        # invent or erase annex residual witnesses relative to dispositions.
+        if annex_summary != actual_witnesses:
+            violations.append(
+                ScopedSourceLegalTopologyCheckViolation.RESIDUAL_SUMMARY_INCOMPLETE
+            )
+
     expected_relation = relation_root_for(
         dispositions=account.dispositions,
         support_edges=account.support_edges,
@@ -1010,4 +1200,13 @@ def check_finland_scoped_source_legal_topology(
             ScopedSourceLegalTopologyCheckViolation.COMPUTATION_ROOT_MISMATCH
         )
 
-    return tuple(dict.fromkeys(violations))
+    sealed_violations = tuple(dict.fromkeys(violations))
+    return FinlandScopedSourceLegalTopologyCheckResult(
+        request_root=request.request_root,
+        computation_root=computation.computation_root,
+        account_root=account.account_root,
+        relation_root=computation.relation_root,
+        outcome=computation.outcome,
+        profile_id=request.profile_id,
+        violations=sealed_violations,
+    )
