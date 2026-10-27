@@ -80,7 +80,6 @@ src/lawvm/core/candidate_set_coverage.py
 src/lawvm/core/mutation_boundary_proof.py
 src/lawvm/core/agreement_residual.py
 src/lawvm/core/provenance_graph.py
-src/lawvm/core/proof_surface_graph.py
 src/lawvm/core/evidence_policy.py
 src/lawvm/core/evidence_kernel.py
 src/lawvm/core/source_acquisition.py

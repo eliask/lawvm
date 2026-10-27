@@ -426,7 +426,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     ),
     FrontierOwnership(
         module="lawvm.core.proof_surfaces",
-        classification="test_only_live",
+        classification="dead",
         owner="complexity-reduction/core-proof-surfaces",
         expires_on=date(2026, 11, 30),
         stop_condition="Stop adding proof-surface projections until the canonical evidence consumer is selected.",
@@ -1297,7 +1297,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
                 "or SelectedLegalStateCut from fixtures."
             ),
             banked_artifact=(
-                "tests/test_fi_enactment_genesis_witnesses.py"
+                "tests/test_fi_fragment_programme_claims.py"
             ),
             parity_or_replacement=(
                 "Fixture Produced outcomes qualify assemble/close/produce/"

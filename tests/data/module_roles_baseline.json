@@ -1,9 +1,9 @@
 {
-  "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
+  "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json \u2014 see its provenance.refresh_command).",
   "counts": {
-    "dead": 121,
+    "dead": 120,
     "live": 1716,
-    "test_only_live": 103
+    "test_only_live": 102
   },
   "replay_counts": {
     "exercised": 241,
@@ -22,7 +22,6 @@
     "lawvm.core.node_kind_registry",
     "lawvm.core.operation_family_matrix",
     "lawvm.core.performance_dossier",
-    "lawvm.core.proof_surface_graph",
     "lawvm.core.proof_transaction",
     "lawvm.core.provenance_graph_facade",
     "lawvm.core.public_claim_surface",
@@ -153,7 +152,6 @@
     "lawvm.core.immutable_source_snapshot",
     "lawvm.core.immutable_source_snapshot.snapshot",
     "lawvm.core.invariant_spec",
-    "lawvm.core.proof_surfaces",
     "lawvm.core.public_claim_evaluation",
     "lawvm.core.public_claim_lifecycle",
     "lawvm.core.public_schema_ratification",

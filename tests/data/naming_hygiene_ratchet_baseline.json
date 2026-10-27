@@ -1,5 +1,5 @@
 {
-  "_doc": "Monotone naming-hygiene ratchet baseline (Gate 46a, Pro §14). Locks the #46/#47 rename gains. THREE ratchets, all one-way: (1) certified_symbols — the SET of `certif`-stem code identifiers; a NEW member fails CI (use `*Coverage` or consciously extend the set). (2) bare_status_counts — per-file count of bare-`status` SURFACE sites (a `\"status\":` dict key or an annotated `status` field/param). HEURISTIC: a surface proxy, NOT a public/internal classifier; it over-includes internal sites so it never fails on a pre-existing internal status. The lock is `no NEW bare status surface`. (3) public_schemas — the SET of `lawvm.<name>.vN` schema-id strings; a NEW id fails (conscious registration). The full plane/seam + source-root declaration check (Pro §14 lints 3+4) is DEFERRED; see DEFERRED_SPEC in scripts/inventory_naming_hygiene.py. Regenerate with `uv run python scripts/inventory_naming_hygiene.py --update-baseline`. See tests/test_naming_hygiene_ratchet.py and notes/ARCHITECTURE_LEAK_LEDGER.md.",
+  "_doc": "Monotone naming-hygiene ratchet baseline (Gate 46a, Pro \u00a714). Locks the #46/#47 rename gains. THREE ratchets, all one-way: (1) certified_symbols \u2014 the SET of `certif`-stem code identifiers; a NEW member fails CI (use `*Coverage` or consciously extend the set). (2) bare_status_counts \u2014 per-file count of bare-`status` SURFACE sites (a `\"status\":` dict key or an annotated `status` field/param). HEURISTIC: a surface proxy, NOT a public/internal classifier; it over-includes internal sites so it never fails on a pre-existing internal status. The lock is `no NEW bare status surface`. (3) public_schemas \u2014 the SET of `lawvm.<name>.vN` schema-id strings; a NEW id fails (conscious registration). The full plane/seam + source-root declaration check (Pro \u00a714 lints 3+4) is DEFERRED; see DEFERRED_SPEC in scripts/inventory_naming_hygiene.py. Regenerate with `uv run python scripts/inventory_naming_hygiene.py --update-baseline`. See tests/test_naming_hygiene_ratchet.py and notes/ARCHITECTURE_LEAK_LEDGER.md.",
   "bare_status_counts": {
     "src/lawvm/api/app.py": 1,
     "src/lawvm/api/domain.py": 2,
@@ -253,7 +253,7 @@
     "sparse_slot_candidate_certificates",
     "sv_expression_certificate"
   ],
-  "public_schema_count": 296,
+  "public_schema_count": 295,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",
@@ -413,7 +413,6 @@
     "lawvm.promotion_dossier.v3",
     "lawvm.promotion_residual.v1",
     "lawvm.promotion_residual_disposition.v1",
-    "lawvm.proof_surface_graph.v0",
     "lawvm.provenance.v1",
     "lawvm.provenance_statute.v1",
     "lawvm.provision_history.v1",

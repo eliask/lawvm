@@ -2550,7 +2550,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_graph_build_contract.py",
         "test_pipeline_capture.py",
         "test_projection_completeness.py",
-        "test_proof_surface_graph.py",
         "test_fi_provenance.py",
         "test_hyperlinks.py",
         "test_verify_chain.py",
@@ -3653,6 +3652,12 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/frontier_obligation_cycles.py": ("evidence_core",),
     "src/lawvm/core/pipeline_capture.py": ("core_compile_projection",),
     "src/lawvm/core/proof_surfaces.py": ("core_compile_projection",),
+    # Retained affected-path tombstone for the deleted proof_surface_graph
+    # observation facade. Historical diffs must still select the compile/
+    # projection shard that owned its dedicated test; this mapping does not
+    # restore the module or schema lawvm.proof_surface_graph.v0.
+    "src/lawvm/core/proof_surface_graph.py": ("core_compile_projection",),
+    "tests/test_proof_surface_graph.py": ("core_compile_projection",),
     "src/lawvm/tools/export_fi_refs.py": ("substrate",),
     "src/lawvm/substrate/dataclass_mapping.py": ("core_discipline_gates",),
     "notes/QUOTED_ANNOTATION_PEP649_POLICY.md": ("core_discipline_gates",),
