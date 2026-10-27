@@ -10,10 +10,10 @@ the three draft ``kw:context=ctx`` verification/admission passes remain
 proved-nonfiring selected-profile terminals on the checked Replace
 witnesses (Route B), not open blocks or draft-pilot deletions.
 
-Governing: notes_internal capability-trim Packet A GO_IMPL CLEAR. Does
-not claim mint/serving, §4.4 deletion, packets B/C/D, or
-``StatuteContext.base_ir`` / ``ProcessFrontendNormalizationContext.base_ir``
-field deletion.
+Governing: temporal receiving-chain base_ir carriage absence (authorized
+capability-trim GO_IMPL). Does not claim mint/serving, §4.4 deletion,
+packets B/C/D, or ``StatuteContext.base_ir`` /
+``ProcessFrontendNormalizationContext.base_ir`` field deletion.
 """
 
 import ast
@@ -2102,8 +2102,9 @@ def test_process_selected_cone_census_unmodified_tip_categorized() -> None:
     assert "PROVED-NONFIRING-SELECTED-PROFILE" in categories
     assert "OUT-OF-SCOPE-DRAFT-ADMISSION" not in categories
     assert "OUT-OF-SCOPE-DRAFT-VERIFICATION" not in categories
-    # Packet A retired the sole LEGACY-UNUSED-CARRIAGE tip occurrence; the
-    # absence contract owns that proof. Do not relabel it PROVED-NONFIRING.
+    # Temporal base_ir carriage retirement removed the sole
+    # LEGACY-UNUSED-CARRIAGE tip occurrence; the absence contract owns
+    # that proof. Do not relabel it PROVED-NONFIRING.
     assert "LEGACY-UNUSED-CARRIAGE" not in categories
     # Route B replaced the sole former OPEN-BLOCKING tip entry and the three
     # draft OUT-OF-SCOPE residuals; keep residual accounting explicit rather
@@ -4105,14 +4106,28 @@ def _run_legacy_base_ir_profile_case(
             labels=labels,
         )
     except SelectedCompilerSourceCompilationFailure as failure:
-        assert isinstance(failure.__cause__, _LegacyBaseIrTouched), failure
-        touched = True
-        active["reads"].append(str(failure.__cause__))
+        cause = failure.__cause__
+        if isinstance(cause, _LegacyBaseIrTouched):
+            touched = True
+            active["reads"].append(str(cause))
+        elif isinstance(cause, AttributeError) and "base_ir" in str(cause):
+            # Honest narrow API: missing field rejects a real consult attempt.
+            touched = True
+            active["reads"].append(str(cause))
+        else:
+            raise
     except _LegacyBaseIrTouched as touched_exc:
         raise AssertionError(
             "legacy base_ir tripwire escaped without SelectedCompilerSource"
             "CompilationFailure wrapper"
         ) from touched_exc
+    except AttributeError as attr_exc:
+        if "base_ir" not in str(attr_exc):
+            raise
+        raise AssertionError(
+            "legacy base_ir AttributeError escaped without SelectedCompiler"
+            "SourceCompilationFailure wrapper"
+        ) from attr_exc
 
     assert active["stage"] == 1
     assert poison == {"normalize": 0, "compile": 0}
@@ -4214,10 +4229,14 @@ def test_legacy_base_ir_kind_read_fails_native_qualification(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Deliberate base_ir consult reintroduction on the run path fails absence."""
-    original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
+    attempts: list[str] = []
 
     def leaky_run(self: Any) -> None:
-        raise _LegacyBaseIrTouched("kind")
+        # Real receiving-entry access: evaluate self.base_ir.kind on the
+        # honest slotted context (no dummy field). Rejection must be the
+        # resulting AttributeError, not a manufactured tripwire.
+        attempts.append("base_ir.kind")
+        _ = self.base_ir.kind
 
     # Install before the profile harness captures original_run so the wrapped
     # stage still sees the deliberate consult on the actual entry point.
@@ -4232,9 +4251,10 @@ def test_legacy_base_ir_kind_read_fails_native_qualification(
         parent_id="2023/127",
         labels=FINLAND_SOURCE_FORMULA_LABELS,
     )
+    assert attempts == ["base_ir.kind"]
     assert active["touched"] is True
-    assert any("kind" in read for read in active["reads"])
-    del original_run
+    assert active["stage"] == 1
+    assert any("base_ir" in read for read in active["reads"])
 
 
 def test_legacy_base_ir_kind_read_fails_disposition(
@@ -4316,7 +4336,7 @@ def test_legacy_hostile_helper_base_ir_name_load_fails_contract(
 
 
 def test_legacy_hostile_forwarding_escape_fails_contract() -> None:
-    """Extra self.base_ir Load outside the two forwarders fails structural guard."""
+    """Extra self.base_ir Load on temporal context run fails structural guard."""
     tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
     tree = ast.parse(tip)
     ctx_cls = _class_def_by_name(tree, "ProcessTemporalPostprocessContext")
@@ -4391,7 +4411,7 @@ def test_legacy_hostile_getattr_concealment_fails_contract() -> None:
 
 
 def _legacy_mutate_forwarder_alias_source(tip: str) -> str:
-    """Context-alias receiver.base_ir.kind beside the permitted forward."""
+    """Context-alias receiver.base_ir.kind in the retired section override body."""
     tree = ast.parse(tip)
     ctx_cls = _class_def_by_name(tree, "ProcessTemporalPostprocessContext")
     method = next(
@@ -6083,7 +6103,7 @@ def _legacy_synthetic_chapter_ops() -> list[LegalOperation]:
     ]
 
 
-def test_legacy_synthetic_section_override_unreadable_base_ir_still_rewrites() -> None:
+def test_legacy_synthetic_section_override_rejects_extra_base_ir_argument() -> None:
     """Synthetic control: honest section rewrite needs no carried base_ir tree."""
     ops = _legacy_synthetic_section_ops()
     section_rewrite = cast(
@@ -6112,7 +6132,7 @@ def test_legacy_synthetic_section_override_unreadable_base_ir_still_rewrites() -
     assert ops[1].action is StructuralAction.REPLACE
 
 
-def test_legacy_synthetic_chapter_override_unreadable_base_ir_still_rewrites() -> None:
+def test_legacy_synthetic_chapter_override_rejects_extra_base_ir_argument() -> None:
     """Synthetic control: honest chapter rewrite needs no carried base_ir tree."""
     ops = _legacy_synthetic_chapter_ops()
     chapter_rewrite = cast(
@@ -6187,6 +6207,50 @@ def test_legacy_synthetic_section_override_deliberate_tree_read_trips(
         assert_legacy_base_ir_carriage_contract(
             process_temporal_source=mutated
         )
+
+    # Install and execute the altered receiving entry: evaluating
+    # base_ir=self.base_ir on an honest context (no dummy field) must
+    # AttributeError; structural pin alone is not enough evidence.
+    original_forwarder = (
+        _temporal_postprocess.ProcessTemporalPostprocessContext.apply_section_commencement_overrides
+    )
+    replacement = _legacy_install_mutated_unit(
+        path=_PROCESS_TEMPORAL,
+        unit_name="apply_section_commencement_overrides",
+        mutated_source=mutated,
+        destination_module=_temporal_postprocess,
+        class_owner=_temporal_postprocess.ProcessTemporalPostprocessContext,
+    )
+    entries: list[str] = []
+
+    def installed(self: Any) -> None:
+        entries.append("apply_section_commencement_overrides")
+        return replacement(self)
+
+    monkeypatch.setattr(
+        _temporal_postprocess.ProcessTemporalPostprocessContext,
+        "apply_section_commencement_overrides",
+        installed,
+    )
+    ctx = SimpleNamespace(
+        source_model=SimpleNamespace(
+            section_commencement_effective_override=lambda _: (
+                "1995/454",
+                {None: {"4a"}},
+                dt.date(1995, 5, 1),
+            )
+        ),
+        amendment_id="synthetic-deliberate-section-forward",
+        lo_ops_out=_legacy_synthetic_section_ops(),
+    )
+    with pytest.raises(AttributeError, match="base_ir"):
+        installed(ctx)
+    assert entries == ["apply_section_commencement_overrides"]
+    assert (
+        _temporal_postprocess.ProcessTemporalPostprocessContext.apply_section_commencement_overrides
+        is not original_forwarder
+    )
+
     # Active honest control remains green on the tip helper.
     ops = _legacy_synthetic_section_ops()
     assert (
@@ -6208,7 +6272,6 @@ def test_legacy_synthetic_section_override_deliberate_tree_read_trips(
         )
         is False
     )
-    del monkeypatch
 
 
 def test_legacy_synthetic_chapter_override_deliberate_tree_read_trips(
@@ -6255,6 +6318,49 @@ def test_legacy_synthetic_chapter_override_deliberate_tree_read_trips(
         assert_legacy_base_ir_carriage_contract(
             process_temporal_source=mutated
         )
+
+    original_forwarder = (
+        _temporal_postprocess.ProcessTemporalPostprocessContext.apply_chapter_commencement_overrides
+    )
+    replacement = _legacy_install_mutated_unit(
+        path=_PROCESS_TEMPORAL,
+        unit_name="apply_chapter_commencement_overrides",
+        mutated_source=mutated,
+        destination_module=_temporal_postprocess,
+        class_owner=_temporal_postprocess.ProcessTemporalPostprocessContext,
+    )
+    entries: list[str] = []
+
+    def installed(self: Any) -> None:
+        entries.append("apply_chapter_commencement_overrides")
+        return replacement(self)
+
+    monkeypatch.setattr(
+        _temporal_postprocess.ProcessTemporalPostprocessContext,
+        "apply_chapter_commencement_overrides",
+        installed,
+    )
+    ctx = SimpleNamespace(
+        source_model=SimpleNamespace(
+            chapter_commencement_effective_overrides=lambda _: (
+                (
+                    "2025/212",
+                    frozenset({"7"}),
+                    dt.date(2026, 11, 20),
+                ),
+            )
+        ),
+        amendment_id="synthetic-deliberate-chapter-forward",
+        lo_ops_out=_legacy_synthetic_chapter_ops(),
+    )
+    with pytest.raises(AttributeError, match="base_ir"):
+        installed(ctx)
+    assert entries == ["apply_chapter_commencement_overrides"]
+    assert (
+        _temporal_postprocess.ProcessTemporalPostprocessContext.apply_chapter_commencement_overrides
+        is not original_forwarder
+    )
+
     ops = _legacy_synthetic_chapter_ops()
     assert _temporal_rewrites._rewrite_lo_op_source_effective_for_chapters(
         ops,
@@ -6274,7 +6380,6 @@ def test_legacy_synthetic_chapter_override_deliberate_tree_read_trips(
         )
         == ()
     )
-    del monkeypatch
 
 
 def _draft_context_allowlist_entries() -> tuple[
