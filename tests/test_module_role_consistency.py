@@ -1282,6 +1282,48 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "lawvm.finland.independent_predecessor_capture.validate",
         )
     ),
+    # Track C pure programme / effective-time assembly fixtures remain
+    # test_only_live: native whole-work activation WITHHELD; no mint / serving.
+    *(
+        FrontierOwnership(
+            module=module,
+            classification="test_only_live",
+            owner="finland/pure-programme-assembly-fixture",
+            expires_on=date(2026, 12, 31),
+            stop_condition=(
+                "Stop widening Track C fixtures until a separate native "
+                "whole-work / effective-time join mandate authorizes "
+                "production admission; do not mint CheckedFinlandBaseOrigin "
+                "or SelectedLegalStateCut from fixtures."
+            ),
+            banked_artifact=(
+                "tests/test_fi_enactment_genesis_witnesses.py"
+            ),
+            parity_or_replacement=(
+                "Fixture Produced outcomes qualify assemble/close/produce/"
+                "verify algorithms only; they are not native "
+                "FinlandCompiledProgram / CheckedFinlandBaseOrigin / "
+                "EffectiveTimePlanSubject and grant no process_muutoslaki or "
+                "assemble_replay_products admission."
+            ),
+            deletion_trigger=(
+                "Wire through a maintained native join consumer after A/B + "
+                "origin gates and shrink this frontier, or delete after a "
+                "successor native programme/ETP owner replaces the fixture "
+                "qualification surface with parity."
+            ),
+        )
+        for module in (
+            "lawvm.finland.pure_programme_assembly_fixture",
+            "lawvm.finland.pure_programme_assembly_fixture.assemble",
+            "lawvm.finland.pure_programme_assembly_fixture.carriers",
+            "lawvm.finland.pure_programme_assembly_fixture.effective_time",
+            "lawvm.finland.pure_programme_assembly_fixture.evidence",
+            "lawvm.finland.pure_programme_assembly_fixture.outcomes",
+            "lawvm.finland.pure_programme_assembly_fixture.refuse",
+            "lawvm.finland.pure_programme_assembly_fixture.rows",
+        )
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new

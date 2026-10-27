@@ -3,12 +3,12 @@
   "counts": {
     "dead": 122,
     "live": 1715,
-    "test_only_live": 95
+    "test_only_live": 103
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 394,
-    "in_scope": 635
+    "cold": 402,
+    "in_scope": 643
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -173,6 +173,14 @@
     "lawvm.finland.johtolause.fallback_residue",
     "lawvm.finland.johtolause.token_model",
     "lawvm.finland.legal_surface.family_census",
+    "lawvm.finland.pure_programme_assembly_fixture",
+    "lawvm.finland.pure_programme_assembly_fixture.assemble",
+    "lawvm.finland.pure_programme_assembly_fixture.carriers",
+    "lawvm.finland.pure_programme_assembly_fixture.effective_time",
+    "lawvm.finland.pure_programme_assembly_fixture.evidence",
+    "lawvm.finland.pure_programme_assembly_fixture.outcomes",
+    "lawvm.finland.pure_programme_assembly_fixture.refuse",
+    "lawvm.finland.pure_programme_assembly_fixture.rows",
     "lawvm.finland.references.annotation_independence_census",
     "lawvm.finland.references.annotation_witness_census",
     "lawvm.poland",
@@ -1196,6 +1204,14 @@
     "lawvm.finland.proof_surfaces": false,
     "lawvm.finland.provenance_tail": true,
     "lawvm.finland.provision_ref_locator": false,
+    "lawvm.finland.pure_programme_assembly_fixture": false,
+    "lawvm.finland.pure_programme_assembly_fixture.assemble": false,
+    "lawvm.finland.pure_programme_assembly_fixture.carriers": false,
+    "lawvm.finland.pure_programme_assembly_fixture.effective_time": false,
+    "lawvm.finland.pure_programme_assembly_fixture.evidence": false,
+    "lawvm.finland.pure_programme_assembly_fixture.outcomes": false,
+    "lawvm.finland.pure_programme_assembly_fixture.refuse": false,
+    "lawvm.finland.pure_programme_assembly_fixture.rows": false,
     "lawvm.finland.recovery_authorization_registry": false,
     "lawvm.finland.recovery_rule_registry": false,
     "lawvm.finland.recovery_temporal_proof_projector": false,

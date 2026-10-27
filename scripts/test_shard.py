@@ -1375,6 +1375,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Independent predecessor capture (native XML + static seed rows;
         # BANK; no mint / serving / prepare_replay_plan claim).
         "test_fi_independent_predecessor_capture.py",
+        # Track C fixture-only pure programme / effective-time assembly
+        # (hypothetical carriers; native activation WITHHELD; no mint).
+        "test_fi_pure_programme_assembly_fixture.py",
         # FI-C0B canonical INSERT/apply population and the conditional FI-C1
         # observation-only projection; all rows remain evidence, never replay
         # or admission authority.
