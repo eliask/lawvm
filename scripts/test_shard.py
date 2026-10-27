@@ -1364,6 +1364,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Observation-only Finland exact source topology (§2.1; BANK; no mint).
         "test_fi_exact_source_topology.py",
         "test_fi_exact_source_topology_witnesses.py",
+        # Scoped source→legal topology evidence (§2.2 / W4A-2; BANK; no mint).
+        "test_fi_scoped_source_legal_topology.py",
         # Observation-only Finland enactment-genesis shadow (§14 step 3; BANK).
         "test_fi_enactment_genesis.py",
         "test_fi_enactment_genesis_witnesses.py",

@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 122,
-    "live": 1709,
+    "live": 1715,
     "test_only_live": 95
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 388,
-    "in_scope": 629
+    "cold": 394,
+    "in_scope": 635
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -510,6 +510,12 @@
     "lawvm.finland.rulebook.rulebook",
     "lawvm.finland.rulebook.source_rules",
     "lawvm.finland.rulebook.temporal_rules",
+    "lawvm.finland.scoped_source_legal_topology",
+    "lawvm.finland.scoped_source_legal_topology.account",
+    "lawvm.finland.scoped_source_legal_topology.check",
+    "lawvm.finland.scoped_source_legal_topology.compute",
+    "lawvm.finland.scoped_source_legal_topology.profile",
+    "lawvm.finland.scoped_source_legal_topology.request",
     "lawvm.finland.section_keys",
     "lawvm.finland.section_resolver",
     "lawvm.finland.section_text_extractor",
@@ -1278,6 +1284,12 @@
     "lawvm.finland.rulebook.temporal_rules": false,
     "lawvm.finland.scope": true,
     "lawvm.finland.scoped_section_resolver": true,
+    "lawvm.finland.scoped_source_legal_topology": false,
+    "lawvm.finland.scoped_source_legal_topology.account": false,
+    "lawvm.finland.scoped_source_legal_topology.check": false,
+    "lawvm.finland.scoped_source_legal_topology.compute": false,
+    "lawvm.finland.scoped_source_legal_topology.profile": false,
+    "lawvm.finland.scoped_source_legal_topology.request": false,
     "lawvm.finland.section_keys": false,
     "lawvm.finland.section_resolver": false,
     "lawvm.finland.section_text_extractor": false,

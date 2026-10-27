@@ -57,6 +57,14 @@ from lawvm.finland.exact_source_topology import (
 from lawvm.finland.exact_source_topology.syntax import (
     FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0,
 )
+from lawvm.finland.scoped_source_legal_topology import (
+    FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0,
+    ScopedSourceLegalTopologyCheckViolation,
+    ScopedSourceToLegalOutcome,
+    check_finland_scoped_source_legal_topology,
+    compute_finland_scoped_source_legal_topology,
+    make_scoped_source_legal_topology_request,
+)
 
 # Declared consumer binding tip / assembly profile (refusal owner; not a mint).
 FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_ADMISSION_V0 = (
@@ -133,7 +141,11 @@ class TransparentFamilyAssemblyBinding:
 
 @dataclass(frozen=True, slots=True)
 class TransparentFamilyAssemblyEvaluation:
-    """Route + non-positive admission account for one exact binding."""
+    """Route + non-positive admission account for one exact binding.
+
+    ``scoped_source_legal_topology_*`` fields are topology evidence only
+    (§2.2 / W4A-2). They do not authorize ``selected_legal_state_present``.
+    """
 
     binding: TransparentFamilyAssemblyBinding
     route: TransparentFamilyRouteMembership
@@ -146,6 +158,12 @@ class TransparentFamilyAssemblyEvaluation:
     outside_fragment_residuals: tuple[InterpretationResidualWitnessRow, ...]
     outside_family_residual_ids: tuple[str, ...]
     topology_check_violations: tuple[ExactSourceTopologyCheckViolation, ...]
+    scoped_source_legal_topology_outcome: ScopedSourceToLegalOutcome | None
+    scoped_source_legal_topology_profile_id: str | None
+    scoped_source_legal_topology_check_violations: tuple[
+        ScopedSourceLegalTopologyCheckViolation, ...
+    ]
+    scoped_source_legal_topology_residual_codes: tuple[str, ...]
     genesis_check_violations: tuple[EnactmentGenesisCheckFinding, ...]
     composition_check_violations: tuple[FragmentCompositionCheckViolation, ...]
     reason_code: str
@@ -214,6 +232,12 @@ def _protective_unavailable(
     outside_fragment_residuals: tuple[InterpretationResidualWitnessRow, ...] = (),
     outside_family_residual_ids: tuple[str, ...] = (),
     topology_check_violations: tuple[ExactSourceTopologyCheckViolation, ...] = (),
+    scoped_source_legal_topology_outcome: ScopedSourceToLegalOutcome | None = None,
+    scoped_source_legal_topology_profile_id: str | None = None,
+    scoped_source_legal_topology_check_violations: tuple[
+        ScopedSourceLegalTopologyCheckViolation, ...
+    ] = (),
+    scoped_source_legal_topology_residual_codes: tuple[str, ...] = (),
     genesis_check_violations: tuple[EnactmentGenesisCheckFinding, ...] = (),
     composition_check_violations: tuple[FragmentCompositionCheckViolation, ...] = (),
     cut2_outcome: FragmentElaborationOutcome | None = None,
@@ -231,6 +255,14 @@ def _protective_unavailable(
         outside_fragment_residuals=outside_fragment_residuals,
         outside_family_residual_ids=outside_family_residual_ids,
         topology_check_violations=topology_check_violations,
+        scoped_source_legal_topology_outcome=scoped_source_legal_topology_outcome,
+        scoped_source_legal_topology_profile_id=scoped_source_legal_topology_profile_id,
+        scoped_source_legal_topology_check_violations=(
+            scoped_source_legal_topology_check_violations
+        ),
+        scoped_source_legal_topology_residual_codes=(
+            scoped_source_legal_topology_residual_codes
+        ),
         genesis_check_violations=genesis_check_violations,
         composition_check_violations=composition_check_violations,
         reason_code=reason_code,
@@ -367,6 +399,7 @@ def evaluate_transparent_direct_section_family_assembly(
         topology.request, topology
     )
     if topology.outcome is not SourceTopologyOutcome.PRODUCED or topology_violations:
+        # B-N3: do not invent a scoped §2.2 account when §2.1 is not produced.
         return _protective_unavailable(
             binding=binding,
             reason_code="source_topology_not_produced",
@@ -375,7 +408,27 @@ def evaluate_transparent_direct_section_family_assembly(
                 f"violations={len(topology_violations)}"
             ),
             topology_check_violations=tuple(topology_violations),
+            scoped_source_legal_topology_outcome=None,
+            scoped_source_legal_topology_profile_id=None,
+            scoped_source_legal_topology_check_violations=(),
+            scoped_source_legal_topology_residual_codes=(),
         )
+
+    # Track B topology evidence (§2.2): producer + independent checker. Named
+    # topology-evidence owner on this surface — Int-P remains strangler witness
+    # only and must not authorize §2.2 claims for the same occurrences.
+    scoped_request = make_scoped_source_legal_topology_request(
+        tip_pin=_TIP_PIN,
+        exact_source_topology=topology,
+        profile_id=FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0,
+    )
+    scoped_topology = compute_finland_scoped_source_legal_topology(scoped_request)
+    scoped_violations = check_finland_scoped_source_legal_topology(
+        scoped_request, scoped_topology
+    )
+    scoped_outcome = scoped_topology.outcome
+    scoped_residuals = scoped_topology.account.residual_codes
+    scoped_profile_id = scoped_request.profile_id
 
     genesis_request = make_enactment_genesis_request(
         tip_pin=_TIP_PIN,
@@ -441,6 +494,10 @@ def evaluate_transparent_direct_section_family_assembly(
             outside_fragment_residuals=outside_fragment_residuals,
             outside_family_residual_ids=outside_family_ids,
             topology_check_violations=(),
+            scoped_source_legal_topology_outcome=scoped_outcome,
+            scoped_source_legal_topology_profile_id=scoped_profile_id,
+            scoped_source_legal_topology_check_violations=tuple(scoped_violations),
+            scoped_source_legal_topology_residual_codes=tuple(scoped_residuals),
             genesis_check_violations=tuple(genesis_violations),
             composition_check_violations=(),
             reason_code="enactment_genesis_check_failed",
@@ -482,6 +539,10 @@ def evaluate_transparent_direct_section_family_assembly(
             outside_fragment_residuals=outside_fragment_residuals,
             outside_family_residual_ids=outside_family_ids,
             topology_check_violations=(),
+            scoped_source_legal_topology_outcome=scoped_outcome,
+            scoped_source_legal_topology_profile_id=scoped_profile_id,
+            scoped_source_legal_topology_check_violations=tuple(scoped_violations),
+            scoped_source_legal_topology_residual_codes=tuple(scoped_residuals),
             genesis_check_violations=(),
             composition_check_violations=(),
             reason_code=route_reason,
@@ -501,6 +562,10 @@ def evaluate_transparent_direct_section_family_assembly(
             outside_fragment_residuals=outside_fragment_residuals,
             outside_family_residual_ids=outside_family_ids,
             topology_check_violations=(),
+            scoped_source_legal_topology_outcome=scoped_outcome,
+            scoped_source_legal_topology_profile_id=scoped_profile_id,
+            scoped_source_legal_topology_check_violations=tuple(scoped_violations),
+            scoped_source_legal_topology_residual_codes=tuple(scoped_residuals),
             genesis_check_violations=(),
             composition_check_violations=(),
             reason_code=route_reason,
@@ -531,6 +596,10 @@ def evaluate_transparent_direct_section_family_assembly(
             outside_fragment_residuals=outside_fragment_residuals,
             outside_family_residual_ids=outside_family_ids,
             topology_check_violations=(),
+            scoped_source_legal_topology_outcome=scoped_outcome,
+            scoped_source_legal_topology_profile_id=scoped_profile_id,
+            scoped_source_legal_topology_check_violations=tuple(scoped_violations),
+            scoped_source_legal_topology_residual_codes=tuple(scoped_residuals),
             genesis_check_violations=(),
             composition_check_violations=tuple(composition_check),
             reason_code="fragment_composition_check_failed",
@@ -541,6 +610,7 @@ def evaluate_transparent_direct_section_family_assembly(
         )
 
     # SelectedLegalStateCut is not supplied on this production path today.
+    # Scoped §2.2 PRODUCED is topology evidence only — never flips selected state.
     selected_legal_state_present = False
     admission = TransparentFamilyAdmissionDisposition.WITHHELD
     admission_reason = "selected_legal_state_cut_unavailable"
@@ -573,13 +643,18 @@ def evaluate_transparent_direct_section_family_assembly(
         outside_fragment_residuals=outside_fragment_residuals,
         outside_family_residual_ids=outside_family_ids,
         topology_check_violations=(),
+        scoped_source_legal_topology_outcome=scoped_outcome,
+        scoped_source_legal_topology_profile_id=scoped_profile_id,
+        scoped_source_legal_topology_check_violations=tuple(scoped_violations),
+        scoped_source_legal_topology_residual_codes=tuple(scoped_residuals),
         genesis_check_violations=(),
         composition_check_violations=(),
         reason_code=admission_reason,
         detail=(
             f"cut2={None if cut2_outcome is None else cut2_outcome.value};"
             f"composition="
-            f"{None if composition_outcome is None else composition_outcome.value}"
+            f"{None if composition_outcome is None else composition_outcome.value};"
+            f"scoped_topology={scoped_outcome.value}"
         ),
     )
 
@@ -604,6 +679,18 @@ def refuse_protected_transparent_family_assembly(
                 outside_fragment_residuals=evaluation.outside_fragment_residuals,
                 outside_family_residual_ids=evaluation.outside_family_residual_ids,
                 topology_check_violations=evaluation.topology_check_violations,
+                scoped_source_legal_topology_outcome=(
+                    evaluation.scoped_source_legal_topology_outcome
+                ),
+                scoped_source_legal_topology_profile_id=(
+                    evaluation.scoped_source_legal_topology_profile_id
+                ),
+                scoped_source_legal_topology_check_violations=(
+                    evaluation.scoped_source_legal_topology_check_violations
+                ),
+                scoped_source_legal_topology_residual_codes=(
+                    evaluation.scoped_source_legal_topology_residual_codes
+                ),
                 genesis_check_violations=evaluation.genesis_check_violations,
                 composition_check_violations=evaluation.composition_check_violations,
                 cut2_outcome=evaluation.cut2_outcome,

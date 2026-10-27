@@ -737,6 +737,11 @@ def test_outside_family_control_reaches_build_not_refusal() -> None:
 
 def test_replay_xml_in_family_witness_raises_typed_refusal() -> None:
     """Real production entrypoint: native WITHHOLD subject refuses on route."""
+    from lawvm.finland.scoped_source_legal_topology import (
+        FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0,
+        ScopedSourceToLegalOutcome,
+    )
+
     with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
         replay_xml(
             request=ReplayXmlRequest(
@@ -751,6 +756,80 @@ def test_replay_xml_in_family_witness_raises_typed_refusal() -> None:
     assert evaluation.admission is TransparentFamilyAdmissionDisposition.WITHHELD
     assert evaluation.selected_legal_state_present is False
     assert evaluation.cut2_outcome is FragmentElaborationOutcome.PRODUCED
+    # B-H4 receiving path: scoped topology evidence may be Produced without
+    # flipping selected legal state or discharging the cut-unavailable reason.
+    assert evaluation.scoped_source_legal_topology_outcome in (
+        ScopedSourceToLegalOutcome.PRODUCED,
+        ScopedSourceToLegalOutcome.WITHHELD,
+    )
+    assert (
+        evaluation.scoped_source_legal_topology_profile_id
+        == FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0
+    )
+    assert evaluation.scoped_source_legal_topology_check_violations == ()
+    assert "selected_legal_state_cut_unavailable" in evaluation.reason_code
+
+
+def test_bq3_to_bq5_corpus_receiving_path_records_scoped_topology_evidence() -> None:
+    """B-Q3..Q5 receiving path: corpus subjects record scoped topology evidence."""
+    from lawvm.finland.scoped_source_legal_topology import ScopedSourceToLegalOutcome
+
+    for work_id in ("2023/127", "2024/716", "2009/1182"):
+        owned = get_corpus().read_source(work_id)
+        assert owned is not None
+        evaluation = evaluate_transparent_direct_section_family_assembly(
+            work_id=work_id, owned_bytes=owned
+        )
+        assert evaluation.scoped_source_legal_topology_outcome is not None
+        assert evaluation.scoped_source_legal_topology_outcome in (
+            ScopedSourceToLegalOutcome.PRODUCED,
+            ScopedSourceToLegalOutcome.WITHHELD,
+            ScopedSourceToLegalOutcome.UNAVAILABLE,
+            ScopedSourceToLegalOutcome.CONTRADICTED,
+        )
+        assert evaluation.scoped_source_legal_topology_check_violations == ()
+        assert evaluation.selected_legal_state_present is False
+        if evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY:
+            assert evaluation.admission is TransparentFamilyAdmissionDisposition.WITHHELD
+            assert "selected_legal_state_cut_unavailable" in evaluation.reason_code
+
+
+def test_bn_negatives_conserved_on_evaluation_surface() -> None:
+    """B-N1..N3 conserved on the transparent-family evaluation surface."""
+    _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
+
+    # B-N1 outside-family mixed children.
+    mixed = (
+        f'<akomaNtoso xmlns="{_AKN}"><act><body>'
+        '<hcontainer name="statuteProvisionsWrapper" eId="wrap">'
+        '<section eId="s1"><num>1</num></section><p>x</p>'
+        "</hcontainer></body></act></akomaNtoso>"
+    ).encode()
+    n1 = evaluate_transparent_direct_section_family_assembly(
+        work_id="lab/n1", owned_bytes=mixed
+    )
+    assert n1.route is TransparentFamilyRouteMembership.OUTSIDE_FAMILY
+    assert n1.admission is None
+
+    # B-N2 unresolved carrier qualification.
+    unknown_attr = (
+        f'<akomaNtoso xmlns="{_AKN}"><act><body>'
+        '<hcontainer name="statuteProvisionsWrapper" eId="wrap" foreign="1">'
+        '<section eId="s1"><num>1</num></section>'
+        "</hcontainer></body></act></akomaNtoso>"
+    ).encode()
+    n2 = evaluate_transparent_direct_section_family_assembly(
+        work_id="lab/n2", owned_bytes=unknown_attr
+    )
+    assert n2.route is TransparentFamilyRouteMembership.UNKNOWN
+    assert n2.admission is TransparentFamilyAdmissionDisposition.UNAVAILABLE
+
+    # B-N3 topology not produced → scoped account not invented.
+    n3 = evaluate_transparent_direct_section_family_assembly(
+        work_id="lab/n3", owned_bytes=b"<broken"
+    )
+    assert n3.reason_code == "source_topology_not_produced"
+    assert n3.scoped_source_legal_topology_outcome is None
 
 
 def test_replay_xml_outside_family_control_reaches_predecessor_sentinel() -> None:
