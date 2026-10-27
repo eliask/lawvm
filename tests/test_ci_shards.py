@@ -2757,12 +2757,12 @@ def test_test_shard_affected_plan_explains_excluded_all_and_unknown_blocking() -
     module = _load_test_shard_module()
 
     shared_plan = _without_path_expanded_shards(
-        module.affected_plan(["CLAUDE.md", "src/lawvm/corpus_store.py"])
+        module.affected_plan(["AGENTS.md", "src/lawvm/corpus_store.py"])
     )
     assert "blocking_paths" not in shared_plan
     assert shared_plan["paths"] == [
         {
-            "path": "CLAUDE.md",
+            "path": "AGENTS.md",
             "shards": [],
             "reason": "documentation path has no bounded pytest shard impact",
         },

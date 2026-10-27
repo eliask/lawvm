@@ -113,5 +113,5 @@ normative; the index must not invent obligations.
 
 A minimal non-LawVM package under
 `examples/lawvm_python_standard_adoption/` demonstrates claiming **targets**
-0.9 from the public notes alone (no `AGENTS.md` / `CLAUDE.md` required for the
-claim record). It is illustrative, not a second language owner.
+0.9 from the public notes alone (no `AGENTS.md` required for the claim
+record). It is illustrative, not a second language owner.

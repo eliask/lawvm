@@ -17,4 +17,5 @@ Start here:
 - [jurisdictions.md](jurisdictions.md)
 - [project-history.md](project-history.md)
 - [security-privacy.md](security-privacy.md)
+- [AGENT_CLIENTS.md](AGENT_CLIENTS.md) — on-demand agent CLI invocation (Codex/Cursor); operating contract is root `AGENTS.md`
 - [../notes/SPEC_INDEX.md](../notes/SPEC_INDEX.md)

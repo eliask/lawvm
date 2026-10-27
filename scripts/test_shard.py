@@ -4405,7 +4405,6 @@ DOCUMENTATION_PREFIXES = (
 ISOLATED_SUBPROJECT_PREFIXES = ("subprojects/",)
 TOP_LEVEL_DOCUMENTATION_PATHS = frozenset({
     "AGENTS.md",
-    "CLAUDE.md",
     "CHANGELOG.md",
     "LICENSE",
     "README.md",

@@ -249,11 +249,11 @@ Architecture](notes/CROSS_JURISDICTION_ARCHITECTURE.md).
 
 ## Developing LawVM
 
-Read [AGENTS.md](AGENTS.md) before changing compiler semantics. It is the
-operating contract for mutation boundaries, typed carriers, total accounting,
-parser ownership, timeline identity, and required tests. Coding agents should
-also read [CLAUDE.md](CLAUDE.md), which owns worktree, review, and merge
-orchestration.
+Read [AGENTS.md](AGENTS.md) before changing the repository. It is the
+client-neutral operating contract: mutation boundaries, typed carriers, total
+accounting, working/review convergence, and verification entrypoints. Client
+invocation details are on-demand in
+[docs/AGENT_CLIENTS.md](docs/AGENT_CLIENTS.md).
 
 The ordinary change-scoped gate is:
 

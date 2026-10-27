@@ -12,8 +12,8 @@ This document converts the ChatGPT Pro consultation response into work packets t
 LawVM tree.
 
 The consultation is advice, not authority. This plan accepts, narrows, or
-rejects its recommendations against `AGENTS.md`, `CLAUDE.md`, the normative
-architecture documents, and the owners that already exist in code.
+rejects its recommendations against `AGENTS.md`, the normative architecture
+documents, and the owners that already exist in code.
 
 This document has narrow precedence over the six domain plans for:
 
@@ -296,7 +296,7 @@ For every code task:
 Approximately every four hours of active integrated work, or after two to
 three dependent merges, run the bounded cross-plan suite in §13. Run full
 `./scripts/ci.sh` only at a reliance merge/release checkpoint, consistent with
-`CLAUDE.md`; do not run it after every small edit.
+`AGENTS.md` §3.6; do not run it after every small edit.
 
 ## 6. A0 — owner and false-authority reachability audit
 

@@ -79,7 +79,7 @@ Language mechanisms are subordinate to LawVM domain contracts:
 3. Proposition-specific specs — subjects, populations, identities, policy.
 4. `notes/DISCIPLINE_GATES.md` — live / falsifiable / monotone gates.
 
-Process docs (`CLAUDE.md`, lane queues) do **not** amend PY-* obligations.
+Process docs (`AGENTS.md` §5, `docs/AGENT_CLIENTS.md`, lane queues) do **not** amend PY-* obligations.
 
 ## 5. Exception register and shrink-only banks
 

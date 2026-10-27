@@ -2,8 +2,7 @@
 
 This tiny package is the **external dry-run** required before 1.0 ratification:
 it shows how a non-LawVM project can declare a conformance claim using only
-the public notes suite — without reading `AGENTS.md`, `CLAUDE.md`, or
-.
+the public notes suite.
 
 It does **not** claim strict conformance. It **targets** edition 0.9.
 

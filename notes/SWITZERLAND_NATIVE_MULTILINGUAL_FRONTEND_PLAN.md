@@ -90,7 +90,7 @@ not by deleting or rewriting the earlier snapshots. After resumption the
 frontier reached 48 requests and 714 typed vocabulary rows, with no stop reason
 or hydration block. The run remains acquisition evidence only.
 
-This plan is governed by `AGENTS.md`, `CLAUDE.md`,
+This plan is governed by `AGENTS.md` (incl. §5), `docs/AGENT_CLIENTS.md`,
 `notes/LAWVM_PIPELINE_CONTRACT.md`,
 `notes/CROSS_JURISDICTION_ARCHITECTURE.md`,
 `notes/DISCIPLINE_GATES.md`, and
@@ -1521,7 +1521,7 @@ systemd-run --user --scope -p MemoryMax=24G \
 ```
 
 For this Switzerland task, the user's explicit RAM-safety instruction overrides
-the normal full-CI exception in `CLAUDE.md`: **every heavy command, including
+the normal full-CI exception in `AGENTS.md` §3.6 / `scripts/ci.sh`: **every heavy command, including
 the full `./scripts/ci.sh`, must run under `systemd-run --user --scope` with a
 generous `MemoryMax`**. Use 24G for an individual shard/corpus command and a
 larger integration cap appropriate to the 96GB host (for example 80G) for full

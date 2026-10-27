@@ -91,7 +91,7 @@ and retained claims. In the LawVM repository those matters are owned by:
 
 This document then governs which Python mechanisms may implement those rules.
 Repository workflow, lane isolation, and merge orchestration are **not** part
-of this language standard (they live in process docs such as `CLAUDE.md` and
+of this language standard (they live in `AGENTS.md` §5 / `docs/AGENT_CLIENTS.md` and
 do not amend PY-* obligations).
 
 A green language gate is evidence that one class of implementation mistake is

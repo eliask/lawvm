@@ -1213,7 +1213,7 @@ def write_ratchet_baseline(repo_root: Path | None = None) -> Path:
 #                              more near-identical clause-boundary literal patterns
 #                              (a repeated boundary token like a §/subsection/clause
 #                              splitter) within one file — the missing-abstraction
-#                              signal (CLAUDE.md rule-of-three).
+#                              signal (AGENTS.md §2.6 rule-of-three).
 
 _FW08_SCAN_ROOTS = _RATCHET_SCAN_ROOTS
 

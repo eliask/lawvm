@@ -48,7 +48,7 @@ policy.
 | Exact exceptions | `tests/data/lawvm_python_exception_register.json` |
 | Current syntax occurrences | generated AST inventories |
 | Runtime liveness | production-shaped tests |
-| Work/merge process | `CLAUDE.md` |
+| Work/merge process | `AGENTS.md` §5; client invocation `docs/AGENT_CLIENTS.md` |
 
 Do not add a hand-edited module-profile YAML. The profile join is generated
 from current package paths, module roles, and replay/semantic cone roots.
