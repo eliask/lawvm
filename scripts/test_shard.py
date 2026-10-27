@@ -1369,6 +1369,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Observation-only Finland enactment-genesis shadow (§14 step 3; BANK).
         "test_fi_enactment_genesis.py",
         "test_fi_enactment_genesis_witnesses.py",
+        # WITHHOLD-honest FPCP producer/checker + refusal handoff (no helper flip).
+        "test_fi_fragment_programme_claims.py",
         # Transparent direct-section family assembly: route + non-positive
         # refusal only (bounded; no positive assembly / mint / serving).
         "test_transparent_direct_section_family_assembly_refusal.py",

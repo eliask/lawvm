@@ -14,6 +14,7 @@ tuple is never sufficient for a positive composition arm.
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
@@ -36,6 +37,11 @@ from lawvm.finland.enactment_genesis.request import (
     FinlandEnactmentGenesisRequest,
 )
 from lawvm.substrate.roots import RootError, leaf_hash, set_root
+
+if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimComputation,
+    )
 
 # Locus-order relation id; not a construction profile.
 FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1 = (
@@ -355,6 +361,8 @@ class FinlandBaseBodyFragmentComputation:
     checker_subject_root: str
     check_result_root: str
     check_violations: tuple[FragmentCompositionCheckViolation, ...]
+    # WITHHOLD-honest FPCP refusal evidence (inspectable; not cut-4 authority).
+    fpcp: "FragmentProgrammeClaimComputation | None"
 
 
 # --- Root constructors (shared by producer + independent checker) ------------
@@ -1698,9 +1706,11 @@ def _source_owned_temporal_claim_available(
     _genesis: FinlandEnactmentGenesisComputation,
     _cut2: FragmentElaborationComputation,
 ) -> bool:
-    """True only when a typed commencement/applicability owner supplies claims.
+    """True only when SharedExactSubjectAccountReady(A) holds (Phase-2).
 
-    No typed temporal owner exists yet
+    Phase-1 WITHHOLD-honest FPCP retains inspectable commencement evidence on
+    the FPCP account but does **not** wire helpers to that account. Literal
+    ``False`` is preserved until an authorized helper cutover.
     (``missing_source_owned_temporal_claim_relation``). Do not invent contingency.
     """
     return False
@@ -1711,10 +1721,12 @@ def _grouping_dependency_evidence_available(
     _genesis: FinlandEnactmentGenesisComputation,
     _cut2: FragmentElaborationComputation,
 ) -> bool:
-    """True only when grouping/dependency or evidenced-empty is source-owned.
+    """True only when SharedExactSubjectAccountReady(A) holds (Phase-2).
 
-    Banked until ``missing_genesis_grouping_dependency_relation`` /
-    ``missing_empty_claim_evidence`` have typed owners.
+    Banked until an authorized Phase-2 cutover wires both helpers to the same
+    predicate. Literal ``False`` is preserved for WITHHOLD-honest Phase-1.
+    (``missing_genesis_grouping_dependency_relation`` /
+    ``missing_empty_claim_evidence``).
     """
     return False
 
@@ -2353,6 +2365,19 @@ def compute_finland_body_fragment_composition(
     cut3 = _seal_cut3(request, genesis, cut2)
     cut4 = _seal_cut4(request, genesis, cut2, cut3)
 
+    # Refusal handoff: WITHHOLD-honest FPCP producer+checker. Helpers stay
+    # literal False; cut-4 rows stay MISSING_SEMANTICS (no positive projection).
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        compute_fragment_programme_claims,
+    )
+
+    fpcp = compute_fragment_programme_claims(
+        request,
+        genesis,
+        cut2_account_root=cut2.account.account_root,
+        ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+    )
+
     frontier: list[str] = list(cut2.account.frontier_notes)
     if cut2.outcome is not FragmentElaborationOutcome.PRODUCED:
         frontier.append(f"cut2:{cut2.outcome}")
@@ -2360,7 +2385,14 @@ def compute_finland_body_fragment_composition(
         frontier.append(f"cut3:{cut3.outcome}")
     if cut4.outcome is not ProgrammeClosureOutcome.PRODUCED:
         frontier.append(f"cut4:{cut4.outcome}")
-        # Honest withhold: record concrete missing owners (do not invent).
+        # Prefer typed FPCP residual ids when the account WITHHOLDS with named
+        # blockers; banked missing-relation frontier ids remain while helpers
+        # are literal False.
+        for residual in fpcp.account.named_residuals:
+            frontier.append(f"fpcp_residual:{residual.residual_id}")
+        frontier.append(f"fpcp_outcome:{fpcp.account.outcome}")
+        for violation in fpcp.check_violations:
+            frontier.append(f"fpcp_violation:{violation}")
         if not _source_owned_temporal_claim_available(request, genesis, cut2):
             frontier.append(MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION)
         if not _grouping_dependency_evidence_available(request, genesis, cut2):
@@ -2502,6 +2534,7 @@ def compute_finland_body_fragment_composition(
         checker_subject_root=subject,
         check_result_root=provisional_result,
         check_violations=(),
+        fpcp=fpcp,
     )
     violations = check_finland_body_fragment_composition(request, provisional)
     if violations and outcome is FragmentCompositionOutcome.PRODUCED:
@@ -2533,6 +2566,7 @@ def compute_finland_body_fragment_composition(
         checker_subject_root=subject,
         check_result_root=result_root,
         check_violations=violations,
+        fpcp=fpcp,
     )
 
 

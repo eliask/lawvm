@@ -13,6 +13,12 @@ closure on the Int-P plain-section subject. Emission remains BANK; no
 ``CheckedFinlandBaseOrigin`` mint, no checked fragment reference mint, no
 serving ``initial_state`` cutover, no chapter-seed / replay / timeline / PIT /
 oracle wiring. Observation ``Produced`` alone is not composition CLEAR.
+
+FPCP (``fi_fragment_programme_claim_population_v1/first``) is the
+WITHHOLD-honest producer/checker for commencement / applicability / grouping
+evidence retained on the fragment-programme claim account. Nonclaims: no
+helper flip of ``_source_owned_*``, no positive cut-4 projection of owned
+non-``MISSING_SEMANTICS`` kinds, no mint / serving / ``SelectedLegalStateCut``.
 """
 
 from lawvm.finland.enactment_genesis.account import (
@@ -92,6 +98,21 @@ from lawvm.finland.enactment_genesis.compute import compute_finland_enactment_ge
 from lawvm.finland.enactment_genesis.elaboration import (
     compute_finland_base_elaboration,
 )
+from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1,
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+    ActLevelAttachment,
+    FragmentProgrammeClaimAccount,
+    FragmentProgrammeClaimComputation,
+    FragmentProgrammeClaimOutcome,
+    FpcpCheckViolation,
+    MemberTemporalClaimBundle,
+    TemporalApplicabilityClaimOccurrence,
+    check_fragment_programme_claims,
+    compute_fragment_programme_claims,
+    produce_fragment_programme_claims,
+    shared_exact_subject_account_ready,
+)
 from lawvm.finland.enactment_genesis.interpretation_check import (
     InterpretationObservationCheckViolation,
     PlainSectionContentCheckViolation,
@@ -135,16 +156,25 @@ __all__ = (
     "FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1",
     "FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1",
     "FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1",
+    "FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1",
+    "FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST",
     "FI_INTERPRETATION_TRANSPARENT_PROVISIONS_WRAPPER_DIRECT_SECTIONS_V0",
+    "ActLevelAttachment",
     "FinlandBaseBodyFragmentComputation",
     "FragmentCompositionCheckViolation",
     "FragmentCompositionOutcome",
     "FragmentElaborationComputation",
     "FragmentElaborationOutcome",
+    "FragmentProgrammeClaimAccount",
+    "FragmentProgrammeClaimComputation",
+    "FragmentProgrammeClaimOutcome",
     "FragmentTemporalClaimKind",
+    "FpcpCheckViolation",
+    "MemberTemporalClaimBundle",
     "MULTI_TRANSPARENT_CARRIER_WITHHELD",
     "ProgrammeClosureComputation",
     "ProgrammeClosureOutcome",
+    "TemporalApplicabilityClaimOccurrence",
     "BoundedContentBankClaim",
     "BoundedPlainSectionContentBank",
     "FinlandBaseElaborationAccount",
@@ -192,13 +222,17 @@ __all__ = (
     "check_finland_body_fragment_composition",
     "check_finland_enactment_genesis",
     "check_bounded_plain_section_content_bank",
+    "check_fragment_programme_claims",
     "check_interpretation_observation",
     "check_plain_direct_section_content",
     "classify_predecessor_deltas",
     "compute_finland_base_elaboration",
     "compute_finland_body_fragment_composition",
     "compute_finland_enactment_genesis",
+    "compute_fragment_programme_claims",
     "make_enactment_genesis_request",
     "member_observation_fingerprint",
     "observation_wrapper_is_insufficient_for_composition",
+    "produce_fragment_programme_claims",
+    "shared_exact_subject_account_ready",
 )
