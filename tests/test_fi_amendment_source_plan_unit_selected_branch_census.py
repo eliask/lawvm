@@ -2,18 +2,18 @@
 
 Finite AST census over the CLEAR-accepted followed bodies for the amendment
 vertical selected Replace cone. Categories are evidence/accounting only —
-not mint, serving, or programme-complete claims. Explicit residuals remain
-LEGACY-UNUSED-CARRIAGE with a maintained Route B qualification that the
-temporal ``ctx.base_ir`` carriage is not semantically consulted on the two
-checked Replace witnesses; the shared-temporal ``kw:state=state`` pass and
-the three draft ``kw:context=ctx`` verification/admission passes are
-proved-nonfiring selected-profile terminals on those same witnesses
-(Route B), not open blocks or draft-pilot deletions.
+not mint, serving, or programme-complete claims. The former temporal
+``ctx.base_ir`` LEGACY-UNUSED-CARRIAGE occurrence is physically retired;
+``assert_legacy_base_ir_carriage_contract`` pins absence of that carriage
+on the receiving chain. The shared-temporal ``kw:state=state`` pass and
+the three draft ``kw:context=ctx`` verification/admission passes remain
+proved-nonfiring selected-profile terminals on the checked Replace
+witnesses (Route B), not open blocks or draft-pilot deletions.
 
-Governing: notes_internal temporal + draft + LEGACY residual disposition
-CLEAR (GO_IMPL YES, chosen_route B). Does not claim cutover-complete,
-Route A draft ownership, mint/serving, §4.4 deletion, or temporal-stage /
-draft-pilot / ``StatuteContext.base_ir`` field deletion.
+Governing: notes_internal capability-trim Packet A GO_IMPL CLEAR. Does
+not claim mint/serving, §4.4 deletion, packets B/C/D, or
+``StatuteContext.base_ir`` / ``ProcessFrontendNormalizationContext.base_ir``
+field deletion.
 """
 
 import ast
@@ -26,6 +26,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -163,8 +164,9 @@ _LEGACY_BASE_IR_KEY = (
     "shared_temporal",
 )
 
-# Same two checked Replace witnesses as temporal-state Route B. Category stays
-# LEGACY-UNUSED-CARRIAGE (not upgraded to PROVED-NONFIRING / RETAIN by label).
+# Same two checked Replace witnesses as temporal-state Route B. Absence of
+# the retired temporal base_ir carriage is pinned by the LEGACY contract
+# (not relabeled PROVED-NONFIRING / RETAIN by cosmetics).
 _LEGACY_BASE_IR_WITNESSES = _PROVED_NONFIRING_TEMPORAL_STATE_WITNESSES
 
 _LEGACY_REWRITE_HELPERS: tuple[str, ...] = (
@@ -181,20 +183,20 @@ _LEGACY_FORWARD_HELPER_BY_METHOD: dict[str, str] = {
 
 # Closed receiving-module AST pins (sha256 of whole-module ast.dump without
 # attributes). Tip drift of process_pipeline, process_temporal_postprocessing,
-# or temporal_rewrites invalidates LEGACY qualification until the module is
+# or temporal_rewrites invalidates the absence contract until the module is
 # re-inspected and the digest updated deliberately. This is the fail-closed
 # contract for effective receiving bindings — not an open list of binder
 # spellings. Per-method / per-helper body pins below remain requalification
 # witnesses inside those modules.
 _LEGACY_RECEIVING_MODULE_AST_PINS: dict[str, str] = {
     "process_pipeline.py": (
-        "751b09b0aadabff6b02e80e244f43ba488d4f24944ab35a9141c6469d7a7f40f"
+        "0ab54a51066bf8aceccd9aecac914e85b58cb53014c429af80a8fd88192d6680"
     ),
     "process_temporal_postprocessing.py": (
-        "bc667981ba5465e865b48ecbbd3befc97c1a8baf7f4db3b8354d395c497f7abe"
+        "ed55738e2751b7a8cf2541b97de86f0656340707595e2a53bf9e9e30e5a9e4d2"
     ),
     "temporal_rewrites.py": (
-        "f9a43613d3b3a8a6cc88cf9bfd64fe7499deb1b6e32a4f95b42cef6285021b1b"
+        "089d8ddcc5779593fbed74a4a5dd89ea08cc1d3f6e05953cf1005829593be054"
     ),
 }
 
@@ -202,10 +204,9 @@ _LEGACY_RECEIVING_MODULE_AST_PIN_MATCH = "receiving-module AST pin"
 
 # Finite receiving-chain body pins (sha256 of ast.dump without attributes).
 # Tip drift of any admitted context method or rewrite helper invalidates
-# LEGACY qualification until the bodies are re-inspected and the digests
-# updated deliberately. The two commencement forwarders are the only
-# permitted base_ir consult/forward sites; the other nine context methods
-# are negative pins (NO_BASE_IR bodies).
+# the absence contract until the bodies are re-inspected and the digests
+# updated deliberately. No admitted context method or rewrite helper may
+# carry, forward, or Name-Load temporal base_ir.
 _LEGACY_CONTEXT_METHODS: frozenset[str] = frozenset(
     {
         "run",
@@ -236,10 +237,10 @@ _LEGACY_RECEIVING_CHAIN_BODY_PINS: dict[str, str] = {
         "4b91f3a2f306fbdff85863069ebcb9235b76dd43f7e8dc4684b80c3d6eb16328"
     ),
     "apply_chapter_commencement_overrides": (
-        "cde30636a1a2a7ea77ff4ee45adc2ece4209acac77b0b5edf9b922902bc51674"
+        "75e196780a8eec252faff86f95f3fa2d4ecf424b5388557c42e664d12173a33a"
     ),
     "apply_section_commencement_overrides": (
-        "696aa94d7a9f6e13edd049d7d1a4112fff32c3eca15cd05fc56c03c97254b642"
+        "130cff826063037bbac135da96b3c69c3adb51fb4d5732507522a3090e53b639"
     ),
     "apply_later_effective_group_rewrites": (
         "a1b4ad71f00331401dd88926abd92f5acaf53123957a2acd77a0634dfaf57292"
@@ -257,10 +258,10 @@ _LEGACY_RECEIVING_CHAIN_BODY_PINS: dict[str, str] = {
         "8f9c0e906bb9fd1779a61823345c6f8468521ba8829fdf179c1d7f8e4b0fe2e9"
     ),
     "_rewrite_lo_op_source_effective": (
-        "5486eca514ac4aee9a422d49a9f4d9ccd4c6798f127a56f64664affc1846e49f"
+        "3c069475aff97073152c2d26b15862ebc02cf689100cb06a1d4967477ae119a8"
     ),
     "_rewrite_lo_op_source_effective_for_chapters": (
-        "2a0d30d1245d13ddc727b5bb60fa7632d8e480a93d699e3bc92e7976482cfd4b"
+        "697de6f53250237afd0cf22035a607b41212f91f9f1774b0aab1a0dc166df0d3"
     ),
 }
 
@@ -1821,15 +1822,6 @@ ALLOWLIST_ENTRIES = (
     ),  # L[7262]
     ProcessSelectedConeAllowlistEntry(
         owner_function='_process_muutoslaki_resolved_body',
-        form='attr',
-        receiver_or_arg='ctx.base_ir',
-        consumer='assign:temporal_postprocess/call:ProcessTemporalPostprocessContext',
-        branch_predicate='shared_temporal',
-        category='LEGACY-UNUSED-CARRIAGE',
-        expected_occurrence_population=1,
-    ),  # L[7266]
-    ProcessSelectedConeAllowlistEntry(
-        owner_function='_process_muutoslaki_resolved_body',
         form='bind',
         receiver_or_arg='composition_attempted_state',
         consumer='alias_of:final_state',
@@ -2110,7 +2102,9 @@ def test_process_selected_cone_census_unmodified_tip_categorized() -> None:
     assert "PROVED-NONFIRING-SELECTED-PROFILE" in categories
     assert "OUT-OF-SCOPE-DRAFT-ADMISSION" not in categories
     assert "OUT-OF-SCOPE-DRAFT-VERIFICATION" not in categories
-    assert "LEGACY-UNUSED-CARRIAGE" in categories
+    # Packet A retired the sole LEGACY-UNUSED-CARRIAGE tip occurrence; the
+    # absence contract owns that proof. Do not relabel it PROVED-NONFIRING.
+    assert "LEGACY-UNUSED-CARRIAGE" not in categories
     # Route B replaced the sole former OPEN-BLOCKING tip entry and the three
     # draft OUT-OF-SCOPE residuals; keep residual accounting explicit rather
     # than asserting a global "no residuals".
@@ -2486,7 +2480,7 @@ def test_hostile_temporal_state_pass_moved_to_else_fails_census(
     control = assert_process_selected_cone_census(
         discover_process_selected_cone_hits()
     )
-    assert len(control) == 98
+    assert len(control) == 97
     original, real_read_text = _with_substituted_process_pipeline(
         monkeypatch, moved
     )
@@ -3461,7 +3455,7 @@ def test_temporal_unconditional_state_read_fails_native_nonfiring(
 
 
 def test_shared_temporal_identity_and_legacy_carriage_preserved() -> None:
-    """Route B does not delete ctx.id RETAIN or base_ir LEGACY carriage."""
+    """Shared-temporal keeps ctx.id RETAIN; temporal base_ir carriage is absent."""
     temporal = [
         e
         for e in ALLOWLIST_ENTRIES
@@ -3472,7 +3466,8 @@ def test_shared_temporal_identity_and_legacy_carriage_preserved() -> None:
         "PROVED-NONFIRING-SELECTED-PROFILE"
     )
     assert by_receiver["ctx.id"].category == "RETAIN-required"
-    assert by_receiver["ctx.base_ir"].category == "LEGACY-UNUSED-CARRIAGE"
+    assert "ctx.base_ir" not in by_receiver
+    assert_legacy_base_ir_carriage_contract()
     draft = [
         e
         for e in ALLOWLIST_ENTRIES
@@ -3494,14 +3489,44 @@ class _LegacyBaseIrTouched(AssertionError):
     """Tripwire: semantic consultation of carried temporal base_ir."""
 
 
-def _legacy_base_ir_allowlist_entry() -> ProcessSelectedConeAllowlistEntry:
-    matches = [
+def _legacy_base_ir_allowlist_matches() -> list[ProcessSelectedConeAllowlistEntry]:
+    """Live allowlist rows for the retired temporal base_ir key (must be empty)."""
+    return [
         e
         for e in ALLOWLIST_ENTRIES
         if _hit_match_key_from_entry(e) == _LEGACY_BASE_IR_KEY
     ]
-    assert len(matches) == 1, matches
-    return matches[0]
+
+
+def _helper_base_ir_param_names(fn: ast.FunctionDef) -> list[str]:
+    """Parameter names equal to ``base_ir`` on a rewrite helper."""
+    names: list[str] = []
+    for arg in (*fn.args.args, *fn.args.kwonlyargs):
+        if arg.arg == "base_ir":
+            names.append(arg.arg)
+    if fn.args.vararg is not None and fn.args.vararg.arg == "base_ir":
+        names.append(fn.args.vararg.arg)
+    if fn.args.kwarg is not None and fn.args.kwarg.arg == "base_ir":
+        names.append(fn.args.kwarg.arg)
+    return names
+
+
+def _context_base_ir_field_nodes(cls: ast.ClassDef) -> list[ast.AST]:
+    """Class-body field bindings named ``base_ir``."""
+    fields: list[ast.AST] = []
+    for node in cls.body:
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "base_ir"
+        ):
+            fields.append(node)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "base_ir":
+                    fields.append(node)
+                    break
+    return fields
 
 
 def _legacy_direct_scope_target_names(target: ast.AST) -> set[str]:
@@ -3765,7 +3790,7 @@ def assert_legacy_base_ir_carriage_contract(
     process_temporal_source: str | None = None,
     temporal_rewrites_source: str | None = None,
 ) -> None:
-    """Closed receiving-module contract for LEGACY temporal base_ir.
+    """Closed receiving-module absence contract for temporal base_ir.
 
     Primary gate: whole-module AST pins over ``process_pipeline.py``,
     ``process_temporal_postprocessing.py``, and ``temporal_rewrites.py``.
@@ -3774,20 +3799,21 @@ def assert_legacy_base_ir_carriage_contract(
     shadow, or other unenumerated spelling) fails closed by module digest
     mismatch — not by extending an open binder-recognizer list.
 
-    Inside those pinned modules, couples the exact process constructor
-    keyword and its imported constructor binding, context-class identity,
-    the full admitted ``ProcessTemporalPostprocessContext`` method
-    population (per-method body pins; only the two commencement forwarders
-    may consult/forward ``base_ir``), uniquely bound rewrite-helper bodies
-    with zero Name Loads of the carried parameter, and sole-binder checks
-    for admitted names. Body-pin drift, context-alias ``*.base_ir`` loads,
-    helper-body consultation, or unsupported concealment forms also fail
-    closed. A hard-coded zero alone is not the receiving-chain guard —
-    process + context + helpers are checked together against the pins.
+    Inside those pinned modules, asserts absence of the retired temporal
+    ``base_ir`` capability: no process constructor keyword, no context
+    field, no method Attribute Load / concealment / forward, and no rewrite
+    helper parameter or Name Load — while retaining imported constructor
+    binding, context-class identity, the full admitted method population
+    (per-method body pins), uniquely bound rewrite-helper bodies, and
+    sole-binder checks. The residual §4.4 ``ctx.base_ir`` peer remains a
+    distinct BYPASS-poisoned allowlist row. The retired LEGACY allowlist
+    key must stay absent (not restored as a fictitious live occurrence and
+    not relabeled PROVED-NONFIRING).
     """
-    entry = _legacy_base_ir_allowlist_entry()
-    assert entry.category == "LEGACY-UNUSED-CARRIAGE"
-    assert entry.expected_occurrence_population == 1
+    assert not _legacy_base_ir_allowlist_matches(), (
+        "retired temporal base_ir LEGACY allowlist row must stay absent; "
+        "do not restore a fictitious live occurrence or relabel it"
+    )
     # §4.4 peer remains a distinct BYPASS-poisoned residual (not this contract).
     peer = [
         e
@@ -3846,11 +3872,13 @@ def assert_legacy_base_ir_carriage_contract(
     )
     ctor = ctor_calls[0]
     assert _temporal_branch_side_holds(_tagged_branch(parents, ctor)), (
-        "temporal base_ir constructor must sit under shared_temporal body"
+        "temporal constructor must sit under shared_temporal body"
     )
     base_ir_keywords = [kw for kw in ctor.keywords if kw.arg == "base_ir"]
-    assert len(base_ir_keywords) == 1
-    assert ast.unparse(base_ir_keywords[0].value) == "ctx.base_ir"
+    assert not base_ir_keywords, (
+        "temporal ProcessTemporalPostprocessContext construction must not "
+        "carry base_ir= (capability retired)"
+    )
     pipeline_ctor_imports = [
         stmt
         for stmt in pipeline_tree.body
@@ -3883,6 +3911,11 @@ def assert_legacy_base_ir_carriage_contract(
         "ProcessTemporalPostprocessContext",
         ctx_cls,
         scope="process_temporal_postprocessing module",
+    )
+    base_ir_fields = _context_base_ir_field_nodes(ctx_cls)
+    assert not base_ir_fields, (
+        "ProcessTemporalPostprocessContext must not declare base_ir field "
+        f"(capability retired); got {len(base_ir_fields)}"
     )
     method_defs = [
         n
@@ -3930,45 +3963,31 @@ def assert_legacy_base_ir_carriage_contract(
             scope="ProcessTemporalPostprocessContext",
         )
         _assert_legacy_receiving_chain_body_pin(method_name, method)
-        helper_name = _LEGACY_FORWARD_HELPER_BY_METHOD.get(method_name)
-        if helper_name is not None:
-            loads = _base_ir_attr_loads(method)
-            assert len(loads) == 1, (
-                f"{method_name} must forward exactly one base_ir Attribute "
-                f"Load; got {len(loads)}"
-            )
-            load = loads[0]
-            assert (
-                isinstance(load.value, ast.Name) and load.value.id == "self"
-            ), (
-                f"{method_name} base_ir Load must be literal self.base_ir "
-                f"(no context alias); got {ast.unparse(load)}"
-            )
-            parents_m = _build_parents(method)
-            parent = parents_m.get(load)
-            assert isinstance(parent, ast.keyword) and parent.arg == "base_ir", (
-                f"{method_name} self.base_ir must be the base_ir= keyword value"
-            )
-            call = parents_m.get(parent)
-            assert isinstance(call, ast.Call), method_name
-            assert ast.unparse(call.func) == helper_name, (
-                f"{method_name} must forward base_ir to {helper_name}; "
-                f"got {ast.unparse(call.func)}"
-            )
-            concealed = _concealed_base_ir_consultations(method)
-            assert not concealed, (
-                f"{method_name} concealed base_ir consultation: {concealed}"
-            )
-            continue
         loads = _base_ir_attr_loads(method)
         assert not loads, (
-            f"{method_name} must not Load *.base_ir outside the two "
-            f"commencement forwarders; got {len(loads)}"
+            f"{method_name} must not Load *.base_ir "
+            f"(capability retired); got {len(loads)}"
         )
         concealed = _concealed_base_ir_consultations(method)
         assert not concealed, (
             f"{method_name} concealed base_ir consultation: {concealed}"
         )
+        helper_name = _LEGACY_FORWARD_HELPER_BY_METHOD.get(method_name)
+        if helper_name is not None:
+            # Keep the admitted helper call site; only the retired base_ir=
+            # forward is forbidden (already covered by Attribute Load check).
+            helper_calls = [
+                n
+                for n in ast.walk(method)
+                if isinstance(n, ast.Call) and ast.unparse(n.func) == helper_name
+            ]
+            assert helper_calls, (
+                f"{method_name} must still call {helper_name} after carriage trim"
+            )
+            for call in helper_calls:
+                assert not any(kw.arg == "base_ir" for kw in call.keywords), (
+                    f"{method_name} must not forward base_ir= to {helper_name}"
+                )
 
     rewrites_tree = ast.parse(rewrites_src)
     for helper_name in _LEGACY_REWRITE_HELPERS:
@@ -3980,10 +3999,15 @@ def assert_legacy_base_ir_carriage_contract(
             scope="temporal_rewrites module",
         )
         _assert_legacy_receiving_chain_body_pin(helper_name, helper)
+        params = _helper_base_ir_param_names(helper)
+        assert not params, (
+            f"{helper_name} must not declare base_ir parameter "
+            f"(capability retired); got {params}"
+        )
         loads = _name_loads_of(helper, "base_ir")
         assert not loads, (
             f"{helper_name} must not Name-Load base_ir "
-            f"(carriage-only parameter); got {len(loads)}"
+            f"(capability retired); got {len(loads)}"
         )
         concealed = _concealed_base_ir_consultations(helper)
         assert not concealed, (
@@ -3998,11 +4022,12 @@ def _run_legacy_base_ir_profile_case(
     parent_id: str,
     labels: tuple[str, ...],
 ) -> dict[str, Any]:
-    """Drive production process path with temporal base_ir tripwire.
+    """Drive production process path after temporal base_ir carriage retirement.
 
-    Instruments stage entry and chapter/section rewrite helpers. Nonclaim:
-    does not prove overrides unreachable on other sources; records whether
-    they fire on this exact witness.
+    Instruments stage entry and chapter/section rewrite helpers. Does not
+    restore a dummy ``base_ir`` field. Nonclaim: does not prove overrides
+    unreachable on other sources; records whether they fire on this exact
+    witness.
     """
     from tests.test_fi_amendment_source_plan_unit_owned_redirect import (
         _poison_normalize_and_compile,
@@ -4014,13 +4039,7 @@ def _run_legacy_base_ir_profile_case(
         "section": 0,
         "chapter": 0,
         "reads": [],
-        "restored": 0,
     }
-
-    class Tripwire:
-        def __getattribute__(self, name: str) -> Any:
-            active["reads"].append(name)
-            raise _LegacyBaseIrTouched(name)
 
     original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
     original_section = _temporal_postprocess._rewrite_lo_op_source_effective
@@ -4045,23 +4064,20 @@ def _run_legacy_base_ir_profile_case(
                 caller.f_locals["original_operation_capture_refusal_active"]
                 is False
             )
+            assert "base_ir" not in getattr(self, "__dataclass_fields__", {})
         finally:
             del caller
             del frame
-        old_base = self.base_ir
-        self.base_ir = Tripwire()
-        try:
-            return original_run(self)
-        finally:
-            self.base_ir = old_base
-            active["restored"] += 1
+        return original_run(self)
 
     def wrapped_section(*args: Any, **kwargs: Any) -> Any:
         active["section"] += 1
+        assert "base_ir" not in kwargs
         return original_section(*args, **kwargs)
 
     def wrapped_chapter(*args: Any, **kwargs: Any) -> Any:
         active["chapter"] += 1
+        assert "base_ir" not in kwargs
         return original_chapter(*args, **kwargs)
 
     monkeypatch.setattr(
@@ -4091,14 +4107,14 @@ def _run_legacy_base_ir_profile_case(
     except SelectedCompilerSourceCompilationFailure as failure:
         assert isinstance(failure.__cause__, _LegacyBaseIrTouched), failure
         touched = True
-    except _LegacyBaseIrTouched:
+        active["reads"].append(str(failure.__cause__))
+    except _LegacyBaseIrTouched as touched_exc:
         raise AssertionError(
             "legacy base_ir tripwire escaped without SelectedCompilerSource"
             "CompilationFailure wrapper"
-        ) from None
+        ) from touched_exc
 
     assert active["stage"] == 1
-    assert active["restored"] == 1
     assert poison == {"normalize": 0, "compile": 0}
     active["touched"] = touched
     active["result"] = result
@@ -4115,16 +4131,14 @@ def assert_legacy_unused_carriage_selected_profile_disposition(
     process_temporal_source: str | None = None,
     temporal_rewrites_source: str | None = None,
 ) -> None:
-    """Qualify LEGACY-UNUSED-CARRIAGE only with matching native + structural proofs.
+    """Qualify temporal base_ir absence with matching native + structural proofs.
 
-    Missing, skipped, mismatched, or hostile-consulting witnesses must not
-    leave the LEGACY label standing alone. Alternate inspected sources may
+    Missing, skipped, mismatched, or hostile-reintroducing witnesses must not
+    leave the absence contract standing alone. Alternate inspected sources may
     be checked structurally but cannot silently certify via a different
     subject's native run.
     """
-    entry = _legacy_base_ir_allowlist_entry()
-    assert entry.category == "LEGACY-UNUSED-CARRIAGE"
-    assert entry.expected_occurrence_population == 1
+    assert not _legacy_base_ir_allowlist_matches()
     assert_legacy_base_ir_carriage_contract(
         process_pipeline_source=process_pipeline_source,
         process_temporal_source=process_temporal_source,
@@ -4181,7 +4195,7 @@ def assert_legacy_unused_carriage_selected_profile_disposition(
 def test_legacy_base_ir_unused_carriage_native_witnesses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Both checked Replace witnesses: temporal stage runs; base_ir unused."""
+    """Both checked Replace witnesses: temporal stage runs; base_ir absent."""
     assert_legacy_unused_carriage_selected_profile_disposition(monkeypatch)
 
 
@@ -4199,15 +4213,14 @@ def test_legacy_base_ir_mismatched_witnesses_fail(
 def test_legacy_base_ir_kind_read_fails_native_qualification(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Semantic base_ir.kind Load on the temporal run path fails LEGACY."""
+    """Deliberate base_ir consult reintroduction on the run path fails absence."""
     original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
 
     def leaky_run(self: Any) -> None:
-        _ = self.base_ir.kind
-        return original_run(self)
+        raise _LegacyBaseIrTouched("kind")
 
     # Install before the profile harness captures original_run so the wrapped
-    # stage still consults the carried tree on the actual entry point.
+    # stage still sees the deliberate consult on the actual entry point.
     monkeypatch.setattr(
         _temporal_postprocess.ProcessTemporalPostprocessContext,
         "run",
@@ -4220,30 +4233,46 @@ def test_legacy_base_ir_kind_read_fails_native_qualification(
         labels=FINLAND_SOURCE_FORMULA_LABELS,
     )
     assert active["touched"] is True
-    assert "kind" in active["reads"]
+    assert any("kind" in read for read in active["reads"])
+    del original_run
 
 
 def test_legacy_base_ir_kind_read_fails_disposition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Disposition entry: existing census/state qualification is not enough."""
-    original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
-
-    def leaky_run(self: Any) -> None:
-        _ = self.base_ir.kind
-        return original_run(self)
-
-    monkeypatch.setattr(
-        _temporal_postprocess.ProcessTemporalPostprocessContext,
-        "run",
-        leaky_run,
+    """Disposition entry: census/state qualification is not enough under consult."""
+    tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
+    tree = ast.parse(tip)
+    ctx_cls = _class_def_by_name(tree, "ProcessTemporalPostprocessContext")
+    run = next(
+        n
+        for n in ctx_cls.body
+        if isinstance(n, ast.FunctionDef) and n.name == "run"
     )
+    run.body.insert(
+        0,
+        ast.Expr(
+            value=ast.Attribute(
+                value=ast.Attribute(
+                    value=ast.Name(id="self", ctx=ast.Load()),
+                    attr="base_ir",
+                    ctx=ast.Load(),
+                ),
+                attr="kind",
+                ctx=ast.Load(),
+            )
+        ),
+    )
+    mutated = ast.unparse(ast.fix_missing_locations(tree))
     # Banked gap: census + temporal-state qualification still PASS under this
-    # hostile. LEGACY disposition must refuse it.
+    # AST-only hostile. Absence disposition must refuse it.
     assert_process_selected_cone_census()
     assert_proved_nonfiring_selected_profile_disposition(monkeypatch)
     with pytest.raises(AssertionError):
-        assert_legacy_unused_carriage_selected_profile_disposition(monkeypatch)
+        assert_legacy_unused_carriage_selected_profile_disposition(
+            monkeypatch,
+            process_temporal_source=mutated,
+        )
 
 
 def test_legacy_base_ir_carriage_contract_on_tip() -> None:
@@ -4378,12 +4407,21 @@ def _legacy_mutate_forwarder_alias_source(tip: str) -> str:
     return ast.unparse(ast.fix_missing_locations(tree))
 
 
+def _legacy_ensure_helper_base_ir_param(helper: ast.FunctionDef) -> None:
+    """Reintroduce retired base_ir kwonly param on a hostile helper mutation."""
+    if any(arg.arg == "base_ir" for arg in helper.args.kwonlyargs):
+        return
+    helper.args.kwonlyargs.append(ast.arg(arg="base_ir"))
+    helper.args.kw_defaults.append(ast.Constant(value=None))
+
+
 def _legacy_mutate_helper_locals_concealment_source(
     tip: str, helper_name: str
 ) -> str:
     """Reflective parameter read that avoids Name Load of base_ir."""
     tree = ast.parse(tip)
     helper = _function_def_by_name(tree, helper_name)
+    _legacy_ensure_helper_base_ir_param(helper)
     helper.body[1:1] = ast.parse('_ = locals()["base_ir"].kind').body
     return ast.unparse(ast.fix_missing_locations(tree))
 
@@ -4431,8 +4469,6 @@ def test_legacy_hostile_forwarder_alias_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Context-alias base_ir Load fails structural + coupled entry."""
-    from types import SimpleNamespace
-
     tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
     mutated = _legacy_mutate_forwarder_alias_source(tip)
     assert mutated != tip
@@ -4440,8 +4476,8 @@ def test_legacy_hostile_forwarder_alias_fails_receiving_chain(
         AssertionError,
         match=(
             f"{_LEGACY_RECEIVING_MODULE_AST_PIN_MATCH}|"
-            "receiving-chain body pin|no context alias|"
-            r"exactly one base_ir Attribute Load"
+            "receiving-chain body pin|"
+            r"must not Load \*\.base_ir|concealed"
         ),
     ):
         assert_legacy_base_ir_carriage_contract(
@@ -4475,8 +4511,8 @@ def test_legacy_hostile_forwarder_alias_fails_receiving_chain(
         AssertionError,
         match=(
             f"{_LEGACY_RECEIVING_MODULE_AST_PIN_MATCH}|"
-            "receiving-chain body pin|no context alias|"
-            r"exactly one base_ir Attribute Load"
+            "receiving-chain body pin|"
+            r"must not Load \*\.base_ir|concealed"
         ),
     ):
         assert_legacy_unused_carriage_selected_profile_disposition(
@@ -4488,18 +4524,20 @@ def test_legacy_hostile_forwarder_alias_fails_receiving_chain(
         def __getattribute__(self, name: str) -> Any:
             raise _LegacyBaseIrTouched(name)
 
-    ctx = _temporal_postprocess.ProcessTemporalPostprocessContext.__new__(
-        _temporal_postprocess.ProcessTemporalPostprocessContext
+    # Mutated forwarder consults receiver.base_ir; drive it with a namespace
+    # rather than restoring a dummy field on the honest slotted context.
+    ctx = SimpleNamespace(
+        source_model=SimpleNamespace(
+            section_commencement_effective_override=lambda _: (
+                "1995/454",
+                {None: {"4a"}},
+                dt.date(1995, 5, 1),
+            )
+        ),
+        amendment_id="synthetic-review-control",
+        base_ir=Unreadable(),
+        lo_ops_out=[],
     )
-    ctx.source_model = SimpleNamespace(
-        section_commencement_effective_override=lambda _: (
-            "1995/454",
-            {None: {"4a"}},
-            dt.date(1995, 5, 1),
-        )
-    )
-    ctx.amendment_id = "synthetic-review-control"
-    ctx.base_ir = Unreadable()
     with pytest.raises(_LegacyBaseIrTouched, match="kind"):
         replacement(ctx)
     assert (
@@ -4625,6 +4663,7 @@ def _legacy_mutate_duplicate_helper_definition_source(
     tree = ast.parse(tip)
     original = _function_def_by_name(tree, helper_name)
     duplicate = copy.deepcopy(original)
+    _legacy_ensure_helper_base_ir_param(duplicate)
     duplicate.body[1:1] = ast.parse("_ = base_ir.kind").body
     tree.body.append(duplicate)
     return ast.unparse(ast.fix_missing_locations(tree))
@@ -4638,6 +4677,7 @@ def _legacy_mutate_helper_assignment_rebind_source(
     original = _function_def_by_name(tree, helper_name)
     rebound = copy.deepcopy(original)
     rebound.name = "_legacy_rebound_helper"
+    _legacy_ensure_helper_base_ir_param(rebound)
     rebound.body[1:1] = ast.parse("_ = base_ir.kind").body
     assignment = ast.parse(f"{helper_name} = _legacy_rebound_helper").body[0]
     tree.body.extend((rebound, assignment))
@@ -4677,6 +4717,7 @@ def _legacy_mutate_helper_conditional_rebind_source(
     tree = ast.parse(tip)
     original = _function_def_by_name(tree, helper_name)
     rebound = copy.deepcopy(original)
+    _legacy_ensure_helper_base_ir_param(rebound)
     rebound.name = "_legacy_rebound_helper"
     rebound.body[1:1] = ast.parse("_ = base_ir.kind").body
     tree.body.append(rebound)
@@ -4710,6 +4751,7 @@ def _legacy_mutate_helper_same_import_alias_rebind_sources(
     original = _function_def_by_name(rewrites_tree, helper_name)
     rebound = copy.deepcopy(original)
     rebound.name = "_legacy_rebound_helper"
+    _legacy_ensure_helper_base_ir_param(rebound)
     rebound.body[1:1] = ast.parse("_ = base_ir.kind").body
     rewrites_tree.body.append(rebound)
     temporal_tree = ast.parse(tip_temporal)
@@ -4759,8 +4801,6 @@ def test_legacy_hostile_context_getattr_alias_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """getattr alias in a NO_BASE_IR context method fails structural + coupled."""
-    from types import SimpleNamespace
-
     tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
     mutated = _legacy_mutate_context_getattr_alias_source(tip, method_name)
     assert mutated != tip
@@ -4814,9 +4854,7 @@ def test_legacy_hostile_context_getattr_alias_fails_receiving_chain(
         def __getattribute__(self, name: str) -> Any:
             raise _LegacyBaseIrTouched(name)
 
-    ctx = _temporal_postprocess.ProcessTemporalPostprocessContext.__new__(
-        _temporal_postprocess.ProcessTemporalPostprocessContext
-    )
+    ctx = SimpleNamespace()
     ctx.amendment_id = "synthetic-review-control"
     ctx.base_ir = Unreadable()
     ctx.section_expiry_overrides = ()
@@ -5015,8 +5053,6 @@ def test_legacy_hostile_context_method_assignment_rebind_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Class-body assignment rebind of a context method fails effective binding."""
-    from types import SimpleNamespace
-
     tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
     mutated = _legacy_mutate_context_method_assignment_rebind_source(tip)
     assert mutated != tip
@@ -5078,9 +5114,7 @@ def test_legacy_hostile_context_method_assignment_rebind_fails_receiving_chain(
         def __getattribute__(self, name: str) -> Any:
             raise _LegacyBaseIrTouched(name)
 
-    ctx = _temporal_postprocess.ProcessTemporalPostprocessContext.__new__(
-        _temporal_postprocess.ProcessTemporalPostprocessContext
-    )
+    ctx = SimpleNamespace()
     ctx.base_ir = Unreadable()
     ctx.amendment_id = "synthetic-review-control"
     ctx.source_model = SimpleNamespace(
@@ -5180,8 +5214,6 @@ def test_legacy_hostile_context_method_conditional_rebind_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Class-body ``if True`` method rebind fails closed effective binding."""
-    from types import SimpleNamespace
-
     tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
     mutated = _legacy_mutate_context_method_conditional_rebind_source(tip)
     assert mutated != tip
@@ -5237,9 +5269,7 @@ def test_legacy_hostile_context_method_conditional_rebind_fails_receiving_chain(
         def __getattribute__(self, name: str) -> Any:
             raise _LegacyBaseIrTouched(name)
 
-    ctx = _temporal_postprocess.ProcessTemporalPostprocessContext.__new__(
-        _temporal_postprocess.ProcessTemporalPostprocessContext
-    )
+    ctx = SimpleNamespace()
     ctx.base_ir = Unreadable()
     ctx.amendment_id = "synthetic-review-control"
     ctx.source_model = SimpleNamespace(
@@ -5332,8 +5362,6 @@ def test_legacy_hostile_context_class_rebind_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Module assignment replacing the context class fails effective binding."""
-    from types import SimpleNamespace
-
     tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
     mutated = _legacy_mutate_context_class_rebind_source(tip)
     assert mutated != tip
@@ -5405,7 +5433,7 @@ def test_legacy_hostile_context_class_rebind_fails_receiving_chain(
         def __getattribute__(self, name: str) -> Any:
             raise _LegacyBaseIrTouched(name)
 
-    ctx = new_owner.__new__(new_owner)
+    ctx = SimpleNamespace()
     ctx.base_ir = Unreadable()
     ctx.amendment_id = "synthetic-review-control"
     ctx.source_model = SimpleNamespace(
@@ -5424,6 +5452,7 @@ def _legacy_mutate_helper_expression_walrus_rebind_source(
     original = _function_def_by_name(tree, helper_name)
     rebound = copy.deepcopy(original)
     rebound.name = "_legacy_rebound_helper"
+    _legacy_ensure_helper_base_ir_param(rebound)
     rebound.body[1:1] = ast.parse("_ = base_ir.kind").body
     tree.body.append(rebound)
     tree.body.extend(
@@ -5440,6 +5469,7 @@ def _legacy_mutate_helper_assignment_rhs_walrus_rebind_source(
     original = _function_def_by_name(tree, helper_name)
     rebound = copy.deepcopy(original)
     rebound.name = "_legacy_rebound_helper"
+    _legacy_ensure_helper_base_ir_param(rebound)
     rebound.body[1:1] = ast.parse("_ = base_ir.kind").body
     tree.body.append(rebound)
     tree.body.extend(
@@ -5460,6 +5490,7 @@ def _legacy_mutate_helper_import_reroute_sources(
     original = _function_def_by_name(rewrites_tree, helper_name)
     rebound = copy.deepcopy(original)
     rebound.name = "_legacy_rebound_helper"
+    _legacy_ensure_helper_base_ir_param(rebound)
     rebound.body[1:1] = ast.parse("_ = base_ir.kind").body
     rewrites_tree.body.append(rebound)
     temporal_tree = ast.parse(tip_temporal)
@@ -5771,8 +5802,6 @@ def test_legacy_hostile_context_method_attribute_store_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Module attribute store replacing a context method fails whole-module pin."""
-    from types import SimpleNamespace
-
     tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
     mutated = _legacy_mutate_context_method_attribute_store_source(tip)
     assert mutated != tip
@@ -5832,9 +5861,7 @@ def test_legacy_hostile_context_method_attribute_store_fails_receiving_chain(
         def __getattribute__(self, name: str) -> Any:
             raise _LegacyBaseIrTouched(name)
 
-    ctx = _temporal_postprocess.ProcessTemporalPostprocessContext.__new__(
-        _temporal_postprocess.ProcessTemporalPostprocessContext
-    )
+    ctx = SimpleNamespace()
     ctx.base_ir = Unreadable()
     ctx.amendment_id = "synthetic-review-control"
     ctx.source_model = SimpleNamespace(
@@ -5852,8 +5879,6 @@ def test_legacy_hostile_context_class_decorator_rebind_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Class decorator method replacement fails closed whole-module pin."""
-    from types import SimpleNamespace
-
     tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
     mutated = _legacy_mutate_context_class_decorator_rebind_source(tip)
     assert mutated != tip
@@ -5913,9 +5938,7 @@ def test_legacy_hostile_context_class_decorator_rebind_fails_receiving_chain(
         def __getattribute__(self, name: str) -> Any:
             raise _LegacyBaseIrTouched(name)
 
-    ctx = _temporal_postprocess.ProcessTemporalPostprocessContext.__new__(
-        _temporal_postprocess.ProcessTemporalPostprocessContext
-    )
+    ctx = SimpleNamespace()
     ctx.base_ir = Unreadable()
     ctx.amendment_id = "synthetic-review-control"
     ctx.source_model = SimpleNamespace(
@@ -5933,8 +5956,6 @@ def test_legacy_hostile_pipeline_local_constructor_shadow_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Local constructor shadow in resolved body fails whole-module pin."""
-    from types import SimpleNamespace
-
     tip = _PROCESS_PIPELINE.read_text(encoding="utf-8")
     mutated = _legacy_mutate_pipeline_local_constructor_shadow_source(tip)
     assert mutated != tip
@@ -5996,7 +6017,7 @@ def test_legacy_hostile_pipeline_local_constructor_shadow_fails_receiving_chain(
         def __getattribute__(self, name: str) -> Any:
             raise _LegacyBaseIrTouched(name)
 
-    ctx = new_owner.__new__(new_owner)
+    ctx = SimpleNamespace()
     ctx.base_ir = Unreadable()
     ctx.amendment_id = "synthetic-review-control"
     ctx.source_model = SimpleNamespace(
@@ -6063,18 +6084,24 @@ def _legacy_synthetic_chapter_ops() -> list[LegalOperation]:
 
 
 def test_legacy_synthetic_section_override_unreadable_base_ir_still_rewrites() -> None:
-    """Synthetic control: honest section rewrite ignores unreadable carried tree."""
-    class Tripwire:
-        def __getattribute__(self, name: str) -> Any:
-            raise _LegacyBaseIrTouched(name)
-
+    """Synthetic control: honest section rewrite needs no carried base_ir tree."""
     ops = _legacy_synthetic_section_ops()
+    section_rewrite = cast(
+        Any, _temporal_rewrites._rewrite_lo_op_source_effective
+    )
+    with pytest.raises(TypeError, match="base_ir"):
+        section_rewrite(
+            ops,
+            "1995/454",
+            dt.date(1995, 5, 1),
+            chapter_section_map={None: {"4a"}},
+            base_ir=object(),
+        )
     changed = _temporal_rewrites._rewrite_lo_op_source_effective(
         ops,
         "1995/454",
         dt.date(1995, 5, 1),
         chapter_section_map={None: {"4a"}},
-        base_ir=cast(Any, Tripwire()),
     )
     assert changed is True
     assert ops[0].source is not None
@@ -6086,19 +6113,26 @@ def test_legacy_synthetic_section_override_unreadable_base_ir_still_rewrites() -
 
 
 def test_legacy_synthetic_chapter_override_unreadable_base_ir_still_rewrites() -> None:
-    """Synthetic control: honest chapter rewrite ignores unreadable carried tree."""
-    class Tripwire:
-        def __getattribute__(self, name: str) -> Any:
-            raise _LegacyBaseIrTouched(name)
-
+    """Synthetic control: honest chapter rewrite needs no carried base_ir tree."""
     ops = _legacy_synthetic_chapter_ops()
+    chapter_rewrite = cast(
+        Any, _temporal_rewrites._rewrite_lo_op_source_effective_for_chapters
+    )
+    with pytest.raises(TypeError, match="base_ir"):
+        chapter_rewrite(
+            ops,
+            "2025/212",
+            dt.date(2026, 11, 20),
+            chapter_labels=frozenset({"7"}),
+            new_group_id="finland-johto:2025/212:chapter_commencement",
+            base_ir=object(),
+        )
     touched = _temporal_rewrites._rewrite_lo_op_source_effective_for_chapters(
         ops,
         "2025/212",
         dt.date(2026, 11, 20),
         chapter_labels=frozenset({"7"}),
         new_group_id="finland-johto:2025/212:chapter_commencement",
-        base_ir=cast(Any, Tripwire()),
     )
     assert touched == (
         LegalAddress(path=(("chapter", "7"), ("section", "2"))),
@@ -6113,90 +6147,134 @@ def test_legacy_synthetic_chapter_override_unreadable_base_ir_still_rewrites() -
 def test_legacy_synthetic_section_override_deliberate_tree_read_trips(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Synthetic control: deliberate section-helper base_ir.kind read trips."""
-    class Tripwire:
-        def __getattribute__(self, name: str) -> Any:
-            raise _LegacyBaseIrTouched(name)
-
-    original = _temporal_rewrites._rewrite_lo_op_source_effective
-
-    def leaky(
-        lo_ops_out: Any,
-        target_source_statute: str,
-        effective_date: dt.date,
-        *,
-        chapter_section_map: Any = None,
-        base_ir: Any = None,
-        exact_addresses: tuple[LegalAddress, ...] = (),
-    ) -> Any:
-        assert base_ir is not None
-        _ = base_ir.kind
-        return original(
-            lo_ops_out,
-            target_source_statute,
-            effective_date,
-            chapter_section_map=chapter_section_map,
-            base_ir=base_ir,
-            exact_addresses=exact_addresses,
-        )
-
-    monkeypatch.setattr(
-        _temporal_rewrites, "_rewrite_lo_op_source_effective", leaky
+    """Receiving-chain hostile: reintroduced section base_ir forward fails absence."""
+    tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
+    tree = ast.parse(tip)
+    ctx_cls = _class_def_by_name(tree, "ProcessTemporalPostprocessContext")
+    method = next(
+        n
+        for n in ctx_cls.body
+        if isinstance(n, ast.FunctionDef)
+        and n.name == "apply_section_commencement_overrides"
     )
-    with pytest.raises(_LegacyBaseIrTouched, match="kind"):
-        leaky(
-            _legacy_synthetic_section_ops(),
+    for node in ast.walk(method):
+        if (
+            isinstance(node, ast.Call)
+            and ast.unparse(node.func) == "_rewrite_lo_op_source_effective"
+        ):
+            node.keywords.append(
+                ast.keyword(
+                    arg="base_ir",
+                    value=ast.Attribute(
+                        value=ast.Name(id="self", ctx=ast.Load()),
+                        attr="base_ir",
+                        ctx=ast.Load(),
+                    ),
+                )
+            )
+            break
+    else:
+        raise AssertionError("missing section rewrite helper call")
+    mutated = ast.unparse(ast.fix_missing_locations(tree))
+    with pytest.raises(
+        AssertionError,
+        match=(
+            f"{_LEGACY_RECEIVING_MODULE_AST_PIN_MATCH}|"
+            r"must not Load \*\.base_ir|must not forward base_ir|"
+            "receiving-chain body pin"
+        ),
+    ):
+        assert_legacy_base_ir_carriage_contract(
+            process_temporal_source=mutated
+        )
+    # Active honest control remains green on the tip helper.
+    ops = _legacy_synthetic_section_ops()
+    assert (
+        _temporal_rewrites._rewrite_lo_op_source_effective(
+            ops,
             "1995/454",
             dt.date(1995, 5, 1),
             chapter_section_map={None: {"4a"}},
-            base_ir=Tripwire(),
         )
+        is True
+    )
+    no_match = _legacy_synthetic_section_ops()
+    assert (
+        _temporal_rewrites._rewrite_lo_op_source_effective(
+            no_match,
+            "1995/454",
+            dt.date(1995, 5, 1),
+            chapter_section_map={None: {"no-such-section"}},
+        )
+        is False
+    )
+    del monkeypatch
 
 
 def test_legacy_synthetic_chapter_override_deliberate_tree_read_trips(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Synthetic control: deliberate chapter-helper base_ir.kind read trips."""
-    class Tripwire:
-        def __getattribute__(self, name: str) -> Any:
-            raise _LegacyBaseIrTouched(name)
-
-    original = _temporal_rewrites._rewrite_lo_op_source_effective_for_chapters
-
-    def leaky(
-        lo_ops_out: Any,
-        target_source_statute: str,
-        effective_date: dt.date,
-        *,
-        chapter_labels: frozenset[str],
-        new_group_id: str,
-        base_ir: Any = None,
-    ) -> Any:
-        assert base_ir is not None
-        _ = base_ir.kind
-        return original(
-            lo_ops_out,
-            target_source_statute,
-            effective_date,
-            chapter_labels=chapter_labels,
-            new_group_id=new_group_id,
-            base_ir=base_ir,
-        )
-
-    monkeypatch.setattr(
-        _temporal_rewrites,
-        "_rewrite_lo_op_source_effective_for_chapters",
-        leaky,
+    """Receiving-chain hostile: reintroduced chapter base_ir forward fails absence."""
+    tip = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
+    tree = ast.parse(tip)
+    ctx_cls = _class_def_by_name(tree, "ProcessTemporalPostprocessContext")
+    method = next(
+        n
+        for n in ctx_cls.body
+        if isinstance(n, ast.FunctionDef)
+        and n.name == "apply_chapter_commencement_overrides"
     )
-    with pytest.raises(_LegacyBaseIrTouched, match="kind"):
-        leaky(
-            _legacy_synthetic_chapter_ops(),
+    for node in ast.walk(method):
+        if (
+            isinstance(node, ast.Call)
+            and ast.unparse(node.func)
+            == "_rewrite_lo_op_source_effective_for_chapters"
+        ):
+            node.keywords.append(
+                ast.keyword(
+                    arg="base_ir",
+                    value=ast.Attribute(
+                        value=ast.Name(id="self", ctx=ast.Load()),
+                        attr="base_ir",
+                        ctx=ast.Load(),
+                    ),
+                )
+            )
+            break
+    else:
+        raise AssertionError("missing chapter rewrite helper call")
+    mutated = ast.unparse(ast.fix_missing_locations(tree))
+    with pytest.raises(
+        AssertionError,
+        match=(
+            f"{_LEGACY_RECEIVING_MODULE_AST_PIN_MATCH}|"
+            r"must not Load \*\.base_ir|must not forward base_ir|"
+            "receiving-chain body pin"
+        ),
+    ):
+        assert_legacy_base_ir_carriage_contract(
+            process_temporal_source=mutated
+        )
+    ops = _legacy_synthetic_chapter_ops()
+    assert _temporal_rewrites._rewrite_lo_op_source_effective_for_chapters(
+        ops,
+        "2025/212",
+        dt.date(2026, 11, 20),
+        chapter_labels=frozenset({"7"}),
+        new_group_id="finland-johto:2025/212:chapter_commencement",
+    ) == (LegalAddress(path=(("chapter", "7"), ("section", "2"))),)
+    no_match = _legacy_synthetic_chapter_ops()
+    assert (
+        _temporal_rewrites._rewrite_lo_op_source_effective_for_chapters(
+            no_match,
             "2025/212",
             dt.date(2026, 11, 20),
-            chapter_labels=frozenset({"7"}),
+            chapter_labels=frozenset({"99"}),
             new_group_id="finland-johto:2025/212:chapter_commencement",
-            base_ir=Tripwire(),
         )
+        == ()
+    )
+    del monkeypatch
 
 
 def _draft_context_allowlist_entries() -> tuple[
@@ -7072,7 +7150,7 @@ def test_hostile_draft_consumer_moved_to_else_fails_census(
     control = assert_process_selected_cone_census(
         discover_process_selected_cone_hits()
     )
-    assert len(control) == 98
+    assert len(control) == 97
     moved = _move_draft_consumer_call_to_orelse(base, consumer_name)
     assert moved != base
     original, real_read_text = _with_substituted_process_pipeline(
@@ -7104,7 +7182,7 @@ def test_hostile_draft_consumer_moved_to_condition_fails_census(
     control = assert_process_selected_cone_census(
         discover_process_selected_cone_hits()
     )
-    assert len(control) == 98
+    assert len(control) == 97
     moved = _move_draft_consumer_call_to_condition(base, consumer_name)
     assert moved != base
     assert_draft_sink_flag_producer_contract(moved)
@@ -7197,7 +7275,7 @@ def test_hostile_draft_flag_forced_true_fails_qualification(
     hits = assert_process_selected_cone_census(
         discover_process_selected_cone_hits(process_pipeline_source=forced)
     )
-    assert len(hits) == 98
+    assert len(hits) == 97
     with pytest.raises(AssertionError, match="draft_sink_requested|True|2"):
         assert_draft_sink_flag_producer_contract(forced)
     with pytest.raises(AssertionError):
@@ -7223,7 +7301,7 @@ def test_hostile_draft_pilot_id_mismatch_fails_qualification(
             process_pipeline_source=mismatched
         )
     )
-    assert len(hits) == 98
+    assert len(hits) == 97
     with pytest.raises(AssertionError, match="FI_DRAFT_AMENDING_WORK_ID|2"):
         assert_draft_sink_flag_producer_contract(mismatched)
     with pytest.raises(AssertionError):
@@ -7267,7 +7345,7 @@ def test_hostile_draft_flag_tuple_reassignment_fails_qualification(
     hits = assert_process_selected_cone_census(
         discover_process_selected_cone_hits(process_pipeline_source=mutated)
     )
-    assert len(hits) == 98
+    assert len(hits) == 97
     with pytest.raises(
         AssertionError,
         match="direct Assign Name|Tuple|draft_sink_requested",
@@ -7361,7 +7439,7 @@ def test_hostile_draft_flag_unsupported_binding_fails_qualification(
     hits = assert_process_selected_cone_census(
         discover_process_selected_cone_hits(process_pipeline_source=mutated)
     )
-    assert len(hits) == 98
+    assert len(hits) == 97
     with pytest.raises(AssertionError, match=match):
         assert_draft_sink_flag_producer_contract(mutated)
     with pytest.raises(AssertionError):

@@ -17896,22 +17896,6 @@ def test_replay_xml_2014_834_voimaantulo_only_amendment_keeps_section_7a() -> No
 
 
 def test_rewrite_lo_op_source_effective_preserves_action_for_scoped_snapshot() -> None:
-    base_ir = IRNode(
-        kind=IRNodeKind.BODY,
-        children=(
-            IRNode(
-                kind=IRNodeKind.CHAPTER,
-                label="5",
-                children=(
-                    IRNode(
-                        kind=IRNodeKind.SECTION,
-                        label="1",
-                        children=(IRNode(kind=IRNodeKind.CONTENT, text="base"),),
-                    ),
-                ),
-            ),
-        ),
-    )
     prior_section = IRNode(
         kind=IRNodeKind.SECTION,
         label="4a",
@@ -17978,7 +17962,6 @@ def test_rewrite_lo_op_source_effective_preserves_action_for_scoped_snapshot() -
         "1995/454",
         dt.date(1995, 5, 1),
         chapter_section_map={None: {"4a"}},
-        base_ir=base_ir,
     )
 
     assert changed is True
@@ -17993,22 +17976,6 @@ def test_rewrite_lo_op_source_effective_preserves_action_for_scoped_snapshot() -
 
 
 def test_rewrite_lo_op_source_effective_keeps_replace_for_base_owned_snapshot() -> None:
-    base_ir = IRNode(
-        kind=IRNodeKind.BODY,
-        children=(
-            IRNode(
-                kind=IRNodeKind.SECTION,
-                label="4a",
-                children=(
-                    IRNode(
-                        kind=IRNodeKind.SUBSECTION,
-                        label="1",
-                        children=(IRNode(kind=IRNodeKind.CONTENT, text="base text"),),
-                    ),
-                ),
-            ),
-        ),
-    )
     lo_ops = [
         LegalOperation(
             op_id="snapshot_section_4a",
@@ -18026,7 +17993,6 @@ def test_rewrite_lo_op_source_effective_keeps_replace_for_base_owned_snapshot() 
         "1995/454",
         dt.date(1995, 5, 1),
         chapter_section_map={None: {"4a"}},
-        base_ir=base_ir,
     )
 
     assert changed is True

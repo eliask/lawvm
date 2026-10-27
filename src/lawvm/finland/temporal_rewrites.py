@@ -18,7 +18,7 @@ from lawvm.core.temporal import (
     TemporalOperationSelector,
     TemporalScope,
 )
-from lawvm.core.ir import IRNode, LegalAddress, OperationSource
+from lawvm.core.ir import LegalAddress, OperationSource
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.finland._receipt_path_norm import (
@@ -327,7 +327,6 @@ def _rewrite_lo_op_source_effective(
     effective_date: dt.date,
     *,
     chapter_section_map: dict[str | None, set[str]] | None = None,
-    base_ir: IRNode | None = None,
     exact_addresses: tuple[LegalAddress, ...] = (),
 ) -> bool:
     """Update effective on lo_ops whose source matches the scoped override."""
@@ -412,7 +411,6 @@ def _rewrite_lo_op_source_effective_for_chapters(
     *,
     chapter_labels: frozenset[str],
     new_group_id: str,
-    base_ir: IRNode | None = None,
 ) -> tuple[LegalAddress, ...]:
     """Update effective dates for ops targeting the named chapters."""
     if lo_ops_out is None or not chapter_labels:

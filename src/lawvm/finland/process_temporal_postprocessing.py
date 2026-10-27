@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from collections.abc import Callable
 
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
-from lawvm.core.ir import IRNode, LegalAddress, OperationSource
+from lawvm.core.ir import LegalAddress, OperationSource
 from lawvm.core.provenance import SourceAnchor
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.compile_result import StrictProfile
@@ -86,7 +86,6 @@ class ProcessTemporalPostprocessContext:
     source_title: str
     johto: str
     source_model: AmendmentSourceModel
-    base_ir: IRNode
     state: "ReplayState"
     replay_mode: str
     amendment_issue_date: dt.date | None
@@ -305,7 +304,6 @@ class ProcessTemporalPostprocessContext:
                 effective,
                 chapter_labels=chapter_labels,
                 new_group_id=scoped_group_id,
-                base_ir=self.base_ir,
             )
             compiled_updated = _rewrite_compiled_op_activation_rule_effective_for_chapters(
                 self.compiled_ops_out,
@@ -345,7 +343,6 @@ class ProcessTemporalPostprocessContext:
                 target_mid,
                 effective,
                 chapter_section_map=chapter_section_map,
-                base_ir=self.base_ir,
             )
             scoped_group_id = f"finland-johto:{self.amendment_id}:section_commencement"
             scoped_addresses = _rewrite_lo_op_group_id(

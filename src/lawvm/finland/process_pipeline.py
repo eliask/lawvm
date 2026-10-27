@@ -7486,7 +7486,6 @@ def _process_muutoslaki_resolved_body(
             source_title=source_title,
             johto=johto,
             source_model=source_model,
-            base_ir=ctx.base_ir,
             state=state,
             replay_mode=replay_mode,
             amendment_issue_date=amendment_issue_date,
