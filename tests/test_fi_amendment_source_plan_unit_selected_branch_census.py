@@ -10,9 +10,9 @@ the three draft ``kw:context=ctx`` verification/admission passes remain
 proved-nonfiring selected-profile terminals on the checked Replace
 witnesses (Route B), not open blocks or draft-pilot deletions.
 
-Governing: temporal receiving-chain base_ir carriage absence (authorized
-capability-trim GO_IMPL). Does not claim mint/serving, §4.4 deletion,
-packets B/C/D, or ``StatuteContext.base_ir`` /
+Governing: temporal receiving-chain ``base_ir`` carriage is absent while
+temporal stages remain. Does not claim mint/serving, §4.4 deletion, or
+``StatuteContext.base_ir`` /
 ``ProcessFrontendNormalizationContext.base_ir`` field deletion.
 """
 
@@ -4411,7 +4411,7 @@ def test_legacy_hostile_getattr_concealment_fails_contract() -> None:
 
 
 def _legacy_mutate_forwarder_alias_source(tip: str) -> str:
-    """Context-alias receiver.base_ir.kind in the retired section override body."""
+    """Context-alias receiver.base_ir.kind inside the section override body."""
     tree = ast.parse(tip)
     ctx_cls = _class_def_by_name(tree, "ProcessTemporalPostprocessContext")
     method = next(
