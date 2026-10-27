@@ -82,13 +82,29 @@ stage_package_build() (
         echo "FAIL: could not allocate release build directory under $release_tmp_root"
         exit 1
     fi
-    trap 'rm -rf "$tmp_build_dir" "$build_log"' EXIT
-    UV_CACHE_DIR="${UV_CACHE_DIR:-.tmp/uv-cache}" uv build --out-dir "$tmp_build_dir" >"$build_log" 2>&1 || {
+    # uv warns (and our warning gate fails) if the cache sits inside the build
+    # source tree. Keep the default cache outside the repo; honor an explicit
+    # UV_CACHE_DIR from the caller. Preserve the stage exit status across the
+    # EXIT trap so a Python SystemExit cannot be greenwashed by successful rm.
+    _uv_cache_created=0
+    if [ -n "${UV_CACHE_DIR:-}" ]; then
+        uv_cache_dir="$UV_CACHE_DIR"
+        mkdir -p "$uv_cache_dir"
+    else
+        if ! uv_cache_dir="$(mktemp -d "${TMPDIR:-/tmp}/lawvm-release-uv-cache.XXXXXX")"; then
+            echo "FAIL: could not allocate uv cache outside the source tree"
+            exit 1
+        fi
+        _uv_cache_created=1
+    fi
+    trap 'rc=$?; rm -rf "$tmp_build_dir" "$build_log"; if [ "$_uv_cache_created" -eq 1 ]; then rm -rf "$uv_cache_dir"; fi; exit "$rc"' EXIT
+    UV_CACHE_DIR="$uv_cache_dir" uv build --out-dir "$tmp_build_dir" >"$build_log" 2>&1 || {
         cat "$build_log"
         echo "FAIL: package build failed"
         exit 1
     }
-python3 - "$build_log" "$tmp_build_dir" <<'PY'
+    # Explicit status check: run_stage invokes this under `if`, which disables set -e.
+    if ! python3 - "$build_log" "$tmp_build_dir" <<'PY'
 from __future__ import annotations
 
 import sys
@@ -169,7 +185,11 @@ sdist_missing = [
 if sdist_missing:
     raise SystemExit("FAIL: sdist missing package data: " + ", ".join(sdist_missing))
 PY
-echo "PASS: package build metadata"
+    then
+        echo "FAIL: package build metadata checks failed" >&2
+        exit 1
+    fi
+    echo "PASS: package build metadata"
 )
 
 stage_credentials() (
