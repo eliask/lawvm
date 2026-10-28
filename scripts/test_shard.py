@@ -1373,6 +1373,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_fragment_programme_claims.py",
         # J4 original-enactment source-completeness join. Observation account
         # stays OPEN; no checked origin and no selected-legal-state mint.
+        # J1 regulated-action validity condition. Checker plus FPCP retention.
+        # The condition is not decree expiry and does not discharge the residual.
+        "test_fi_regulated_action_validity_condition.py",
         "test_fi_j4_original_enactment_source_completeness.py",
         # Transparent direct-section family assembly: route + non-positive
         # refusal only (bounded; no positive assembly / mint / serving).

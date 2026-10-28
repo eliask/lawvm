@@ -15,6 +15,11 @@ Commencement surface observation reuses
 ``recognize_commencement_cue``). This module is not a second commencement
 parser and does not read metadata / VTS / process-temporal / temporal_lowering
 as claim authority.
+
+A checked regulated-action condition may be stored on the temporal
+disposition as ``retained_classification``. That string is not an
+``AtomDispositionKind``. It does not remove a named residual, does not
+consume the atom, and does not make ``PRODUCED`` reachable.
 """
 
 from dataclasses import dataclass
@@ -45,6 +50,9 @@ from lawvm.finland.johtolause.surface_model import (
     MetaClauseScope,
     MetaClauseTemporalShape,
     SurfaceMetaClause,
+)
+from lawvm.finland.regulated_action_validity import (
+    receive_regulated_action_condition,
 )
 from lawvm.substrate.roots import leaf_hash
 
@@ -339,6 +347,7 @@ class AtomDispositionRow:
     consumed_span_start: int | None
     consumed_span_end: int | None
     witness_root: str
+    retained_classification: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1869,6 +1878,32 @@ def _apply_j2_grouping_section_label(
     return rewritten
 
 
+def _retained_regulated_action_classification(
+    *,
+    atom: CoverageAtom,
+    text: str,
+) -> str | None:
+    """Store a receiver decision. This module does not recognize the family."""
+
+    decision = receive_regulated_action_condition(
+        tail_text=text,
+        revision_id=atom.revision_id,
+        atom_id=atom.atom_id,
+        channel=str(atom.channel),
+        relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+    )
+    if (
+        decision.refused
+        or decision.grouping_write
+        or decision.consumes_atom
+        or decision.emits_expiry_instant
+        or decision.emits_commencement_instant
+        or decision.selects_members
+    ):
+        return None
+    return decision.retained_classification
+
+
 def _dispose_atom_relations(
     *,
     atom: CoverageAtom,
@@ -1954,6 +1989,10 @@ def _dispose_atom_relations(
         consumed_span_start=span_start,
         consumed_span_end=span_end,
     )
+    retained_classification = _retained_regulated_action_classification(
+        atom=atom,
+        text=text,
+    )
     rows.append(
         AtomDispositionRow(
             atom_id=atom.atom_id,
@@ -1964,6 +2003,7 @@ def _dispose_atom_relations(
             consumed_span_start=span_start,
             consumed_span_end=span_end,
             witness_root=temporal_witness,
+            retained_classification=retained_classification,
         )
     )
 
@@ -2530,6 +2570,8 @@ def check_fragment_programme_claims(
             or row.residual_id != expected_row.residual_id
             or row.consumed_span_start != expected_row.consumed_span_start
             or row.consumed_span_end != expected_row.consumed_span_end
+            or row.retained_classification
+            != expected_row.retained_classification
         ):
             if (
                 claimed_irrel
