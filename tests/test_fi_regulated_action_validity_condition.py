@@ -89,7 +89,7 @@ _BODY_FRAGMENT = (
     / "src/lawvm/finland/enactment_genesis/body_fragment_composition.py"
 )
 _BODY_FRAGMENT_SHA256 = (
-    "d8f411243175e17010ed86b9d4892b1fa3517286af3718dc376dba59f13bf8c0"
+    "42d8fc88149f9e737111f2856f5334dde38df6ecb536d319a5d48619458aa47d"
 )
 _FPCP = (
     _REPO / "src/lawvm/finland/enactment_genesis/fragment_programme_claims.py"

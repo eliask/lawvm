@@ -1,7 +1,8 @@
-"""WITHHOLD-honest FPCP qualification panel (Q-N*/Q-H*/Q-Neg1).
+"""WITHHOLD-honest FPCP qualification panel (Q-N*/Q-H*/Q-Neg1) plus J3.
 
-Drives request → genesis → cuts 2–4 → public FPCP checker. Does not claim
-helper True, positive cut-4 projection, mint, or serving.
+Drives request → genesis → cuts 2–4 → public FPCP checker. The J3 successor
+opt-in is explicit. Production default helpers stay false. Does not claim
+native PRODUCED, cut-4 PRODUCED for 2023/127 or 2024/716, mint, or serving.
 """
 
 from dataclasses import replace
@@ -32,6 +33,7 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
     FPCP_IRREL_EMPTY_CHANNEL_V1,
     FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
     FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1,
@@ -53,6 +55,7 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     coverage_account_root_for,
     fragment_programme_claim_account_root_for,
     occurrence_evidence_root_for,
+    shared_exact_checked_account_ready,
 )
 import lawvm.finland.enactment_genesis.fragment_programme_claims as fpcp_module
 
@@ -453,30 +456,66 @@ def test_q_neg1_lab_without_commencement_conserved() -> None:
 
 
 def test_helpers_remain_literal_false_bodies() -> None:
-    """STOP: helper flip not authorized — bodies stay literal False."""
+    """Default helpers stay false. The only true return is the shared predicate."""
     import ast
     import inspect
 
     from lawvm.finland.enactment_genesis import body_fragment_composition as mod
 
+    call_names: list[list[str]] = []
     for fn in (
         mod._source_owned_temporal_claim_available,
         mod._grouping_dependency_evidence_available,
     ):
         src = inspect.getsource(fn)
         assert "return False" in src
+        assert "return True" not in src
         tree = ast.parse(src)
-        calls = [
-            n
-            for n in ast.walk(tree)
-            if isinstance(n, ast.Call)
-        ]
-        # No runtime call to the future SharedExactSubjectAccountReady predicate.
-        for call in calls:
-            if isinstance(call.func, ast.Name):
-                assert call.func.id != "shared_exact_subject_account_ready"
-            if isinstance(call.func, ast.Attribute):
-                assert call.func.attr != "shared_exact_subject_account_ready"
+        names: list[str] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                func = node.func
+                if isinstance(func, ast.Name):
+                    assert func.id != "shared_exact_subject_account_ready"
+                    if func.id == "shared_exact_checked_account_ready":
+                        names.append(func.id)
+                if isinstance(func, ast.Attribute):
+                    assert func.attr != "shared_exact_subject_account_ready"
+                    if func.attr == "shared_exact_checked_account_ready":
+                        names.append(func.attr)
+            if isinstance(node, ast.Return) and isinstance(node.value, ast.Call):
+                returned = node.value.func
+                if isinstance(returned, ast.Name):
+                    assert returned.id == "shared_exact_checked_account_ready"
+                elif isinstance(returned, ast.Attribute):
+                    assert returned.attr == "shared_exact_checked_account_ready"
+        assert names == ["shared_exact_checked_account_ready"]
+        call_names.append(names)
+        # The first executable statement returns False when checked_account
+        # is omitted. It does not read request, genesis, or cut-2.
+        func_def = tree.body[0]
+        assert isinstance(func_def, ast.FunctionDef)
+        statements = list(func_def.body)
+        if (
+            statements
+            and isinstance(statements[0], ast.Expr)
+            and isinstance(statements[0].value, ast.Constant)
+        ):
+            statements = statements[1:]
+        guard = statements[0]
+        assert isinstance(guard, ast.If)
+        assert isinstance(guard.test, ast.Compare)
+        assert isinstance(guard.test.left, ast.Name)
+        assert guard.test.left.id == "checked_account"
+        assert any(isinstance(op, ast.Is) for op in guard.test.ops)
+        assert any(
+            isinstance(item, ast.Constant) and item.value is None
+            for item in guard.test.comparators
+        )
+        assert isinstance(guard.body[0], ast.Return)
+        assert isinstance(guard.body[0].value, ast.Constant)
+        assert guard.body[0].value.value is False
+    assert call_names[0] == call_names[1]
 
 
 def test_producer_does_not_claim_produced_under_first_profile_natives() -> None:
@@ -3514,3 +3553,899 @@ def test_a2_f9_j2_h10_reverse_order_has_no_witness() -> None:
         assert _check(
             native_request, _native_genesis, native_composition, native
         ) == ()
+
+
+# ---------------------------------------------------------------------------
+# J3 shared checked-account readiness. Opt-in. Production default stays false.
+# A synthetic account is not native PRODUCED and not cut-4 PRODUCED for
+# 2023/127 or 2024/716.
+# ---------------------------------------------------------------------------
+
+_J3_PROFILE = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+_HORIZON_PROFILE = (
+    "fi_fragment_programme_claim_population_v1/a2_horizon_grouping_v1"
+)
+
+
+def _j3_ready(account, violations, request, genesis, composition) -> bool:
+    return shared_exact_checked_account_ready(
+        account,
+        violations,
+        request,
+        genesis,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+    )
+
+
+def _lab_composition():
+    from tests.test_fi_enactment_genesis import _plain_section_composition_pair
+
+    return _plain_section_composition_pair()
+
+
+def _opted(request, genesis, profile_id):
+    return compute_finland_body_fragment_composition(
+        request,
+        observation_genesis=genesis,
+        checked_account_profile_id=profile_id,
+    )
+
+
+def _no_retained_rows(composition) -> None:
+    assert composition.cut4.commitment is not None
+    assert all(
+        row.claim_kind is not FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
+        for row in composition.cut4.commitment.temporal_claims
+    )
+
+
+def _helpers_on(request, genesis, composition, checked_account=None):
+    temporal = _source_owned_temporal_claim_available(
+        request,
+        genesis,
+        composition.cut2,
+        checked_account=checked_account,
+    )
+    grouping = _grouping_dependency_evidence_available(
+        request,
+        genesis,
+        composition.cut2,
+        checked_account=checked_account,
+    )
+    return temporal, grouping
+
+
+def _synthetic_ready_computation(request, genesis, composition):
+    """Self-consistent successor account. Not a statute the producer sealed."""
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        ActLevelAttachment,
+        BindingKind,
+        CommencementSyntaxWitness,
+        EmptyClaimEvidenceCoverage,
+        ExactScopeBinding,
+        FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1,
+        FPCP_EMPTY_NA_EQUIVALENCE_V1,
+        FixedDateCommencementPayload,
+        FragmentProgrammeClaimAccount,
+        FragmentProgrammeClaimComputation,
+        GroupingArm,
+        TemporalApplicabilityClaimOccurrence,
+        TemporalExpressionKind,
+        attachment_evidence_root_for,
+        coverage_account_root_for,
+        empty_claim_coverage_root_for,
+        member_summary_evidence_root_for,
+    )
+
+    keys = composition.cut2.account.ordered_contribution_keys
+    assert keys
+    witness = CommencementSyntaxWitness(
+        revision_id="rev:j3-synthetic",
+        coverage_atom_id="atom:j3-synthetic",
+        char_span_start=0,
+        char_span_end=4,
+        surface_text_digest="j3-synthetic-surface",
+        cue_rule_id="j3-synthetic-cue",
+        observation_seam_id="j3-synthetic-seam",
+    )
+    evidence = occurrence_evidence_root_for(
+        construction_family_id=FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1,
+        expression_kind=TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_COMMENCEMENT,
+        calendar_date="2025-01-01",
+        temporal_qualifier="",
+        binding_kind=BindingKind.ACT_WIDE,
+        provision_ref=None,
+        syntax_witness=witness,
+        disposition=OccurrenceDisposition.ADMITTED_FIXED_DATE,
+    )
+    occurrence = TemporalApplicabilityClaimOccurrence(
+        occurrence_id="occ:j3-synthetic",
+        construction_family_id=FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1,
+        expression_kind=TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_COMMENCEMENT,
+        payload=FixedDateCommencementPayload(
+            calendar_date="2025-01-01",
+            temporal_qualifier="",
+        ),
+        target_binding=ExactScopeBinding(
+            kind=BindingKind.ACT_WIDE,
+            provision_ref=None,
+        ),
+        syntax_witness=witness,
+        disposition=OccurrenceDisposition.ADMITTED_FIXED_DATE,
+        occurrence_evidence_root=evidence,
+    )
+    attachment = ActLevelAttachment(
+        attached_occurrence_ids=(occurrence.occurrence_id,),
+        attached_occurrence_evidence_roots=(evidence,),
+        attachment_evidence_root=attachment_evidence_root_for(
+            attached_occurrence_evidence_roots=(evidence,)
+        ),
+    )
+    contrib_by_key = {
+        row.contribution_key: row
+        for row in genesis.bounded_plain_section_content_bank.contributions
+    }
+    for key in keys:
+        assert key in contrib_by_key
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        MemberTemporalClaimBundle,
+    )
+
+    member_bundles = []
+    for key in keys:
+        member_id = f"fragment_member:{key}"
+        bound = (evidence,)
+        member_bundles.append(
+            MemberTemporalClaimBundle(
+                member_id=member_id,
+                contribution_key=key,
+                source_section_occurrence_id=(
+                    contrib_by_key[key].source_section_occurrence_id
+                ),
+                bound_occurrence_ids=(occurrence.occurrence_id,),
+                bound_occurrence_evidence_roots=bound,
+                composition_result=MemberCompositionResult.SINGLE_ADMITTED_APPLICABLE,
+                summary_claim_kind=SummaryClaimKind.SOURCE_CLAIM_RETAINED,
+                summary_evidence_root=member_summary_evidence_root_for(
+                    member_id=member_id,
+                    bound_occurrence_evidence_roots=bound,
+                    composition_result=(
+                        MemberCompositionResult.SINGLE_ADMITTED_APPLICABLE
+                    ),
+                    summary_claim_kind=SummaryClaimKind.SOURCE_CLAIM_RETAINED,
+                ),
+            )
+        )
+    coverage_root = coverage_account_root_for(
+        atom_roots=(),
+        disposition_witness_roots=(),
+    )
+    certificate = empty_claim_coverage_root_for(
+        relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        empty_na_proposition_id=FPCP_EMPTY_NA_EQUIVALENCE_V1,
+        coverage_account_root=coverage_root,
+        relevant_claim_count=0,
+        blocking_unknown_count=0,
+    )
+    cert = EmptyClaimEvidenceCoverage(
+        relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        empty_na_proposition_id=FPCP_EMPTY_NA_EQUIVALENCE_V1,
+        coverage_account_root=coverage_root,
+        relevant_claim_count=0,
+        blocking_unknown_count=0,
+        coverage_root=certificate,
+    )
+    grouping = GroupingArm(
+        disposition=GroupingArmDisposition.EVIDENCED_EMPTY_NA,
+        edges=(),
+        atomic_groups=(),
+        empty_coverage=cert,
+        grouping_evidence_root=certificate,
+    )
+    account = FragmentProgrammeClaimAccount(
+        profile_id=_J3_PROFILE,
+        work_id=request.work_id,
+        bound_bss_claim_root=request.bound_bss_claim_root,
+        bound_bss_source_set_root=request.bound_bss_source_set_root,
+        int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=keys,
+        coverage_atoms=(),
+        atom_dispositions=(),
+        temporal_occurrences=(occurrence,),
+        member_bundles=tuple(member_bundles),
+        act_level_attachment=attachment,
+        grouping=grouping,
+        named_residuals=(),
+        empty_coverages=(cert,),
+        coverage_account_root=coverage_root,
+        account_root="",
+        outcome=FragmentProgrammeClaimOutcome.PRODUCED,
+    )
+    account = replace(
+        account,
+        account_root=fragment_programme_claim_account_root_for(
+            profile_id=account.profile_id,
+            work_id=account.work_id,
+            bound_bss_claim_root=account.bound_bss_claim_root,
+            bound_bss_source_set_root=account.bound_bss_source_set_root,
+            int_p_bank_root=account.int_p_bank_root,
+            cut2_account_root=account.cut2_account_root,
+            ordered_contribution_keys=account.ordered_contribution_keys,
+            occurrence_evidence_roots=(evidence,),
+            member_summary_roots=tuple(
+                bundle.summary_evidence_root for bundle in account.member_bundles
+            ),
+            attachment_evidence_root=attachment.attachment_evidence_root,
+            grouping_disposition=grouping.disposition,
+            grouping_evidence_root=certificate,
+            residual_roots=(),
+            coverage_account_root=coverage_root,
+            empty_coverage_roots=(certificate,),
+            outcome=account.outcome,
+        ),
+    )
+    return FragmentProgrammeClaimComputation(
+        profile_id=_J3_PROFILE,
+        account=account,
+        checker_subject_root="j3-synthetic-subject",
+        check_result_root="j3-synthetic-check",
+        check_violations=(),
+    )
+
+
+def _reseal_account_root(account):
+    """Recompute account_root from the account's current hashed fields."""
+    attachment = account.act_level_attachment
+    return replace(
+        account,
+        account_root=fragment_programme_claim_account_root_for(
+            profile_id=account.profile_id,
+            work_id=account.work_id,
+            bound_bss_claim_root=account.bound_bss_claim_root,
+            bound_bss_source_set_root=account.bound_bss_source_set_root,
+            int_p_bank_root=account.int_p_bank_root,
+            cut2_account_root=account.cut2_account_root,
+            ordered_contribution_keys=account.ordered_contribution_keys,
+            occurrence_evidence_roots=tuple(
+                occ.occurrence_evidence_root
+                for occ in account.temporal_occurrences
+            ),
+            member_summary_roots=tuple(
+                bundle.summary_evidence_root for bundle in account.member_bundles
+            ),
+            attachment_evidence_root=(
+                None
+                if attachment is None
+                else attachment.attachment_evidence_root
+            ),
+            grouping_disposition=account.grouping.disposition,
+            grouping_evidence_root=account.grouping.grouping_evidence_root,
+            residual_roots=tuple(
+                row.residual_root for row in account.named_residuals
+            ),
+            coverage_account_root=account.coverage_account_root,
+            empty_coverage_roots=tuple(
+                cert.coverage_root for cert in account.empty_coverages
+            ),
+            outcome=account.outcome,
+        ),
+    )
+
+
+def _reseal_exact(commitment):
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        enactment_genesis_programme_exact_root_for,
+    )
+
+    return replace(
+        commitment,
+        enactment_genesis_programme_exact_root=(
+            enactment_genesis_programme_exact_root_for(
+                programme_profile_id=commitment.programme_profile_id,
+                member_roots=tuple(row.member_root for row in commitment.members),
+                crosswalk_roots=tuple(
+                    row.crosswalk_root for row in commitment.crosswalk
+                ),
+                temporal_claim_roots=tuple(
+                    row.claim_root for row in commitment.temporal_claims
+                ),
+                grouping_dependency_disposition=(
+                    commitment.grouping_dependency_disposition
+                ),
+                grouping_dependency_evidence_root=(
+                    commitment.grouping_dependency_evidence_root
+                ),
+                genesis_contribution_legal_value_root=(
+                    commitment.genesis_contribution_legal_value_root
+                ),
+                genesis_contribution_binding_root=(
+                    commitment.genesis_contribution_binding_root
+                ),
+                cut3_check_result_root=commitment.cut3_check_result_root,
+                bss_claim_root=commitment.bss_claim_root,
+                bss_source_set_root=commitment.bss_source_set_root,
+                observation_account_root=commitment.observation_account_root,
+            )
+        ),
+    )
+
+
+def _check_projected(request, genesis, composition, commitment, checked_account):
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        check_programme_closure,
+    )
+
+    provisional = replace(
+        composition.cut4,
+        outcome=ProgrammeClosureOutcome.PRODUCED,
+        commitment=commitment,
+        check_violations=(),
+        check_result_root="",
+        closure_root=None,
+    )
+    return check_programme_closure(
+        request,
+        genesis,
+        composition.cut2,
+        composition.cut3,
+        provisional,
+        checked_account=checked_account,
+    )
+
+
+def test_h_j3_r1_omitted_opt_in_stays_false() -> None:
+    """H-J3-R1 — omitted opt-in, or no account, stays false."""
+    request, genesis, composition = _lab_composition()
+    assert composition.fpcp is not None
+    assert composition.fpcp.account.profile_id == (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    )
+    assert composition.cut4.outcome is ProgrammeClosureOutcome.WITHHELD
+    _assert_cut4_missing_semantics(composition)
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+    assert _helpers_on(request, genesis, composition, None) == (False, False)
+    assert _j3_ready(None, (), request, genesis, composition) is False
+
+
+def test_h_j3_r12_r16_helpers_share_one_predicate() -> None:
+    """H-J3-R12 / H-J3-R16 — no unconditional True; both helpers agree."""
+    import inspect
+
+    request, genesis, composition = _lab_composition()
+    synthetic = _synthetic_ready_computation(request, genesis, composition)
+    assert _j3_ready(synthetic.account, (), request, genesis, composition) is True
+    omitted = _helpers_on(request, genesis, composition, None)
+    paired = _helpers_on(request, genesis, composition, synthetic)
+    assert omitted == (False, False)
+    assert paired == (True, True)
+    assert paired[0] is paired[1]
+    for fn in (
+        _source_owned_temporal_claim_available,
+        _grouping_dependency_evidence_available,
+    ):
+        source = inspect.getsource(fn)
+        assert "return True" not in source
+        assert "return False" in source
+        assert source.count("shared_exact_checked_account_ready") >= 1
+        assert "shared_exact_subject_account_ready" not in source
+    # The composition entry on this lab does not become that synthetic account.
+    assert composition.cut4.outcome is ProgrammeClosureOutcome.WITHHELD
+    _no_retained_rows(composition)
+
+
+def test_h_j3_synthetic_projection_checker_accepts_summary_roots() -> None:
+    """§7 projection on a synthetic account. Not a native or lab PRODUCED claim."""
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        _build_expected_cut4_commitment,
+    )
+
+    request, genesis, composition = _lab_composition()
+    synthetic = _synthetic_ready_computation(request, genesis, composition)
+    outcome, commitment = _build_expected_cut4_commitment(
+        request,
+        genesis,
+        composition.cut2,
+        composition.cut3,
+        checked_account=synthetic,
+    )
+    assert outcome is ProgrammeClosureOutcome.PRODUCED
+    assert commitment is not None
+    assert all(
+        row.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
+        and row.evidence_root == bundle.summary_evidence_root
+        and row.evidence_root is not None
+        for row, bundle in zip(
+            commitment.temporal_claims,
+            synthetic.account.member_bundles,
+            strict=True,
+        )
+    )
+    assert (
+        commitment.grouping_dependency_disposition == "evidenced_empty_na"
+    )
+    assert commitment.grouping_dependency_evidence_root == (
+        synthetic.account.grouping.grouping_evidence_root
+    )
+    assert (
+        _check_projected(
+            request, genesis, composition, commitment, synthetic
+        )
+        == ()
+    )
+    assert composition.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
+    assert composition.outcome is not ProgrammeClosureOutcome.PRODUCED
+
+
+def test_h_j3_r2_r3_foreign_and_stale_subjects() -> None:
+    """H-J3-R2 / H-J3-R3 — foreign subject and a retained stale root are false."""
+    request, genesis, composition = _lab_composition()
+    synthetic = _synthetic_ready_computation(request, genesis, composition)
+    account = synthetic.account
+    foreign_fields = (
+        replace(account, work_id="not-the-work"),
+        replace(account, bound_bss_claim_root="not-the-bss-claim"),
+        replace(account, bound_bss_source_set_root="not-the-bss-source"),
+        replace(account, int_p_bank_root="not-the-bank"),
+        replace(account, cut2_account_root="not-the-cut2"),
+        replace(
+            account,
+            ordered_contribution_keys=tuple(
+                reversed(account.ordered_contribution_keys)
+            ),
+        ),
+    )
+    for foreign in foreign_fields:
+        assert FpcpCheckViolation.SUBJECT_MISMATCH in _check(
+            request, genesis, composition, foreign
+        )
+        assert _j3_ready(foreign, (), request, genesis, composition) is False
+        assert _helpers_on(
+            request, genesis, composition, replace(synthetic, account=foreign)
+        ) == (False, False)
+    stale_bundle = replace(
+        account.member_bundles[0],
+        summary_evidence_root="ab" * 32,
+    )
+    stale = replace(
+        account,
+        member_bundles=(stale_bundle, *account.member_bundles[1:]),
+    )
+    assert stale.account_root == account.account_root
+    assert stale.member_bundles[0].summary_evidence_root != (
+        account.member_bundles[0].summary_evidence_root
+    )
+    assert _j3_ready(stale, (), request, genesis, composition) is False
+    retained_summary = replace(
+        account.member_bundles[0],
+        bound_occurrence_evidence_roots=("ee" * 32,),
+    )
+    retained = replace(
+        account,
+        member_bundles=(retained_summary, *account.member_bundles[1:]),
+    )
+    assert retained.account_root == account.account_root
+    assert retained.member_bundles[0].summary_evidence_root == (
+        account.member_bundles[0].summary_evidence_root
+    )
+    assert _j3_ready(retained, (), request, genesis, composition) is False
+
+
+def test_h_j3_r4_r5_r6_r21_blocking_shapes_are_false_for_both() -> None:
+    """H-J3-R4/R5/R6/R21 — violations, residuals, and one-channel failure."""
+    request, genesis, composition = _lab_composition()
+    synthetic = _synthetic_ready_computation(request, genesis, composition)
+    violating = replace(
+        synthetic,
+        check_violations=(FpcpCheckViolation.IRRELEVANCE_LEMMA,),
+    )
+    assert _helpers_on(request, genesis, composition, violating) == (False, False)
+    contradicted = _reseal_account_root(
+        replace(
+            synthetic.account,
+            outcome=FragmentProgrammeClaimOutcome.CONTRADICTED,
+        )
+    )
+    assert contradicted.account_root != synthetic.account.account_root
+    assert _helpers_on(
+        request, genesis, composition, replace(synthetic, account=contradicted)
+    ) == (False, False)
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        AtomDispositionRow,
+        NamedResidualRow,
+        named_residual_root_for,
+    )
+
+    residual = NamedResidualRow(
+        residual_id="j3-synthetic-residual",
+        relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+        locus_section_eid=None,
+        atom_id=None,
+        disposition_class=AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+        residual_root=named_residual_root_for(
+            residual_id="j3-synthetic-residual",
+            relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+            locus_section_eid=None,
+            atom_id=None,
+            disposition_class=AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+        ),
+    )
+    with_residual = _reseal_account_root(
+        replace(synthetic.account, named_residuals=(residual,))
+    )
+    assert with_residual.account_root != synthetic.account.account_root
+    assert _helpers_on(
+        request, genesis, composition, replace(synthetic, account=with_residual)
+    ) == (False, False)
+    blocking_row = AtomDispositionRow(
+        atom_id="atom:j3-blocking",
+        relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+        irrelevance_rule_id=None,
+        residual_id=None,
+        consumed_span_start=None,
+        consumed_span_end=None,
+        witness_root="j3-blocking-witness",
+    )
+    blocking = replace(synthetic.account, atom_dispositions=(blocking_row,))
+    assert blocking.account_root == synthetic.account.account_root
+    assert _helpers_on(
+        request, genesis, composition, replace(synthetic, account=blocking)
+    ) == (False, False)
+    blocked = replace(
+        synthetic.account.member_bundles[0],
+        summary_claim_kind=SummaryClaimKind.EVIDENCED_EMPTY_NA,
+    )
+    attached = replace(
+        synthetic.account,
+        member_bundles=(blocked, *synthetic.account.member_bundles[1:]),
+    )
+    assert synthetic.account.act_level_attachment is not None
+    assert _j3_ready(attached, (), request, genesis, composition) is False
+    assert _helpers_on(request, genesis, composition, synthetic) == (True, True)
+    withheld = replace(
+        synthetic,
+        account=replace(
+            synthetic.account,
+            grouping=replace(
+                synthetic.account.grouping,
+                disposition=GroupingArmDisposition.WITHHELD_RESIDUAL,
+                empty_coverage=None,
+                grouping_evidence_root=None,
+            ),
+        ),
+    )
+    assert _helpers_on(request, genesis, composition, withheld) == (False, False)
+
+
+def test_h_j3_r7_r8_r18_other_profiles_do_not_opt_in() -> None:
+    """H-J3-R7 / R8 / R18 — /first, accepted ids, horizon, and aliases stay false."""
+    request, genesis, composition = _lab_composition()
+    synthetic = _synthetic_ready_computation(request, genesis, composition)
+    first = replace(synthetic.account, profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST)
+    assert shared_exact_subject_account_ready(first, ()) is True
+    assert _j3_ready(first, (), request, genesis, composition) is False
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+    prefix = "fi_fragment_programme_claim_population_v1/j3_checked_account_ready"
+    suffix = "j3_checked_account_ready_v1"
+    contained = "pre-" + _J3_PROFILE + "-post"
+    assert prefix != _J3_PROFILE and suffix != _J3_PROFILE and contained != _J3_PROFILE
+    for profile_id in (
+        None,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL,
+        _CONJ_PROFILE,
+        _HORIZON_PROFILE,
+        prefix,
+        suffix,
+        contained,
+        "not-a-profile",
+    ):
+        opted = _opted(request, genesis, profile_id)
+        assert opted.fpcp is not None
+        assert opted.fpcp.account.profile_id == (
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+        )
+        assert opted.cut4.outcome is ProgrammeClosureOutcome.WITHHELD
+        _assert_cut4_missing_semantics(opted)
+        _assert_helpers_literal_false(request, genesis, opted.cut2)
+        _no_retained_rows(opted)
+    for alias in (prefix, suffix, contained, _HORIZON_PROFILE):
+        stored = _produce(request, genesis, composition, profile_id=alias)
+        assert stored.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+
+
+def test_h_j3_r9_r10_r11_r19_r20_forbidden_rows() -> None:
+    """H-J3-R9/R10/R11/R19/R20 — checker terminals on the production closure."""
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        _build_expected_cut4_commitment,
+        fragment_temporal_claim_root_for,
+    )
+
+    request, genesis, composition = _lab_composition()
+    synthetic = _synthetic_ready_computation(request, genesis, composition)
+    _outcome, commitment = _build_expected_cut4_commitment(
+        request,
+        genesis,
+        composition.cut2,
+        composition.cut3,
+        checked_account=synthetic,
+    )
+    assert commitment is not None
+    unresolved = tuple(
+        replace(
+            row,
+            claim_kind=FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED,
+            evidence_root=None,
+            claim_root=fragment_temporal_claim_root_for(
+                member_id=row.member_id,
+                claim_kind=FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED,
+                evidence_root=None,
+            ),
+        )
+        for row in commitment.temporal_claims
+    )
+    assert FragmentCompositionCheckViolation.TEMPORAL_CONTINGENCY_WITHOUT_SOURCE in (
+        _check_projected(
+            request,
+            genesis,
+            composition,
+            _reseal_exact(replace(commitment, temporal_claims=unresolved)),
+            synthetic,
+        )
+    )
+    null_retained = tuple(
+        replace(
+            row,
+            evidence_root=None,
+            claim_root=fragment_temporal_claim_root_for(
+                member_id=row.member_id,
+                claim_kind=row.claim_kind,
+                evidence_root=None,
+            ),
+        )
+        for row in commitment.temporal_claims
+    )
+    assert FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING in (
+        _check_projected(
+            request,
+            genesis,
+            composition,
+            _reseal_exact(replace(commitment, temporal_claims=null_retained)),
+            synthetic,
+        )
+    )
+    invented = tuple(
+        replace(
+            row,
+            evidence_root="cd" * 32,
+            claim_root=fragment_temporal_claim_root_for(
+                member_id=row.member_id,
+                claim_kind=row.claim_kind,
+                evidence_root="cd" * 32,
+            ),
+        )
+        for row in commitment.temporal_claims
+    )
+    assert FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH in (
+        _check_projected(
+            request,
+            genesis,
+            composition,
+            _reseal_exact(replace(commitment, temporal_claims=invented)),
+            synthetic,
+        )
+    )
+    null_grouping = _reseal_exact(
+        replace(
+            commitment,
+            grouping_dependency_disposition="evidenced_empty_na",
+            grouping_dependency_evidence_root=None,
+        )
+    )
+    assert FragmentCompositionCheckViolation.GROUPING_DEPENDENCY_MISSING in (
+        _check_projected(
+            request, genesis, composition, null_grouping, synthetic
+        )
+    )
+    produced_while_false = replace(
+        composition,
+        cut4=replace(
+            composition.cut4,
+            outcome=ProgrammeClosureOutcome.PRODUCED,
+        ),
+    )
+    assert (
+        FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT
+        in check_finland_body_fragment_composition(request, produced_while_false)
+    )
+    false_retained = tuple(
+        replace(
+            row,
+            claim_kind=FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED,
+            evidence_root=None,
+            claim_root=fragment_temporal_claim_root_for(
+                member_id=row.member_id,
+                claim_kind=FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED,
+                evidence_root=None,
+            ),
+        )
+        for row in composition.cut4.commitment.temporal_claims
+    )
+    assert composition.cut4.commitment is not None
+    false_commitment = _reseal_exact(
+        replace(composition.cut4.commitment, temporal_claims=false_retained)
+    )
+    assert FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING in (
+        _check_projected(
+            request, genesis, composition, false_commitment, None
+        )
+    )
+
+
+def test_h_j3_r13_r14_r22_natives_stay_false() -> None:
+    """H-J3-R13 / R14 / R22 — the two natives stay false. J1 stays open."""
+    request_127, genesis_127, composition_127 = _native_bundle("2023/127")
+    opted_127 = _opted(request_127, genesis_127, _J3_PROFILE)
+    assert opted_127.fpcp is not None
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in opted_127.fpcp.account.named_residuals
+    }
+    assert opted_127.fpcp.account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
+    assert opted_127.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
+    assert _helpers_on(request_127, genesis_127, opted_127, opted_127.fpcp) == (
+        False,
+        False,
+    )
+    _assert_cut4_missing_semantics(composition_127)
+    _no_retained_rows(composition_127)
+    _assert_helpers_literal_false(request_127, genesis_127, composition_127.cut2)
+
+    request_716, genesis_716, composition_716 = _native_bundle("2024/716")
+    opted_716 = _opted(request_716, genesis_716, _J3_PROFILE)
+    assert opted_716.fpcp is not None
+    assert RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5 in {
+        row.residual_id for row in opted_716.fpcp.account.named_residuals
+    }
+    assert opted_716.fpcp.account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
+    assert opted_716.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
+    assert _helpers_on(request_716, genesis_716, opted_716, opted_716.fpcp) == (
+        False,
+        False,
+    )
+    _no_retained_rows(composition_716)
+    _assert_helpers_literal_false(request_716, genesis_716, composition_716.cut2)
+
+
+def test_h_j3_r15_lab_without_commencement_keeps_frontier() -> None:
+    """H-J3-R15 — Q-Neg1 terminals survive the successor opt-in."""
+    request, genesis, composition = _lab_composition()
+    opted = _opted(request, genesis, _J3_PROFILE)
+    assert opted.fpcp is not None
+    assert opted.fpcp.account.temporal_occurrences == ()
+    assert opted.fpcp.account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    _assert_cut4_missing_semantics(opted)
+    assert _helpers_on(request, genesis, opted, opted.fpcp) == (False, False)
+    notes = opted.account.frontier_notes
+    assert MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION in notes
+    assert MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION in notes
+    assert MISSING_EMPTY_CLAIM_EVIDENCE in notes
+    _assert_cut4_missing_semantics(composition)
+
+
+def test_h_j3_r17_population_ref_is_not_the_predicate() -> None:
+    """H-J3-R17 — a population ref is not §5. The STOPs stay open."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    for relative in (
+        "src/lawvm/finland/enactment_genesis/fragment_programme_claims.py",
+        "src/lawvm/finland/enactment_genesis/body_fragment_composition.py",
+    ):
+        text = (root / relative).read_text(encoding="utf-8")
+        assert "NativePopulationRootRef" not in text
+        assert "CheckedFinlandBaseOrigin" not in text or relative.endswith(
+            "body_fragment_composition.py"
+        )
+    fpcp_text = (
+        root / "src/lawvm/finland/enactment_genesis/fragment_programme_claims.py"
+    ).read_text(encoding="utf-8")
+    assert "CheckedFinlandBaseOrigin" not in fpcp_text
+    assert "SelectedLegalStateCut" not in fpcp_text
+    predicate = fpcp_module.shared_exact_checked_account_ready
+    assert "NativePopulationRootRef" not in predicate.__code__.co_varnames
+
+
+def test_h_j3_r23_successor_arm_admits_conjunction_firing_set() -> None:
+    """H-J3-R23 — firing-set seals are admitted; a missing arm would not be."""
+    import inspect
+
+    request, genesis, composition, _first, _premises, _j2, account = _conj_gallery()
+    opted = _opted(request, genesis, _J3_PROFILE)
+    assert opted.fpcp is not None
+    assert opted.fpcp.account.profile_id == _J3_PROFILE
+    assert opted.fpcp.account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA not in opted.fpcp.check_violations
+    assert opted.fpcp.check_violations == ()
+    assert _helpers_on(request, genesis, opted, opted.fpcp) == (False, False)
+    assert opted.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
+    _no_retained_rows(opted)
+    num, _unit, _parent = _one_section_local(
+        request, opted.fpcp.account, "sec_2", "2 §", "num"
+    )
+    temporal, grouping = _pair(opted.fpcp.account, num.atom_id)
+    assert temporal.irrelevance_rule_id == FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1
+    assert grouping.irrelevance_rule_id == FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1
+    assert fpcp_module._conjunction_firing_set_membership(temporal) is True
+    assert fpcp_module._conjunction_firing_set_membership(grouping) is True
+    non_member = _forge_relation(
+        opted.fpcp.account,
+        num.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_DIGIT_LEAF_RULE_ID,
+    )
+    non_member_violations = _check(request, genesis, composition, non_member)
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in non_member_violations
+    assert _j3_ready(non_member, non_member_violations, request, genesis, composition) is (
+        False
+    )
+    # Landed arms do not read the successor id. Without the successor arm
+    # these firing-set seals take the else arm.
+    def _else_without_successor_arm(row, profile_id: str) -> bool:
+        if row.disposition is not AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM:
+            return False
+        if row.irrelevance_rule_id == FPCP_IRREL_EMPTY_CHANNEL_V1:
+            return False
+        if (
+            profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES
+            and row.irrelevance_rule_id in _F9_RULE_IDS
+        ):
+            return False
+        if (
+            profile_id
+            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL
+            and row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+            and row.irrelevance_rule_id == FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1
+        ):
+            return False
+        if (
+            profile_id == _CONJ_PROFILE
+            and fpcp_module._conjunction_firing_set_membership(row)
+        ):
+            return False
+        return True
+
+    assert _else_without_successor_arm(temporal, _J3_PROFILE) is True
+    assert _else_without_successor_arm(grouping, _J3_PROFILE) is True
+    dropped = _reseal_account_dispositions(
+        replace(opted.fpcp.account, named_residuals=()),
+        opted.fpcp.account.atom_dispositions,
+    )
+    dropped_violations = _check(request, genesis, composition, dropped)
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA not in dropped_violations
+    assert _else_without_successor_arm(temporal, _J3_PROFILE) is True
+    checker_src = inspect.getsource(check_fragment_programme_claims)
+    conjunction_arm = (
+        "conjunction_profile\n"
+        "                and _conjunction_firing_set_membership(row)"
+    )
+    successor_arm = (
+        "successor_profile\n"
+        "                and _conjunction_firing_set_membership(row)"
+    )
+    assert conjunction_arm in checker_src
+    assert successor_arm in checker_src
+    assert checker_src.index(conjunction_arm) < checker_src.index(successor_arm)
+    assert "shared_exact_subject_account_ready" in inspect.getsource(
+        shared_exact_subject_account_ready
+    )
+    assert _J3_PROFILE not in inspect.getsource(shared_exact_subject_account_ready)
+    assert list(account.atom_dispositions) != []
+    assert account.profile_id == _CONJ_PROFILE

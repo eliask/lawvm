@@ -56,6 +56,7 @@ MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION = (
 )
 MISSING_EMPTY_CLAIM_EVIDENCE = "missing_empty_claim_evidence"
 GROUPING_DEPENDENCY_MISSING_SEMANTICS = "missing_semantics"
+GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA = "evidenced_empty_na"
 
 # Declared BSS↔fragment profile pairing (compatibility relation, not string eq).
 FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1 = (
@@ -121,6 +122,7 @@ class FragmentTemporalClaimKind(StrEnum):
     REPRESENTED_UNRESOLVED = "represented_unresolved"
     EVIDENCED_EMPTY_NA = "evidenced_empty_na"
     MISSING_SEMANTICS = "missing_semantics"
+    SOURCE_FIXED_DATE_RETAINED = "source_fixed_date_retained"
 
 
 class FragmentCompositionCheckViolation(StrEnum):
@@ -1702,33 +1704,59 @@ def check_contribution_construction(
 
 
 def _source_owned_temporal_claim_available(
-    _request: FinlandEnactmentGenesisRequest,
-    _genesis: FinlandEnactmentGenesisComputation,
-    _cut2: FragmentElaborationComputation,
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    *,
+    checked_account: "FragmentProgrammeClaimComputation | None" = None,
 ) -> bool:
-    """True only when SharedExactSubjectAccountReady(A) holds (Phase-2).
+    """False unless the shared checked-account predicate holds.
 
-    Phase-1 WITHHOLD-honest FPCP retains inspectable commencement evidence on
-    the FPCP account but does **not** wire helpers to that account. Literal
-    ``False`` is preserved until an authorized helper cutover.
-    (``missing_source_owned_temporal_claim_relation``). Do not invent contingency.
+    Omitted ``checked_account`` returns False without reading an account.
+    The only true result is ``shared_exact_checked_account_ready``.
     """
-    return False
+    if checked_account is None:
+        return False
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        shared_exact_checked_account_ready,
+    )
+
+    return shared_exact_checked_account_ready(
+        checked_account.account,
+        checked_account.check_violations,
+        request,
+        genesis,
+        cut2_account_root=cut2.account.account_root,
+        ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+    )
 
 
 def _grouping_dependency_evidence_available(
-    _request: FinlandEnactmentGenesisRequest,
-    _genesis: FinlandEnactmentGenesisComputation,
-    _cut2: FragmentElaborationComputation,
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    *,
+    checked_account: "FragmentProgrammeClaimComputation | None" = None,
 ) -> bool:
-    """True only when SharedExactSubjectAccountReady(A) holds (Phase-2).
+    """False unless the shared checked-account predicate holds.
 
-    Banked until an authorized Phase-2 cutover wires both helpers to the same
-    predicate. Literal ``False`` is preserved for WITHHOLD-honest Phase-1.
-    (``missing_genesis_grouping_dependency_relation`` /
-    ``missing_empty_claim_evidence``).
+    Same arguments as the temporal helper. Omitted ``checked_account``
+    returns False without reading an account. There is no arm-local true.
     """
-    return False
+    if checked_account is None:
+        return False
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        shared_exact_checked_account_ready,
+    )
+
+    return shared_exact_checked_account_ready(
+        checked_account.account,
+        checked_account.check_violations,
+        request,
+        genesis,
+        cut2_account_root=cut2.account.account_root,
+        ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+    )
 
 
 def _build_expected_cut4_commitment(
@@ -1736,6 +1764,8 @@ def _build_expected_cut4_commitment(
     genesis: FinlandEnactmentGenesisComputation,
     cut2: FragmentElaborationComputation,
     cut3: ContributionConstructionComputation,
+    *,
+    checked_account: "FragmentProgrammeClaimComputation | None" = None,
 ) -> tuple[ProgrammeClosureOutcome, ExactProgrammeCommitment | None]:
     if (
         cut3.outcome is not ContributionConstructionOutcome.PRODUCED
@@ -1753,11 +1783,18 @@ def _build_expected_cut4_commitment(
         for row in genesis.bounded_plain_section_content_bank.contributions
     }
     temporal_owned = _source_owned_temporal_claim_available(
-        request, genesis, cut2
+        request, genesis, cut2, checked_account=checked_account
     )
     grouping_owned = _grouping_dependency_evidence_available(
-        request, genesis, cut2
+        request, genesis, cut2, checked_account=checked_account
     )
+    ready = bool(temporal_owned and grouping_owned and checked_account is not None)
+    bundles_by_key = {}
+    if ready and checked_account is not None:
+        bundles_by_key = {
+            bundle.contribution_key: bundle
+            for bundle in checked_account.account.member_bundles
+        }
     for key in cut2.account.ordered_contribution_keys:
         contrib = contrib_by_key[key]
         member_id = f"fragment_member:{key}"
@@ -1792,35 +1829,35 @@ def _build_expected_cut4_commitment(
                 ),
             )
         )
-        # Missing typed temporal relation → MISSING_SEMANTICS, never contingency.
-        claim_kind = (
-            FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED
-            if temporal_owned
-            else FragmentTemporalClaimKind.MISSING_SEMANTICS
-        )
+        # False predicate keeps MISSING_SEMANTICS. The successor true path
+        # projects the member summary root. No unresolved-null arm remains.
+        if ready:
+            bundle = bundles_by_key[key]
+            claim_kind = FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
+            evidence_root = bundle.summary_evidence_root
+        else:
+            claim_kind = FragmentTemporalClaimKind.MISSING_SEMANTICS
+            evidence_root = None
         temporal.append(
             FragmentTemporalClaimRow(
                 member_id=member_id,
                 claim_kind=claim_kind,
-                evidence_root=None,
+                evidence_root=evidence_root,
                 claim_root=fragment_temporal_claim_root_for(
                     member_id=member_id,
                     claim_kind=claim_kind,
-                    evidence_root=None,
+                    evidence_root=evidence_root,
                 ),
             )
         )
 
-    grouping_disposition = (
-        "evidenced_empty_na"
-        if grouping_owned
-        else GROUPING_DEPENDENCY_MISSING_SEMANTICS
-    )
-    grouping_evidence = None
-    # Programme PRODUCED only when temporal + grouping relations are source-owned.
-    if temporal_owned and grouping_owned:
+    if ready and checked_account is not None:
+        grouping_disposition = GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA
+        grouping_evidence = checked_account.account.grouping.grouping_evidence_root
         outcome = ProgrammeClosureOutcome.PRODUCED
     else:
+        grouping_disposition = GROUPING_DEPENDENCY_MISSING_SEMANTICS
+        grouping_evidence = None
         outcome = ProgrammeClosureOutcome.WITHHELD
 
     exact = enactment_genesis_programme_exact_root_for(
@@ -1861,8 +1898,14 @@ def check_programme_closure(
     cut2: FragmentElaborationComputation,
     cut3: ContributionConstructionComputation,
     computation: ProgrammeClosureComputation,
+    *,
+    checked_account: "FragmentProgrammeClaimComputation | None" = None,
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
-    """Independent cut-4 checker — validates frozen programme fields + temporal evidence."""
+    """Independent cut-4 checker — validates frozen programme fields + temporal evidence.
+
+    Recomputes the shared predicate from ``checked_account``. A bool stored
+    on the commitment is not that predicate.
+    """
     violations: list[FragmentCompositionCheckViolation] = []
     cut3_ok = (
         cut3.outcome is ContributionConstructionOutcome.PRODUCED
@@ -1870,11 +1913,22 @@ def check_programme_closure(
         and not cut3.check_violations
     )
     temporal_owned = _source_owned_temporal_claim_available(
-        request, genesis, cut2
+        request, genesis, cut2, checked_account=checked_account
     )
     grouping_owned = _grouping_dependency_evidence_available(
-        request, genesis, cut2
+        request, genesis, cut2, checked_account=checked_account
     )
+    ready = bool(temporal_owned and grouping_owned and checked_account is not None)
+    summary_by_member: dict[str, str | None] = {}
+    grouping_evidence_expected: str | None = None
+    if ready and checked_account is not None:
+        summary_by_member = {
+            bundle.member_id: bundle.summary_evidence_root
+            for bundle in checked_account.account.member_bundles
+        }
+        grouping_evidence_expected = (
+            checked_account.account.grouping.grouping_evidence_root
+        )
     if not cut3_ok:
         expected_outcome = ProgrammeClosureOutcome.WITHHELD
         if computation.commitment is not None:
@@ -2021,20 +2075,48 @@ def check_programme_closure(
                 violations.append(
                     FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH
                 )
+            elif (
+                claim.claim_kind
+                is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
+            ):
+                expected_root = summary_by_member.get(claim.member_id)
+                if (
+                    not ready
+                    or expected_root is None
+                    or claim.evidence_root != expected_root
+                ):
+                    violations.append(
+                        FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH
+                    )
         if claim.claim_kind is FragmentTemporalClaimKind.EVIDENCED_EMPTY_NA:
             if claim.evidence_root is None:
                 violations.append(
                     FragmentCompositionCheckViolation.TEMPORAL_EMPTY_UNEVIDENCED
                 )
-        elif claim.claim_kind is FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED:
-            if not temporal_owned:
-                violations.append(
-                    FragmentCompositionCheckViolation.TEMPORAL_CONTINGENCY_WITHOUT_SOURCE
-                )
-        elif claim.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS:
-            if computation.outcome is ProgrammeClosureOutcome.PRODUCED:
+            if ready:
                 violations.append(
                     FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING
+                )
+        elif claim.claim_kind is FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED:
+            violations.append(
+                FragmentCompositionCheckViolation.TEMPORAL_CONTINGENCY_WITHOUT_SOURCE
+            )
+        elif claim.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS:
+            if computation.outcome is ProgrammeClosureOutcome.PRODUCED or ready:
+                violations.append(
+                    FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING
+                )
+        elif (
+            claim.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
+        ):
+            expected_root = summary_by_member.get(claim.member_id)
+            if not ready or claim.evidence_root is None or expected_root is None:
+                violations.append(
+                    FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING
+                )
+            elif claim.evidence_root != expected_root:
+                violations.append(
+                    FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH
                 )
         else:
             violations.append(FragmentCompositionCheckViolation.TEMPORAL_CLAIM_MISSING)
@@ -2059,6 +2141,15 @@ def check_programme_closure(
                 FragmentCompositionCheckViolation.GROUPING_DEPENDENCY_MISSING
             )
     elif not grouping_owned:
+        violations.append(
+            FragmentCompositionCheckViolation.GROUPING_DEPENDENCY_MISSING
+        )
+    if ready and (
+        commitment.grouping_dependency_disposition
+        != GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA
+        or commitment.grouping_dependency_evidence_root is None
+        or commitment.grouping_dependency_evidence_root != grouping_evidence_expected
+    ):
         violations.append(
             FragmentCompositionCheckViolation.GROUPING_DEPENDENCY_MISSING
         )
@@ -2281,9 +2372,11 @@ def _seal_cut4(
     genesis: FinlandEnactmentGenesisComputation,
     cut2: FragmentElaborationComputation,
     cut3: ContributionConstructionComputation,
+    *,
+    checked_account: "FragmentProgrammeClaimComputation | None" = None,
 ) -> ProgrammeClosureComputation:
     outcome, commitment = _build_expected_cut4_commitment(
-        request, genesis, cut2, cut3
+        request, genesis, cut2, cut3, checked_account=checked_account
     )
     subject = cut_checker_subject_root_for(
         cut="cut4",
@@ -2309,7 +2402,12 @@ def _seal_cut4(
         closure_root=None,
     )
     violations = check_programme_closure(
-        request, genesis, cut2, cut3, provisional
+        request,
+        genesis,
+        cut2,
+        cut3,
+        provisional,
+        checked_account=checked_account,
     )
     if violations and outcome is ProgrammeClosureOutcome.PRODUCED:
         outcome = ProgrammeClosureOutcome.CONTRADICTED
@@ -2346,8 +2444,15 @@ def compute_finland_body_fragment_composition(
     request: FinlandEnactmentGenesisRequest,
     *,
     observation_genesis: FinlandEnactmentGenesisComputation | None = None,
+    checked_account_profile_id: str | None = None,
 ) -> FinlandBaseBodyFragmentComputation:
     """Compute the connected fragment composition candidate for ``request``.
+
+    ``checked_account_profile_id`` defaults to ``None``. Only the successor
+    profile id, compared by full string equality, forwards that id into the
+    claim wrapper and projects cut-4 from the checked account. Every other
+    value keeps cut-4 before the claim population. The parameter name is a
+    construction name, not a frozen API.
 
     Does not mint a checked fragment reference or ``CheckedFinlandBaseOrigin``.
     """
@@ -2363,20 +2468,35 @@ def compute_finland_body_fragment_composition(
         genesis = observation_genesis
     cut2 = _seal_cut2(request, genesis)
     cut3 = _seal_cut3(request, genesis, cut2)
-    cut4 = _seal_cut4(request, genesis, cut2, cut3)
-
-    # Refusal handoff: WITHHOLD-honest FPCP producer+checker. Helpers stay
-    # literal False; cut-4 rows stay MISSING_SEMANTICS (no positive projection).
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
         compute_fragment_programme_claims,
     )
 
-    fpcp = compute_fragment_programme_claims(
-        request,
-        genesis,
-        cut2_account_root=cut2.account.account_root,
-        ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+    successor_opt_in = (
+        checked_account_profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
     )
+    if successor_opt_in:
+        fpcp = compute_fragment_programme_claims(
+            request,
+            genesis,
+            cut2_account_root=cut2.account.account_root,
+            ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+            profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+        )
+        cut4 = _seal_cut4(
+            request, genesis, cut2, cut3, checked_account=fpcp
+        )
+    else:
+        # Preserved path: seal cut-4 before FPCP. profile_id stays omitted.
+        cut4 = _seal_cut4(request, genesis, cut2, cut3)
+        fpcp = compute_fragment_programme_claims(
+            request,
+            genesis,
+            cut2_account_root=cut2.account.account_root,
+            ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+        )
 
     frontier: list[str] = list(cut2.account.frontier_notes)
     if cut2.outcome is not FragmentElaborationOutcome.PRODUCED:
@@ -2393,9 +2513,14 @@ def compute_finland_body_fragment_composition(
         frontier.append(f"fpcp_outcome:{fpcp.account.outcome}")
         for violation in fpcp.check_violations:
             frontier.append(f"fpcp_violation:{violation}")
-        if not _source_owned_temporal_claim_available(request, genesis, cut2):
+        helper_account = fpcp if successor_opt_in else None
+        if not _source_owned_temporal_claim_available(
+            request, genesis, cut2, checked_account=helper_account
+        ):
             frontier.append(MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION)
-        if not _grouping_dependency_evidence_available(request, genesis, cut2):
+        if not _grouping_dependency_evidence_available(
+            request, genesis, cut2, checked_account=helper_account
+        ):
             frontier.append(MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION)
             frontier.append(MISSING_EMPTY_CLAIM_EVIDENCE)
 
@@ -2607,6 +2732,24 @@ def _cut_check_binding_matches(
     return check_result_root == expected_result
 
 
+def _successor_profile_account(
+    fpcp: "FragmentProgrammeClaimComputation | None",
+) -> "FragmentProgrammeClaimComputation | None":
+    """Pass the account through only when its profile id is the successor id."""
+    if fpcp is None:
+        return None
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+    )
+
+    if (
+        fpcp.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    ):
+        return fpcp
+    return None
+
+
 def check_finland_body_fragment_composition(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandBaseBodyFragmentComputation,
@@ -2696,6 +2839,7 @@ def check_finland_body_fragment_composition(
         computation.cut2,
         computation.cut3,
         computation.cut4,
+        checked_account=_successor_profile_account(computation.fpcp),
     )
     if cut4_violations or computation.cut4.check_violations:
         violations.append(FragmentCompositionCheckViolation.CUT4_CHECK_FAILED)

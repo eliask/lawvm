@@ -82,6 +82,12 @@ FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL = (
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION = (
     "fi_fragment_programme_claim_population_v1/a2_f9_j2_profile_conjunction_v1"
 )
+# Successor checked-account profile. Not /first, not F9, not J2, not the
+# conjunction id, and not a2_horizon_grouping_v1. Full-string equality is
+# the only authorizing comparison. Provisional construction name.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY = (
+    "fi_fragment_programme_claim_population_v1/j3_checked_account_ready_v1"
+)
 FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1 = (
     "fi_fragment_commencement_surface_observation_v1"
 )
@@ -2096,10 +2102,12 @@ def produce_fragment_programme_claims(
     """Build a WITHHOLD-honest FPCP account for the exact composition subject.
 
     ``profile_id`` defaults to ``/first``. ``a2_f9_premises_v1``,
-    ``a2_j2_grouping_section_label_v1``, and
-    ``a2_f9_j2_profile_conjunction_v1`` are explicit opt-in profiles.
-    Any other id is stored as ``/first``. The conjunction profile calls
-    the F9 overlay and then the J2 overlay. It is not the ``else`` branch.
+    ``a2_j2_grouping_section_label_v1``,
+    ``a2_f9_j2_profile_conjunction_v1``, and
+    ``j3_checked_account_ready_v1`` are explicit opt-in profiles.
+    Any other id is stored as ``/first``. The conjunction profile and the
+    successor profile call the F9 overlay and then the J2 overlay. Neither
+    is the ``else`` branch.
     """
     atoms = reconstruct_coverage_atoms(request)
     occurrences: list[TemporalApplicabilityClaimOccurrence] = []
@@ -2158,6 +2166,19 @@ def produce_fragment_programme_claims(
         )
         active_profile = (
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION
+        )
+    elif (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    ):
+        dispositions = _apply_f9_then_j2_profile_conjunction(
+            request,
+            atoms,
+            dispositions,
+            tuple(occurrences),
+        )
+        active_profile = (
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
         )
     else:
         active_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
@@ -2407,6 +2428,7 @@ def check_fragment_programme_claims(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
     ):
         violations.append(FpcpCheckViolation.PROFILE_MISMATCH)
 
@@ -2502,6 +2524,16 @@ def check_fragment_programme_claims(
             baseline_rows,
             tuple(readmitted.values()),
         )
+    elif (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    ):
+        baseline_rows = _apply_f9_then_j2_profile_conjunction(
+            request,
+            expected_atoms,
+            baseline_rows,
+            tuple(readmitted.values()),
+        )
     expected_dispositions: dict[tuple[str, str], AtomDispositionRow] = {}
     for row in baseline_rows:
         expected_dispositions[(row.atom_id, row.relation_id)] = row
@@ -2517,6 +2549,10 @@ def check_fragment_programme_claims(
     conjunction_profile = (
         account.profile_id
         == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION
+    )
+    successor_profile = (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
     )
     for row in account.atom_dispositions:
         expected_row = expected_dispositions.get((row.atom_id, row.relation_id))
@@ -2551,6 +2587,12 @@ def check_fragment_programme_claims(
             ):
                 # Membership is not authority. The expected-row comparison
                 # below refuses a citation the composition does not reproduce.
+                pass
+            elif (
+                successor_profile
+                and _conjunction_firing_set_membership(row)
+            ):
+                # Same firing set. Not a second copy of the membership function.
                 pass
             else:
                 violations.append(FpcpCheckViolation.IRRELEVANCE_LEMMA)
@@ -2901,19 +2943,234 @@ def shared_exact_subject_account_ready(
     )
 
 
+_BLOCKING_ATOM_DISPOSITIONS: frozenset[AtomDispositionKind] = frozenset(
+    {
+        AtomDispositionKind.RESIDUAL_UNCONSUMED,
+        AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE,
+        AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+    }
+)
+
+
+def _blocking_disposition_count(
+    account: FragmentProgrammeClaimAccount,
+    relation_id: str,
+) -> int:
+    return sum(
+        1
+        for row in account.atom_dispositions
+        if row.relation_id == relation_id
+        and row.disposition in _BLOCKING_ATOM_DISPOSITIONS
+    )
+
+
+def _act_wide_admitted_evidence_roots(
+    account: FragmentProgrammeClaimAccount,
+) -> tuple[str, ...]:
+    return tuple(
+        occ.occurrence_evidence_root
+        for occ in account.temporal_occurrences
+        if occ.target_binding.kind is BindingKind.ACT_WIDE
+        and occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
+    )
+
+
+def _ordered_roots_include(need: tuple[str, ...], have: tuple[str, ...]) -> bool:
+    index = 0
+    for root in have:
+        if index < len(need) and root == need[index]:
+            index += 1
+    return index == len(need)
+
+
+def _retained_summary_law(
+    account: FragmentProgrammeClaimAccount,
+    ordered_contribution_keys: tuple[str, ...],
+) -> bool:
+    """One retained bundle per contribution key, in that order."""
+    if len(account.member_bundles) != len(ordered_contribution_keys):
+        return False
+    admitted_roots = {
+        occ.occurrence_evidence_root
+        for occ in account.temporal_occurrences
+        if occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
+    }
+    for key, bundle in zip(
+        ordered_contribution_keys,
+        account.member_bundles,
+        strict=True,
+    ):
+        # Cut-4 member ids are fragment_member:{key}. The projection uses
+        # the bundle id, so the two strings are the same row.
+        if (
+            bundle.contribution_key != key
+            or bundle.member_id != f"fragment_member:{key}"
+        ):
+            return False
+        if (
+            bundle.composition_result
+            is not MemberCompositionResult.SINGLE_ADMITTED_APPLICABLE
+            or bundle.summary_claim_kind is not SummaryClaimKind.SOURCE_CLAIM_RETAINED
+            or bundle.summary_evidence_root is None
+            or not bundle.bound_occurrence_evidence_roots
+        ):
+            return False
+        if not set(bundle.bound_occurrence_evidence_roots).issubset(admitted_roots):
+            return False
+        expected = member_summary_evidence_root_for(
+            member_id=bundle.member_id,
+            bound_occurrence_evidence_roots=bundle.bound_occurrence_evidence_roots,
+            composition_result=MemberCompositionResult.SINGLE_ADMITTED_APPLICABLE,
+            summary_claim_kind=SummaryClaimKind.SOURCE_CLAIM_RETAINED,
+        )
+        if bundle.summary_evidence_root != expected:
+            return False
+    return True
+
+
+def _attachment_law(account: FragmentProgrammeClaimAccount) -> bool:
+    act_wide = _act_wide_admitted_evidence_roots(account)
+    attachment = account.act_level_attachment
+    if attachment is None or not act_wide:
+        return False
+    if attachment.attached_occurrence_evidence_roots != act_wide:
+        return False
+    expected = attachment_evidence_root_for(
+        attached_occurrence_evidence_roots=act_wide
+    )
+    if attachment.attachment_evidence_root != expected:
+        return False
+    return all(
+        _ordered_roots_include(act_wide, bundle.bound_occurrence_evidence_roots)
+        for bundle in account.member_bundles
+    )
+
+
+def _grouping_empty_coverage_law(account: FragmentProgrammeClaimAccount) -> bool:
+    grouping = account.grouping
+    coverage = grouping.empty_coverage
+    if (
+        grouping.disposition is not GroupingArmDisposition.EVIDENCED_EMPTY_NA
+        or grouping.edges != ()
+        or grouping.atomic_groups != ()
+        or coverage is None
+        or grouping.grouping_evidence_root is None
+        or grouping.grouping_evidence_root != coverage.coverage_root
+    ):
+        return False
+    expected = empty_claim_coverage_root_for(
+        relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        empty_na_proposition_id=FPCP_EMPTY_NA_EQUIVALENCE_V1,
+        coverage_account_root=account.coverage_account_root,
+        relevant_claim_count=0,
+        blocking_unknown_count=0,
+    )
+    return (
+        coverage.coverage_root == expected
+        and _blocking_disposition_count(
+            account, GENESIS_GROUPING_DEPENDENCY_POPULATION
+        )
+        == 0
+    )
+
+
+def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
+    return fragment_programme_claim_account_root_for(
+        profile_id=account.profile_id,
+        work_id=account.work_id,
+        bound_bss_claim_root=account.bound_bss_claim_root,
+        bound_bss_source_set_root=account.bound_bss_source_set_root,
+        int_p_bank_root=account.int_p_bank_root,
+        cut2_account_root=account.cut2_account_root,
+        ordered_contribution_keys=account.ordered_contribution_keys,
+        occurrence_evidence_roots=tuple(
+            occ.occurrence_evidence_root for occ in account.temporal_occurrences
+        ),
+        member_summary_roots=tuple(
+            bundle.summary_evidence_root for bundle in account.member_bundles
+        ),
+        attachment_evidence_root=(
+            None
+            if account.act_level_attachment is None
+            else account.act_level_attachment.attachment_evidence_root
+        ),
+        grouping_disposition=account.grouping.disposition,
+        grouping_evidence_root=account.grouping.grouping_evidence_root,
+        residual_roots=tuple(
+            row.residual_root for row in account.named_residuals
+        ),
+        coverage_account_root=account.coverage_account_root,
+        empty_coverage_roots=tuple(
+            cert.coverage_root for cert in account.empty_coverages
+        ),
+        outcome=account.outcome,
+    )
+
+
+def shared_exact_checked_account_ready(
+    account: FragmentProgrammeClaimAccount | None,
+    violations: tuple[FpcpCheckViolation, ...],
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+) -> bool:
+    """Shared exact checked-account predicate. False unless every conjunct holds.
+
+    Both cut-4 helpers consult this function on the successor opt-in. An
+    absent, foreign, stale, contradictory, or blocking subject is false for
+    both. There is no arm-local true. A stored bool is not this predicate.
+    """
+    if account is None or violations:
+        return False
+    if (
+        account.profile_id
+        != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+        or account.work_id != request.work_id
+        or account.bound_bss_claim_root != request.bound_bss_claim_root
+        or account.bound_bss_source_set_root != request.bound_bss_source_set_root
+        or account.int_p_bank_root
+        != genesis.bounded_plain_section_content_bank.bank_root
+        or account.cut2_account_root != cut2_account_root
+        or account.ordered_contribution_keys != ordered_contribution_keys
+        or account.account_root != _recomputed_account_root(account)
+        or account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
+        or account.named_residuals != ()
+        or not account.member_bundles
+        or not account.temporal_occurrences
+        or _blocking_disposition_count(account, TEMPORAL_APPLICABILITY_POPULATION)
+        != 0
+        or _blocking_disposition_count(
+            account, GENESIS_GROUPING_DEPENDENCY_POPULATION
+        )
+        != 0
+        or not _retained_summary_law(account, ordered_contribution_keys)
+        or not _attachment_law(account)
+        or not _grouping_empty_coverage_law(account)
+    ):
+        return False
+    return True
+
+
 def compute_fragment_programme_claims(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
     *,
     cut2_account_root: str,
     ordered_contribution_keys: tuple[str, ...],
+    profile_id: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
 ) -> FragmentProgrammeClaimComputation:
-    """Produce + independently check; may mark CONTRADICTED on check failure."""
+    """Produce + independently check; may mark CONTRADICTED on check failure.
+
+    ``profile_id`` defaults to ``/first``. Callers that omit it store that id.
+    """
     account = produce_fragment_programme_claims(
         request,
         genesis,
         cut2_account_root=cut2_account_root,
         ordered_contribution_keys=ordered_contribution_keys,
+        profile_id=profile_id,
     )
     violations = check_fragment_programme_claims(
         request,
