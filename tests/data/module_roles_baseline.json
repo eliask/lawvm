@@ -3,12 +3,12 @@
   "counts": {
     "dead": 120,
     "live": 1716,
-    "test_only_live": 107
+    "test_only_live": 116
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 408,
-    "in_scope": 649
+    "cold": 417,
+    "in_scope": 658
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -130,7 +130,16 @@
     "lawvm.us_federal.effect_candidates",
     "lawvm.us_federal.import_statute",
     "lawvm.us_federal.import_usc_release",
-    "lawvm.us_federal.structured_state"
+    "lawvm.us_federal.structured_state",
+    "lawvm.finland.original_enactment_source_completeness",
+    "lawvm.finland.original_enactment_source_completeness.account",
+    "lawvm.finland.original_enactment_source_completeness.check",
+    "lawvm.finland.original_enactment_source_completeness.compute",
+    "lawvm.finland.original_enactment_source_completeness.pins",
+    "lawvm.finland.original_enactment_source_completeness.requirement",
+    "lawvm.finland.original_enactment_source_completeness.selected_read",
+    "lawvm.finland.original_enactment_source_completeness.selection",
+    "lawvm.finland.original_enactment_source_completeness.universe"
   ],
   "test_only_live": [
     "lawvm.core.address_label_residue",
@@ -1418,6 +1427,15 @@
     "lawvm.finland.unit_registry": true,
     "lawvm.finland.vts": true,
     "lawvm.finland.xml_ir": true,
-    "lawvm.finland.xml_statute": false
+    "lawvm.finland.xml_statute": false,
+    "lawvm.finland.original_enactment_source_completeness": false,
+    "lawvm.finland.original_enactment_source_completeness.account": false,
+    "lawvm.finland.original_enactment_source_completeness.check": false,
+    "lawvm.finland.original_enactment_source_completeness.compute": false,
+    "lawvm.finland.original_enactment_source_completeness.pins": false,
+    "lawvm.finland.original_enactment_source_completeness.requirement": false,
+    "lawvm.finland.original_enactment_source_completeness.selected_read": false,
+    "lawvm.finland.original_enactment_source_completeness.selection": false,
+    "lawvm.finland.original_enactment_source_completeness.universe": false
   }
 }

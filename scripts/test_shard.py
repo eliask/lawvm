@@ -1371,6 +1371,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_enactment_genesis_witnesses.py",
         # WITHHOLD-honest FPCP producer/checker + refusal handoff (no helper flip).
         "test_fi_fragment_programme_claims.py",
+        # J4 original-enactment source-completeness join. Observation account
+        # stays OPEN; no checked origin and no selected-legal-state mint.
+        "test_fi_j4_original_enactment_source_completeness.py",
         # Transparent direct-section family assembly: route + non-positive
         # refusal only (bounded; no positive assembly / mint / serving).
         "test_transparent_direct_section_family_assembly_refusal.py",

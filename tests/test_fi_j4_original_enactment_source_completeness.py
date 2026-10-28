@@ -1,0 +1,765 @@
+"""Production-path tests for the Finnish 2023/127 original-enactment join.
+
+Every hostile enters ``compute_original_enactment_source_completeness``.
+The account outcome this candidate can construct is OPEN.
+"""
+
+import inspect
+from dataclasses import fields
+from typing import Literal
+
+import pytest
+from lxml import etree
+
+from lawvm.finland.base_source_set.roles import BaseSourceRole, BaseSourceRoleTerminal
+from lawvm.finland.compiler_source_selection.requirement import (
+    FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+    RequirementRole,
+)
+from lawvm.finland.compiler_source_selection.selected_read import (
+    SelectedSourceReadOutcome,
+)
+from lawvm.finland.compiler_source_selection.selection import (
+    _SUPPORTED_SOURCE_UNIT_SCOPES,
+)
+from lawvm.finland.compiler_source_selection.universe import (
+    _W3A_REVIEWED_REVISION_POPULATION,
+)
+from lawvm.finland.corpus import get_corpus
+from lawvm.finland.enactment_genesis.body_fragment_composition import (
+    _grouping_dependency_evidence_available,
+    _source_owned_temporal_claim_available,
+)
+from lawvm.finland.original_enactment_source_completeness.account import (
+    CompletenessComputationDisposition,
+    CompletenessOutcome,
+    CompletenessRowTerminal,
+    OriginalEnactmentCompletenessComputation,
+    OriginalEnactmentSourceCompletenessAccount,
+)
+from lawvm.finland.original_enactment_source_completeness.check import (
+    check_original_enactment_source_completeness,
+)
+from lawvm.finland.original_enactment_source_completeness.compute import (
+    OriginalEnactmentCompletenessRequest,
+    ProposedContentFamilyValue,
+    ProposedFamilyValueKind,
+    RoleByteOffer,
+    _predicate_would_account,
+    compute_original_enactment_source_completeness,
+    offered_revision_identity_is_prefix,
+)
+from lawvm.finland.original_enactment_source_completeness.pins import (
+    AMENDMENT_DIGEST,
+    AMENDMENT_LABELS,
+    AMENDMENT_REQUIREMENT_ID,
+    ASSEMBLY_PAIRING_GROUP,
+    CANONICAL_REQUIREMENT_IDS,
+    DENOMINATOR_MEMBER_IDS,
+    FRAGMENT_CLAIMED_SCOPE,
+    FRAGMENT_COMPOSITION_PROFILE_ID,
+    FRAGMENT_CONTENT_PROFILE_ID,
+    HTML_PUBLICATION_DIGEST,
+    HTML_PUBLICATION_LOCATOR,
+    LATER_AMENDMENT_DIGESTS,
+    OPEN_STOPS,
+    ORIGINAL_ENACTMENT_BYTE_LENGTH,
+    ORIGINAL_ENACTMENT_DIGEST,
+    ORIGINAL_ENACTMENT_LOCATOR,
+    ORIGINAL_ENACTMENT_REVISION_ID,
+    ORIGINAL_ENACTMENT_WORK_ID,
+    PAIRING_GROUP,
+    POPULATION_AMENDMENT,
+    POPULATION_FRAGMENT,
+    POPULATION_ORIGINAL,
+    RECORDING_INCLUDED_LEGAL_CONTENT,
+    RECORDING_PUBLICATION_WITNESS,
+    REMAINDER_ROWS,
+    SECTION_IDS,
+    TRACK_B_CITE_CHECK_ROOT,
+)
+from lawvm.finland.original_enactment_source_completeness.requirement import (
+    OriginalEnactmentRequirementVariant,
+    fi_original_enactment_source_w3a_primary_v0,
+)
+from lawvm.finland.original_enactment_source_completeness.selected_read import (
+    OriginalEnactmentReadAttempt,
+)
+from lawvm.finland.original_enactment_source_completeness.selection import (
+    select_original_enactment_sources,
+)
+from lawvm.finland.original_enactment_source_completeness.universe import (
+    original_enactment_universe,
+)
+from lawvm.finland.source_model import content_digest_witness
+
+_EMITTED = ("sec_2", "sec_3", "sec_4", "sec_8", "sec_9")
+_UNSUPPORTED = ("sec_1", "sec_5", "sec_6", "sec_7")
+_FAMILY_EMITTED = {
+    CompletenessRowTerminal.EMITTED_INLINE_PRESERVED_PARAGRAPH,
+    CompletenessRowTerminal.EMITTED_MULTI_PARAGRAPH_SUBSECTION,
+    CompletenessRowTerminal.EMITTED_OPERATIVE_TABLE,
+}
+_SWEDISH_LOCATOR = "finlex://sd/2023/127/swe/main.xml"
+_AMENDMENT_LOCATOR = "finlex://sd/2026/87/fin/main.xml"
+_CONS_LOCATORS = (
+    "finlex://sd-cons/2023/127/fin@20230127/main.xml",
+    "finlex://sd-cons/2023/127/fin@20260087/main.xml",
+)
+
+
+def _spans() -> dict[str, bytes]:
+    corpus = get_corpus()
+    locators = (
+        ORIGINAL_ENACTMENT_LOCATOR,
+        _SWEDISH_LOCATOR,
+        _AMENDMENT_LOCATOR,
+        *_CONS_LOCATORS,
+        HTML_PUBLICATION_LOCATOR,
+    )
+    loaded: dict[str, bytes] = {}
+    for locator in locators:
+        raw = corpus.read_locator(locator)
+        assert raw is not None, locator
+        loaded[locator] = raw
+    source = corpus.read_source("2023/127")
+    assert source == loaded[ORIGINAL_ENACTMENT_LOCATOR]
+    return loaded
+
+
+@pytest.fixture(scope="module")
+def spans() -> dict[str, bytes]:
+    return _spans()
+
+
+def _attempt(replica_id: str, owned_bytes: bytes | None) -> OriginalEnactmentReadAttempt:
+    return OriginalEnactmentReadAttempt(
+        replica_id=replica_id,
+        work_id=ORIGINAL_ENACTMENT_WORK_ID,
+        owned_bytes=owned_bytes,
+    )
+
+
+def _compute(
+    raw: bytes,
+    *,
+    requirement_ids: tuple[str, ...] | None = None,
+    denominator_member_ids: tuple[str, ...] | None = None,
+    offered_revision_identity: str | None = None,
+    role_byte_offers: tuple[RoleByteOffer, ...] = (),
+    proposed_family_values: tuple[ProposedContentFamilyValue, ...] = (),
+    act_claim: Literal["denominator", "fragment_count"] = "denominator",
+    closure_claim: Literal["none", "base_source_set_produced"] = "none",
+    selected_state_claim: Literal["none", "track_b_produced"] = "none",
+    benign_emission_claim: bool = False,
+    absence_claim: Literal["uncertified", "zero_element_count"] = "uncertified",
+    admit_despite_shape_eid: str | None = None,
+    dispose_by_sec_9_heading: bool = False,
+) -> OriginalEnactmentCompletenessComputation:
+    return compute_original_enactment_source_completeness(
+        OriginalEnactmentCompletenessRequest(
+            attempts=(_attempt(ORIGINAL_ENACTMENT_LOCATOR, raw),),
+            requirement_ids=requirement_ids,
+            denominator_member_ids=denominator_member_ids,
+            offered_revision_identity=offered_revision_identity,
+            role_byte_offers=role_byte_offers,
+            proposed_family_values=proposed_family_values,
+            act_claim=act_claim,
+            closure_claim=closure_claim,
+            selected_state_claim=selected_state_claim,
+            benign_emission_claim=benign_emission_claim,
+            absence_claim=absence_claim,
+            admit_despite_shape_eid=admit_despite_shape_eid,
+            dispose_by_sec_9_heading=dispose_by_sec_9_heading,
+        )
+    )
+
+
+def _account(
+    raw: bytes,
+    *,
+    proposed_family_values: tuple[ProposedContentFamilyValue, ...] = (),
+    act_claim: Literal["denominator", "fragment_count"] = "denominator",
+    closure_claim: Literal["none", "base_source_set_produced"] = "none",
+    selected_state_claim: Literal["none", "track_b_produced"] = "none",
+    benign_emission_claim: bool = False,
+    absence_claim: Literal["uncertified", "zero_element_count"] = "uncertified",
+    admit_despite_shape_eid: str | None = None,
+    dispose_by_sec_9_heading: bool = False,
+) -> OriginalEnactmentSourceCompletenessAccount:
+    computation = _compute(
+        raw,
+        proposed_family_values=proposed_family_values,
+        act_claim=act_claim,
+        closure_claim=closure_claim,
+        selected_state_claim=selected_state_claim,
+        benign_emission_claim=benign_emission_claim,
+        absence_claim=absence_claim,
+        admit_despite_shape_eid=admit_despite_shape_eid,
+        dispose_by_sec_9_heading=dispose_by_sec_9_heading,
+    )
+    assert computation.account is not None
+    return computation.account
+
+
+def _assert_open_stops(account: OriginalEnactmentSourceCompletenessAccount) -> None:
+    assert account.completeness_outcome is CompletenessOutcome.OPEN
+    assert account.selected_legal_state_present is False
+    assert account.j1_open is True
+    assert account.open_stops == OPEN_STOPS
+    assert account.publication_witness_is_selected_read is False
+    assert account.publication_witness_locator == HTML_PUBLICATION_LOCATOR
+    assert account.publication_witness_digest == HTML_PUBLICATION_DIGEST
+    names = {field.name for field in fields(account)}
+    assert "j4_closure" not in names
+    assert "checked_finland_base_origin" not in names
+    assert "selected_legal_state_cut" not in names
+    assert all(row.terminal not in _FAMILY_EMITTED for row in account.denominator_rows)
+    assert all(
+        row.terminal is not CompletenessRowTerminal.ABSENCE_CHECKED
+        for row in account.denominator_rows
+    )
+    by_population = {row.population_id: row for row in account.populations}
+    assert set(by_population) == {
+        POPULATION_ORIGINAL,
+        POPULATION_FRAGMENT,
+        POPULATION_AMENDMENT,
+    }
+    original = by_population[POPULATION_ORIGINAL]
+    fragment = by_population[POPULATION_FRAGMENT]
+    amendment = by_population[POPULATION_AMENDMENT]
+    assert all(section_id in original.member_keys for section_id in SECTION_IDS)
+    assert "statuteProvisionsWrapper" in original.member_keys
+    assert fragment.identity == (
+        f"{FRAGMENT_CONTENT_PROFILE_ID}|{FRAGMENT_COMPOSITION_PROFILE_ID}"
+    )
+    assert set(amendment.member_keys) == {"label:3", "label:4"}
+    assert set(amendment.member_keys).isdisjoint(SECTION_IDS)
+    assert original.member_keys != fragment.member_keys
+    assert account.amendment_citation_requirement_id == AMENDMENT_REQUIREMENT_ID
+    assert account.amendment_citation_digest == AMENDMENT_DIGEST
+    assert account.amendment_citation_labels == AMENDMENT_LABELS
+    assert account.later_amendment_digests == LATER_AMENDMENT_DIGESTS
+    remainder = {(row.locator, row.content_digest) for row in account.remainder_rows}
+    assert remainder == {(locator, digest) for locator, digest, _reason in REMAINDER_ROWS}
+
+
+def _section_text(raw: bytes, eid: str) -> str:
+    root = etree.fromstring(raw)
+    for element in root.iter():
+        if isinstance(element.tag, str) and element.tag.endswith("}section"):
+            if element.get("eId") == eid:
+                return "".join(str(part) for part in element.itertext())
+    raise AssertionError(eid)
+
+
+def _replace_section(original: bytes, amendment: bytes, eid: str) -> bytes:
+    original_root = etree.fromstring(original)
+    amendment_root = etree.fromstring(amendment)
+    original_section = None
+    amendment_section = None
+    for element in original_root.iter():
+        if isinstance(element.tag, str) and element.tag.endswith("}section"):
+            if element.get("eId") == eid:
+                original_section = element
+    for element in amendment_root.iter():
+        if isinstance(element.tag, str) and element.tag.endswith("}section"):
+            if element.get("eId") == eid:
+                amendment_section = element
+    assert original_section is not None
+    assert amendment_section is not None
+    parent = original_section.getparent()
+    assert parent is not None
+    index = list(parent).index(original_section)
+    parent.remove(original_section)
+    parent.insert(index, amendment_section)
+    mutated = etree.tostring(original_root, xml_declaration=False, encoding="UTF-8")
+    assert isinstance(mutated, bytes)
+    return mutated
+
+
+def test_sibling_requirement_does_not_widen_amendment_selection() -> None:
+    requirement_set = fi_original_enactment_source_w3a_primary_v0()
+    assert requirement_set.set_id == "fi_original_enactment_source_w3a_primary_v0"
+    assert tuple(row.requirement_id for row in requirement_set.requirements) == (
+        CANONICAL_REQUIREMENT_IDS
+    )
+    roles = {
+        OriginalEnactmentRequirementVariant.METADATA: BaseSourceRole.METADATA_EXPRESSION,
+        OriginalEnactmentRequirementVariant.STRUCTURE: (
+            BaseSourceRole.BODY_STRUCTURE_EXPRESSION
+        ),
+        OriginalEnactmentRequirementVariant.PAYLOAD_TEXT: (
+            BaseSourceRole.BODY_TEXT_EXPRESSION
+        ),
+    }
+    for requirement in requirement_set.requirements:
+        assert requirement.base_role is roles[requirement.variant]
+        assert requirement.source_unit_scope == "original_enactment_xml"
+        assert requirement.content_digest is None
+        assert requirement.locator is None
+        assert requirement.candidate_revision_id is None
+        assert requirement.amending_work_id is None
+        assert requirement.section_labels == ()
+        assert requirement.currentness_required is False
+    universe = original_enactment_universe(requirement_set)
+    assert len(universe.members) == 1
+    member = universe.members[0]
+    assert member.work_id == ORIGINAL_ENACTMENT_WORK_ID
+    assert not hasattr(member, "amendment_id")
+    selection = select_original_enactment_sources(universe)
+    assert len(selection.selected) == 3
+    assert len({row.content_digest for row in selection.selected}) == 1
+    assert RequirementRole.__args__ == ("amendment_instruction_source",)
+    assert _SUPPORTED_SOURCE_UNIT_SCOPES == frozenset({"amendment_instruction_xml"})
+    assert all(
+        amendment_id != ORIGINAL_ENACTMENT_WORK_ID
+        for _tip, amendment_id in _W3A_REVIEWED_REVISION_POPULATION
+    )
+    assert (
+        FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.requirements[0].requirement_id
+        == AMENDMENT_REQUIREMENT_ID
+    )
+    for helper in (
+        _source_owned_temporal_claim_available,
+        _grouping_dependency_evidence_available,
+    ):
+        source = inspect.getsource(helper)
+        assert "return False" in source
+        assert "return True" not in source
+
+
+def test_happy_original_enactment_account_stays_open(spans: dict[str, bytes]) -> None:
+    raw = spans[ORIGINAL_ENACTMENT_LOCATOR]
+    assert len(raw) == ORIGINAL_ENACTMENT_BYTE_LENGTH
+    assert content_digest_witness(raw).digest == ORIGINAL_ENACTMENT_DIGEST
+    computation = _compute(raw)
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_OPEN
+    assert computation.reason == "open"
+    assert check_original_enactment_source_completeness(computation) == ()
+    account = computation.account
+    assert account is not None
+    _assert_open_stops(account)
+    assert account.semantic_digest == ORIGINAL_ENACTMENT_DIGEST
+    assert account.selected_read_outcome == str(SelectedSourceReadOutcome.PRODUCED)
+    assert account.selected_revision_id == ORIGINAL_ENACTMENT_REVISION_ID
+    assert account.selected_revision_id == f"fi_farchive_content:{ORIGINAL_ENACTMENT_DIGEST}"
+    assert account.assembly_revision_id == (
+        f"rev:farchive:{ORIGINAL_ENACTMENT_WORK_ID}:{ORIGINAL_ENACTMENT_DIGEST[:16]}"
+    )
+    assert account.assembly_revision_id != account.selected_revision_id
+    assert account.revision_join_refused is False
+    assert account.scoped_topology_check_root == TRACK_B_CITE_CHECK_ROOT
+    assert account.assembly_content_digest == ORIGINAL_ENACTMENT_DIGEST
+    assert account.track_b_owner_selected_legal_state_present is False
+    assert len(account.selected_use_roots) == 3
+    assert len(set(account.selected_use_roots)) == 3
+    assert account.base_source_set_outcome == "BaseSourceSetProduced"
+    assert account.full_work_claim == "FullWorkGenesisNotClaimed"
+    assert account.base_source_pairing_group == PAIRING_GROUP
+    assert account.base_source_pairing_group != ASSEMBLY_PAIRING_GROUP
+    bound = {
+        BaseSourceRole.METADATA_EXPRESSION,
+        BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+        BaseSourceRole.BODY_TEXT_EXPRESSION,
+    }
+    observed = {role: terminal for role, terminal in account.role_terminals}
+    for role in bound:
+        assert observed[str(role)] == str(BaseSourceRoleTerminal.BOUND)
+    assert observed[str(BaseSourceRole.ATTACHMENT_SOURCE)] == str(
+        BaseSourceRoleTerminal.NOT_APPLICABLE
+    )
+    assert observed[str(BaseSourceRole.EVIDENCE_ONLY_SOURCE)] == str(
+        BaseSourceRoleTerminal.NOT_APPLICABLE
+    )
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["meta"].terminal is CompletenessRowTerminal.METADATA_BOUND
+    assert rows["preface"].terminal is CompletenessRowTerminal.PUBLICATION_ONLY_TOPOLOGY
+    assert rows["preamble"].terminal is CompletenessRowTerminal.PUBLICATION_ONLY_TOPOLOGY
+    assert rows["body"].terminal is None
+    assert rows["body"].recording == RECORDING_INCLUDED_LEGAL_CONTENT
+    assert rows["statuteProvisionsWrapper"].terminal is (
+        CompletenessRowTerminal.TRANSPARENT_CARRIER
+    )
+    assert rows["conclusions"].terminal is CompletenessRowTerminal.PUBLICATION_ONLY_TOPOLOGY
+    for eid in _EMITTED:
+        assert rows[eid].terminal is CompletenessRowTerminal.EMITTED_PLAIN_SECTION
+    for eid in _UNSUPPORTED:
+        assert rows[eid].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert rows["compartment:body"].terminal is None
+    assert rows["compartment:body"].recording == RECORDING_INCLUDED_LEGAL_CONTENT
+    assert account.body_recording == RECORDING_INCLUDED_LEGAL_CONTENT
+    assert account.attachment_element_count == 0
+    assert rows["compartment:attachment"].terminal is (
+        CompletenessRowTerminal.ABSENCE_UNCERTIFIED
+    )
+    assert rows["compartment:supplement"].terminal is (
+        CompletenessRowTerminal.ABSENCE_UNCERTIFIED
+    )
+    assert rows["compartment:publication_media"].terminal is None
+    assert rows["compartment:publication_media"].recording == RECORDING_PUBLICATION_WITNESS
+    assert rows["compartment:publication_media"].terminal is not (
+        CompletenessRowTerminal.PUBLICATION_ONLY_TOPOLOGY
+    )
+    assert account.fragment_claimed_scope == FRAGMENT_CLAIMED_SCOPE
+    assert account.fragment_composition_outcome == "FragmentCompositionWithheld"
+    assert account.fragment_contribution_eids == _EMITTED
+    assert account.fragment_contribution_keys != DENOMINATOR_MEMBER_IDS
+    assert _predicate_would_account(
+        account.denominator_rows, account.role_terminals
+    ) is False
+
+
+def test_h_j4_amend_bytes_contradicts_base_role(spans: dict[str, bytes]) -> None:
+    amendment = spans[_AMENDMENT_LOCATOR]
+    assert content_digest_witness(amendment).digest == AMENDMENT_DIGEST
+    computation = _compute(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        role_byte_offers=(
+            RoleByteOffer(
+                role=BaseSourceRole.BODY_TEXT_EXPRESSION,
+                owned_bytes=amendment,
+            ),
+        ),
+    )
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
+    account = computation.account
+    assert account is not None
+    _assert_open_stops(account)
+    assert account.selected_read_outcome == str(SelectedSourceReadOutcome.PRODUCED)
+    observed = {role: terminal for role, terminal in account.role_terminals}
+    assert observed[str(BaseSourceRole.BODY_TEXT_EXPRESSION)] == str(
+        BaseSourceRoleTerminal.CONTRADICTED
+    )
+    assert AMENDMENT_DIGEST in account.later_amendment_digests
+    assert account.completeness_outcome is not CompletenessOutcome.SOURCE_DENOMINATOR_ACCOUNTED
+
+
+@pytest.mark.parametrize("locator", _CONS_LOCATORS)
+def test_h_j4_cons_is_not_the_selected_read(
+    spans: dict[str, bytes], locator: str
+) -> None:
+    computation = compute_original_enactment_source_completeness(
+        OriginalEnactmentCompletenessRequest(attempts=(_attempt(locator, spans[locator]),))
+    )
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
+    account = computation.account
+    assert account is not None
+    _assert_open_stops(account)
+    assert account.selected_read_outcome == str(SelectedSourceReadOutcome.CONTRADICTED)
+    assert account.semantic_digest is None
+    assert account.selected_revision_id is None
+
+
+def test_h_j4_html_stays_a_publication_remainder(spans: dict[str, bytes]) -> None:
+    computation = compute_original_enactment_source_completeness(
+        OriginalEnactmentCompletenessRequest(
+            attempts=(_attempt(HTML_PUBLICATION_LOCATOR, spans[HTML_PUBLICATION_LOCATOR]),)
+        )
+    )
+    account = computation.account
+    assert account is not None
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
+    _assert_open_stops(account)
+    assert account.semantic_digest != HTML_PUBLICATION_DIGEST
+    assert account.publication_witness_is_selected_read is False
+    assert any(
+        row.locator == HTML_PUBLICATION_LOCATOR
+        and row.content_digest == HTML_PUBLICATION_DIGEST
+        for row in account.remainder_rows
+    )
+
+
+def test_h_j4_swedish_original_is_ineligible(spans: dict[str, bytes]) -> None:
+    computation = compute_original_enactment_source_completeness(
+        OriginalEnactmentCompletenessRequest(
+            attempts=(_attempt(_SWEDISH_LOCATOR, spans[_SWEDISH_LOCATOR]),)
+        )
+    )
+    account = computation.account
+    assert account is not None
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
+    _assert_open_stops(account)
+    assert account.semantic_digest is None
+    assert any(row.locator == _SWEDISH_LOCATOR for row in account.remainder_rows)
+
+
+def test_h_j4_reselect_does_not_adopt_a_readable_consolidation(
+    spans: dict[str, bytes],
+) -> None:
+    consolidation = _CONS_LOCATORS[0]
+    computation = compute_original_enactment_source_completeness(
+        OriginalEnactmentCompletenessRequest(
+            attempts=(
+                _attempt(ORIGINAL_ENACTMENT_LOCATOR, None),
+                _attempt(consolidation, spans[consolidation]),
+            )
+        )
+    )
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_UNAVAILABLE
+    account = computation.account
+    assert account is not None
+    _assert_open_stops(account)
+    assert account.selected_read_outcome == str(SelectedSourceReadOutcome.UNAVAILABLE)
+    assert account.semantic_digest is None
+    assert account.selected_revision_id is None
+    assert account.base_source_set_root is None
+    assert account.exact_topology_root is None
+
+
+def test_h_j4_collapse_refuses_one_requirement_id(spans: dict[str, bytes]) -> None:
+    computation = _compute(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        requirement_ids=("req:fi_base_metadata:2023/127",),
+    )
+    assert computation.disposition is CompletenessComputationDisposition.REFUSED
+    assert computation.account is None
+    assert computation.reason == "requirement_set_collapsed"
+    assert check_original_enactment_source_completeness(computation) == ()
+
+
+def test_h_j4_labels_are_not_the_act_denominator(spans: dict[str, bytes]) -> None:
+    computation = _compute(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        denominator_member_ids=AMENDMENT_LABELS,
+    )
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
+    account = computation.account
+    assert account is not None
+    _assert_open_stops(account)
+    assert tuple(row.row_id for row in account.denominator_rows) == AMENDMENT_LABELS
+    assert all(
+        row.terminal is CompletenessRowTerminal.CONTRADICTED
+        for row in account.denominator_rows
+    )
+    assert account.completeness_outcome is not CompletenessOutcome.SOURCE_DENOMINATOR_ACCOUNTED
+
+
+def test_h_j4_drop_sec_contradicts_the_account(spans: dict[str, bytes]) -> None:
+    declared = tuple(row_id for row_id in DENOMINATOR_MEMBER_IDS if row_id != "sec_1")
+    computation = _compute(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        denominator_member_ids=declared,
+    )
+    account = computation.account
+    assert account is not None
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
+    _assert_open_stops(account)
+    assert "sec_1" not in {row.row_id for row in account.denominator_rows}
+    assert "sec_1" in {
+        key
+        for row in account.populations
+        if row.population_id == POPULATION_ORIGINAL
+        for key in row.member_keys
+    }
+
+
+def test_h_j4_replace_34_contradicts_mutated_original(spans: dict[str, bytes]) -> None:
+    original = spans[ORIGINAL_ENACTMENT_LOCATOR]
+    amendment = spans[_AMENDMENT_LOCATOR]
+    assert _section_text(original, "sec_3") != _section_text(amendment, "sec_3")
+    mutated = _replace_section(original, amendment, "sec_3")
+    assert _section_text(mutated, "sec_3") == _section_text(amendment, "sec_3")
+    assert content_digest_witness(mutated).digest != ORIGINAL_ENACTMENT_DIGEST
+    computation = _compute(mutated)
+    account = computation.account
+    assert account is not None
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
+    _assert_open_stops(account)
+    assert account.selected_read_outcome == str(SelectedSourceReadOutcome.CONTRADICTED)
+    assert account.semantic_digest is None
+
+
+def test_h_j4_wrapper_omission_contradicts(spans: dict[str, bytes]) -> None:
+    declared = tuple(
+        row_id for row_id in DENOMINATOR_MEMBER_IDS if row_id != "statuteProvisionsWrapper"
+    )
+    assert all(section_id in declared for section_id in SECTION_IDS)
+    computation = _compute(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        denominator_member_ids=declared,
+    )
+    account = computation.account
+    assert account is not None
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
+    _assert_open_stops(account)
+    assert "statuteProvisionsWrapper" not in {row.row_id for row in account.denominator_rows}
+
+
+def test_h_j4_flatten_table_does_not_emit(spans: dict[str, bytes]) -> None:
+    computation = _compute(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        proposed_family_values=(
+            ProposedContentFamilyValue(
+                section_eid="sec_6",
+                kind=ProposedFamilyValueKind.FLATTENED_CONTENT_STRING,
+            ),
+            ProposedContentFamilyValue(
+                section_eid="sec_7",
+                kind=ProposedFamilyValueKind.FLATTENED_CONTENT_STRING,
+            ),
+        ),
+    )
+    account = computation.account
+    assert account is not None
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_OPEN
+    _assert_open_stops(account)
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["sec_6"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert rows["sec_7"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert {item.section_eid for item in account.family_refusals} == {"sec_6", "sec_7"}
+    assert all(
+        item.proposal_kind == str(ProposedFamilyValueKind.FLATTENED_CONTENT_STRING)
+        for item in account.family_refusals
+    )
+
+
+def test_h_j4_drop_inline_does_not_emit(spans: dict[str, bytes]) -> None:
+    account = _account(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        proposed_family_values=(
+            ProposedContentFamilyValue(
+                section_eid="sec_1",
+                kind=ProposedFamilyValueKind.DROPPED_INLINE,
+            ),
+        ),
+    )
+    _assert_open_stops(account)
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["sec_1"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert account.family_refusals[0].section_eid == "sec_1"
+    assert account.family_refusals[0].row_terminal == str(
+        CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    )
+    assert "sec_1" not in account.fragment_contribution_eids
+
+
+def test_h_j4_drop_paragraph_does_not_emit(spans: dict[str, bytes]) -> None:
+    account = _account(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        proposed_family_values=(
+            ProposedContentFamilyValue(
+                section_eid="sec_5",
+                kind=ProposedFamilyValueKind.DROPPED_PARAGRAPH,
+                paragraph_eid="para_1",
+            ),
+        ),
+    )
+    _assert_open_stops(account)
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["sec_5"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert account.family_refusals[0].paragraph_eid == "para_1"
+    assert account.family_refusals[0].row_terminal == str(
+        CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    )
+
+
+def test_h_j4_fragment_count_is_not_the_act(spans: dict[str, bytes]) -> None:
+    account = _account(spans[ORIGINAL_ENACTMENT_LOCATOR], act_claim="fragment_count")
+    _assert_open_stops(account)
+    assert account.fragment_count_refused_as_act is True
+    assert account.fragment_contribution_keys != DENOMINATOR_MEMBER_IDS
+    assert account.completeness_outcome is CompletenessOutcome.OPEN
+
+
+def test_h_j4_bss_produced_is_not_j4_closure(spans: dict[str, bytes]) -> None:
+    account = _account(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        closure_claim="base_source_set_produced",
+    )
+    _assert_open_stops(account)
+    assert account.closure_claim_refused is True
+    assert account.full_work_claim == "FullWorkGenesisNotClaimed"
+    assert "STOP-C-SCOPE-COMPLETE" in account.open_stops
+    assert account.completeness_outcome is CompletenessOutcome.OPEN
+
+
+def test_h_j4_topology_is_not_selected_legal_state(spans: dict[str, bytes]) -> None:
+    account = _account(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        selected_state_claim="track_b_produced",
+    )
+    _assert_open_stops(account)
+    assert account.selected_legal_state_present is False
+    assert account.track_b_owner_selected_legal_state_present is False
+    assert account.scoped_topology_check_root == TRACK_B_CITE_CHECK_ROOT
+
+
+def test_h_j4_benign_syntax_is_not_content_emission(spans: dict[str, bytes]) -> None:
+    account = _account(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        benign_emission_claim=True,
+    )
+    _assert_open_stops(account)
+    assert account.benign_emission_refused is True
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["sec_1"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert rows["sec_6"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert rows["sec_7"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+
+
+def test_h_j4_zero_attachments_are_not_absence_checked(spans: dict[str, bytes]) -> None:
+    account = _account(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        absence_claim="zero_element_count",
+    )
+    _assert_open_stops(account)
+    assert account.absence_claim_refused is True
+    assert account.attachment_element_count == 0
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["compartment:attachment"].terminal is (
+        CompletenessRowTerminal.ABSENCE_UNCERTIFIED
+    )
+    assert rows["compartment:supplement"].terminal is (
+        CompletenessRowTerminal.ABSENCE_UNCERTIFIED
+    )
+
+
+def test_h_j4_eid_does_not_admit_a_failed_shape(spans: dict[str, bytes]) -> None:
+    account = _account(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        admit_despite_shape_eid="sec_1",
+    )
+    _assert_open_stops(account)
+    assert account.eid_admission_refused == ("sec_1",)
+    assert "sec_1" not in account.fragment_contribution_eids
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["sec_1"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+
+
+def test_h_j4_sec_9_heading_does_not_dispose_j1(spans: dict[str, bytes]) -> None:
+    account = _account(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        dispose_by_sec_9_heading=True,
+    )
+    _assert_open_stops(account)
+    assert account.heading_disposal_refused is True
+    assert account.j1_open is True
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["sec_1"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert rows["sec_9"].terminal is CompletenessRowTerminal.EMITTED_PLAIN_SECTION
+    assert "sec_1" not in account.fragment_contribution_eids
+
+
+@pytest.mark.parametrize(
+    "offered",
+    (
+        ORIGINAL_ENACTMENT_DIGEST[:16],
+        f"rev:farchive:{ORIGINAL_ENACTMENT_WORK_ID}:{ORIGINAL_ENACTMENT_DIGEST[:16]}",
+    ),
+)
+def test_h_j4_prefix_does_not_join(spans: dict[str, bytes], offered: str) -> None:
+    assert offered_revision_identity_is_prefix(offered, ORIGINAL_ENACTMENT_DIGEST)
+    computation = _compute(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        offered_revision_identity=offered,
+    )
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_OPEN
+    account = computation.account
+    assert account is not None
+    _assert_open_stops(account)
+    assert account.revision_join_refused is True
+    assert account.scoped_topology_check_root is None
+    assert account.selected_revision_id == ORIGINAL_ENACTMENT_REVISION_ID
+    assert account.selected_revision_id != offered
+    assert check_original_enactment_source_completeness(computation) == ()

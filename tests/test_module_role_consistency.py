@@ -1358,6 +1358,42 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "lawvm.finland.native_programme_etp_receive.refuse",
         )
     ),
+    # J4 original-enactment source completeness join stays test_only_live.
+    # Completeness outcome OPEN; no checked origin / SelectedLegalStateCut.
+    *(
+        FrontierOwnership(
+            module=module,
+            classification="test_only_live",
+            owner="finland/j4-original-enactment-source-completeness",
+            expires_on=date(2026, 12, 31),
+            stop_condition=(
+                "Stop widening original-enactment source-completeness until "
+                "a later mandate authorizes completeness closure or checked "
+                "origin. Completeness stays OPEN; no SelectedLegalStateCut."
+            ),
+            banked_artifact=(
+                "tests/test_fi_j4_original_enactment_source_completeness.py"
+            ),
+            parity_or_replacement=(
+                "Observation join over original-source populations only. "
+                "Not whole-work positivity and not a serving handoff."
+            ),
+            deletion_trigger=(
+                "Completeness closure mandate, or deletion of this surface."
+            ),
+        )
+        for module in (
+            "lawvm.finland.original_enactment_source_completeness",
+            "lawvm.finland.original_enactment_source_completeness.account",
+            "lawvm.finland.original_enactment_source_completeness.check",
+            "lawvm.finland.original_enactment_source_completeness.compute",
+            "lawvm.finland.original_enactment_source_completeness.pins",
+            "lawvm.finland.original_enactment_source_completeness.requirement",
+            "lawvm.finland.original_enactment_source_completeness.selected_read",
+            "lawvm.finland.original_enactment_source_completeness.selection",
+            "lawvm.finland.original_enactment_source_completeness.universe",
+        )
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new
