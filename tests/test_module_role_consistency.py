@@ -1324,6 +1324,40 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "lawvm.finland.pure_programme_assembly_fixture.rows",
         )
     ),
+    # Native programme / effective-time receive stays test_only_live.
+    # Activation, mint, and SelectedLegalStateCut stay withheld.
+    *(
+        FrontierOwnership(
+            module=module,
+            classification="test_only_live",
+            owner="finland/native-programme-etp-receive",
+            expires_on=date(2026, 12, 31),
+            stop_condition=(
+                "Stop widening native programme and effective-time receive "
+                "until a separate activation mandate authorizes production "
+                "admission. Activation, mint, and SelectedLegalStateCut stay "
+                "withheld."
+            ),
+            banked_artifact=(
+                "tests/test_fi_fragment_programme_claims.py"
+            ),
+            parity_or_replacement=(
+                "Native receive terminals qualify the receiving checker only. "
+                "They are not whole-work positivity, not an unproduced "
+                "whole-work contribution join, and not a serving handoff."
+            ),
+            deletion_trigger=(
+                "A separate activation mandate, or deletion of this surface."
+            ),
+        )
+        for module in (
+            "lawvm.finland.native_programme_etp_receive",
+            "lawvm.finland.native_programme_etp_receive.carriers",
+            "lawvm.finland.native_programme_etp_receive.effective_time",
+            "lawvm.finland.native_programme_etp_receive.programme",
+            "lawvm.finland.native_programme_etp_receive.refuse",
+        )
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new

@@ -1380,6 +1380,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Track C fixture-only pure programme / effective-time assembly
         # (hypothetical carriers; native activation WITHHELD; no mint).
         "test_fi_pure_programme_assembly_fixture.py",
+        # Native programme / effective-time receive. Non-serving checker;
+        # activation, mint, and SelectedLegalStateCut stay withheld.
+        "test_fi_native_programme_etp_receive.py",
         # FI-C0B canonical INSERT/apply population and the conditional FI-C1
         # observation-only projection; all rows remain evidence, never replay
         # or admission authority.

@@ -3,12 +3,12 @@
   "counts": {
     "dead": 120,
     "live": 1716,
-    "test_only_live": 102
+    "test_only_live": 107
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 403,
-    "in_scope": 644
+    "cold": 408,
+    "in_scope": 649
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -170,6 +170,11 @@
     "lawvm.finland.johtolause.fallback_residue",
     "lawvm.finland.johtolause.token_model",
     "lawvm.finland.legal_surface.family_census",
+    "lawvm.finland.native_programme_etp_receive",
+    "lawvm.finland.native_programme_etp_receive.carriers",
+    "lawvm.finland.native_programme_etp_receive.effective_time",
+    "lawvm.finland.native_programme_etp_receive.programme",
+    "lawvm.finland.native_programme_etp_receive.refuse",
     "lawvm.finland.pure_programme_assembly_fixture",
     "lawvm.finland.pure_programme_assembly_fixture.assemble",
     "lawvm.finland.pure_programme_assembly_fixture.carriers",
@@ -1132,6 +1137,11 @@
     "lawvm.finland.morphology.plurals": true,
     "lawvm.finland.morphology.stems": true,
     "lawvm.finland.mutation_boundary_proof_projector": true,
+    "lawvm.finland.native_programme_etp_receive": false,
+    "lawvm.finland.native_programme_etp_receive.carriers": false,
+    "lawvm.finland.native_programme_etp_receive.effective_time": false,
+    "lawvm.finland.native_programme_etp_receive.programme": false,
+    "lawvm.finland.native_programme_etp_receive.refuse": false,
     "lawvm.finland.no_write_observation": false,
     "lawvm.finland.normalize": true,
     "lawvm.finland.normalize_fallback_heuristic_census": false,
