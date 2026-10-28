@@ -11,6 +11,9 @@ from lawvm.finland.original_enactment_source_completeness.account import (
     CompletenessOutcome,
     CompletenessRowTerminal,
     OriginalEnactmentCompletenessComputation,
+    absence_rows_match,
+    family_rows_match,
+    source_denominator_outcome_authorized,
 )
 from lawvm.finland.original_enactment_source_completeness.pins import (
     AMENDMENT_DIGEST,
@@ -38,12 +41,14 @@ from lawvm.finland.original_enactment_source_completeness.pins import (
 class OriginalEnactmentCompletenessViolation(StrEnum):
     REFUSED_WITH_ACCOUNT = "refused_with_account"
     MISSING_ACCOUNT = "missing_account"
-    COMPLETENESS_OUTCOME = "completeness_outcome_not_open"
+    ACCOUNTED_WITHOUT_PREDICATE = "accounted_without_complete_predicate"
+    OPEN_DESPITE_PREDICATE = "open_despite_complete_predicate"
     SELECTED_LEGAL_STATE = "selected_legal_state_present"
     J1_CLOSED = "j1_closed"
     PUBLICATION_WITNESS_SELECTED = "publication_witness_selected_read"
     STOPS_CHANGED = "open_stops_changed"
-    ABSENCE_CHECKED = "absence_checked"
+    ABSENCE_CHECKED = "absence_checked_without_closed_universe"
+    FAMILY_ROW = "family_row_without_checked_contribution"
     CHECK_ROOT_WITHOUT_FULL_DIGEST = "check_root_without_full_digest"
     PREFIX_JOIN_STORED_ROOT = "prefix_join_stored_root"
     FRAGMENT_SCOPE = "fragment_scope"
@@ -70,8 +75,19 @@ def check_original_enactment_source_completeness(
     if account is None:
         violations.append(OriginalEnactmentCompletenessViolation.MISSING_ACCOUNT)
         return tuple(violations)
-    if account.completeness_outcome is not CompletenessOutcome.OPEN:
-        violations.append(OriginalEnactmentCompletenessViolation.COMPLETENESS_OUTCOME)
+    if account.completeness_outcome is CompletenessOutcome.SOURCE_DENOMINATOR_ACCOUNTED:
+        if not source_denominator_outcome_authorized(account):
+            violations.append(
+                OriginalEnactmentCompletenessViolation.ACCOUNTED_WITHOUT_PREDICATE
+            )
+    elif source_denominator_outcome_authorized(account):
+        violations.append(
+            OriginalEnactmentCompletenessViolation.OPEN_DESPITE_PREDICATE
+        )
+    if not family_rows_match(account):
+        violations.append(OriginalEnactmentCompletenessViolation.FAMILY_ROW)
+    if not absence_rows_match(account):
+        violations.append(OriginalEnactmentCompletenessViolation.ABSENCE_CHECKED)
     if account.selected_legal_state_present:
         violations.append(OriginalEnactmentCompletenessViolation.SELECTED_LEGAL_STATE)
     if not account.j1_open:
@@ -82,11 +98,6 @@ def check_original_enactment_source_completeness(
         )
     if account.open_stops != OPEN_STOPS:
         violations.append(OriginalEnactmentCompletenessViolation.STOPS_CHANGED)
-    if any(
-        row.terminal is CompletenessRowTerminal.ABSENCE_CHECKED
-        for row in account.denominator_rows
-    ):
-        violations.append(OriginalEnactmentCompletenessViolation.ABSENCE_CHECKED)
     if account.scoped_topology_check_root is not None and (
         account.assembly_content_digest != ORIGINAL_ENACTMENT_DIGEST
         or account.semantic_digest != ORIGINAL_ENACTMENT_DIGEST
@@ -179,11 +190,15 @@ def check_original_enactment_source_completeness(
         supplement = by_id.get("compartment:supplement")
         publication = by_id.get("compartment:publication_media")
         body = by_id.get("compartment:body")
+        allowed_absence = {
+            CompletenessRowTerminal.ABSENCE_NOT_PROVED,
+            CompletenessRowTerminal.ABSENCE_CHECKED,
+        }
         if (
             attachment is None
-            or attachment.terminal is not CompletenessRowTerminal.ABSENCE_UNCERTIFIED
+            or attachment.terminal not in allowed_absence
             or supplement is None
-            or supplement.terminal is not CompletenessRowTerminal.ABSENCE_UNCERTIFIED
+            or supplement.terminal not in allowed_absence
             or publication is None
             or publication.terminal is not None
             or publication.recording != RECORDING_PUBLICATION_WITNESS

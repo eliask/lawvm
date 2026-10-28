@@ -1,9 +1,10 @@
 """Producer join for Finnish 2023/127 original-enactment source completeness.
 
 Wires the sibling requirement, the selected read, the second base-source-set
-request, the plain-section producer, and the Track B cite. The account
-outcome this module can construct is OPEN. It does not close J4, mint a
-checked origin, or produce selected legal state.
+request, the plain-section producer, the shape-preserving content families,
+the closed-universe absence rule, and the Track B cite. The account outcome
+is ``SOURCE_DENOMINATOR_ACCOUNTED`` only when the complete predicate holds.
+It does not close J4, mint a checked origin, or produce selected legal state.
 """
 
 from dataclasses import dataclass
@@ -31,7 +32,6 @@ from lawvm.finland.base_source_set.request import (
     make_selected_base_source_use,
 )
 from lawvm.finland.base_source_set.roles import (
-    REQUIRED_BASE_SOURCE_ROLES,
     BaseSourceRole,
     BaseSourceRoleTerminal,
 )
@@ -73,17 +73,31 @@ from lawvm.finland.exact_source_topology.syntax import (
     FinlandFrozenSourceSyntax,
     FinlandFrozenSyntaxUnit,
 )
+from lawvm.finland.original_enactment_source_completeness.absence import (
+    AbsenceAssessment,
+    AbsenceLocatorSource,
+    absence_compartment_is_checked,
+    assess_absence_from_units,
+)
 from lawvm.finland.original_enactment_source_completeness.account import (
-    TYPED_SOURCE_TERMINALS,
     CompletenessComputationDisposition,
     CompletenessOutcome,
     CompletenessRowTerminal,
     DenominatorRow,
+    ExclusionListContribution,
     FamilyCheckRefusal,
+    InlinePreservedParagraphContribution,
+    OperativeTableContribution,
     OriginalEnactmentCompletenessComputation,
     OriginalEnactmentSourceCompletenessAccount,
     PopulationRecord,
     RemainderRow,
+    UnclassifiedContentOccurrence,
+    denominator_rows_are_source_accounted,
+)
+from lawvm.finland.original_enactment_source_completeness.content_families import (
+    ProjectedSectionTerminal,
+    project_unsupported_section,
 )
 from lawvm.finland.original_enactment_source_completeness.check import (
     check_original_enactment_source_completeness,
@@ -204,6 +218,7 @@ class OriginalEnactmentCompletenessRequest:
     selected_state_claim: SelectedStateClaim = "none"
     benign_emission_claim: bool = False
     absence_claim: AbsenceClaim = "uncertified"
+    absence_locator_source: AbsenceLocatorSource | None = None
     admit_despite_shape_eid: str | None = None
     dispose_by_sec_9_heading: bool = False
 
@@ -252,6 +267,10 @@ def _account_root(
     check_root: str | None,
     reason: str,
     revision_join_refused: bool,
+    completeness_outcome: CompletenessOutcome,
+    inline_sections: tuple[str, ...] = (),
+    exclusion_sections: tuple[str, ...] = (),
+    table_sections: tuple[str, ...] = (),
 ) -> str:
     return leaf_hash(
         "fi.j4.original_enactment.completeness_account",
@@ -269,7 +288,10 @@ def _account_root(
             "check_root": check_root,
             "reason": reason,
             "revision_join_refused": revision_join_refused,
-            "completeness_outcome": str(CompletenessOutcome.OPEN),
+            "completeness_outcome": str(completeness_outcome),
+            "inline_sections": list(inline_sections),
+            "exclusion_sections": list(exclusion_sections),
+            "table_sections": list(table_sections),
             "selected_legal_state_present": False,
         },
     )
@@ -307,6 +329,12 @@ def _seal(
     closure_refused: bool = False,
     benign_refused: bool = False,
     absence_refused: bool = False,
+    completeness_outcome: CompletenessOutcome = CompletenessOutcome.OPEN,
+    inline_contributions: tuple[InlinePreservedParagraphContribution, ...] = (),
+    exclusion_contributions: tuple[ExclusionListContribution, ...] = (),
+    operative_table_contributions: tuple[OperativeTableContribution, ...] = (),
+    unclassified_content: tuple[UnclassifiedContentOccurrence, ...] = (),
+    absence_assessment: AbsenceAssessment | None = None,
 ) -> OriginalEnactmentSourceCompletenessAccount:
     semantic = None if read is None else read.semantic_digest
     read_root = None if read is None else read.account_root
@@ -342,7 +370,7 @@ def _seal(
         amendment_citation_labels=AMENDMENT_LABELS,
         remainder_rows=_remainder(),
         populations=_populations(fragment_keys),
-        completeness_outcome=CompletenessOutcome.OPEN,
+        completeness_outcome=completeness_outcome,
         selected_legal_state_present=False,
         j1_open=True,
         open_stops=OPEN_STOPS,
@@ -358,6 +386,11 @@ def _seal(
         closure_claim_refused=closure_refused,
         benign_emission_refused=benign_refused,
         absence_claim_refused=absence_refused,
+        inline_contributions=inline_contributions,
+        exclusion_contributions=exclusion_contributions,
+        operative_table_contributions=operative_table_contributions,
+        unclassified_content=unclassified_content,
+        absence_assessment=absence_assessment,
         account_root=_account_root(
             semantic_digest=semantic,
             rows=rows,
@@ -365,6 +398,14 @@ def _seal(
             check_root=check_root,
             reason=reason,
             revision_join_refused=revision_join_refused,
+            completeness_outcome=completeness_outcome,
+            inline_sections=tuple(item.section_eid for item in inline_contributions),
+            exclusion_sections=tuple(
+                item.section_eid for item in exclusion_contributions
+            ),
+            table_sections=tuple(
+                item.section_eid for item in operative_table_contributions
+            ),
         ),
     )
 
@@ -524,17 +565,50 @@ def _scoped_terminal(
     return None
 
 
+def _with_absence(
+    rows: tuple[DenominatorRow, ...],
+    assessment: AbsenceAssessment,
+) -> tuple[DenominatorRow, ...]:
+    updated: list[DenominatorRow] = []
+    for row in rows:
+        checked = (
+            row.row_id == "compartment:attachment"
+            and absence_compartment_is_checked(assessment, "attachment")
+        ) or (
+            row.row_id == "compartment:supplement"
+            and absence_compartment_is_checked(assessment, "supplement")
+        )
+        if checked:
+            updated.append(
+                DenominatorRow(
+                    row_id=row.row_id,
+                    terminal=CompletenessRowTerminal.ABSENCE_CHECKED,
+                    recording=row.recording,
+                    occurrence_id=row.occurrence_id,
+                    topology_kind=row.topology_kind,
+                )
+            )
+        else:
+            updated.append(row)
+    return tuple(updated)
+
+
 def _predicate_would_account(
     rows: tuple[DenominatorRow, ...],
     role_terminals: tuple[tuple[str, str], ...],
 ) -> bool:
-    bound = {role: terminal for role, terminal in role_terminals}
-    for role in REQUIRED_BASE_SOURCE_ROLES:
-        if bound.get(str(role)) != str(BaseSourceRoleTerminal.BOUND):
-            return False
-    if not rows:
-        return False
-    return all(row.terminal in TYPED_SOURCE_TERMINALS for row in rows)
+    return denominator_rows_are_source_accounted(rows, role_terminals)
+
+
+@dataclass(frozen=True, slots=True)
+class _BuiltDenominator:
+    rows: tuple[DenominatorRow, ...]
+    unexpected_sections: bool
+    attachment_element_count: int
+    inline_contributions: tuple[InlinePreservedParagraphContribution, ...]
+    exclusion_contributions: tuple[ExclusionListContribution, ...]
+    operative_table_contributions: tuple[OperativeTableContribution, ...]
+    unclassified_content: tuple[UnclassifiedContentOccurrence, ...]
 
 
 def _build_rows(
@@ -545,7 +619,8 @@ def _build_rows(
     scoped_by_occurrence: dict[str, ScopedSourceLegalDispositionKind],
     metadata_bound: bool,
     body_included: bool,
-) -> tuple[tuple[DenominatorRow, ...], bool, int]:
+    proposals: tuple[ProposedContentFamilyValue, ...] = (),
+) -> _BuiltDenominator:
     by_id = {occurrence.occurrence_id: occurrence for occurrence in occurrences}
     rows: dict[str, DenominatorRow] = {}
 
@@ -678,6 +753,11 @@ def _build_rows(
         for occurrence in section_occurrences
         if occurrence.source_eid in SECTION_IDS
     }
+    blocked = {proposal.section_eid for proposal in proposals}
+    inline_contributions: list[InlinePreservedParagraphContribution] = []
+    exclusion_contributions: list[ExclusionListContribution] = []
+    operative_table_contributions: list[OperativeTableContribution] = []
+    unclassified_content: list[UnclassifiedContentOccurrence] = []
     for section_id in SECTION_IDS:
         occurrence = by_eid.get(section_id)
         if occurrence is None or observed_eids.count(section_id) != 1:
@@ -687,7 +767,34 @@ def _build_rows(
         if plain_kind is PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT:
             terminal = CompletenessRowTerminal.EMITTED_PLAIN_SECTION
         elif plain_kind is PlainSectionContentDispositionKind.UNSUPPORTED_SHAPE:
-            terminal = CompletenessRowTerminal.UNSUPPORTED_SHAPE
+            projection = project_unsupported_section(
+                section_eid=section_id,
+                section=occurrence,
+                by_id=by_id,
+                units=units,
+                blocked=section_id in blocked,
+            )
+            if (
+                projection.terminal is ProjectedSectionTerminal.INLINE
+                and projection.inline is not None
+            ):
+                terminal = CompletenessRowTerminal.EMITTED_INLINE_PRESERVED_PARAGRAPH
+                inline_contributions.append(projection.inline)
+            elif (
+                projection.terminal is ProjectedSectionTerminal.EXCLUSION
+                and projection.exclusion is not None
+            ):
+                terminal = CompletenessRowTerminal.EMITTED_MULTI_PARAGRAPH_SUBSECTION
+                exclusion_contributions.append(projection.exclusion)
+            elif (
+                projection.terminal is ProjectedSectionTerminal.TABLE
+                and projection.table is not None
+            ):
+                terminal = CompletenessRowTerminal.EMITTED_OPERATIVE_TABLE
+                operative_table_contributions.append(projection.table)
+            else:
+                terminal = CompletenessRowTerminal.UNSUPPORTED_SHAPE
+                unclassified_content.extend(projection.unclassified)
         else:
             terminal = CompletenessRowTerminal.CONTRADICTED
         kind = scoped_by_occurrence.get(occurrence.occurrence_id)
@@ -706,14 +813,14 @@ def _build_rows(
     )
     rows["compartment:attachment"] = DenominatorRow(
         row_id="compartment:attachment",
-        terminal=CompletenessRowTerminal.ABSENCE_UNCERTIFIED,
+        terminal=CompletenessRowTerminal.ABSENCE_NOT_PROVED,
         recording=None,
         occurrence_id=None,
         topology_kind=None,
     )
     rows["compartment:supplement"] = DenominatorRow(
         row_id="compartment:supplement",
-        terminal=CompletenessRowTerminal.ABSENCE_UNCERTIFIED,
+        terminal=CompletenessRowTerminal.ABSENCE_NOT_PROVED,
         recording=None,
         occurrence_id=None,
         topology_kind=None,
@@ -736,7 +843,15 @@ def _build_rows(
         topology_kind=None,
     )
     ordered = tuple(rows[row_id] for row_id in DENOMINATOR_MEMBER_IDS)
-    return ordered, unexpected, attachment_count
+    return _BuiltDenominator(
+        rows=ordered,
+        unexpected_sections=unexpected,
+        attachment_element_count=attachment_count,
+        inline_contributions=tuple(inline_contributions),
+        exclusion_contributions=tuple(exclusion_contributions),
+        operative_table_contributions=tuple(operative_table_contributions),
+        unclassified_content=tuple(unclassified_content),
+    )
 
 
 def _family_refusals(
@@ -1092,18 +1207,28 @@ def compute_original_enactment_source_completeness(
         and row.disposition is BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT
         for row in bss.account.compartment_rows
     ) and claim == str(BaseSourceSetFullWorkClaim.NOT_CLAIMED)
-    rows, unexpected, attachment_count = _build_rows(
+    built = _build_rows(
         occurrences=produced_attempts[0].occurrences,
         units=units,
         plain_by_occurrence=plain_by_occurrence,
         scoped_by_occurrence=scoped_by_occurrence,
         metadata_bound=metadata_bound,
         body_included=body_included,
+        proposals=request.proposed_family_values,
     )
-    if _predicate_would_account(rows, role_terminals):
-        raise RuntimeError(
-            "SOURCE_DENOMINATOR_ACCOUNTED is not an authorized emission"
-        )
+    absence_source = (
+        None
+        if request.absence_claim == "zero_element_count"
+        else request.absence_locator_source
+    )
+    absence_assessment = assess_absence_from_units(
+        work_id=ORIGINAL_ENACTMENT_WORK_ID,
+        units=units,
+        source=absence_source,
+    )
+    rows = _with_absence(built.rows, absence_assessment)
+    unexpected = built.unexpected_sections
+    attachment_count = built.attachment_element_count
 
     prefix_refused = (
         request.offered_revision_identity is not None
@@ -1141,15 +1266,29 @@ def compute_original_enactment_source_completeness(
         )
         and tuple(row.row_id for row in rows) == DENOMINATOR_MEMBER_IDS
     )
+    rows_accounted = _predicate_would_account(rows, role_terminals)
     if rows_ok and (store_root or prefix_refused):
-        reason = "open"
         disposition = CompletenessComputationDisposition.ACCOUNT_OPEN
+        if (
+            rows_accounted
+            and not flags.fragment_refused
+            and not built.unclassified_content
+            and read.semantic_digest == ORIGINAL_ENACTMENT_DIGEST
+            and claim == str(BaseSourceSetFullWorkClaim.NOT_CLAIMED)
+        ):
+            reason = "source_denominator_accounted"
+            completeness_outcome = CompletenessOutcome.SOURCE_DENOMINATOR_ACCOUNTED
+        else:
+            reason = "open"
+            completeness_outcome = CompletenessOutcome.OPEN
     elif not rows_ok:
         reason = "denominator_contradicted"
         disposition = CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
+        completeness_outcome = CompletenessOutcome.OPEN
     else:
         reason = "track_b_cite_refused"
         disposition = CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
+        completeness_outcome = CompletenessOutcome.OPEN
     account = _seal(
         requirement_set_root=requirement_set.requirement_set_root,
         read=read,
@@ -1183,5 +1322,11 @@ def compute_original_enactment_source_completeness(
         benign_refused=flags.benign_refused,
         absence_refused=flags.absence_refused,
         heading_refused=flags.heading_refused,
+        completeness_outcome=completeness_outcome,
+        inline_contributions=built.inline_contributions,
+        exclusion_contributions=built.exclusion_contributions,
+        operative_table_contributions=built.operative_table_contributions,
+        unclassified_content=built.unclassified_content,
+        absence_assessment=absence_assessment,
     )
     return _finish(disposition, account, reason)

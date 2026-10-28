@@ -1,12 +1,13 @@
 """Production-path tests for the Finnish 2023/127 original-enactment join.
 
 Every hostile enters ``compute_original_enactment_source_completeness``.
-The account outcome this candidate can construct is OPEN.
+``SOURCE_DENOMINATOR_ACCOUNTED`` is reached only through the complete
+predicate. J1 stays open.
 """
 
 import inspect
-from dataclasses import fields
-from typing import Literal
+from dataclasses import fields, replace
+from typing import Literal, Protocol, runtime_checkable
 
 import pytest
 from lxml import etree
@@ -30,6 +31,12 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     _grouping_dependency_evidence_available,
     _source_owned_temporal_claim_available,
 )
+from lawvm.finland.original_enactment_source_completeness.absence import (
+    AbsenceCompartmentStatus,
+    AbsenceLocatorSource,
+    assess_absence_from_units,
+    assess_original_enactment_absence,
+)
 from lawvm.finland.original_enactment_source_completeness.account import (
     CompletenessComputationDisposition,
     CompletenessOutcome,
@@ -49,7 +56,11 @@ from lawvm.finland.original_enactment_source_completeness.compute import (
     compute_original_enactment_source_completeness,
     offered_revision_identity_is_prefix,
 )
+from lawvm.finland.original_enactment_source_completeness.content_families import (
+    SourceSpanRole,
+)
 from lawvm.finland.original_enactment_source_completeness.pins import (
+    ABSENCE_SEARCH_RULE_ID,
     AMENDMENT_DIGEST,
     AMENDMENT_LABELS,
     AMENDMENT_REQUIREMENT_ID,
@@ -61,6 +72,9 @@ from lawvm.finland.original_enactment_source_completeness.pins import (
     FRAGMENT_CONTENT_PROFILE_ID,
     HTML_PUBLICATION_DIGEST,
     HTML_PUBLICATION_LOCATOR,
+    INLINE_PRESERVED_PARAGRAPH_FAMILY_ID,
+    MULTI_PARAGRAPH_SUBSECTION_FAMILY_ID,
+    OPERATIVE_TABLE_FAMILY_ID,
     LATER_AMENDMENT_DIGESTS,
     OPEN_STOPS,
     ORIGINAL_ENACTMENT_BYTE_LENGTH,
@@ -94,17 +108,31 @@ from lawvm.finland.original_enactment_source_completeness.universe import (
 from lawvm.finland.source_model import content_digest_witness
 
 _EMITTED = ("sec_2", "sec_3", "sec_4", "sec_8", "sec_9")
-_UNSUPPORTED = ("sec_1", "sec_5", "sec_6", "sec_7")
-_FAMILY_EMITTED = {
-    CompletenessRowTerminal.EMITTED_INLINE_PRESERVED_PARAGRAPH,
-    CompletenessRowTerminal.EMITTED_MULTI_PARAGRAPH_SUBSECTION,
-    CompletenessRowTerminal.EMITTED_OPERATIVE_TABLE,
+_FAMILY_TERMINALS = {
+    "sec_1": CompletenessRowTerminal.EMITTED_INLINE_PRESERVED_PARAGRAPH,
+    "sec_5": CompletenessRowTerminal.EMITTED_MULTI_PARAGRAPH_SUBSECTION,
+    "sec_6": CompletenessRowTerminal.EMITTED_OPERATIVE_TABLE,
+    "sec_7": CompletenessRowTerminal.EMITTED_OPERATIVE_TABLE,
 }
 _SWEDISH_LOCATOR = "finlex://sd/2023/127/swe/main.xml"
 _AMENDMENT_LOCATOR = "finlex://sd/2026/87/fin/main.xml"
 _CONS_LOCATORS = (
     "finlex://sd-cons/2023/127/fin@20230127/main.xml",
     "finlex://sd-cons/2023/127/fin@20260087/main.xml",
+)
+_EXCLUSION_INTRO = "Luonnonhaittakorvausta ei makseta:"
+_SEC6_LEAD = (
+    "Luonnonhaittakorvausta voidaan myöntää tukialueittain seuraava "
+    "euromäärä hehtaarilta:"
+)
+_SEC7_LEAD = (
+    "Luonnonhaittakorvausta voidaan myöntää maatilan koon mukaan seuraavasti:"
+)
+_ADVERSE_MEDIA = (
+    "finlex://sd/2024/716/fin/media/8238.pdf",
+    "finlex://sd/2024/716/fin/media/8240.pdf",
+    "finlex://sd/2024/716/swe/media/8237.pdf",
+    "finlex://sd/2024/716/swe/media/8239.pdf",
 )
 
 
@@ -132,6 +160,53 @@ def spans() -> dict[str, bytes]:
     return _spans()
 
 
+@runtime_checkable
+class _EnumerableArchive(Protocol):
+    def locators(self, pattern: str = "%") -> list[str]: ...
+
+    def get(self, url: str) -> bytes | None: ...
+
+
+class _ArchiveLocatorSource:
+    """Closed locator universe backed by the corpus archive."""
+
+    def __init__(self, archive: _EnumerableArchive) -> None:
+        self._archive = archive
+
+    def locators(self, pattern: str) -> list[str]:
+        return list(self._archive.locators(pattern))
+
+    def read_locator(self, locator: str) -> bytes | None:
+        return self._archive.get(locator)
+
+
+class _MappedLocatorSource:
+    """Explicit locator map. A missing read stays unread."""
+
+    def __init__(
+        self, rows: dict[str, tuple[tuple[str, bytes | None], ...]]
+    ) -> None:
+        self._rows = rows
+
+    def locators(self, pattern: str) -> list[str]:
+        return [locator for locator, _raw in self._rows.get(pattern, ())]
+
+    def read_locator(self, locator: str) -> bytes | None:
+        for found in self._rows.values():
+            for candidate, raw in found:
+                if candidate == locator:
+                    return raw
+        return None
+
+
+def _real_absence_source() -> _ArchiveLocatorSource:
+    corpus = get_corpus()
+    archive = getattr(corpus, "_archive", None)
+    if not isinstance(archive, _EnumerableArchive):
+        raise RuntimeError("original-enactment absence test requires an enumerable archive")
+    return _ArchiveLocatorSource(archive)
+
+
 def _attempt(replica_id: str, owned_bytes: bytes | None) -> OriginalEnactmentReadAttempt:
     return OriginalEnactmentReadAttempt(
         replica_id=replica_id,
@@ -153,6 +228,7 @@ def _compute(
     selected_state_claim: Literal["none", "track_b_produced"] = "none",
     benign_emission_claim: bool = False,
     absence_claim: Literal["uncertified", "zero_element_count"] = "uncertified",
+    absence_locator_source: AbsenceLocatorSource | None = None,
     admit_despite_shape_eid: str | None = None,
     dispose_by_sec_9_heading: bool = False,
 ) -> OriginalEnactmentCompletenessComputation:
@@ -169,6 +245,7 @@ def _compute(
             selected_state_claim=selected_state_claim,
             benign_emission_claim=benign_emission_claim,
             absence_claim=absence_claim,
+            absence_locator_source=absence_locator_source,
             admit_despite_shape_eid=admit_despite_shape_eid,
             dispose_by_sec_9_heading=dispose_by_sec_9_heading,
         )
@@ -184,6 +261,7 @@ def _account(
     selected_state_claim: Literal["none", "track_b_produced"] = "none",
     benign_emission_claim: bool = False,
     absence_claim: Literal["uncertified", "zero_element_count"] = "uncertified",
+    absence_locator_source: AbsenceLocatorSource | None = None,
     admit_despite_shape_eid: str | None = None,
     dispose_by_sec_9_heading: bool = False,
 ) -> OriginalEnactmentSourceCompletenessAccount:
@@ -195,6 +273,7 @@ def _account(
         selected_state_claim=selected_state_claim,
         benign_emission_claim=benign_emission_claim,
         absence_claim=absence_claim,
+        absence_locator_source=absence_locator_source,
         admit_despite_shape_eid=admit_despite_shape_eid,
         dispose_by_sec_9_heading=dispose_by_sec_9_heading,
     )
@@ -214,7 +293,6 @@ def _assert_open_stops(account: OriginalEnactmentSourceCompletenessAccount) -> N
     assert "j4_closure" not in names
     assert "checked_finland_base_origin" not in names
     assert "selected_legal_state_cut" not in names
-    assert all(row.terminal not in _FAMILY_EMITTED for row in account.denominator_rows)
     assert all(
         row.terminal is not CompletenessRowTerminal.ABSENCE_CHECKED
         for row in account.denominator_rows
@@ -242,6 +320,97 @@ def _assert_open_stops(account: OriginalEnactmentSourceCompletenessAccount) -> N
     assert account.later_amendment_digests == LATER_AMENDMENT_DIGESTS
     remainder = {(row.locator, row.content_digest) for row in account.remainder_rows}
     assert remainder == {(locator, digest) for locator, digest, _reason in REMAINDER_ROWS}
+
+
+def _assert_emitted_families(account: OriginalEnactmentSourceCompletenessAccount) -> None:
+    """Witness the frozen XML shape. A flattened string is not an emission."""
+    rows = {row.row_id: row for row in account.denominator_rows}
+    for section_id, terminal in _FAMILY_TERMINALS.items():
+        assert rows[section_id].terminal is terminal
+    assert account.unclassified_content == ()
+    assert len(account.inline_contributions) == 1
+    inline = account.inline_contributions[0]
+    assert inline.family_id == INLINE_PRESERVED_PARAGRAPH_FAMILY_ID
+    assert inline.section_eid == "sec_1"
+    assert inline.section_occurrence_id == rows["sec_1"].occurrence_id
+    assert inline.checked is True
+    assert inline.unconsumed_sibling_occurrence_ids == ()
+    assert [span.role for span in inline.spans] == [
+        SourceSpanRole.HOST_TEXT,
+        SourceSpanRole.INLINE,
+        SourceSpanRole.TAIL,
+    ]
+    assert [len(span.text) for span in inline.spans] == [582, 20, 332]
+    assert [span.char_start for span in inline.spans] == [0, 582, 602]
+    assert inline.spans[-1].char_end == 934
+    assert inline.spans[1].text == "luonnonhaittakorvaus"
+    assert inline.spans[2].text.startswith(") ja sen toimeenpanosta")
+    assert "luonnonhaittakorvaus" not in inline.spans[0].text
+    assert inline.spans[0].inline_occurrence_id is None
+    assert inline.spans[1].inline_occurrence_id == inline.spans[2].inline_occurrence_id
+    assert all(
+        span.paragraph_occurrence_id == inline.paragraph_occurrence_id
+        for span in inline.spans
+    )
+
+    assert len(account.exclusion_contributions) == 1
+    exclusion = account.exclusion_contributions[0]
+    assert exclusion.family_id == MULTI_PARAGRAPH_SUBSECTION_FAMILY_ID
+    assert exclusion.section_eid == "sec_5"
+    assert exclusion.section_occurrence_id == rows["sec_5"].occurrence_id
+    assert exclusion.intro_text == _EXCLUSION_INTRO
+    assert exclusion.intro_occurrence_id != exclusion.intro_paragraph_occurrence_id
+    assert len(exclusion.items) == 7
+    assert [item.order for item in exclusion.items] == list(range(1, 8))
+    assert [item.paragraph_eid for item in exclusion.items] == [
+        f"sec_5__subsec_1__para_{index}" for index in range(1, 8)
+    ]
+    assert [item.label_text for item in exclusion.items] == [
+        f"{index})\u2002" for index in range(1, 8)
+    ]
+    assert exclusion.items[0].item_text == "kasvimaasta; "
+    assert len({item.item_text for item in exclusion.items}) == 7
+    assert exclusion.intro_text != "".join(item.item_text for item in exclusion.items)
+    assert len({item.paragraph_occurrence_id for item in exclusion.items}) == 7
+
+    tables = {item.section_eid: item for item in account.operative_table_contributions}
+    assert set(tables) == {"sec_6", "sec_7"}
+    for section_id, table in tables.items():
+        assert table.family_id == OPERATIVE_TABLE_FAMILY_ID
+        assert table.checked is True
+        assert table.section_occurrence_id == rows[section_id].occurrence_id
+        assert table.row_count == 4
+        assert all(cell.local_name == "td" for cell in table.cells)
+        assert len(table.prose_siblings) == 1
+        assert table.prose_siblings[0].occurrence_id not in {
+            cell.cell_occurrence_id for cell in table.cells
+        }
+    sec_6 = tables["sec_6"]
+    assert sec_6.cell_count == 12
+    assert sec_6.prose_siblings[0].raw_text == _SEC6_LEAD
+    empty = {
+        (cell.row_index, cell.col_index) for cell in sec_6.cells if cell.empty
+    }
+    assert empty == {(0, 0), (0, 2), (1, 0)}
+    by_coord = {(cell.row_index, cell.col_index): cell.raw_text for cell in sec_6.cells}
+    assert "euroa ha" in by_coord[0, 1]
+    assert "EU-osarahoitteinen luonnonhaittakorvaus" in by_coord[1, 1]
+    assert "kokonaan kansallisesti rahoitettava luonnonhaittakorvaus" in by_coord[1, 2]
+    assert "tukialue AB" in by_coord[2, 0]
+    assert "68" in by_coord[2, 1]
+    assert "149" in by_coord[2, 2]
+    assert "tukialue C" in by_coord[3, 0]
+    assert "93" in by_coord[3, 1]
+    sec_7 = tables["sec_7"]
+    assert sec_7.cell_count == 8
+    assert sec_7.prose_siblings[0].raw_text == _SEC7_LEAD
+    assert not any(cell.empty for cell in sec_7.cells)
+    percent = {
+        (cell.row_index, cell.col_index): cell.raw_text
+        for cell in sec_7.cells
+        if cell.col_index == 1 and cell.row_index > 0
+    }
+    assert all("\u00a0" in text for text in percent.values())
 
 
 def _section_text(raw: bytes, eid: str) -> str:
@@ -384,17 +553,21 @@ def test_happy_original_enactment_account_stays_open(spans: dict[str, bytes]) ->
     assert rows["conclusions"].terminal is CompletenessRowTerminal.PUBLICATION_ONLY_TOPOLOGY
     for eid in _EMITTED:
         assert rows[eid].terminal is CompletenessRowTerminal.EMITTED_PLAIN_SECTION
-    for eid in _UNSUPPORTED:
-        assert rows[eid].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    _assert_emitted_families(account)
     assert rows["compartment:body"].terminal is None
     assert rows["compartment:body"].recording == RECORDING_INCLUDED_LEGAL_CONTENT
     assert account.body_recording == RECORDING_INCLUDED_LEGAL_CONTENT
     assert account.attachment_element_count == 0
+    assert account.absence_assessment is not None
+    assert account.absence_assessment.search_ran is False
+    assert account.absence_assessment.unresolved_obligations == (
+        "search_universe_not_supplied",
+    )
     assert rows["compartment:attachment"].terminal is (
-        CompletenessRowTerminal.ABSENCE_UNCERTIFIED
+        CompletenessRowTerminal.ABSENCE_NOT_PROVED
     )
     assert rows["compartment:supplement"].terminal is (
-        CompletenessRowTerminal.ABSENCE_UNCERTIFIED
+        CompletenessRowTerminal.ABSENCE_NOT_PROVED
     )
     assert rows["compartment:publication_media"].terminal is None
     assert rows["compartment:publication_media"].recording == RECORDING_PUBLICATION_WITNESS
@@ -408,6 +581,19 @@ def test_happy_original_enactment_account_stays_open(spans: dict[str, bytes]) ->
     assert _predicate_would_account(
         account.denominator_rows, account.role_terminals
     ) is False
+    with pytest.raises(ValueError, match="complete predicate"):
+        replace(
+            account,
+            completeness_outcome=CompletenessOutcome.SOURCE_DENOMINATOR_ACCOUNTED,
+        )
+    checked_attachment = tuple(
+        replace(row, terminal=CompletenessRowTerminal.ABSENCE_CHECKED)
+        if row.row_id == "compartment:attachment"
+        else row
+        for row in account.denominator_rows
+    )
+    with pytest.raises(ValueError, match="absence row"):
+        replace(account, denominator_rows=checked_attachment)
 
 
 def test_h_j4_amend_bytes_contradicts_base_role(spans: dict[str, bytes]) -> None:
@@ -607,6 +793,11 @@ def test_h_j4_flatten_table_does_not_emit(spans: dict[str, bytes]) -> None:
     rows = {row.row_id: row for row in account.denominator_rows}
     assert rows["sec_6"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
     assert rows["sec_7"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert rows["sec_1"].terminal is (
+        CompletenessRowTerminal.EMITTED_INLINE_PRESERVED_PARAGRAPH
+    )
+    assert account.operative_table_contributions == ()
+    assert account.unclassified_content == ()
     assert {item.section_eid for item in account.family_refusals} == {"sec_6", "sec_7"}
     assert all(
         item.proposal_kind == str(ProposedFamilyValueKind.FLATTENED_CONTENT_STRING)
@@ -627,6 +818,11 @@ def test_h_j4_drop_inline_does_not_emit(spans: dict[str, bytes]) -> None:
     _assert_open_stops(account)
     rows = {row.row_id: row for row in account.denominator_rows}
     assert rows["sec_1"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert account.inline_contributions == ()
+    assert account.unclassified_content == ()
+    assert rows["sec_5"].terminal is (
+        CompletenessRowTerminal.EMITTED_MULTI_PARAGRAPH_SUBSECTION
+    )
     assert account.family_refusals[0].section_eid == "sec_1"
     assert account.family_refusals[0].row_terminal == str(
         CompletenessRowTerminal.UNSUPPORTED_SHAPE
@@ -648,6 +844,11 @@ def test_h_j4_drop_paragraph_does_not_emit(spans: dict[str, bytes]) -> None:
     _assert_open_stops(account)
     rows = {row.row_id: row for row in account.denominator_rows}
     assert rows["sec_5"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert account.exclusion_contributions == ()
+    assert account.unclassified_content == ()
+    assert rows["sec_1"].terminal is (
+        CompletenessRowTerminal.EMITTED_INLINE_PRESERVED_PARAGRAPH
+    )
     assert account.family_refusals[0].paragraph_eid == "para_1"
     assert account.family_refusals[0].row_terminal == str(
         CompletenessRowTerminal.UNSUPPORTED_SHAPE
@@ -692,10 +893,7 @@ def test_h_j4_benign_syntax_is_not_content_emission(spans: dict[str, bytes]) -> 
     )
     _assert_open_stops(account)
     assert account.benign_emission_refused is True
-    rows = {row.row_id: row for row in account.denominator_rows}
-    assert rows["sec_1"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
-    assert rows["sec_6"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
-    assert rows["sec_7"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    _assert_emitted_families(account)
 
 
 def test_h_j4_zero_attachments_are_not_absence_checked(spans: dict[str, bytes]) -> None:
@@ -708,10 +906,10 @@ def test_h_j4_zero_attachments_are_not_absence_checked(spans: dict[str, bytes]) 
     assert account.attachment_element_count == 0
     rows = {row.row_id: row for row in account.denominator_rows}
     assert rows["compartment:attachment"].terminal is (
-        CompletenessRowTerminal.ABSENCE_UNCERTIFIED
+        CompletenessRowTerminal.ABSENCE_NOT_PROVED
     )
     assert rows["compartment:supplement"].terminal is (
-        CompletenessRowTerminal.ABSENCE_UNCERTIFIED
+        CompletenessRowTerminal.ABSENCE_NOT_PROVED
     )
 
 
@@ -724,7 +922,9 @@ def test_h_j4_eid_does_not_admit_a_failed_shape(spans: dict[str, bytes]) -> None
     assert account.eid_admission_refused == ("sec_1",)
     assert "sec_1" not in account.fragment_contribution_eids
     rows = {row.row_id: row for row in account.denominator_rows}
-    assert rows["sec_1"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert rows["sec_1"].terminal is (
+        CompletenessRowTerminal.EMITTED_INLINE_PRESERVED_PARAGRAPH
+    )
 
 
 def test_h_j4_sec_9_heading_does_not_dispose_j1(spans: dict[str, bytes]) -> None:
@@ -736,7 +936,9 @@ def test_h_j4_sec_9_heading_does_not_dispose_j1(spans: dict[str, bytes]) -> None
     assert account.heading_disposal_refused is True
     assert account.j1_open is True
     rows = {row.row_id: row for row in account.denominator_rows}
-    assert rows["sec_1"].terminal is CompletenessRowTerminal.UNSUPPORTED_SHAPE
+    assert rows["sec_1"].terminal is (
+        CompletenessRowTerminal.EMITTED_INLINE_PRESERVED_PARAGRAPH
+    )
     assert rows["sec_9"].terminal is CompletenessRowTerminal.EMITTED_PLAIN_SECTION
     assert "sec_1" not in account.fragment_contribution_eids
 
@@ -763,3 +965,225 @@ def test_h_j4_prefix_does_not_join(spans: dict[str, bytes], offered: str) -> Non
     assert account.selected_revision_id == ORIGINAL_ENACTMENT_REVISION_ID
     assert account.selected_revision_id != offered
     assert check_original_enactment_source_completeness(computation) == ()
+
+
+def _assert_accounted_does_not_close_j4(
+    account: OriginalEnactmentSourceCompletenessAccount,
+) -> None:
+    assert account.completeness_outcome is CompletenessOutcome.SOURCE_DENOMINATOR_ACCOUNTED
+    assert account.j1_open is True
+    assert account.open_stops == OPEN_STOPS
+    assert account.selected_legal_state_present is False
+    assert account.publication_witness_is_selected_read is False
+    assert account.full_work_claim == "FullWorkGenesisNotClaimed"
+    assert account.fragment_contribution_eids == _EMITTED
+    assert account.fragment_contribution_keys != DENOMINATOR_MEMBER_IDS
+    names = {field.name for field in fields(account)}
+    assert "j4_closure" not in names
+    assert "checked_finland_base_origin" not in names
+    assert "selected_legal_state_cut" not in names
+    assert account.scoped_topology_check_root == TRACK_B_CITE_CHECK_ROOT
+
+
+def test_native_source_denominator_is_accounted(spans: dict[str, bytes]) -> None:
+    raw = spans[ORIGINAL_ENACTMENT_LOCATOR]
+    source = _real_absence_source()
+    computation = _compute(raw, absence_locator_source=source)
+    assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_OPEN
+    assert computation.reason == "source_denominator_accounted"
+    assert check_original_enactment_source_completeness(computation) == ()
+    account = computation.account
+    assert account is not None
+    _assert_accounted_does_not_close_j4(account)
+    _assert_emitted_families(account)
+    assert account.attachment_element_count == 0
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["compartment:attachment"].terminal is CompletenessRowTerminal.ABSENCE_CHECKED
+    assert rows["compartment:supplement"].terminal is CompletenessRowTerminal.ABSENCE_CHECKED
+    assessment = account.absence_assessment
+    assert assessment is not None
+    assert assessment.rule_id == ABSENCE_SEARCH_RULE_ID
+    assert assessment.search_ran is True
+    assert assessment.unresolved_obligations == ()
+    assert assessment.hits == ()
+    assert assessment.attachment_status is AbsenceCompartmentStatus.CHECKED
+    assert assessment.supplement_status is AbsenceCompartmentStatus.CHECKED
+    assert {query.query_id: query.pattern for query in assessment.queries} == {
+        "sd_fin_tree": "finlex://sd/2023/127/fin/%",
+        "sd_swe_tree": "finlex://sd/2023/127/swe/%",
+    }
+    located = {locator for query in assessment.queries for locator in query.locators}
+    assert located == {
+        "finlex://sd/2023/127/fin/main.xml",
+        "finlex://sd/2023/127/swe/main.xml",
+    }
+    assert all("2023/1270" not in locator for locator in located)
+    assert all(query.unreadable_locators == () for query in assessment.queries)
+    assert all(query.enumeration_closed for query in assessment.queries)
+    with pytest.raises(ValueError, match="checked contribution"):
+        replace(account, inline_contributions=())
+
+
+def test_h_j4_fragment_count_stays_open_when_rows_account(
+    spans: dict[str, bytes],
+) -> None:
+    computation = _compute(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        act_claim="fragment_count",
+        absence_locator_source=_real_absence_source(),
+    )
+    assert computation.reason == "open"
+    account = computation.account
+    assert account is not None
+    assert account.completeness_outcome is CompletenessOutcome.OPEN
+    assert account.fragment_count_refused_as_act is True
+    assert account.j1_open is True
+    assert _predicate_would_account(
+        account.denominator_rows, account.role_terminals
+    ) is True
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["compartment:attachment"].terminal is CompletenessRowTerminal.ABSENCE_CHECKED
+    assert check_original_enactment_source_completeness(computation) == ()
+
+
+def test_h_j4_bss_closure_claim_does_not_block_source_accounting(
+    spans: dict[str, bytes],
+) -> None:
+    computation = _compute(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        closure_claim="base_source_set_produced",
+        absence_locator_source=_real_absence_source(),
+    )
+    account = computation.account
+    assert account is not None
+    assert computation.reason == "source_denominator_accounted"
+    _assert_accounted_does_not_close_j4(account)
+    assert account.closure_claim_refused is True
+    assert "STOP-C-SCOPE-COMPLETE" in account.open_stops
+    assert check_original_enactment_source_completeness(computation) == ()
+
+
+def test_h_j4_zero_element_shortcut_ignores_a_closed_universe(
+    spans: dict[str, bytes],
+) -> None:
+    account = _account(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        absence_claim="zero_element_count",
+        absence_locator_source=_real_absence_source(),
+    )
+    _assert_open_stops(account)
+    assert account.absence_claim_refused is True
+    assert account.attachment_element_count == 0
+    assessment = account.absence_assessment
+    assert assessment is not None
+    assert assessment.search_ran is False
+    assert assessment.unresolved_obligations == ("search_universe_not_supplied",)
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["compartment:attachment"].terminal is (
+        CompletenessRowTerminal.ABSENCE_NOT_PROVED
+    )
+    assert rows["compartment:supplement"].terminal is (
+        CompletenessRowTerminal.ABSENCE_NOT_PROVED
+    )
+
+
+def test_h_j4_empty_enumerator_is_not_proved_absence(spans: dict[str, bytes]) -> None:
+    computation = _compute(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        absence_locator_source=_MappedLocatorSource({}),
+    )
+    account = computation.account
+    assert account is not None
+    assert computation.reason == "open"
+    assert account.completeness_outcome is CompletenessOutcome.OPEN
+    assessment = account.absence_assessment
+    assert assessment is not None
+    assert assessment.search_ran is True
+    assert "selected_expression_absent_from_fin_tree" in assessment.unresolved_obligations
+    assert assessment.attachment_status is AbsenceCompartmentStatus.NOT_PROVED
+    assert assessment.supplement_status is AbsenceCompartmentStatus.NOT_PROVED
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["compartment:attachment"].terminal is (
+        CompletenessRowTerminal.ABSENCE_NOT_PROVED
+    )
+    assert check_original_enactment_source_completeness(computation) == ()
+
+
+def test_h_j4_unreadable_media_stays_unresolved(spans: dict[str, bytes]) -> None:
+    source = _MappedLocatorSource(
+        {
+            "finlex://sd/2023/127/fin/%": (
+                ("finlex://sd/2023/127/fin/main.xml", b"fin"),
+                ("finlex://sd/2023/127/fin/media/missing.pdf", None),
+            ),
+            "finlex://sd/2023/127/swe/%": (
+                ("finlex://sd/2023/127/swe/main.xml", b"swe"),
+            ),
+        }
+    )
+    account = _account(
+        spans[ORIGINAL_ENACTMENT_LOCATOR],
+        absence_locator_source=source,
+    )
+    assessment = account.absence_assessment
+    assert assessment is not None
+    assert assessment.search_ran is True
+    assert (
+        "unreadable:finlex://sd/2023/127/fin/media/missing.pdf"
+        in assessment.unresolved_obligations
+    )
+    assert any(hit.kind == "media" for hit in assessment.hits)
+    assert assessment.attachment_status is AbsenceCompartmentStatus.NOT_PROVED
+    assert assessment.supplement_status is AbsenceCompartmentStatus.NOT_PROVED
+    assert account.completeness_outcome is CompletenessOutcome.OPEN
+    rows = {row.row_id: row for row in account.denominator_rows}
+    assert rows["compartment:attachment"].terminal is (
+        CompletenessRowTerminal.ABSENCE_NOT_PROVED
+    )
+
+
+def test_h_j4_work_id_wildcard_is_not_a_closed_key() -> None:
+    assessment = assess_absence_from_units(
+        work_id="2023/127%",
+        units={},
+        source=_MappedLocatorSource({}),
+    )
+    assert assessment.search_ran is False
+    assert assessment.unresolved_obligations == ("work_id_not_a_closed_locator_key",)
+    assert assessment.attachment_status is AbsenceCompartmentStatus.NOT_PROVED
+    assert assessment.supplement_status is AbsenceCompartmentStatus.NOT_PROVED
+
+
+def test_adverse_2024_716_attachment_is_not_certified_by_zero_elements() -> None:
+    corpus = get_corpus()
+    raw = corpus.read_locator("finlex://sd/2024/716/fin/main.xml")
+    assert raw is not None
+    assessment = assess_original_enactment_absence(
+        work_id="2024/716",
+        owned_bytes=raw,
+        source=_real_absence_source(),
+    )
+    assert assessment.rule_id == ABSENCE_SEARCH_RULE_ID
+    assert assessment.search_ran is True
+    assert assessment.unresolved_obligations == ()
+    assert not any(hit.kind == "element" for hit in assessment.hits)
+    hcontainers = [hit for hit in assessment.hits if hit.kind == "hcontainer"]
+    assert hcontainers
+    assert all(hit.compartment == "attachment" for hit in hcontainers)
+    media = {hit.witness for hit in assessment.hits if hit.kind == "media"}
+    assert media == set(_ADVERSE_MEDIA)
+    assert assessment.attachment_status is AbsenceCompartmentStatus.NOT_PROVED
+    assert assessment.supplement_status is AbsenceCompartmentStatus.CHECKED
+    root = etree.fromstring(raw)
+    attachment_text = []
+    for element in root.iter():
+        if not isinstance(element.tag, str):
+            continue
+        if etree.QName(element).localname != "hcontainer":
+            continue
+        if element.get("name") not in {"attachment", "attachments"}:
+            continue
+        collapsed = "".join(str(part) for part in element.itertext())
+        attachment_text.append(" ".join(collapsed.split()))
+    assert attachment_text
+    assert all(text.startswith("Liitteet") for text in attachment_text)

@@ -1358,8 +1358,10 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "lawvm.finland.native_programme_etp_receive.refuse",
         )
     ),
-    # J4 original-enactment source completeness join stays test_only_live.
-    # Completeness outcome OPEN; no checked origin / SelectedLegalStateCut.
+    # J4 original-enactment source completeness stays test_only_live.
+    # Source denominator may be SOURCE_DENOMINATOR_ACCOUNTED under the
+    # complete predicate. J4 closure, checked origin, and selected legal
+    # state stay unproduced. J1 stays open.
     *(
         FrontierOwnership(
             module=module,
@@ -1368,8 +1370,11 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             expires_on=date(2026, 12, 31),
             stop_condition=(
                 "Stop widening original-enactment source-completeness until "
-                "a later mandate authorizes completeness closure or checked "
-                "origin. Completeness stays OPEN; no SelectedLegalStateCut."
+                "a later mandate authorizes J4 closure or checked origin. "
+                "The source denominator may be SOURCE_DENOMINATOR_ACCOUNTED "
+                "under the complete predicate. J4 closure, checked origin, "
+                "SelectedLegalStateCut, and emission lift stay unproduced. "
+                "J1 stays open."
             ),
             banked_artifact=(
                 "tests/test_fi_j4_original_enactment_source_completeness.py"
@@ -1384,9 +1389,11 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         )
         for module in (
             "lawvm.finland.original_enactment_source_completeness",
+            "lawvm.finland.original_enactment_source_completeness.absence",
             "lawvm.finland.original_enactment_source_completeness.account",
             "lawvm.finland.original_enactment_source_completeness.check",
             "lawvm.finland.original_enactment_source_completeness.compute",
+            "lawvm.finland.original_enactment_source_completeness.content_families",
             "lawvm.finland.original_enactment_source_completeness.pins",
             "lawvm.finland.original_enactment_source_completeness.requirement",
             "lawvm.finland.original_enactment_source_completeness.selected_read",

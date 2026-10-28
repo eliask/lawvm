@@ -1,9 +1,19 @@
 """Original-enactment source-completeness join for Finnish 2023/127.
 
-Producer connections only. The account this package can construct stays OPEN.
-It does not close J4, mint a checked origin, or supply selected legal state.
+The account reports ``SOURCE_DENOMINATOR_ACCOUNTED`` only when the complete
+predicate holds. It does not close J4, mint a checked origin, or supply
+selected legal state. J1 stays open.
+
+Span projection surface for a later source-span consumer:
+``InlinePreservedParagraphContribution.spans`` (``SourceTextSpan``).
 """
 
+from lawvm.finland.original_enactment_source_completeness.absence import (
+    AbsenceAssessment,
+    AbsenceCompartmentStatus,
+    AbsenceLocatorSource,
+    assess_original_enactment_absence,
+)
 from lawvm.finland.original_enactment_source_completeness.account import (
     CompletenessComputationDisposition,
     CompletenessOutcome,
@@ -14,6 +24,13 @@ from lawvm.finland.original_enactment_source_completeness.account import (
     OriginalEnactmentSourceCompletenessAccount,
     PopulationRecord,
     RemainderRow,
+)
+from lawvm.finland.original_enactment_source_completeness.content_families import (
+    ExclusionListContribution,
+    InlinePreservedParagraphContribution,
+    OperativeTableContribution,
+    SourceSpanRole,
+    SourceTextSpan,
 )
 from lawvm.finland.original_enactment_source_completeness.check import (
     OriginalEnactmentCompletenessViolation,
@@ -49,11 +66,16 @@ from lawvm.finland.original_enactment_source_completeness.universe import (
 )
 
 __all__ = (
+    "AbsenceAssessment",
+    "AbsenceCompartmentStatus",
+    "AbsenceLocatorSource",
     "CompletenessComputationDisposition",
     "CompletenessOutcome",
     "CompletenessRowTerminal",
     "DenominatorRow",
+    "ExclusionListContribution",
     "FamilyCheckRefusal",
+    "InlinePreservedParagraphContribution",
     "OriginalEnactmentCompletenessComputation",
     "OriginalEnactmentCompletenessRequest",
     "OriginalEnactmentCompletenessViolation",
@@ -66,11 +88,15 @@ __all__ = (
     "OriginalEnactmentSourceRequirementSet",
     "OriginalEnactmentUniverse",
     "OriginalEnactmentUniverseMember",
+    "OperativeTableContribution",
     "PopulationRecord",
     "ProposedContentFamilyValue",
     "ProposedFamilyValueKind",
     "RemainderRow",
     "RoleByteOffer",
+    "SourceSpanRole",
+    "SourceTextSpan",
+    "assess_original_enactment_absence",
     "bind_original_enactment_read",
     "check_original_enactment_source_completeness",
     "compute_original_enactment_source_completeness",

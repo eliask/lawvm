@@ -131,3 +131,11 @@ POPULATION_FRAGMENT = "fragment_content"
 POPULATION_AMENDMENT = "amendment_citation"
 
 ASSEMBLY_REVISION_PREFIX_LEN = 16
+
+# Content families. The multi-paragraph id keeps the design name. The
+# admitted grammar is the frozen XML shape (intro + paragraph), not the
+# design §7.3 sketch of ordered ``p`` children.
+INLINE_PRESERVED_PARAGRAPH_FAMILY_ID = "fi_content_inline_preserved_paragraph_v0"
+MULTI_PARAGRAPH_SUBSECTION_FAMILY_ID = "fi_content_multi_paragraph_subsection_v0"
+OPERATIVE_TABLE_FAMILY_ID = "fi_content_operative_table_v0"
+ABSENCE_SEARCH_RULE_ID = "fi_original_enactment_absence_search_v0"
