@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 import re
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.finland.enactment_genesis.account import (
     FinlandEnactmentGenesisComputation,
@@ -31,7 +32,11 @@ from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
 from lawvm.finland.enactment_genesis.request import (
     FinlandEnactmentGenesisRequest,
 )
-from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
+from lawvm.finland.exact_source_topology.population import AKN_NS
+from lawvm.finland.exact_source_topology.syntax import (
+    FinlandFrozenSyntaxUnit,
+    FrozenSyntaxUnitKind,
+)
 from lawvm.finland.johtolause.meta_parse import (
     extract_meta_surface_clauses,
     recognize_commencement_cue,
@@ -53,11 +58,97 @@ FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1 = (
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST = (
     "fi_fragment_programme_claim_population_v1/first"
 )
+# Premises profile for the three A2-F9 rules. Not /first and not
+# a2_horizon_grouping_v1. Citation of those rules on /first refuses.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES = (
+    "fi_fragment_programme_claim_population_v1/a2_f9_premises_v1"
+)
+# Grouping section-label profile. Not /first, not a2_f9_premises_v1,
+# and not a2_horizon_grouping_v1. The rule is not an F9 premise.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL = (
+    "fi_fragment_programme_claim_population_v1/a2_j2_grouping_section_label_v1"
+)
+# Conjunction of the two accepted overlays. Not /first, not either accepted
+# profile, and not a2_horizon_grouping_v1. Full-string equality is the
+# authorizing comparison. The caller is beside those overlays, not inside them.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION = (
+    "fi_fragment_programme_claim_population_v1/a2_f9_j2_profile_conjunction_v1"
+)
 FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1 = (
     "fi_fragment_commencement_surface_observation_v1"
 )
 FPCP_IRREL_EMPTY_CHANNEL_V1 = "fpcp_irrel_empty_channel_v1"
+FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1 = (
+    "fpcp_irrel_temporal_section_label_leaf_v1"
+)
+FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1 = (
+    "fpcp_irrel_temporal_heading_title_token_v1"
+)
+FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1 = (
+    "fpcp_irrel_grouping_heading_title_token_v1"
+)
+FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1 = (
+    "fpcp_irrel_grouping_section_label_leaf_v1"
+)
 FPCP_EMPTY_NA_EQUIVALENCE_V1 = "fpcp_empty_na_equivalence_v1"
+
+_F9_PREMISE_RULE_IDS: frozenset[str] = frozenset(
+    {
+        FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+        FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+        FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+    }
+)
+
+# SectionLabelLeafShape_A2. Full match only. Section sign is U+00A7.
+_SECTION_LABEL_S1 = compile_classifier_regex(
+    "[1-9][0-9]{0,3} \u00a7",
+    classifier_id="fpcp_section_label_leaf_s1_a2",
+)
+_SECTION_LABEL_S2 = compile_classifier_regex(
+    "[1-9][0-9]{0,3} [a-z] \u00a7",
+    classifier_id="fpcp_section_label_leaf_s2_a2",
+)
+
+# HeadingTitleTokenTable_A2. One row. Equality is not the discharge.
+_HEADING_TITLE_TOKEN_TABLE_A2: tuple[str, ...] = ("Voimaantulo",)
+
+_SECTION_ROLE_NUM_LABEL = "section_num_label"
+_SECTION_ROLE_HEADING = "section_heading"
+
+# PublishedGroupingCueVocabulary_A2 (§4.2.2). Closed. Order is the scan order.
+_CUE_ATOMIC_COACTIVATION = "atomic_coactivation_group"
+_CUE_DIRECTED_DEPENDENCY = "directed_dependency_edge"
+_CUE_VOCABULARY_A2: tuple[tuple[str, str], ...] = (
+    (
+        "fpcp_cue_atomic_coactivation_yhdessa_kanssa_v1",
+        _CUE_ATOMIC_COACTIVATION,
+    ),
+    (
+        "fpcp_cue_atomic_coactivation_samanaikaisesti_kuin_v1",
+        _CUE_ATOMIC_COACTIVATION,
+    ),
+    (
+        "fpcp_cue_atomic_coactivation_samaan_aikaan_kuin_v1",
+        _CUE_ATOMIC_COACTIVATION,
+    ),
+    (
+        "fpcp_cue_atomic_coactivation_yhta_aikaa_kanssa_v1",
+        _CUE_ATOMIC_COACTIVATION,
+    ),
+    (
+        "fpcp_cue_directed_dependency_riippuu_v1",
+        _CUE_DIRECTED_DEPENDENCY,
+    ),
+    (
+        "fpcp_cue_directed_dependency_edellyttaen_v1",
+        _CUE_DIRECTED_DEPENDENCY,
+    ),
+    (
+        "fpcp_cue_directed_dependency_sen_jalkeen_kun_v1",
+        _CUE_DIRECTED_DEPENDENCY,
+    ),
+)
 
 TEMPORAL_APPLICABILITY_POPULATION = "temporal_applicability_population"
 GENESIS_GROUPING_DEPENDENCY_POPULATION = (
@@ -157,6 +248,16 @@ class FpcpCheckViolation(StrEnum):
     IRRELEVANCE_LEMMA = "fpcp_irrelevance_lemma"
 
 
+class FpcpLeafPremiseResult(StrEnum):
+    MATCH = "match"
+    REJECT = "reject"
+
+
+class CueObservationResult(StrEnum):
+    ABSENT = "absent"
+    HIT = "hit"
+
+
 # ---------------------------------------------------------------------------
 # Carriers
 # ---------------------------------------------------------------------------
@@ -248,6 +349,36 @@ class NamedResidualRow:
     atom_id: str | None
     disposition_class: AtomDispositionKind
     residual_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class FpcpLeafPremiseObservation:
+    """Recomputed MATCH/REJECT fact for one F9 premise. Not an account row."""
+
+    atom_id: str
+    revision_id: str
+    relation_id: str
+    rule_id: str
+    channel: CoverageChannel
+    parent_unit_id: str
+    parent_local_name: str
+    parent_source_path: str
+    section_eid: str
+    section_role: str
+    support_occurrence_id: str
+    result: FpcpLeafPremiseResult
+
+
+@dataclass(frozen=True, slots=True)
+class PublishedCueObservation:
+    """One §4.2.2 cue scan on one atom. Not stored on the account."""
+
+    atom_id: str
+    relation_id: str
+    rule_id: str
+    result: CueObservationResult
+    span_start: int | None
+    span_end: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -792,6 +923,952 @@ def _named_residual_for_atom(
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class _AlphaToken:
+    text: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class _JudgedLeaf:
+    unit: FinlandFrozenSyntaxUnit
+    parent: FinlandFrozenSyntaxUnit
+    stripped: str
+
+
+def _heading_table_landed() -> bool:
+    return _HEADING_TITLE_TOKEN_TABLE_A2 == ("Voimaantulo",)
+
+
+def _cue_vocabulary_landed() -> bool:
+    return _CUE_VOCABULARY_A2 == (
+        (
+            "fpcp_cue_atomic_coactivation_yhdessa_kanssa_v1",
+            "atomic_coactivation_group",
+        ),
+        (
+            "fpcp_cue_atomic_coactivation_samanaikaisesti_kuin_v1",
+            "atomic_coactivation_group",
+        ),
+        (
+            "fpcp_cue_atomic_coactivation_samaan_aikaan_kuin_v1",
+            "atomic_coactivation_group",
+        ),
+        (
+            "fpcp_cue_atomic_coactivation_yhta_aikaa_kanssa_v1",
+            "atomic_coactivation_group",
+        ),
+        (
+            "fpcp_cue_directed_dependency_riippuu_v1",
+            "directed_dependency_edge",
+        ),
+        (
+            "fpcp_cue_directed_dependency_edellyttaen_v1",
+            "directed_dependency_edge",
+        ),
+        (
+            "fpcp_cue_directed_dependency_sen_jalkeen_kun_v1",
+            "directed_dependency_edge",
+        ),
+    )
+
+
+def _revision_unit_index(
+    request: FinlandEnactmentGenesisRequest,
+    revision_id: str,
+    cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None],
+) -> dict[str, FinlandFrozenSyntaxUnit] | None:
+    if revision_id in cache:
+        return cache[revision_id]
+    matches = [
+        binding
+        for binding in request.revision_syntax_bindings
+        if binding.revision_id == revision_id and binding.syntax is not None
+    ]
+    if len(matches) != 1:
+        cache[revision_id] = None
+        return None
+    syntax = matches[0].syntax
+    if syntax is None:
+        cache[revision_id] = None
+        return None
+    indexed = index_syntax_units(syntax)
+    cache[revision_id] = indexed
+    return indexed
+
+
+def _recover_path_parent(
+    unit: FinlandFrozenSyntaxUnit,
+    index: dict[str, FinlandFrozenSyntaxUnit],
+) -> FinlandFrozenSyntaxUnit | None:
+    path = unit.source_path
+    if path == "/" or "/" not in path:
+        return None
+    parent_path, child_index_text = path.rsplit("/", 1)
+    if parent_path == "":
+        return None
+    try:
+        child_index = int(child_index_text)
+    except ValueError:
+        return None
+    if str(child_index) != child_index_text or child_index < 0:
+        return None
+    parent = index.get(f"u:{parent_path}")
+    if parent is None:
+        return None
+    if child_index >= len(parent.children):
+        return None
+    if parent.children[child_index].unit_id != unit.unit_id:
+        return None
+    return parent
+
+
+def _alpha_tokens(text: str) -> tuple[_AlphaToken, ...]:
+    tokens: list[_AlphaToken] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        if text[index].isalpha():
+            end = index + 1
+            while end < length and text[end].isalpha():
+                end += 1
+            tokens.append(
+                _AlphaToken(text=text[index:end].casefold(), start=index, end=end)
+            )
+            index = end
+        else:
+            index += 1
+    return tuple(tokens)
+
+
+def _whitespace_gap(text: str, left: _AlphaToken, right: _AlphaToken) -> bool:
+    gap = text[left.end : right.start]
+    return 1 <= len(gap) <= 3 and gap.isspace()
+
+
+def _phrase_span(
+    text: str,
+    tokens: tuple[_AlphaToken, ...],
+    words: tuple[str, ...],
+) -> tuple[int, int] | None:
+    need = len(words)
+    folded = tuple(word.casefold() for word in words)
+    for start in range(0, len(tokens) - need + 1):
+        window = tokens[start : start + need]
+        if tuple(token.text for token in window) != folded:
+            continue
+        if any(
+            not _whitespace_gap(text, window[pos], window[pos + 1])
+            for pos in range(need - 1)
+        ):
+            continue
+        return window[0].start, window[-1].end
+    return None
+
+
+def _token_gap_span(
+    tokens: tuple[_AlphaToken, ...],
+    earlier: str,
+    later: str,
+    *,
+    max_gap: int,
+) -> tuple[int, int] | None:
+    earlier_folded = earlier.casefold()
+    later_folded = later.casefold()
+    for index, token in enumerate(tokens):
+        if token.text != earlier_folded:
+            continue
+        for follower in tokens[index + 1 :]:
+            if follower.text != later_folded:
+                continue
+            gap = follower.start - token.end
+            if 0 < gap <= max_gap:
+                return token.start, follower.end
+            break
+    return None
+
+
+def _phrase_then_gap_span(
+    text: str,
+    tokens: tuple[_AlphaToken, ...],
+    words: tuple[str, ...],
+    later: str,
+    *,
+    max_gap: int,
+) -> tuple[int, int] | None:
+    need = len(words)
+    folded = tuple(word.casefold() for word in words)
+    later_folded = later.casefold()
+    for start in range(0, len(tokens) - need + 1):
+        window = tokens[start : start + need]
+        if tuple(token.text for token in window) != folded:
+            continue
+        if any(
+            not _whitespace_gap(text, window[pos], window[pos + 1])
+            for pos in range(need - 1)
+        ):
+            continue
+        end_token = window[-1]
+        for follower in tokens[start + need :]:
+            if follower.text != later_folded:
+                continue
+            gap = follower.start - end_token.end
+            if 0 < gap <= max_gap:
+                return window[0].start, follower.end
+            break
+    return None
+
+
+def _cue_span(
+    rule_id: str,
+    text: str,
+    tokens: tuple[_AlphaToken, ...],
+) -> tuple[int, int] | None:
+    if rule_id == "fpcp_cue_atomic_coactivation_yhdessa_kanssa_v1":
+        return _token_gap_span(tokens, "yhdessä", "kanssa", max_gap=80)
+    if rule_id == "fpcp_cue_atomic_coactivation_samanaikaisesti_kuin_v1":
+        return _phrase_span(text, tokens, ("samanaikaisesti", "kuin"))
+    if rule_id == "fpcp_cue_atomic_coactivation_samaan_aikaan_kuin_v1":
+        return _phrase_span(text, tokens, ("samaan", "aikaan", "kuin"))
+    if rule_id == "fpcp_cue_atomic_coactivation_yhta_aikaa_kanssa_v1":
+        return _phrase_then_gap_span(
+            text,
+            tokens,
+            ("yhtä", "aikaa"),
+            "kanssa",
+            max_gap=40,
+        )
+    if rule_id == "fpcp_cue_directed_dependency_riippuu_v1":
+        for token in tokens:
+            if token.text in ("riippuu", "riippuen"):
+                return token.start, token.end
+        return None
+    if rule_id == "fpcp_cue_directed_dependency_edellyttaen_v1":
+        for token in tokens:
+            if token.text == "edellyttäen":
+                return token.start, token.end
+        return None
+    if rule_id == "fpcp_cue_directed_dependency_sen_jalkeen_kun_v1":
+        return _phrase_span(text, tokens, ("sen", "jälkeen", "kun"))
+    return None
+
+
+def _published_cue_observations(
+    atom_id: str,
+    text: str,
+) -> tuple[PublishedCueObservation, ...]:
+    if not _cue_vocabulary_landed():
+        return ()
+    tokens = _alpha_tokens(text)
+    rows: list[PublishedCueObservation] = []
+    for rule_id, relation_id in _CUE_VOCABULARY_A2:
+        span = _cue_span(rule_id, text, tokens)
+        if span is None:
+            rows.append(
+                PublishedCueObservation(
+                    atom_id=atom_id,
+                    relation_id=relation_id,
+                    rule_id=rule_id,
+                    result=CueObservationResult.ABSENT,
+                    span_start=None,
+                    span_end=None,
+                )
+            )
+        else:
+            rows.append(
+                PublishedCueObservation(
+                    atom_id=atom_id,
+                    relation_id=relation_id,
+                    rule_id=rule_id,
+                    result=CueObservationResult.HIT,
+                    span_start=span[0],
+                    span_end=span[1],
+                )
+            )
+    return tuple(rows)
+
+
+def _cues_all_absent(atom_id: str, text: str) -> bool:
+    cues = _published_cue_observations(atom_id, text)
+    return bool(cues) and all(
+        cue.result is CueObservationResult.ABSENT for cue in cues
+    )
+
+
+def _first_cue_hit(atom_id: str, text: str) -> PublishedCueObservation | None:
+    for cue in _published_cue_observations(atom_id, text):
+        if cue.result is CueObservationResult.HIT:
+            return cue
+    return None
+
+
+def _atom_has_occurrence(
+    atom: CoverageAtom,
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+) -> bool:
+    return any(
+        occ.syntax_witness.coverage_atom_id == atom.atom_id
+        for occ in occurrences
+    )
+
+
+def _one_channel_partition(raw: str) -> str | None:
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    parts = [part for part in _SENTENCE_SPLIT.split(raw) if part.strip()]
+    if len(parts) != 1 or parts[0].strip() != stripped:
+        return None
+    return stripped
+
+
+def _judged_leaf(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+    text: str,
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+    index_cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None],
+) -> _JudgedLeaf | None:
+    """§4 duties shared by the three premise rules. None means do not fire."""
+    if atom.channel is not CoverageChannel.ELEMENT_TEXT:
+        return None
+    if not _cues_all_absent(atom.atom_id, text):
+        return None
+    if _atom_has_occurrence(atom, occurrences):
+        return None
+    clauses = _observe_meta_clauses(text)
+    if (
+        _named_residual_for_atom(atom=atom, text=text, clauses=clauses)
+        is not None
+    ):
+        return None
+    index = _revision_unit_index(request, atom.revision_id, index_cache)
+    if index is None:
+        return None
+    unit = index.get(atom.unit_id)
+    if unit is None:
+        return None
+    raw = "" if unit.text is None else unit.text
+    if text != raw:
+        return None
+    stripped = _one_channel_partition(raw)
+    if stripped is None:
+        return None
+    if unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
+        return None
+    if unit.namespace_uri != AKN_NS:
+        return None
+    if unit.children or unit.attributes:
+        return None
+    parent = _recover_path_parent(unit, index)
+    if parent is None:
+        return None
+    return _JudgedLeaf(unit=unit, parent=parent, stripped=stripped)
+
+
+def _full_section_role(atom: CoverageAtom, parent: FinlandFrozenSyntaxUnit) -> bool:
+    """Full-string eId equality. Does not call ``_section_eid_from_unit_eid``."""
+    if parent.local_name != "section" or parent.namespace_uri != AKN_NS:
+        return False
+    if atom.section_eid is None:
+        return False
+    parent_eid = _unit_eid(parent)
+    if parent_eid is None:
+        return False
+    return parent_eid == atom.section_eid
+
+
+def _exactly_one_label_shape(stripped: str) -> bool:
+    s1 = _SECTION_LABEL_S1.fullmatch(stripped) is not None
+    s2 = _SECTION_LABEL_S2.fullmatch(stripped) is not None
+    return s1 != s2
+
+
+def _seal_disposition_row(
+    *,
+    atom: CoverageAtom,
+    relation_id: str,
+    disposition: AtomDispositionKind,
+    irrelevance_rule_id: str | None,
+    residual_id: str | None,
+    consumed_span_start: int | None = None,
+    consumed_span_end: int | None = None,
+) -> AtomDispositionRow:
+    return AtomDispositionRow(
+        atom_id=atom.atom_id,
+        relation_id=relation_id,
+        disposition=disposition,
+        irrelevance_rule_id=irrelevance_rule_id,
+        residual_id=residual_id,
+        consumed_span_start=consumed_span_start,
+        consumed_span_end=consumed_span_end,
+        witness_root=atom_disposition_witness_root_for(
+            atom_id=atom.atom_id,
+            relation_id=relation_id,
+            disposition=disposition,
+            irrelevance_rule_id=irrelevance_rule_id,
+            residual_id=residual_id,
+            consumed_span_start=consumed_span_start,
+            consumed_span_end=consumed_span_end,
+        ),
+    )
+
+
+def _section_label_observation(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+    text: str,
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+    index_cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None],
+) -> FpcpLeafPremiseObservation | None:
+    leaf = _judged_leaf(request, atom, text, occurrences, index_cache)
+    if leaf is None or leaf.unit.local_name != "num":
+        return None
+    if not _full_section_role(atom, leaf.parent):
+        return None
+    if not _exactly_one_label_shape(leaf.stripped):
+        return None
+    parent_eid = _unit_eid(leaf.parent)
+    if parent_eid is None or parent_eid != atom.section_eid:
+        return None
+    return FpcpLeafPremiseObservation(
+        atom_id=atom.atom_id,
+        revision_id=atom.revision_id,
+        relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+        rule_id=FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+        channel=CoverageChannel.ELEMENT_TEXT,
+        parent_unit_id=leaf.parent.unit_id,
+        parent_local_name=leaf.parent.local_name,
+        parent_source_path=leaf.parent.source_path,
+        section_eid=parent_eid,
+        section_role=_SECTION_ROLE_NUM_LABEL,
+        support_occurrence_id="",
+        result=FpcpLeafPremiseResult.MATCH,
+    )
+
+
+def _candidate_atoms(
+    atom: CoverageAtom,
+    parent: FinlandFrozenSyntaxUnit,
+    atoms: tuple[CoverageAtom, ...],
+    index: dict[str, FinlandFrozenSyntaxUnit],
+) -> tuple[CoverageAtom, ...]:
+    prefix = parent.source_path + "/"
+    chosen: list[CoverageAtom] = []
+    for other in atoms:
+        if other.atom_id == atom.atom_id:
+            continue
+        if other.revision_id != atom.revision_id:
+            continue
+        if other.section_eid != atom.section_eid:
+            continue
+        if other.channel is not CoverageChannel.ELEMENT_TEXT:
+            continue
+        unit = index.get(other.unit_id)
+        if unit is None or not unit.source_path.startswith(prefix):
+            continue
+        chosen.append(other)
+    return tuple(chosen)
+
+
+def _heading_support_occurrence_id(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+    text: str,
+    leaf: _JudgedLeaf,
+    atoms: tuple[CoverageAtom, ...],
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+    temporal_41: dict[str, AtomDispositionRow],
+    index: dict[str, FinlandFrozenSyntaxUnit],
+) -> str | None:
+    """HeadingCommencementSupport. None is false. Token equality is not enough."""
+    if leaf.unit.local_name != "heading":
+        return None
+    if not _full_section_role(atom, leaf.parent):
+        return None
+    if not _heading_table_landed():
+        return None
+    table = _HEADING_TITLE_TOKEN_TABLE_A2
+    if len(table) != 1 or leaf.stripped != table[0]:
+        return None
+    if _observe_meta_clauses(text):
+        return None
+    candidates = _candidate_atoms(atom, leaf.parent, atoms, index)
+    candidate_ids = {candidate.atom_id for candidate in candidates}
+    associated = [
+        occ
+        for occ in occurrences
+        if occ.syntax_witness.revision_id == atom.revision_id
+        and occ.syntax_witness.coverage_atom_id in candidate_ids
+    ]
+    if len(associated) != 1:
+        return None
+    occ = associated[0]
+    if occ.disposition is not OccurrenceDisposition.ADMITTED_FIXED_DATE:
+        return None
+    if occ.expression_kind not in (
+        TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_COMMENCEMENT,
+        TemporalExpressionKind.MEMBER_LOCAL_FIXED_DATE_COMMENCEMENT,
+    ):
+        return None
+    if occ.construction_family_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1:
+        return None
+    if occ.payload.temporal_qualifier != "":
+        return None
+    content_id = occ.syntax_witness.coverage_atom_id
+    content_row = temporal_41.get(content_id)
+    if content_row is None:
+        return None
+    if (
+        content_row.disposition
+        is not AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
+        or content_row.consumed_span_start != occ.syntax_witness.char_span_start
+        or content_row.consumed_span_end != occ.syntax_witness.char_span_end
+    ):
+        return None
+    for neighbor in candidates:
+        if neighbor.atom_id == content_id:
+            continue
+        neighbor_unit = index.get(neighbor.unit_id)
+        if neighbor_unit is None:
+            return None
+        if (
+            neighbor_unit.local_name != "p"
+            or neighbor_unit.namespace_uri != AKN_NS
+        ):
+            continue
+        if _atom_has_occurrence(neighbor, occurrences):
+            continue
+        neighbor_text = _atom_text(request, neighbor)
+        neighbor_row = temporal_41.get(neighbor.atom_id)
+        if neighbor_row is None:
+            return None
+        date_bearing = bool(_observe_meta_clauses(neighbor_text))
+        scope_changing = (
+            neighbor_row.disposition
+            in {
+                AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+                AtomDispositionKind.RESIDUAL_UNCONSUMED,
+                AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE,
+            }
+            or neighbor_row.residual_id is not None
+        )
+        if date_bearing or scope_changing:
+            return None
+    return occ.occurrence_id
+
+
+def _heading_observation(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+    text: str,
+    *,
+    relation_id: str,
+    rule_id: str,
+    atoms: tuple[CoverageAtom, ...],
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+    temporal_41: dict[str, AtomDispositionRow],
+    index_cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None],
+) -> FpcpLeafPremiseObservation | None:
+    leaf = _judged_leaf(request, atom, text, occurrences, index_cache)
+    if leaf is None:
+        return None
+    index = _revision_unit_index(request, atom.revision_id, index_cache)
+    if index is None:
+        return None
+    support_id = _heading_support_occurrence_id(
+        request,
+        atom,
+        text,
+        leaf,
+        atoms,
+        occurrences,
+        temporal_41,
+        index,
+    )
+    if not support_id:
+        return None
+    parent_eid = _unit_eid(leaf.parent)
+    if parent_eid is None or parent_eid != atom.section_eid:
+        return None
+    return FpcpLeafPremiseObservation(
+        atom_id=atom.atom_id,
+        revision_id=atom.revision_id,
+        relation_id=relation_id,
+        rule_id=rule_id,
+        channel=CoverageChannel.ELEMENT_TEXT,
+        parent_unit_id=leaf.parent.unit_id,
+        parent_local_name=leaf.parent.local_name,
+        parent_source_path=leaf.parent.source_path,
+        section_eid=parent_eid,
+        section_role=_SECTION_ROLE_HEADING,
+        support_occurrence_id=support_id,
+        result=FpcpLeafPremiseResult.MATCH,
+    )
+
+
+def _label_authorizes(obs: FpcpLeafPremiseObservation | None) -> bool:
+    return (
+        obs is not None
+        and obs.result is FpcpLeafPremiseResult.MATCH
+        and obs.rule_id == FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1
+        and obs.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+        and obs.section_role == _SECTION_ROLE_NUM_LABEL
+        and obs.support_occurrence_id == ""
+        and obs.channel is CoverageChannel.ELEMENT_TEXT
+        and obs.parent_local_name == "section"
+        and obs.section_eid != ""
+        and obs.parent_unit_id != ""
+    )
+
+
+def _heading_authorizes(
+    obs: FpcpLeafPremiseObservation | None,
+    *,
+    relation_id: str,
+    rule_id: str,
+) -> bool:
+    return (
+        obs is not None
+        and obs.result is FpcpLeafPremiseResult.MATCH
+        and obs.rule_id == rule_id
+        and obs.relation_id == relation_id
+        and obs.section_role == _SECTION_ROLE_HEADING
+        and obs.support_occurrence_id != ""
+        and obs.channel is CoverageChannel.ELEMENT_TEXT
+        and obs.parent_local_name == "section"
+        and obs.section_eid != ""
+        and obs.parent_unit_id != ""
+    )
+
+
+def _is_empty_channel_row(row: AtomDispositionRow) -> bool:
+    return (
+        row.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+        and row.irrelevance_rule_id == FPCP_IRREL_EMPTY_CHANNEL_V1
+    )
+
+
+def _f9_relation_rows(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+    text: str,
+    *,
+    temporal: AtomDispositionRow,
+    grouping: AtomDispositionRow,
+    atoms: tuple[CoverageAtom, ...],
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+    temporal_41: dict[str, AtomDispositionRow],
+    index_cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None],
+) -> tuple[AtomDispositionRow, AtomDispositionRow]:
+    """§8 order on the premises profile. Does not copy a row across relations.
+
+    Empty-channel rows stay. The F8 commencement lemma is not in this profile.
+    """
+    if _is_empty_channel_row(temporal) and _is_empty_channel_row(grouping):
+        return temporal, grouping
+    temporal_out = temporal
+    grouping_out = grouping
+    if _cue_vocabulary_landed():
+        label = _section_label_observation(
+            request, atom, text, occurrences, index_cache
+        )
+        if _label_authorizes(label):
+            temporal_out = _seal_disposition_row(
+                atom=atom,
+                relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+                disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                irrelevance_rule_id=FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+                residual_id=None,
+            )
+        else:
+            heading_temporal = _heading_observation(
+                request,
+                atom,
+                text,
+                relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+                rule_id=FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+                atoms=atoms,
+                occurrences=occurrences,
+                temporal_41=temporal_41,
+                index_cache=index_cache,
+            )
+            if _heading_authorizes(
+                heading_temporal,
+                relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+                rule_id=FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+            ):
+                temporal_out = _seal_disposition_row(
+                    atom=atom,
+                    relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+                    disposition=(
+                        AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+                    ),
+                    irrelevance_rule_id=(
+                        FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1
+                    ),
+                    residual_id=None,
+                )
+        hit = _first_cue_hit(atom.atom_id, text)
+        if hit is not None:
+            grouping_out = _seal_disposition_row(
+                atom=atom,
+                relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+                disposition=AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE,
+                irrelevance_rule_id=None,
+                residual_id=hit.rule_id,
+            )
+        else:
+            heading_grouping = _heading_observation(
+                request,
+                atom,
+                text,
+                relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+                rule_id=FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+                atoms=atoms,
+                occurrences=occurrences,
+                temporal_41=temporal_41,
+                index_cache=index_cache,
+            )
+            if _heading_authorizes(
+                heading_grouping,
+                relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+                rule_id=FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+            ):
+                grouping_out = _seal_disposition_row(
+                    atom=atom,
+                    relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+                    disposition=(
+                        AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+                    ),
+                    irrelevance_rule_id=(
+                        FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1
+                    ),
+                    residual_id=None,
+                )
+    return temporal_out, grouping_out
+
+
+def _apply_f9_premises(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: tuple[CoverageAtom, ...],
+    baseline_rows: tuple[AtomDispositionRow, ...] | list[AtomDispositionRow],
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+) -> list[AtomDispositionRow]:
+    by_atom: dict[str, dict[str, AtomDispositionRow]] = {}
+    for row in baseline_rows:
+        by_atom.setdefault(row.atom_id, {})[row.relation_id] = row
+    temporal_41 = {
+        atom_id: rows[TEMPORAL_APPLICABILITY_POPULATION]
+        for atom_id, rows in by_atom.items()
+        if TEMPORAL_APPLICABILITY_POPULATION in rows
+    }
+    index_cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None] = {}
+    rewritten: list[AtomDispositionRow] = []
+    for atom in atoms:
+        rows = by_atom.get(atom.atom_id, {})
+        temporal = rows.get(TEMPORAL_APPLICABILITY_POPULATION)
+        grouping = rows.get(GENESIS_GROUPING_DEPENDENCY_POPULATION)
+        if temporal is None or grouping is None:
+            rewritten.extend(
+                row for row in baseline_rows if row.atom_id == atom.atom_id
+            )
+            continue
+        text = _atom_text(request, atom)
+        rewritten.extend(
+            _f9_relation_rows(
+                request,
+                atom,
+                text,
+                temporal=temporal,
+                grouping=grouping,
+                atoms=atoms,
+                occurrences=occurrences,
+                temporal_41=temporal_41,
+                index_cache=index_cache,
+            )
+        )
+    return rewritten
+
+
+def _grouping_section_label_patterns_landed() -> bool:
+    """The two live classifier lines. A drifted pattern is outside the firing set."""
+    s1 = getattr(_SECTION_LABEL_S1, "pattern", None)
+    s2 = getattr(_SECTION_LABEL_S2, "pattern", None)
+    return (
+        s1 == "[1-9][0-9]{0,3} \u00a7"
+        and s2 == "[1-9][0-9]{0,3} [a-z] \u00a7"
+    )
+
+
+def _grouping_section_label_observation(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+    text: str,
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+    index_cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None],
+) -> FpcpLeafPremiseObservation | None:
+    """Recompute the grouping ``<num>`` leaf from the frozen unit.
+
+    Constructed with the grouping relation and this rule id. Does not call
+    ``_section_label_observation`` and does not read a temporal disposition.
+    """
+    if not _grouping_section_label_patterns_landed():
+        return None
+    if not _cue_vocabulary_landed():
+        return None
+    if atom.channel is not CoverageChannel.ELEMENT_TEXT:
+        return None
+    if _atom_has_occurrence(atom, occurrences):
+        return None
+    clauses = _observe_meta_clauses(text)
+    if (
+        _named_residual_for_atom(atom=atom, text=text, clauses=clauses)
+        is not None
+    ):
+        return None
+    leaf = _judged_leaf(request, atom, text, occurrences, index_cache)
+    if leaf is None or leaf.unit.local_name != "num":
+        return None
+    if not _full_section_role(atom, leaf.parent):
+        return None
+    if not _exactly_one_label_shape(leaf.stripped):
+        return None
+    parent_eid = _unit_eid(leaf.parent)
+    if (
+        parent_eid is None
+        or parent_eid == ""
+        or atom.section_eid is None
+        or parent_eid != atom.section_eid
+    ):
+        return None
+    if leaf.parent.unit_id == "" or atom.revision_id == "" or atom.atom_id == "":
+        return None
+    return FpcpLeafPremiseObservation(
+        atom_id=atom.atom_id,
+        revision_id=atom.revision_id,
+        relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        rule_id=FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1,
+        channel=CoverageChannel.ELEMENT_TEXT,
+        parent_unit_id=leaf.parent.unit_id,
+        parent_local_name=leaf.parent.local_name,
+        parent_source_path=leaf.parent.source_path,
+        section_eid=parent_eid,
+        section_role=_SECTION_ROLE_NUM_LABEL,
+        support_occurrence_id="",
+        result=FpcpLeafPremiseResult.MATCH,
+    )
+
+
+def _grouping_section_label_authorizes(
+    obs: FpcpLeafPremiseObservation | None,
+    atom: CoverageAtom,
+) -> bool:
+    """Grouping seal predicate. ``_label_authorizes`` stays the temporal predicate."""
+    return (
+        obs is not None
+        and obs.result is FpcpLeafPremiseResult.MATCH
+        and obs.rule_id == FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1
+        and obs.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+        and obs.section_role == _SECTION_ROLE_NUM_LABEL
+        and obs.support_occurrence_id == ""
+        and obs.channel is CoverageChannel.ELEMENT_TEXT
+        and obs.parent_local_name == "section"
+        and obs.section_eid != ""
+        and obs.parent_unit_id != ""
+        and obs.revision_id != ""
+        and obs.revision_id == atom.revision_id
+        and obs.atom_id == atom.atom_id
+        and obs.section_eid == atom.section_eid
+    )
+
+
+def _j2_relation_rows(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+    text: str,
+    *,
+    temporal: AtomDispositionRow,
+    grouping: AtomDispositionRow,
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+    index_cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None],
+) -> tuple[AtomDispositionRow, AtomDispositionRow]:
+    """Profile order for the grouping row. The temporal row is not rewritten.
+
+    Empty channel, then a published cue HIT, then this rule, then the
+    baseline grouping row. Cue HIT is decided before the observation:
+    ``_judged_leaf`` returns None on HIT, and that None is not branch 4.
+    """
+    if _is_empty_channel_row(temporal) and _is_empty_channel_row(grouping):
+        return temporal, grouping
+    if _cue_vocabulary_landed():
+        hit = _first_cue_hit(atom.atom_id, text)
+        if hit is not None:
+            return temporal, _seal_disposition_row(
+                atom=atom,
+                relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+                disposition=AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE,
+                irrelevance_rule_id=None,
+                residual_id=hit.rule_id,
+            )
+    observation = _grouping_section_label_observation(
+        request,
+        atom,
+        text,
+        occurrences,
+        index_cache,
+    )
+    if _grouping_section_label_authorizes(observation, atom):
+        return temporal, _seal_disposition_row(
+            atom=atom,
+            relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            irrelevance_rule_id=FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1,
+            residual_id=None,
+        )
+    return temporal, grouping
+
+
+def _apply_j2_grouping_section_label(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: tuple[CoverageAtom, ...],
+    baseline_rows: tuple[AtomDispositionRow, ...] | list[AtomDispositionRow],
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+) -> list[AtomDispositionRow]:
+    """Third profile overlay. Checker and producer both call this function.
+
+    Does not call ``_apply_f9_premises`` or ``_section_label_observation``.
+    """
+    by_atom: dict[str, dict[str, AtomDispositionRow]] = {}
+    for row in baseline_rows:
+        by_atom.setdefault(row.atom_id, {})[row.relation_id] = row
+    index_cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None] = {}
+    rewritten: list[AtomDispositionRow] = []
+    for atom in atoms:
+        rows = by_atom.get(atom.atom_id, {})
+        temporal = rows.get(TEMPORAL_APPLICABILITY_POPULATION)
+        grouping = rows.get(GENESIS_GROUPING_DEPENDENCY_POPULATION)
+        if temporal is None or grouping is None:
+            rewritten.extend(
+                row for row in baseline_rows if row.atom_id == atom.atom_id
+            )
+            continue
+        text = _atom_text(request, atom)
+        rewritten.extend(
+            _j2_relation_rows(
+                request,
+                atom,
+                text,
+                temporal=temporal,
+                grouping=grouping,
+                occurrences=occurrences,
+                index_cache=index_cache,
+            )
+        )
+    return rewritten
+
+
 def _dispose_atom_relations(
     *,
     atom: CoverageAtom,
@@ -917,6 +1994,52 @@ def _dispose_atom_relations(
     return tuple(rows), tuple(residuals)
 
 
+def _apply_f9_then_j2_profile_conjunction(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: tuple[CoverageAtom, ...],
+    baseline_rows: tuple[AtomDispositionRow, ...] | list[AtomDispositionRow],
+    occurrences: tuple[TemporalApplicabilityClaimOccurrence, ...],
+) -> list[AtomDispositionRow]:
+    """Caller for the conjunction profile. Not a line inside either overlay.
+
+    Normative order is the baseline rows, then ``_apply_f9_premises``, then
+    ``_apply_j2_grouping_section_label``. Reverse order is not this caller.
+    Does not read a cut-4 helper and does not add a precedence rule.
+    """
+    after_f9 = _apply_f9_premises(
+        request,
+        atoms,
+        baseline_rows,
+        occurrences,
+    )
+    return _apply_j2_grouping_section_label(
+        request,
+        atoms,
+        after_f9,
+        occurrences,
+    )
+
+
+def _conjunction_firing_set_membership(row: AtomDispositionRow) -> bool:
+    """Citation gate for the conjunction profile. Not a discharge.
+
+    Empty channel is decided before this gate. Membership lets a firing-set
+    citation through to the expected-row comparison. It does not seal.
+    """
+    rule_id = row.irrelevance_rule_id
+    if row.relation_id == TEMPORAL_APPLICABILITY_POPULATION:
+        return (
+            rule_id == FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1
+            or rule_id == FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1
+        )
+    if row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION:
+        return (
+            rule_id == FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1
+            or rule_id == FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1
+        )
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Producer
 # ---------------------------------------------------------------------------
@@ -928,8 +2051,16 @@ def produce_fragment_programme_claims(
     *,
     cut2_account_root: str,
     ordered_contribution_keys: tuple[str, ...],
+    profile_id: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
 ) -> FragmentProgrammeClaimAccount:
-    """Build a WITHHOLD-honest FPCP account for the exact composition subject."""
+    """Build a WITHHOLD-honest FPCP account for the exact composition subject.
+
+    ``profile_id`` defaults to ``/first``. ``a2_f9_premises_v1``,
+    ``a2_j2_grouping_section_label_v1``, and
+    ``a2_f9_j2_profile_conjunction_v1`` are explicit opt-in profiles.
+    Any other id is stored as ``/first``. The conjunction profile calls
+    the F9 overlay and then the J2 overlay. It is not the ``else`` branch.
+    """
     atoms = reconstruct_coverage_atoms(request)
     occurrences: list[TemporalApplicabilityClaimOccurrence] = []
     dispositions: list[AtomDispositionRow] = []
@@ -953,6 +2084,43 @@ def produce_fragment_programme_claims(
         )
         dispositions.extend(rows)
         residuals.extend(named)
+
+    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES:
+        dispositions = _apply_f9_premises(
+            request,
+            atoms,
+            dispositions,
+            tuple(occurrences),
+        )
+        active_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES
+    elif (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL
+    ):
+        dispositions = _apply_j2_grouping_section_label(
+            request,
+            atoms,
+            dispositions,
+            tuple(occurrences),
+        )
+        active_profile = (
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL
+        )
+    elif (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION
+    ):
+        dispositions = _apply_f9_then_j2_profile_conjunction(
+            request,
+            atoms,
+            dispositions,
+            tuple(occurrences),
+        )
+        active_profile = (
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION
+        )
+    else:
+        active_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
 
     # Deduplicate named residuals by id (stable first-seen order).
     residual_by_id: dict[str, NamedResidualRow] = {}
@@ -1135,7 +2303,7 @@ def produce_fragment_programme_claims(
         outcome = FragmentProgrammeClaimOutcome.WITHHELD
 
     account_root = fragment_programme_claim_account_root_for(
-        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        profile_id=active_profile,
         work_id=request.work_id,
         bound_bss_claim_root=request.bound_bss_claim_root,
         bound_bss_source_set_root=request.bound_bss_source_set_root,
@@ -1157,7 +2325,7 @@ def produce_fragment_programme_claims(
         outcome=outcome,
     )
     return FragmentProgrammeClaimAccount(
-        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        profile_id=active_profile,
         work_id=request.work_id,
         bound_bss_claim_root=request.bound_bss_claim_root,
         bound_bss_source_set_root=request.bound_bss_source_set_root,
@@ -1194,7 +2362,12 @@ def check_fragment_programme_claims(
     """Re-derive horizon/atoms/payloads/bindings/certs; refuse forgeries."""
     violations: list[FpcpCheckViolation] = []
 
-    if account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
+    if account.profile_id not in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION,
+    ):
         violations.append(FpcpCheckViolation.PROFILE_MISMATCH)
 
     if (
@@ -1245,7 +2418,7 @@ def check_fragment_programme_claims(
     # text + admitted occurrences (§3.3.4 / §6.3). Claimed kinds alone are
     # never authority — resealed PROVED_IRRELEVANT_WHOLE_ATOM must still
     # satisfy empty-channel premises (whitespace-stripped emptiness).
-    expected_dispositions: dict[tuple[str, str], AtomDispositionRow] = {}
+    baseline_rows: list[AtomDispositionRow] = []
     for atom in expected_atoms:
         text = atom_text_by_id[atom.atom_id]
         admitted_for_atom = tuple(
@@ -1258,23 +2431,89 @@ def check_fragment_programme_claims(
             text=text,
             admitted_for_atom=admitted_for_atom,
         )
-        for row in rows:
-            expected_dispositions[(row.atom_id, row.relation_id)] = row
+        baseline_rows.extend(rows)
+    if (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES
+    ):
+        baseline_rows = _apply_f9_premises(
+            request,
+            expected_atoms,
+            baseline_rows,
+            tuple(readmitted.values()),
+        )
+    elif (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL
+    ):
+        baseline_rows = _apply_j2_grouping_section_label(
+            request,
+            expected_atoms,
+            baseline_rows,
+            tuple(readmitted.values()),
+        )
+    elif (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION
+    ):
+        baseline_rows = _apply_f9_then_j2_profile_conjunction(
+            request,
+            expected_atoms,
+            baseline_rows,
+            tuple(readmitted.values()),
+        )
+    expected_dispositions: dict[tuple[str, str], AtomDispositionRow] = {}
+    for row in baseline_rows:
+        expected_dispositions[(row.atom_id, row.relation_id)] = row
 
+    f9_profile = (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES
+    )
+    j2_profile = (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL
+    )
+    conjunction_profile = (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION
+    )
     for row in account.atom_dispositions:
         expected_row = expected_dispositions.get((row.atom_id, row.relation_id))
         claimed_irrel = (
             row.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
         )
         if claimed_irrel:
-            if row.irrelevance_rule_id != FPCP_IRREL_EMPTY_CHANNEL_V1:
-                violations.append(FpcpCheckViolation.IRRELEVANCE_LEMMA)
-            else:
+            text = atom_text_by_id.get(row.atom_id)
+            if row.irrelevance_rule_id == FPCP_IRREL_EMPTY_CHANNEL_V1:
                 # §3.3.4 premises: empty-channel ⇒ stripped reconstructed text
                 # is empty. Refuse invented emptiness on nonempty atoms.
-                text = atom_text_by_id.get(row.atom_id)
                 if text is None or text.strip():
                     violations.append(FpcpCheckViolation.IRRELEVANCE_LEMMA)
+            elif (
+                f9_profile and row.irrelevance_rule_id in _F9_PREMISE_RULE_IDS
+            ):
+                # Membership is not authority. The expected-row comparison
+                # below refuses a citation the recomputation does not reproduce.
+                pass
+            elif (
+                j2_profile
+                and row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+                and row.irrelevance_rule_id
+                == FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1
+            ):
+                # Grouping row only. Expected-row comparison refuses a
+                # citation this overlay does not recompute.
+                pass
+            elif (
+                conjunction_profile
+                and _conjunction_firing_set_membership(row)
+            ):
+                # Membership is not authority. The expected-row comparison
+                # below refuses a citation the composition does not reproduce.
+                pass
+            else:
+                violations.append(FpcpCheckViolation.IRRELEVANCE_LEMMA)
         if (
             row.disposition
             is AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
@@ -1710,7 +2949,7 @@ def compute_fragment_programme_claims(
         violations=violations,
     )
     return FragmentProgrammeClaimComputation(
-        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        profile_id=account.profile_id,
         account=account,
         checker_subject_root=subject,
         check_result_root=result_root,

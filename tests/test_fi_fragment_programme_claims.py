@@ -13,6 +13,7 @@ from lawvm.finland.enactment_genesis import (
     ProgrammeClosureOutcome,
     check_fragment_programme_claims,
     compute_finland_body_fragment_composition,
+    compute_fragment_programme_claims,
     produce_fragment_programme_claims,
     shared_exact_subject_account_ready,
 )
@@ -26,11 +27,21 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     AtomDispositionKind,
     BindingKind,
+    CoverageChannel,
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION,
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL,
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
     FPCP_IRREL_EMPTY_CHANNEL_V1,
+    FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+    FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1,
+    FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+    FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
     FragmentProgrammeClaimAccount,
     FragmentProgrammeClaimOutcome,
     FpcpCheckViolation,
     GENESIS_GROUPING_DEPENDENCY_POPULATION,
+    GroupingArmDisposition,
     MemberCompositionResult,
     OccurrenceDisposition,
     RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
@@ -43,6 +54,7 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     fragment_programme_claim_account_root_for,
     occurrence_evidence_root_for,
 )
+import lawvm.finland.enactment_genesis.fragment_programme_claims as fpcp_module
 
 
 def _native_composition(work_id: str):
@@ -600,3 +612,2905 @@ def test_a_i1_honest_whitespace_only_empty_channel_still_passes() -> None:
         == ()
     )
     _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+# ---------------------------------------------------------------------------
+# A2-F9 premises profile. Opt-in. /first stays the size-one irrelevance set.
+# The F8 commencement lemma is not implemented. Digit-leaf stays unadopted.
+# ---------------------------------------------------------------------------
+
+_DIGIT_LEAF_RULE_ID = "fpcp_irrel_digit_label_leaf_v1"
+_COMMENCEMENT_LEMMA_RULE_ID = (
+    "fpcp_irrel_grouping_admitted_fixed_date_commencement_v1"
+)
+_CUE_YHDESSA_KANSSA = "fpcp_cue_atomic_coactivation_yhdessa_kanssa_v1"
+_F9_RULE_IDS = frozenset(
+    {
+        FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+        FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+        FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+    }
+)
+
+_ATOM_B = (
+    "Luonnonhaittakorvausta voidaan myöntää ja maksaa "
+    "strategiasuunnitelman voimassaoloaikana valtion talousarviossa "
+    "osoitettujen varojen rajoissa."
+)
+_COMM = "Tämä laki tulee voimaan 1 päivänä tammikuuta 2025."
+_ORD = "Tätä säännöstä sovelletaan vain alueella."
+_LATER = "Tämä laki tulee voimaan myöhemmin."
+_JO = (
+    "Sen 18 luvun 19 § tulee kuitenkin voimaan jo 1 päivänä toukokuuta 2019."
+)
+_PROSE = "Tavallinen virke ilman aikamäärettä."
+_CUE_HEADING = "Voimaantulo yhdessä 4 §:n kanssa"
+_CUE_NUM = "2 § yhdessä 4 §:n kanssa"
+
+_F9_BUNDLE: tuple | None = None
+_NATIVE_BUNDLE: dict[str, tuple] = {}
+
+
+def _section_xml(
+    n: str,
+    heading: str,
+    paragraphs: tuple[str, ...],
+    *,
+    num: str | None = None,
+) -> str:
+    num_text = f"{n} §" if num is None else num
+    subs = "".join(
+        f'<subsection eId="sec_{n}__subsec_{i}">'
+        f"<content><p>{para}</p></content>"
+        "</subsection>"
+        for i, para in enumerate(paragraphs, start=1)
+    )
+    return (
+        f'<section eId="sec_{n}">'
+        f"<num>{num_text}</num>"
+        f"<heading>{heading}</heading>"
+        f"{subs}"
+        "</section>"
+    )
+
+
+def _f9_payload() -> bytes:
+    from tests.test_fi_enactment_genesis import _akn_act
+
+    sections = [
+        _section_xml("1", "Soveltamisala", (_ATOM_B,)),
+        _section_xml("2", "Voimaantulo", (_COMM,)),
+        _section_xml("3", "Voimaantulo ja siirtymäsäännökset", (_ORD,)),
+        _section_xml("4", "2 §", ("2 §",)),
+        _section_xml("5", "Alue", (_ORD,)),
+        _section_xml("6", _ATOM_B, (_ORD,)),
+        _section_xml("9", "Voimaantulo", (_COMM, _ORD)),
+        _section_xml("10", "Voimaantulo", (_COMM, _LATER)),
+        _section_xml("11", "Voimaantulo", (_JO,)),
+        _section_xml("12", _CUE_HEADING, (_COMM, _ORD)),
+        _section_xml("16", "Voimaantulo", (_ORD,)),
+        _section_xml("21", "Otsikko", (_PROSE,), num="2 § Voimaantulo"),
+        _section_xml("22", "Otsikko", (_PROSE,), num="§ 2"),
+        _section_xml("23", "Otsikko", (_PROSE,), num="2 pykälä"),
+        _section_xml("24", "Otsikko", (_PROSE,), num=_CUE_NUM),
+        _section_xml("26", "Otsikko", (_PROSE,), num="2\u00a0§"),
+        _section_xml("27", "Otsikko", (_PROSE,), num="\uff12 §"),
+        _section_xml("15", "Muu", (_PROSE,), num="15 a §"),
+        _section_xml("31", "Vieras", (_PROSE,), num="EI"),
+        _section_xml("32", _COMM, (_ORD,)),
+        _section_xml("33", "   ", (_COMM, _ORD)),
+        (
+            '<section eId="sec_25">'
+            '<num eId="num_25">2 §</num>'
+            '<heading eId="h_25">Voimaantulo</heading>'
+            '<subsection eId="sec_25__subsec_1">'
+            f"<content><p>{_COMM}</p></content>"
+            "</subsection></section>"
+        ),
+        (
+            '<section eId="sec_28">'
+            "<num>28 §</num><heading>Muu</heading>"
+            '<subsection eId="sec_28__subsec_1"><content>'
+            f"<p>{_PROSE}</p><num>2 §</num>"
+            "</content></subsection></section>"
+        ),
+        (
+            '<section eId="sec_34">'
+            "<num>34 §</num><heading>Muu</heading>"
+            '<subsection eId="sec_34__subsec_1"><content>'
+            '<block name="al"><num>2 §</num></block>'
+            "</content></subsection></section>"
+        ),
+        (
+            '<section eId="sec_29">'
+            "<num>29 §</num>"
+            "<heading>Voimaantulo</heading>operative prose"
+            '<subsection eId="sec_29__subsec_1">'
+            f"<content><p>{_COMM}</p></content>"
+            "</subsection></section>"
+        ),
+        (
+            '<section eId="sec_30">'
+            "<num>30 §</num><heading>Muu</heading>"
+            '<subsection eId="sec_30__subsec_1">'
+            f"<content><p>{_PROSE}</p></content>"
+            "</subsection>"
+            '<quotedStructure eId="sec_30__qstr_1">'
+            '<section eId="sec_2__qstr_1__sec_1">'
+            "<num>2 §</num><heading>Voimaantulo</heading>"
+            '<subsection eId="sec_2__qstr_1__sec_1__subsec_1">'
+            f"<content><p>{_COMM}</p></content>"
+            "</subsection></section></quotedStructure></section>"
+        ),
+    ]
+    return _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        + "".join(sections)
+        + "</hcontainer>"
+    )
+
+
+def _produce(request, genesis, composition, profile_id: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST):
+    return produce_fragment_programme_claims(
+        request,
+        genesis,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+        profile_id=profile_id,
+    )
+
+
+def _check(request, genesis, composition, account):
+    return check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+    )
+
+
+def _f9_bundle():
+    """One genesis of the hostile gallery. Accounts are checker-clean."""
+    global _F9_BUNDLE
+    if _F9_BUNDLE is not None:
+        return _F9_BUNDLE
+    from lawvm.finland.enactment_genesis import (
+        FragmentElaborationOutcome,
+        check_finland_body_fragment_composition,
+        check_finland_enactment_genesis,
+        compute_finland_enactment_genesis,
+    )
+    from tests.test_fi_enactment_genesis import (
+        _closed_bss,
+        _genesis_request,
+        _matching_predecessors,
+    )
+
+    payload = _f9_payload()
+    bss, raw, revision_id = _closed_bss(payload=payload, revision_id="rev:f9-gallery")
+    draft = compute_finland_enactment_genesis(
+        _genesis_request(bss, raw, revision_id)
+    )
+    request = _genesis_request(
+        bss,
+        raw,
+        revision_id,
+        predecessor_observations=_matching_predecessors(draft.account.members),
+    )
+    genesis = compute_finland_enactment_genesis(request)
+    assert check_finland_enactment_genesis(request, genesis) == ()
+    composition = compute_finland_body_fragment_composition(
+        request, observation_genesis=genesis
+    )
+    assert composition.cut2.outcome is FragmentElaborationOutcome.PRODUCED
+    assert composition.cut2.account.ordered_contribution_keys
+    assert check_finland_body_fragment_composition(request, composition) == ()
+    first = _produce(request, genesis, composition)
+    premises = _produce(
+        request,
+        genesis,
+        composition,
+        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
+    )
+    assert _check(request, genesis, composition, first) == ()
+    assert _check(request, genesis, composition, premises) == ()
+    _F9_BUNDLE = (request, genesis, composition, first, premises)
+    return _F9_BUNDLE
+
+
+def _native_bundle(work_id: str):
+    if work_id not in _NATIVE_BUNDLE:
+        _NATIVE_BUNDLE[work_id] = _native_composition(work_id)
+    return _NATIVE_BUNDLE[work_id]
+
+
+def _syntax_index(request, revision_id: str):
+    from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
+        index_syntax_units,
+    )
+
+    matches = [
+        binding
+        for binding in request.revision_syntax_bindings
+        if binding.revision_id == revision_id and binding.syntax is not None
+    ]
+    assert len(matches) == 1
+    return index_syntax_units(matches[0].syntax)
+
+
+def _parent_unit(request, atom):
+    index = _syntax_index(request, atom.revision_id)
+    unit = index[atom.unit_id]
+    parent_path, _child = unit.source_path.rsplit("/", 1)
+    if parent_path == "":
+        return unit, None
+    return unit, index.get(f"u:{parent_path}")
+
+
+def _pair(account, atom_id: str):
+    temporal = next(
+        row
+        for row in account.atom_dispositions
+        if row.atom_id == atom_id
+        and row.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+    )
+    grouping = next(
+        row
+        for row in account.atom_dispositions
+        if row.atom_id == atom_id
+        and row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+    )
+    return temporal, grouping
+
+
+def _text_atoms(request, account, text: str, *, channel=CoverageChannel.ELEMENT_TEXT):
+    return tuple(
+        atom
+        for atom in account.coverage_atoms
+        if atom.channel is channel and _atom_text(request, atom) == text
+    )
+
+
+def _assert_unknown(temporal, grouping) -> None:
+    assert temporal.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert temporal.irrelevance_rule_id is None
+    assert temporal.residual_id is None
+    assert grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert grouping.irrelevance_rule_id is None
+    assert grouping.residual_id is None
+
+
+def _assert_section_label(temporal, grouping) -> None:
+    assert temporal.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert temporal.irrelevance_rule_id == FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1
+    assert temporal.residual_id is None
+    assert grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert grouping.irrelevance_rule_id is None
+
+
+def _assert_heading_support(temporal, grouping) -> None:
+    assert temporal.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert temporal.irrelevance_rule_id == FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1
+    assert grouping.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert grouping.irrelevance_rule_id == FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1
+    assert temporal.irrelevance_rule_id != grouping.irrelevance_rule_id
+
+
+def _forge_relation(
+    account,
+    atom_id: str,
+    relation_id: str,
+    *,
+    disposition: AtomDispositionKind,
+    rule_id: str | None,
+    residual_id: str | None = None,
+):
+    rows = []
+    flipped = 0
+    for row in account.atom_dispositions:
+        if row.atom_id == atom_id and row.relation_id == relation_id:
+            rows.append(
+                replace(
+                    row,
+                    disposition=disposition,
+                    irrelevance_rule_id=rule_id,
+                    residual_id=residual_id,
+                    consumed_span_start=None,
+                    consumed_span_end=None,
+                )
+            )
+            flipped += 1
+        else:
+            rows.append(row)
+    assert flipped == 1
+    return _reseal_account_dispositions(account, tuple(rows))
+
+
+def test_a2_f9_discriminating_subject_and_first_stays_size_one() -> None:
+    """Positive sec_2 fires the three ids together. /first cites none of them."""
+    request, genesis, composition, first, premises = _f9_bundle()
+    assert first.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert premises.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES
+    assert "a2_horizon_grouping_v1" not in premises.profile_id
+    assert first.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert premises.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert premises.empty_coverages == ()
+    assert shared_exact_subject_account_ready(premises, ()) is False
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+    _assert_cut4_missing_semantics(composition)
+
+    cited = {
+        row.irrelevance_rule_id
+        for row in premises.atom_dispositions
+        if row.irrelevance_rule_id in _F9_RULE_IDS
+    }
+    assert cited == _F9_RULE_IDS
+    assert all(
+        row.irrelevance_rule_id not in _F9_RULE_IDS
+        for row in first.atom_dispositions
+    )
+    assert all(
+        row.irrelevance_rule_id != _DIGIT_LEAF_RULE_ID
+        and row.irrelevance_rule_id != _COMMENCEMENT_LEMMA_RULE_ID
+        for row in premises.atom_dispositions
+    )
+
+    label_atoms = _text_atoms(request, premises, "2 §")
+    fired = []
+    for atom in label_atoms:
+        unit, parent = _parent_unit(request, atom)
+        temporal, grouping = _pair(premises, atom.atom_id)
+        parent_eid = None if parent is None else fpcp_module._unit_eid(parent)
+        if (
+            unit.local_name == "num"
+            and parent is not None
+            and parent.local_name == "section"
+            and parent_eid == "sec_2"
+        ):
+            _assert_section_label(temporal, grouping)
+            fired.append(atom.atom_id)
+        else:
+            assert temporal.irrelevance_rule_id != (
+                FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1
+            )
+    assert len(fired) == 1
+
+    heading = _text_atoms(request, premises, "Voimaantulo")
+    supported = []
+    for atom in heading:
+        _unit, parent = _parent_unit(request, atom)
+        temporal, grouping = _pair(premises, atom.atom_id)
+        parent_eid = None if parent is None else fpcp_module._unit_eid(parent)
+        if parent_eid == "sec_2":
+            _assert_heading_support(temporal, grouping)
+            supported.append(atom.atom_id)
+    assert len(supported) == 1
+
+    nearest = []
+    for atom in _text_atoms(request, premises, _COMM):
+        unit, parent = _parent_unit(request, atom)
+        if unit.local_name != "p" or parent is None:
+            continue
+        cursor = parent
+        section = None
+        for _step in range(8):
+            if cursor is None:
+                break
+            if cursor.local_name == "section":
+                section = cursor
+                break
+            parent_path, _idx = cursor.source_path.rsplit("/", 1)
+            if parent_path == "":
+                break
+            cursor = _syntax_index(request, atom.revision_id).get(f"u:{parent_path}")
+        if section is None or fpcp_module._unit_eid(section) != "sec_2":
+            continue
+        temporal, grouping = _pair(premises, atom.atom_id)
+        nearest.append((atom, temporal, grouping))
+    assert len(nearest) == 1
+    _atom, temporal, grouping = nearest[0]
+    assert temporal.disposition is (
+        AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
+    )
+    assert temporal.irrelevance_rule_id is None
+    assert grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+
+    other = _produce(
+        request, genesis, composition, profile_id="not-a-profile"
+    )
+    assert other.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert _check(request, genesis, composition, other) == ()
+    assert all(
+        row.irrelevance_rule_id not in _F9_RULE_IDS
+        for row in other.atom_dispositions
+    )
+
+    forged = _forge_relation(
+        first,
+        fired[0],
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged
+    )
+
+
+def test_a2_f9_h1_non_label_shapes_do_not_fire() -> None:
+    """H-F9-1 — p/heading text ``2 §`` and non-shapes on num stay off §5."""
+    request, _genesis, _composition, _first, premises = _f9_bundle()
+    for text in ("2 § Voimaantulo", "§ 2", "2 pykälä", "2\u00a0§", "\uff12 §"):
+        atoms = _text_atoms(request, premises, text)
+        assert len(atoms) == 1, text
+        temporal, grouping = _pair(premises, atoms[0].atom_id)
+        assert temporal.irrelevance_rule_id != (
+            FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1
+        )
+        assert grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+        _unit, parent = _parent_unit(request, atoms[0])
+        assert parent is not None and parent.local_name == "section"
+
+    twos = _text_atoms(request, premises, "2 §")
+    heading_or_p = []
+    for atom in twos:
+        unit, parent = _parent_unit(request, atom)
+        if unit.local_name in {"heading", "p"}:
+            temporal, grouping = _pair(premises, atom.atom_id)
+            _assert_unknown(temporal, grouping)
+            heading_or_p.append(unit.local_name)
+    assert set(heading_or_p) == {"heading", "p"}
+
+
+def test_a2_f9_h2_cue_on_num_stays_outside_profile() -> None:
+    """H-F9-2 — a §4.2.2 cue on the num blocks §5 and marks grouping outside."""
+    request, _genesis, _composition, _first, premises = _f9_bundle()
+    atoms = _text_atoms(request, premises, _CUE_NUM)
+    assert len(atoms) == 1
+    temporal, grouping = _pair(premises, atoms[0].atom_id)
+    assert temporal.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert temporal.irrelevance_rule_id is None
+    assert grouping.disposition is AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE
+    assert grouping.irrelevance_rule_id is None
+    assert grouping.residual_id == _CUE_YHDESSA_KANSSA
+
+
+def test_a2_f9_h7_h8_h16_unlisted_headings_stay_unknown() -> None:
+    """H-F9-7/8/16 — token inequality, atom B, and no commencement stay unlisted."""
+    request, _genesis, _composition, _first, premises = _f9_bundle()
+
+    def _heading(section_eid: str, text: str):
+        found = []
+        for atom in _text_atoms(request, premises, text):
+            unit, parent = _parent_unit(request, atom)
+            if (
+                unit.local_name == "heading"
+                and parent is not None
+                and fpcp_module._unit_eid(parent) == section_eid
+            ):
+                found.append(atom)
+        assert len(found) == 1, (section_eid, text, len(found))
+        return found[0]
+
+    for section_eid, text in (
+        ("sec_1", "Soveltamisala"),
+        ("sec_3", "Voimaantulo ja siirtymäsäännökset"),
+        ("sec_16", "Voimaantulo"),
+    ):
+        atom = _heading(section_eid, text)
+        _assert_unknown(*_pair(premises, atom.atom_id))
+
+    atom_b_heading = _heading("sec_6", _ATOM_B)
+    temporal, grouping = _pair(premises, atom_b_heading.atom_id)
+    assert temporal.disposition is AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE
+    assert temporal.irrelevance_rule_id is None
+    assert temporal.residual_id is None
+    assert grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert grouping.irrelevance_rule_id is None
+
+
+def test_a2_f9_h5_h6_residuals_survive_firing_rules() -> None:
+    """H-F9-5/6 — strategy-plan and territorial residuals stay blocking."""
+    request, _genesis, _composition, first, premises = _f9_bundle()
+    assert {row.residual_id for row in first.named_residuals} == {
+        row.residual_id for row in premises.named_residuals
+    }
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in premises.named_residuals
+    }
+    assert RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5 in {
+        row.residual_id for row in premises.named_residuals
+    }
+    for residual_id in (
+        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
+        RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5,
+    ):
+        rows = [
+            row
+            for row in premises.named_residuals
+            if row.residual_id == residual_id
+        ]
+        assert len(rows) == 1
+        atom_id = rows[0].atom_id
+        assert atom_id is not None
+        temporal, grouping = _pair(premises, atom_id)
+        assert temporal.residual_id == residual_id
+        assert temporal.disposition is not (
+            AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+        )
+        assert grouping.irrelevance_rule_id is None
+        assert all(
+            row.atom_id != atom_id
+            for row in premises.atom_dispositions
+            if row.irrelevance_rule_id in _F9_RULE_IDS
+        )
+
+
+def test_a2_f9_h9_heading_tail_stays_blocking() -> None:
+    """H-F9-9 — element text may match §6; the operative tail does not."""
+    request, _genesis, _composition, _first, premises = _f9_bundle()
+    text_atoms = []
+    for atom in _text_atoms(request, premises, "Voimaantulo"):
+        unit, parent = _parent_unit(request, atom)
+        if (
+            unit.local_name == "heading"
+            and parent is not None
+            and fpcp_module._unit_eid(parent) == "sec_29"
+        ):
+            text_atoms.append(atom)
+    assert len(text_atoms) == 1
+    _assert_heading_support(*_pair(premises, text_atoms[0].atom_id))
+
+    tails = _text_atoms(
+        request,
+        premises,
+        "operative prose",
+        channel=CoverageChannel.ELEMENT_TAIL,
+    )
+    assert len(tails) == 1
+    temporal, grouping = _pair(premises, tails[0].atom_id)
+    _assert_unknown(temporal, grouping)
+    assert premises.empty_coverages == ()
+
+
+def test_a2_f9_h10_attributes_block_both_rules() -> None:
+    """H-F9-10 — an eId attribute fails the §4 attribute conjunct."""
+    request, _genesis, _composition, _first, premises = _f9_bundle()
+    found = {"num": [], "heading": []}
+    for atom in premises.coverage_atoms:
+        if atom.channel is not CoverageChannel.ELEMENT_TEXT:
+            continue
+        if atom.section_eid != "sec_25":
+            continue
+        unit, parent = _parent_unit(request, atom)
+        if parent is None or fpcp_module._unit_eid(parent) != "sec_25":
+            continue
+        if unit.local_name in found and unit.attributes:
+            found[unit.local_name].append(atom)
+    assert len(found["num"]) == 1
+    assert len(found["heading"]) == 1
+    _assert_unknown(*_pair(premises, found["num"][0].atom_id))
+    _assert_unknown(*_pair(premises, found["heading"][0].atom_id))
+
+
+def test_a2_f9_h14_h17_parent_role_fails_closed() -> None:
+    """H-F9-14/17 — non-section parents and the quoted full eId do not fire."""
+    request, _genesis, _composition, _first, premises = _f9_bundle()
+    nested = {"content": 0, "block": 0, "quoted": 0}
+    for atom in _text_atoms(request, premises, "2 §"):
+        unit, parent = _parent_unit(request, atom)
+        if unit.local_name != "num" or parent is None:
+            continue
+        parent_eid = fpcp_module._unit_eid(parent)
+        temporal, grouping = _pair(premises, atom.atom_id)
+        if parent.local_name == "content":
+            _assert_unknown(temporal, grouping)
+            nested["content"] += 1
+        elif parent.local_name == "block":
+            _assert_unknown(temporal, grouping)
+            nested["block"] += 1
+        elif parent_eid == "sec_2__qstr_1__sec_1":
+            assert atom.section_eid == "sec_2"
+            _assert_unknown(temporal, grouping)
+            nested["quoted"] += 1
+    assert nested == {"content": 1, "block": 1, "quoted": 1}
+
+    quoted_headings = []
+    for atom in _text_atoms(request, premises, "Voimaantulo"):
+        unit, parent = _parent_unit(request, atom)
+        if (
+            unit.local_name == "heading"
+            and parent is not None
+            and fpcp_module._unit_eid(parent) == "sec_2__qstr_1__sec_1"
+        ):
+            quoted_headings.append(atom)
+    assert len(quoted_headings) == 1
+    assert quoted_headings[0].section_eid == "sec_2"
+    _assert_unknown(*_pair(premises, quoted_headings[0].atom_id))
+
+    outer = []
+    for atom in _text_atoms(request, premises, "30 §"):
+        unit, parent = _parent_unit(request, atom)
+        if (
+            unit.local_name == "num"
+            and parent is not None
+            and fpcp_module._unit_eid(parent) == "sec_30"
+        ):
+            outer.append(atom)
+    assert len(outer) == 1
+    _assert_section_label(*_pair(premises, outer[0].atom_id))
+
+
+def test_a2_f9_s2_lettered_section_label() -> None:
+    """S2 ``15 a §`` is the other half of SectionLabelLeafShape_A2."""
+    request, _genesis, _composition, _first, premises = _f9_bundle()
+    atoms = _text_atoms(request, premises, "15 a §")
+    assert len(atoms) == 1
+    unit, parent = _parent_unit(request, atoms[0])
+    assert unit.local_name == "num"
+    assert parent is not None and fpcp_module._unit_eid(parent) == "sec_15"
+    _assert_section_label(*_pair(premises, atoms[0].atom_id))
+    headings = [
+        atom
+        for atom in _text_atoms(request, premises, "Muu")
+        if _parent_unit(request, atom)[0].local_name == "heading"
+        and fpcp_module._unit_eid(_parent_unit(request, atom)[1]) == "sec_15"
+    ]
+    assert len(headings) == 1
+    _assert_unknown(*_pair(premises, headings[0].atom_id))
+
+
+def test_a2_f9_h18_neighbor_cue_empty_qualifier_and_heading_occurrence() -> None:
+    """H-F9-18 — neighbor, cue, empty channel, jo, and heading-as-occurrence."""
+    request, _genesis, _composition, _first, premises = _f9_bundle()
+
+    def _heading(section_eid: str, text: str):
+        found = []
+        for atom in _text_atoms(request, premises, text):
+            unit, parent = _parent_unit(request, atom)
+            if (
+                unit.local_name == "heading"
+                and parent is not None
+                and fpcp_module._unit_eid(parent) == section_eid
+            ):
+                found.append(atom)
+        assert len(found) == 1, (section_eid, text)
+        return found[0]
+
+    def _paragraph(section_eid: str, text: str):
+        found = []
+        for atom in _text_atoms(request, premises, text):
+            unit, parent = _parent_unit(request, atom)
+            if unit.local_name != "p" or parent is None:
+                continue
+            cursor = parent
+            section = None
+            for _step in range(8):
+                if cursor is None:
+                    break
+                if cursor.local_name == "section":
+                    section = cursor
+                    break
+                parent_path, _idx = cursor.source_path.rsplit("/", 1)
+                if parent_path == "":
+                    break
+                cursor = _syntax_index(request, atom.revision_id).get(
+                    f"u:{parent_path}"
+                )
+            if section is not None and fpcp_module._unit_eid(section) == section_eid:
+                found.append(atom)
+        assert len(found) == 1, (section_eid, text, len(found))
+        return found[0]
+
+    for section_eid in ("sec_9", "sec_10", "sec_11"):
+        _assert_unknown(*_pair(premises, _heading(section_eid, "Voimaantulo").atom_id))
+
+    scope_p = _paragraph("sec_9", _ORD)
+    scope_temporal, scope_grouping = _pair(premises, scope_p.atom_id)
+    assert scope_temporal.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert scope_temporal.irrelevance_rule_id is None
+    assert scope_grouping.irrelevance_rule_id != (
+        FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1
+    )
+    comm_p = _paragraph("sec_9", _COMM)
+    comm_temporal, _comm_grouping = _pair(premises, comm_p.atom_id)
+    assert comm_temporal.disposition is (
+        AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
+    )
+
+    later = _paragraph("sec_10", _LATER)
+    later_temporal, _later_grouping = _pair(premises, later.atom_id)
+    assert later_temporal.irrelevance_rule_id is None
+    assert later_temporal.disposition is not (
+        AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    )
+
+    jo = _paragraph("sec_11", _JO)
+    jo_temporal, _jo_grouping = _pair(premises, jo.atom_id)
+    assert jo_temporal.irrelevance_rule_id not in _F9_RULE_IDS
+    jo_occs = [
+        occ
+        for occ in premises.temporal_occurrences
+        if occ.syntax_witness.coverage_atom_id == jo.atom_id
+    ]
+    assert len(jo_occs) == 1
+    assert jo_occs[0].payload.temporal_qualifier == "jo"
+    assert jo_occs[0].expression_kind.value == "member_local_fixed_date_commencement"
+
+    cue_heading = _heading("sec_12", _CUE_HEADING)
+    cue_temporal, cue_grouping = _pair(premises, cue_heading.atom_id)
+    assert cue_temporal.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert cue_temporal.irrelevance_rule_id is None
+    assert cue_grouping.disposition is AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE
+    assert cue_grouping.residual_id == _CUE_YHDESSA_KANSSA
+    cue_neighbor = _paragraph("sec_12", _ORD)
+    neighbor_temporal, _neighbor_grouping = _pair(premises, cue_neighbor.atom_id)
+    assert neighbor_temporal.disposition is (
+        AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    )
+
+    empty_heading = _heading("sec_33", "   ")
+    empty_temporal, empty_grouping = _pair(premises, empty_heading.atom_id)
+    assert empty_temporal.disposition is (
+        AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    )
+    assert empty_temporal.irrelevance_rule_id == FPCP_IRREL_EMPTY_CHANNEL_V1
+    assert empty_grouping.irrelevance_rule_id == FPCP_IRREL_EMPTY_CHANNEL_V1
+    assert empty_temporal.irrelevance_rule_id not in _F9_RULE_IDS
+
+    carried = _heading("sec_32", _COMM)
+    carried_temporal, carried_grouping = _pair(premises, carried.atom_id)
+    assert carried_temporal.disposition is (
+        AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
+    )
+    assert carried_temporal.irrelevance_rule_id is None
+    assert carried_grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert carried_grouping.irrelevance_rule_id is None
+    assert all(
+        row.irrelevance_rule_id != _COMMENCEMENT_LEMMA_RULE_ID
+        for row in premises.atom_dispositions
+    )
+    carried_neighbor = _paragraph("sec_32", _ORD)
+    neighbor_row, _neighbor_grouping = _pair(premises, carried_neighbor.atom_id)
+    assert neighbor_row.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+
+
+def test_a2_f9_h15_wrong_revision_binding_does_not_select() -> None:
+    """H-F9-15 — the same unit_id on another revision_id does not fire §5."""
+    from lawvm.finland.enactment_genesis.request import (
+        FinlandRevisionSyntaxBinding,
+        revision_syntax_binding_root_for,
+    )
+    from lawvm.finland.exact_source_topology.syntax import (
+        admit_finland_frozen_source_syntax,
+    )
+    from lawvm.finland.source_model import content_digest_witness
+
+    request, genesis, composition, _first, _premises = _f9_bundle()
+    original = request.revision_syntax_bindings[0]
+    payload = _f9_payload()
+    foreign_payload = payload.replace(b"<num>EI</num>", b"<num>2 \xc2\xa7</num>", 1)
+    assert foreign_payload != payload
+    assert foreign_payload.count(b"<num>2 \xc2\xa7</num>") == (
+        payload.count(b"<num>2 \xc2\xa7</num>") + 1
+    )
+    admission = admit_finland_frozen_source_syntax(
+        foreign_payload,
+        parser_freeze_policy_id=original.parser_freeze_policy_id,
+    )
+    assert admission.syntax is not None
+    foreign_revision = "rev:f9-hostile-15"
+    digest = content_digest_witness(foreign_payload).digest
+    foreign = FinlandRevisionSyntaxBinding(
+        revision_id=foreign_revision,
+        owned_bytes_digest=digest,
+        parser_freeze_policy_id=original.parser_freeze_policy_id,
+        admission=admission,
+        syntax=admission.syntax,
+        binding_root=revision_syntax_binding_root_for(
+            revision_id=foreign_revision,
+            owned_bytes_digest=digest,
+            parser_freeze_policy_id=original.parser_freeze_policy_id,
+            admission_root=admission.admission_root,
+            syntax_root=admission.syntax.syntax_root,
+        ),
+    )
+    hostile_request = replace(
+        request,
+        revision_syntax_bindings=request.revision_syntax_bindings + (foreign,),
+    )
+    account = _produce(
+        hostile_request,
+        genesis,
+        composition,
+        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
+    )
+    assert _check(hostile_request, genesis, composition, account) == ()
+    own = [
+        atom
+        for atom in account.coverage_atoms
+        if atom.revision_id == original.revision_id
+        and atom.channel is CoverageChannel.ELEMENT_TEXT
+        and _atom_text(hostile_request, atom) == "EI"
+    ]
+    assert len(own) == 1
+    own_temporal, own_grouping = _pair(account, own[0].atom_id)
+    assert own_temporal.irrelevance_rule_id != (
+        FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1
+    )
+    assert own_grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    foreign_atoms = [
+        atom
+        for atom in account.coverage_atoms
+        if atom.revision_id == foreign_revision
+        and atom.unit_id == own[0].unit_id
+        and atom.channel is CoverageChannel.ELEMENT_TEXT
+    ]
+    assert len(foreign_atoms) == 1
+    assert _atom_text(hostile_request, foreign_atoms[0]) == "2 §"
+    _assert_section_label(*_pair(account, foreign_atoms[0].atom_id))
+
+
+def test_a2_f9_h3_h12_unlanded_cue_or_heading_table_refuses_citation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H-F9-3/12 — unequal vocabulary or heading table puts the rules outside."""
+    request, genesis, composition, _first, _premises = _f9_bundle()
+    num_id = _text_atoms(request, _premises, "2 §")
+    sec2_num = next(
+        atom
+        for atom in num_id
+        if _parent_unit(request, atom)[0].local_name == "num"
+        and fpcp_module._unit_eid(_parent_unit(request, atom)[1]) == "sec_2"
+    )
+    heading = next(
+        atom
+        for atom in _text_atoms(request, _premises, "Voimaantulo")
+        if fpcp_module._unit_eid(_parent_unit(request, atom)[1]) == "sec_2"
+    )
+
+    monkeypatch.setattr(fpcp_module, "_CUE_VOCABULARY_A2", ())
+    quiet = _produce(
+        request,
+        genesis,
+        composition,
+        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
+    )
+    assert _check(request, genesis, composition, quiet) == ()
+    temporal, _grouping = _pair(quiet, sec2_num.atom_id)
+    assert temporal.irrelevance_rule_id is None
+    forged = _forge_relation(
+        quiet,
+        sec2_num.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged
+    )
+    monkeypatch.undo()
+
+    monkeypatch.setattr(
+        fpcp_module,
+        "_CUE_VOCABULARY_A2",
+        fpcp_module._CUE_VOCABULARY_A2 + (("fpcp_cue_extra_v1", "atomic_coactivation_group"),),
+    )
+    extra = _produce(
+        request,
+        genesis,
+        composition,
+        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
+    )
+    extra_temporal, _extra_grouping = _pair(extra, sec2_num.atom_id)
+    assert extra_temporal.irrelevance_rule_id is None
+    forged_extra = _forge_relation(
+        extra,
+        heading.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged_extra
+    )
+    monkeypatch.undo()
+
+    for table in ((), ("Voimaantulo", "Siirtymäsäännös")):
+        monkeypatch.setattr(fpcp_module, "_HEADING_TITLE_TOKEN_TABLE_A2", table)
+        retitled = _produce(
+            request,
+            genesis,
+            composition,
+            profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
+        )
+        assert _check(request, genesis, composition, retitled) == ()
+        label_temporal, _label_grouping = _pair(retitled, sec2_num.atom_id)
+        assert label_temporal.irrelevance_rule_id == (
+            FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1
+        )
+        heading_temporal, heading_grouping = _pair(retitled, heading.atom_id)
+        assert heading_temporal.irrelevance_rule_id is None
+        assert heading_grouping.irrelevance_rule_id is None
+        forged_heading = _forge_relation(
+            retitled,
+            heading.atom_id,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged_heading
+        )
+        monkeypatch.undo()
+
+
+def test_a2_f9_h4_cross_relation_copy_refused() -> None:
+    """H-F9-4 — a grouping conclusion does not authorize the temporal row."""
+    request, genesis, composition, _first, premises = _f9_bundle()
+    heading = next(
+        atom
+        for atom in _text_atoms(request, premises, "Voimaantulo")
+        if fpcp_module._unit_eid(_parent_unit(request, atom)[1]) == "sec_2"
+    )
+    copied_temporal = _forge_relation(
+        premises,
+        heading.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, copied_temporal
+    )
+    num = next(
+        atom
+        for atom in _text_atoms(request, premises, "2 §")
+        if _parent_unit(request, atom)[0].local_name == "num"
+        and fpcp_module._unit_eid(_parent_unit(request, atom)[1]) == "sec_2"
+    )
+    copied_grouping = _forge_relation(
+        premises,
+        num.atom_id,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, copied_grouping
+    )
+
+
+def test_a2_f9_h13_digit_leaf_and_commencement_lemma_refused() -> None:
+    """H-F9-13 — digit-leaf and the F8 lemma are not premises."""
+    from pathlib import Path
+
+    request, genesis, composition, _first, premises = _f9_bundle()
+    root = Path(__file__).resolve().parents[1] / "src" / "lawvm"
+    offenders = [
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if _DIGIT_LEAF_RULE_ID in path.read_text(encoding="utf-8")
+        or _COMMENCEMENT_LEMMA_RULE_ID in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
+    assert "_section_eid_from_unit_eid" not in (
+        fpcp_module._full_section_role.__code__.co_names
+    )
+    num = next(
+        atom
+        for atom in _text_atoms(request, premises, "2 §")
+        if _parent_unit(request, atom)[0].local_name == "num"
+        and fpcp_module._unit_eid(_parent_unit(request, atom)[1]) == "sec_2"
+    )
+    forged_digit = _forge_relation(
+        premises,
+        num.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_DIGIT_LEAF_RULE_ID,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged_digit
+    )
+    forged_lemma = _forge_relation(
+        premises,
+        num.atom_id,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_COMMENCEMENT_LEMMA_RULE_ID,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged_lemma
+    )
+    assert set(AtomDispositionKind) == {
+        AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS,
+        AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        AtomDispositionKind.RESIDUAL_UNCONSUMED,
+        AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE,
+        AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+    }
+
+
+def test_a2_f9_compute_and_composition_stay_on_first() -> None:
+    """Composition and compute do not opt into the premises profile."""
+    request, genesis, composition, first, _premises = _f9_bundle()
+    assert composition.fpcp is not None
+    assert composition.fpcp.account.profile_id == (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    )
+    assert composition.fpcp.check_violations == ()
+    computed = compute_fragment_programme_claims(
+        request,
+        genesis,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+    )
+    assert computed.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert computed.check_violations == ()
+    assert computed.account.account_root == first.account_root
+
+
+def test_a2_f9_native_residuals_and_helpers_stay_blocking() -> None:
+    """Atom B, the strategy-plan residual, and SopS territorial H5 stay blocking."""
+    expectations = (
+        ("2023/127", RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1),
+        ("2024/716", RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5),
+    )
+    for work_id, residual_id in expectations:
+        request, genesis, composition = _native_bundle(work_id)
+        assert composition.fpcp is not None
+        first = composition.fpcp.account
+        premises = _produce(
+            request,
+            genesis,
+            composition,
+            profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
+        )
+        assert _check(request, genesis, composition, premises) == ()
+        assert premises.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+        assert premises.profile_id == (
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES
+        )
+        assert {row.residual_id for row in premises.named_residuals} == {
+            row.residual_id for row in first.named_residuals
+        }
+        assert residual_id in {row.residual_id for row in premises.named_residuals}
+        residual_atoms = {
+            row.atom_id
+            for row in premises.named_residuals
+            if row.residual_id == residual_id
+        }
+        assert residual_atoms
+        for atom_id in residual_atoms:
+            temporal, _grouping = _pair(premises, atom_id)
+            assert temporal.residual_id == residual_id
+            assert temporal.disposition is not (
+                AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+            )
+        assert shared_exact_subject_account_ready(premises, ()) is False
+        _assert_helpers_literal_false(request, genesis, composition.cut2)
+        _assert_cut4_missing_semantics(composition)
+
+        dropped = replace(premises, named_residuals=())
+        assert FpcpCheckViolation.RESIDUAL_DROPPED in _check(
+            request, genesis, composition, dropped
+        )
+        victim = next(iter(residual_atoms))
+        forged = _forge_relation(
+            premises,
+            victim,
+            TEMPORAL_APPLICABILITY_POPULATION,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+
+# ---------------------------------------------------------------------------
+# A2-J2 grouping section-label profile. Opt-in. Not /first. Not F9.
+# Checker recomputes the grouping row. Digit-leaf stays unadopted.
+# ---------------------------------------------------------------------------
+
+_J2_PROFILE = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL
+_J2_RULE = FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1
+_J2_GALLERY: tuple | None = None
+_J2_LEAF_BUNDLE: tuple | None = None
+
+
+def _assert_j2_grouping_label(temporal, grouping) -> None:
+    assert temporal.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert temporal.irrelevance_rule_id is None
+    assert temporal.residual_id is None
+    assert temporal.consumed_span_start is None
+    assert temporal.consumed_span_end is None
+    assert grouping.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert grouping.irrelevance_rule_id == _J2_RULE
+    assert grouping.residual_id is None
+    assert grouping.consumed_span_start is None
+    assert grouping.consumed_span_end is None
+
+
+def _enclosing_section_eid(request, atom, parent):
+    """Test locator. The J2 rule does not walk ancestors."""
+    cursor = parent
+    index = _syntax_index(request, atom.revision_id)
+    for _step in range(8):
+        if cursor is None:
+            return None
+        if cursor.local_name == "section":
+            return fpcp_module._unit_eid(cursor)
+        if "/" not in cursor.source_path:
+            return None
+        parent_path, _idx = cursor.source_path.rsplit("/", 1)
+        if parent_path == "":
+            return None
+        cursor = index.get(f"u:{parent_path}")
+    return None
+
+
+def _section_local_atoms(request, account, section_eid: str, text: str, local_name: str):
+    found = []
+    for atom in _text_atoms(request, account, text):
+        unit, parent = _parent_unit(request, atom)
+        if unit.local_name != local_name or parent is None:
+            continue
+        if _enclosing_section_eid(request, atom, parent) == section_eid:
+            found.append((atom, unit, parent))
+    return found
+
+
+def _one_section_local(request, account, section_eid: str, text: str, local_name: str):
+    found = _section_local_atoms(request, account, section_eid, text, local_name)
+    assert len(found) == 1, (section_eid, text, local_name, len(found))
+    return found[0]
+
+
+def _j2_gallery():
+    """F9 gallery request, produced under the J2 profile and checker-clean."""
+    global _J2_GALLERY
+    if _J2_GALLERY is not None:
+        return _J2_GALLERY
+    request, genesis, composition, first, premises = _f9_bundle()
+    account = _produce(
+        request,
+        genesis,
+        composition,
+        profile_id=_J2_PROFILE,
+    )
+    assert _check(request, genesis, composition, account) == ()
+    _J2_GALLERY = (request, genesis, composition, first, premises, account)
+    return _J2_GALLERY
+
+
+def _j2_leaf_payload() -> bytes:
+    from tests.test_fi_enactment_genesis import _akn_act
+
+    sections = [
+        _section_xml("2", "Voimaantulo", (_COMM,)),
+        _section_xml("41", "Otsikko", (_PROSE,), num="6 § Heading"),
+        (
+            '<section eId="sec_42">'
+            '<num xmlns="urn:foreign">2 §</num>'
+            "<heading>Otsikko</heading>"
+            '<subsection eId="sec_42__subsec_1">'
+            f"<content><p>{_PROSE}</p></content>"
+            "</subsection></section>"
+        ),
+        (
+            '<section eId="sec_43">'
+            "<num>2 §<remark></remark></num>"
+            "<heading>Otsikko</heading>"
+            '<subsection eId="sec_43__subsec_1">'
+            f"<content><p>{_PROSE}</p></content>"
+            "</subsection></section>"
+        ),
+    ]
+    return _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        + "".join(sections)
+        + "</hcontainer>"
+    )
+
+
+def _j2_leaf_bundle():
+    """Small act for shape, namespace, and child hostiles. Checker-clean."""
+    global _J2_LEAF_BUNDLE
+    if _J2_LEAF_BUNDLE is not None:
+        return _J2_LEAF_BUNDLE
+    from lawvm.finland.enactment_genesis import (
+        FragmentElaborationOutcome,
+        check_finland_body_fragment_composition,
+        check_finland_enactment_genesis,
+        compute_finland_body_fragment_composition,
+        compute_finland_enactment_genesis,
+    )
+    from tests.test_fi_enactment_genesis import (
+        _closed_bss,
+        _genesis_request,
+        _matching_predecessors,
+    )
+
+    payload = _j2_leaf_payload()
+    bss, raw, revision_id = _closed_bss(
+        payload=payload, revision_id="rev:j2-leaves"
+    )
+    draft = compute_finland_enactment_genesis(
+        _genesis_request(bss, raw, revision_id)
+    )
+    request = _genesis_request(
+        bss,
+        raw,
+        revision_id,
+        predecessor_observations=_matching_predecessors(draft.account.members),
+    )
+    genesis = compute_finland_enactment_genesis(request)
+    assert check_finland_enactment_genesis(request, genesis) == ()
+    composition = compute_finland_body_fragment_composition(
+        request, observation_genesis=genesis
+    )
+    assert composition.cut2.outcome is FragmentElaborationOutcome.PRODUCED
+    assert composition.cut2.account.ordered_contribution_keys
+    assert check_finland_body_fragment_composition(request, composition) == ()
+    account = _produce(request, genesis, composition, profile_id=_J2_PROFILE)
+    assert _check(request, genesis, composition, account) == ()
+    _J2_LEAF_BUNDLE = (request, genesis, composition, account)
+    return _J2_LEAF_BUNDLE
+
+
+def _j2_overlay_names() -> tuple[str, ...]:
+    names: list[str] = []
+    for fn in (
+        fpcp_module._grouping_section_label_observation,
+        fpcp_module._grouping_section_label_authorizes,
+        fpcp_module._j2_relation_rows,
+        fpcp_module._apply_j2_grouping_section_label,
+    ):
+        names.extend(fn.__code__.co_names)
+    return tuple(names)
+
+
+def test_a2_j2_discriminating_subject_and_profiles_stay_distinct() -> None:
+    """``<num>2 §</num>`` seals grouping only. F9, /first, and compute stay put."""
+    request, genesis, composition, first, premises, account = _j2_gallery()
+    assert account.profile_id == _J2_PROFILE
+    assert account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert account.profile_id != (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES
+    )
+    assert "a2_horizon_grouping_v1" not in account.profile_id
+    assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert account.empty_coverages == ()
+    assert account.grouping.disposition is GroupingArmDisposition.WITHHELD_RESIDUAL
+    assert account.grouping.empty_coverage is None
+    assert shared_exact_subject_account_ready(account, ()) is False
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+    _assert_cut4_missing_semantics(composition)
+    assert fpcp_module._F9_PREMISE_RULE_IDS == frozenset(
+        {
+            FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+            FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+            FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+        }
+    )
+    assert _J2_RULE not in fpcp_module._F9_PREMISE_RULE_IDS
+    assert "_apply_j2_grouping_section_label" not in (
+        fpcp_module._apply_f9_premises.__code__.co_names
+    )
+    assert "_apply_f9_premises" not in _j2_overlay_names()
+    assert "_f9_relation_rows" not in _j2_overlay_names()
+    assert "_section_label_observation" not in _j2_overlay_names()
+    assert "_label_authorizes" not in _j2_overlay_names()
+
+    cited = [
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id == _J2_RULE
+    ]
+    assert cited
+    assert all(
+        row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+        and row.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+        and row.residual_id is None
+        and row.consumed_span_start is None
+        and row.consumed_span_end is None
+        for row in cited
+    )
+    assert all(
+        row.irrelevance_rule_id not in _F9_RULE_IDS
+        and row.irrelevance_rule_id != _DIGIT_LEAF_RULE_ID
+        for row in account.atom_dispositions
+    )
+    assert all(
+        row.irrelevance_rule_id != _J2_RULE for row in first.atom_dispositions
+    )
+
+    num, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    temporal, grouping = _pair(account, num.atom_id)
+    _assert_j2_grouping_label(temporal, grouping)
+    assert grouping.witness_root == atom_disposition_witness_root_for(
+        atom_id=num.atom_id,
+        relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=_J2_RULE,
+        residual_id=None,
+        consumed_span_start=None,
+        consumed_span_end=None,
+    )
+    obs = fpcp_module._grouping_section_label_observation(
+        request,
+        num,
+        _atom_text(request, num),
+        account.temporal_occurrences,
+        {},
+    )
+    assert obs is not None
+    assert obs.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+    assert obs.rule_id == _J2_RULE
+    assert obs.section_role == "section_num_label"
+    assert obs.support_occurrence_id == ""
+    assert obs.result is fpcp_module.FpcpLeafPremiseResult.MATCH
+    assert fpcp_module._label_authorizes(obs) is False
+    assert fpcp_module._grouping_section_label_authorizes(obs, num) is True
+
+    heading, _h_unit, _h_parent = _one_section_local(
+        request, account, "sec_2", "Voimaantulo", "heading"
+    )
+    _assert_unknown(*_pair(account, heading.atom_id))
+    comm, _c_unit, _c_parent = _one_section_local(
+        request, account, "sec_2", _COMM, "p"
+    )
+    comm_temporal, comm_grouping = _pair(account, comm.atom_id)
+    assert comm_temporal.disposition is (
+        AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
+    )
+    assert comm_temporal.irrelevance_rule_id is None
+    assert comm_grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert comm_grouping.irrelevance_rule_id is None
+
+    letter, _l_unit, _l_parent = _one_section_local(
+        request, account, "sec_15", "15 a §", "num"
+    )
+    _assert_j2_grouping_label(*_pair(account, letter.atom_id))
+
+    empty, _e_unit, _e_parent = _one_section_local(
+        request, account, "sec_33", "   ", "heading"
+    )
+    empty_temporal, empty_grouping = _pair(account, empty.atom_id)
+    assert empty_temporal.irrelevance_rule_id == FPCP_IRREL_EMPTY_CHANNEL_V1
+    assert empty_grouping.irrelevance_rule_id == FPCP_IRREL_EMPTY_CHANNEL_V1
+
+    f9_temporal, f9_grouping = _pair(premises, num.atom_id)
+    _assert_section_label(f9_temporal, f9_grouping)
+    assert f9_grouping.irrelevance_rule_id is None
+
+    other = _produce(request, genesis, composition, profile_id="not-a-profile")
+    assert other.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert _check(request, genesis, composition, other) == ()
+    assert all(row.irrelevance_rule_id != _J2_RULE for row in other.atom_dispositions)
+
+    computed = compute_fragment_programme_claims(
+        request,
+        genesis,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+    )
+    assert computed.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert computed.check_violations == ()
+
+    horizon = replace(
+        account,
+        profile_id="fi_fragment_programme_claim_population_v1/a2_horizon_grouping_v1",
+    )
+    assert FpcpCheckViolation.PROFILE_MISMATCH in _check(
+        request, genesis, composition, horizon
+    )
+    for rule_id, relation_id in (
+        (FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1, TEMPORAL_APPLICABILITY_POPULATION),
+        (FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1, TEMPORAL_APPLICABILITY_POPULATION),
+        (
+            FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        ),
+    ):
+        forged = _forge_relation(
+            account,
+            num.atom_id,
+            relation_id,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=rule_id,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+
+def test_a2_j2_h1_cross_relation_copy_refused() -> None:
+    """H-J2-1 — a temporal seal is not the grouping seal, and the reverse."""
+    request, genesis, composition, _first, _premises, account = _j2_gallery()
+    num, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    temporal, grouping = _pair(account, num.atom_id)
+    _assert_j2_grouping_label(temporal, grouping)
+    copied_grouping = _forge_relation(
+        account,
+        num.atom_id,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, copied_grouping
+    )
+    copied_temporal = _forge_relation(
+        account,
+        num.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_J2_RULE,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, copied_temporal
+    )
+    temporal_seal = _forge_relation(
+        account,
+        num.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, temporal_seal
+    )
+
+
+def test_a2_j2_h2_digit_leaf_refused() -> None:
+    """H-J2-2 — digit-leaf is not a premise and is not a constant under src/."""
+    from pathlib import Path
+
+    request, genesis, composition, _first, _premises, account = _j2_gallery()
+    root = Path(__file__).resolve().parents[1] / "src" / "lawvm"
+    offenders = [
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if _DIGIT_LEAF_RULE_ID in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
+    num, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    for relation_id in (
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        TEMPORAL_APPLICABILITY_POPULATION,
+    ):
+        forged = _forge_relation(
+            account,
+            num.atom_id,
+            relation_id,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=_DIGIT_LEAF_RULE_ID,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+
+def test_a2_j2_h3_ready_stays_false() -> None:
+    """H-J2-3 — ready stays false while any grouping row is still unknown."""
+    import inspect
+
+    request, genesis, composition, first, _premises, account = _j2_gallery()
+    num, _unit, _parent = _one_section_local(
+        request, first, "sec_2", "2 §", "num"
+    )
+    _first_temporal, first_grouping = _pair(first, num.atom_id)
+    assert first_grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert shared_exact_subject_account_ready(first, ()) is False
+
+    sealed, _s_unit, _s_parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    _assert_j2_grouping_label(*_pair(account, sealed.atom_id))
+    heading, _h_unit, _h_parent = _one_section_local(
+        request, account, "sec_2", "Voimaantulo", "heading"
+    )
+    _heading_temporal, heading_grouping = _pair(account, heading.atom_id)
+    assert heading_grouping.disposition is (
+        AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    )
+    assert shared_exact_subject_account_ready(account, ()) is False
+    predicate = inspect.getsource(shared_exact_subject_account_ready)
+    assert "FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST" in predicate
+    assert "FragmentProgrammeClaimOutcome.PRODUCED" in predicate
+    assert "a2_j2_grouping_section_label_v1" not in predicate
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_a2_j2_h4_h5_residual_atom_stays_blocking() -> None:
+    """H-J2-4/5 — atom B and the strategy-plan residual survive a firing neighbor."""
+    request, genesis, composition, first, _premises, account = _j2_gallery()
+    assert {row.residual_id for row in account.named_residuals} == {
+        row.residual_id for row in first.named_residuals
+    }
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in account.named_residuals
+    }
+    num, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    _assert_j2_grouping_label(*_pair(account, num.atom_id))
+    rows = [
+        row
+        for row in account.named_residuals
+        if row.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    ]
+    assert len(rows) == 1
+    assert rows[0].atom_id is not None
+    assert rows[0].atom_id != num.atom_id
+    temporal, grouping = _pair(account, rows[0].atom_id)
+    assert temporal.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    assert temporal.disposition is not AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert grouping.irrelevance_rule_id != _J2_RULE
+    dropped = replace(account, named_residuals=())
+    assert FpcpCheckViolation.RESIDUAL_DROPPED in _check(
+        request, genesis, composition, dropped
+    )
+    forged = _forge_relation(
+        account,
+        rows[0].atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_J2_RULE,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged
+    )
+
+    native_request, native_genesis, native_composition = _native_bundle("2023/127")
+    native_first = native_composition.fpcp.account
+    native = _produce(
+        native_request,
+        native_genesis,
+        native_composition,
+        profile_id=_J2_PROFILE,
+    )
+    assert _check(native_request, native_genesis, native_composition, native) == ()
+    assert native.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in native.named_residuals
+    }
+    assert {row.residual_id for row in native.named_residuals} == {
+        row.residual_id for row in native_first.named_residuals
+    }
+    native_rows = [
+        row
+        for row in native.named_residuals
+        if row.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    ]
+    assert len(native_rows) == 1 and native_rows[0].atom_id is not None
+    native_temporal, native_grouping = _pair(native, native_rows[0].atom_id)
+    assert native_temporal.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    assert native_temporal.disposition is not (
+        AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    )
+    assert native_grouping.irrelevance_rule_id != _J2_RULE
+    assert shared_exact_subject_account_ready(native, ()) is False
+    _assert_helpers_literal_false(
+        native_request, native_genesis, native_composition.cut2
+    )
+
+
+def test_a2_j2_h6_sops_h5_row_stays_unresolved() -> None:
+    """H-J2-6 — SopS territorial H5 stays. This module has no H5 carrier."""
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "src/lawvm/finland/enactment_genesis/fragment_programme_claims.py"
+    ).read_text(encoding="utf-8")
+    assert "ReferencedInstrumentRow" not in source
+    request, genesis, composition = _native_bundle("2024/716")
+    first = composition.fpcp.account
+    account = _produce(request, genesis, composition, profile_id=_J2_PROFILE)
+    assert _check(request, genesis, composition, account) == ()
+    assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert {row.residual_id for row in account.named_residuals} == {
+        row.residual_id for row in first.named_residuals
+    }
+    rows = [
+        row
+        for row in account.named_residuals
+        if row.residual_id == RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5
+    ]
+    assert len(rows) == 1 and rows[0].atom_id is not None
+    temporal, grouping = _pair(account, rows[0].atom_id)
+    assert temporal.residual_id == RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5
+    assert temporal.disposition is not AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert grouping.irrelevance_rule_id != _J2_RULE
+    fives = _section_local_atoms(request, account, "sec_5", "5 §", "num")
+    if fives:
+        five_temporal, five_grouping = _pair(account, fives[0][0].atom_id)
+        assert five_temporal.residual_id != (
+            RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5
+        )
+        assert rows[0].atom_id != fives[0][0].atom_id
+        assert five_grouping.irrelevance_rule_id in {None, _J2_RULE}
+    assert shared_exact_subject_account_ready(account, ()) is False
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_a2_j2_h7_false_leaves_do_not_fire() -> None:
+    """H-J2-7 — ``2 §`` on p/heading, and non-shapes on num, stay unknown."""
+    request, genesis, composition, _first, _premises, account = _j2_gallery()
+    targets = []
+    for local_name in ("p", "heading"):
+        found = _section_local_atoms(request, account, "sec_4", "2 §", local_name)
+        assert len(found) == 1
+        targets.append(found[0][0])
+    for text in ("2 § Voimaantulo", "§ 2", "2 pykälä"):
+        found = []
+        for atom in _text_atoms(request, account, text):
+            unit, parent = _parent_unit(request, atom)
+            if (
+                unit.local_name == "num"
+                and parent is not None
+                and parent.local_name == "section"
+            ):
+                found.append(atom)
+        assert len(found) == 1, text
+        targets.append(found[0])
+    for atom in targets:
+        temporal, grouping = _pair(account, atom.atom_id)
+        assert grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+        assert grouping.irrelevance_rule_id is None
+        assert temporal.irrelevance_rule_id != _J2_RULE
+        forged = _forge_relation(
+            account,
+            atom.atom_id,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=_J2_RULE,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+
+def test_a2_j2_h8_cue_hit_stays_outside_profile() -> None:
+    """H-J2-8 — a published cue on ``<num>`` blocks the rule."""
+    request, genesis, composition, _first, _premises, account = _j2_gallery()
+    found = [
+        (atom, unit, parent)
+        for atom in _text_atoms(request, account, _CUE_NUM)
+        for unit, parent in (_parent_unit(request, atom),)
+        if unit.local_name == "num"
+        and parent is not None
+        and parent.local_name == "section"
+    ]
+    assert len(found) == 1
+    atom = found[0][0]
+    temporal, grouping = _pair(account, atom.atom_id)
+    assert temporal.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert temporal.irrelevance_rule_id is None
+    assert grouping.disposition is AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE
+    assert grouping.irrelevance_rule_id is None
+    assert grouping.residual_id == _CUE_YHDESSA_KANSSA
+    forged = _forge_relation(
+        account,
+        atom.atom_id,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_J2_RULE,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged
+    )
+
+
+def test_a2_j2_h9_unlanded_vocabulary_or_pattern_refuses_citation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H-J2-9 — empty, extra, or drifted lines put the rule outside the set."""
+    import re
+
+    request, genesis, composition, _first, _premises, account = _j2_gallery()
+    num, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+
+    def _quiet_and_refuse() -> None:
+        quiet = _produce(request, genesis, composition, profile_id=_J2_PROFILE)
+        assert _check(request, genesis, composition, quiet) == ()
+        _quiet_temporal, quiet_grouping = _pair(quiet, num.atom_id)
+        assert quiet_grouping.irrelevance_rule_id is None
+        assert quiet_grouping.disposition is (
+            AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+        )
+        forged = _forge_relation(
+            quiet,
+            num.atom_id,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=_J2_RULE,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+    monkeypatch.setattr(fpcp_module, "_CUE_VOCABULARY_A2", ())
+    _quiet_and_refuse()
+    monkeypatch.undo()
+
+    monkeypatch.setattr(
+        fpcp_module,
+        "_CUE_VOCABULARY_A2",
+        fpcp_module._CUE_VOCABULARY_A2
+        + (("fpcp_cue_extra_v1", "atomic_coactivation_group"),),
+    )
+    _quiet_and_refuse()
+    monkeypatch.undo()
+
+    monkeypatch.setattr(
+        fpcp_module,
+        "_SECTION_LABEL_S1",
+        re.compile(r"[1-9][0-9]{0,3} §.*"),
+    )
+    _quiet_and_refuse()
+    monkeypatch.undo()
+
+    monkeypatch.setattr(
+        fpcp_module,
+        "_SECTION_LABEL_S1",
+        re.compile("[1-9][0-9]{0,3} \u00a7"),
+    )
+    held = _produce(request, genesis, composition, profile_id=_J2_PROFILE)
+    assert _check(request, genesis, composition, held) == ()
+    _assert_j2_grouping_label(*_pair(held, num.atom_id))
+
+
+def test_a2_j2_h10_non_section_parent_does_not_fire() -> None:
+    """H-J2-10 — content, block, and the quoted full eId stay unknown."""
+    request, genesis, composition, _first, _premises, account = _j2_gallery()
+    nested = {"content": 0, "block": 0, "quoted": 0}
+    victims = []
+    for atom in _text_atoms(request, account, "2 §"):
+        unit, parent = _parent_unit(request, atom)
+        if unit.local_name != "num" or parent is None:
+            continue
+        parent_eid = fpcp_module._unit_eid(parent)
+        temporal, grouping = _pair(account, atom.atom_id)
+        if parent.local_name == "content":
+            _assert_unknown(temporal, grouping)
+            nested["content"] += 1
+            victims.append(atom)
+        elif parent.local_name == "block":
+            _assert_unknown(temporal, grouping)
+            nested["block"] += 1
+            victims.append(atom)
+        elif parent_eid == "sec_2__qstr_1__sec_1":
+            assert atom.section_eid == "sec_2"
+            _assert_unknown(temporal, grouping)
+            nested["quoted"] += 1
+            victims.append(atom)
+    assert nested == {"content": 1, "block": 1, "quoted": 1}
+    kept, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    _assert_j2_grouping_label(*_pair(account, kept.atom_id))
+    for atom in victims:
+        forged = _forge_relation(
+            account,
+            atom.atom_id,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=_J2_RULE,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+
+def test_a2_j2_h11_wrong_revision_binding_does_not_select() -> None:
+    """H-J2-11 — another revision's copy of the unit_id is not this atom."""
+    from dataclasses import replace as dc_replace
+
+    from lawvm.finland.enactment_genesis.request import (
+        FinlandRevisionSyntaxBinding,
+        revision_syntax_binding_root_for,
+    )
+    from lawvm.finland.exact_source_topology.syntax import (
+        admit_finland_frozen_source_syntax,
+    )
+    from lawvm.finland.source_model import content_digest_witness
+
+    request, genesis, composition, _first, _premises, _account = _j2_gallery()
+    assert len(request.revision_syntax_bindings) == 1
+    original = request.revision_syntax_bindings[0]
+    payload = _f9_payload()
+    foreign_payload = payload.replace(b"<num>EI</num>", b"<num>2 \xc2\xa7</num>", 1)
+    assert foreign_payload != payload
+    admission = admit_finland_frozen_source_syntax(
+        foreign_payload,
+        parser_freeze_policy_id=original.parser_freeze_policy_id,
+    )
+    assert admission.syntax is not None
+    foreign_revision = "rev:j2-hostile-11"
+    digest = content_digest_witness(foreign_payload).digest
+    foreign = FinlandRevisionSyntaxBinding(
+        revision_id=foreign_revision,
+        owned_bytes_digest=digest,
+        parser_freeze_policy_id=original.parser_freeze_policy_id,
+        admission=admission,
+        syntax=admission.syntax,
+        binding_root=revision_syntax_binding_root_for(
+            revision_id=foreign_revision,
+            owned_bytes_digest=digest,
+            parser_freeze_policy_id=original.parser_freeze_policy_id,
+            admission_root=admission.admission_root,
+            syntax_root=admission.syntax.syntax_root,
+        ),
+    )
+    hostile_request = dc_replace(
+        request,
+        revision_syntax_bindings=request.revision_syntax_bindings + (foreign,),
+    )
+    account = _produce(
+        hostile_request, genesis, composition, profile_id=_J2_PROFILE
+    )
+    assert _check(hostile_request, genesis, composition, account) == ()
+    own = [
+        atom
+        for atom in account.coverage_atoms
+        if atom.revision_id == original.revision_id
+        and atom.channel is CoverageChannel.ELEMENT_TEXT
+        and _atom_text(hostile_request, atom) == "EI"
+    ]
+    assert len(own) == 1
+    _own_temporal, own_grouping = _pair(account, own[0].atom_id)
+    assert own_grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert own_grouping.irrelevance_rule_id is None
+    foreign_atoms = [
+        atom
+        for atom in account.coverage_atoms
+        if atom.revision_id == foreign_revision
+        and atom.unit_id == own[0].unit_id
+        and atom.channel is CoverageChannel.ELEMENT_TEXT
+    ]
+    assert len(foreign_atoms) == 1
+    assert _atom_text(hostile_request, foreign_atoms[0]) == "2 §"
+    _assert_j2_grouping_label(*_pair(account, foreign_atoms[0].atom_id))
+    kept, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    assert kept.revision_id == original.revision_id
+    _assert_j2_grouping_label(*_pair(account, kept.atom_id))
+
+    duplicated = dc_replace(
+        request,
+        revision_syntax_bindings=request.revision_syntax_bindings * 2,
+    )
+    quiet = _produce(duplicated, genesis, composition, profile_id=_J2_PROFILE)
+    assert all(row.irrelevance_rule_id != _J2_RULE for row in quiet.atom_dispositions)
+    assert _check(duplicated, genesis, composition, quiet) == ()
+
+
+def test_a2_j2_h12_attribute_child_or_namespace_does_not_fire() -> None:
+    """H-J2-12 — an attribute, a child, or a non-AKN namespace fails item 3."""
+    from lawvm.finland.exact_source_topology.population import AKN_NS
+
+    request, genesis, composition, _first, _premises, account = _j2_gallery()
+    attributed = _section_local_atoms(request, account, "sec_25", "2 §", "num")
+    assert len(attributed) == 1
+    atom, unit, _parent = attributed[0]
+    assert unit.attributes
+    _assert_unknown(*_pair(account, atom.atom_id))
+    forged = _forge_relation(
+        account,
+        atom.atom_id,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_J2_RULE,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged
+    )
+
+    leaf_request, leaf_genesis, leaf_composition, leaf = _j2_leaf_bundle()
+    control, control_unit, _control_parent = _one_section_local(
+        leaf_request, leaf, "sec_2", "2 §", "num"
+    )
+    assert control_unit.namespace_uri == AKN_NS
+    assert not control_unit.children and not control_unit.attributes
+    _assert_j2_grouping_label(*_pair(leaf, control.atom_id))
+
+    foreign, foreign_unit, _foreign_parent = _one_section_local(
+        leaf_request, leaf, "sec_42", "2 §", "num"
+    )
+    assert foreign_unit.namespace_uri != AKN_NS
+    _assert_unknown(*_pair(leaf, foreign.atom_id))
+    child, child_unit, _child_parent = _one_section_local(
+        leaf_request, leaf, "sec_43", "2 §", "num"
+    )
+    assert child_unit.children
+    assert child_unit.namespace_uri == AKN_NS
+    _assert_unknown(*_pair(leaf, child.atom_id))
+    for victim in (foreign, child):
+        forged_leaf = _forge_relation(
+            leaf,
+            victim.atom_id,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=_J2_RULE,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            leaf_request, leaf_genesis, leaf_composition, forged_leaf
+        )
+
+
+def test_a2_j2_h13_nbsp_and_fullwidth_do_not_fire() -> None:
+    """H-J2-13 — NBSP and fullwidth digits are not S1."""
+    request, genesis, composition, _first, _premises, account = _j2_gallery()
+    for text in ("2\u00a0§", "\uff12 §"):
+        atoms = _text_atoms(request, account, text)
+        assert len(atoms) == 1, text
+        temporal, grouping = _pair(account, atoms[0].atom_id)
+        assert grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+        assert grouping.irrelevance_rule_id is None
+        assert temporal.irrelevance_rule_id != _J2_RULE
+        forged = _forge_relation(
+            account,
+            atoms[0].atom_id,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=_J2_RULE,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+
+def test_a2_j2_h14_citation_on_first_and_f9_refused() -> None:
+    """H-J2-14 — /first and the premises profile do not adopt this rule."""
+    request, genesis, composition, first, premises, _account = _j2_gallery()
+    num, _unit, _parent = _one_section_local(
+        request, premises, "sec_2", "2 §", "num"
+    )
+    f9_temporal, f9_grouping = _pair(premises, num.atom_id)
+    _assert_section_label(f9_temporal, f9_grouping)
+    assert f9_grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    first_temporal, first_grouping = _pair(first, num.atom_id)
+    _assert_unknown(first_temporal, first_grouping)
+    for host in (first, premises):
+        forged = _forge_relation(
+            host,
+            num.atom_id,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=_J2_RULE,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+
+def test_a2_j2_h15_normalizer_is_not_the_shape_test() -> None:
+    """H-J2-15 — ``6 § Heading`` is a normalizer token and not this rule."""
+    from lawvm.finland.helpers import _normalize_source_section_num
+
+    assert "_normalize_source_section_num" not in _j2_overlay_names()
+    assert "_section_eid_from_unit_eid" not in _j2_overlay_names()
+    token = _normalize_source_section_num("6 § Heading")
+    assert isinstance(token, str) and token.strip()
+    assert "Heading" not in token
+    request, genesis, composition, account = _j2_leaf_bundle()
+    atom, unit, parent = _one_section_local(
+        request, account, "sec_41", "6 § Heading", "num"
+    )
+    assert unit.local_name == "num"
+    assert parent.local_name == "section"
+    _assert_unknown(*_pair(account, atom.atom_id))
+    forged = _forge_relation(
+        account,
+        atom.atom_id,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_J2_RULE,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged
+    )
+
+
+def test_a2_j2_h16_empty_certificate_and_produced_refused() -> None:
+    """H-J2-16 — empty grouping cert and PRODUCED stay refused."""
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        EmptyClaimEvidenceCoverage,
+        FPCP_EMPTY_NA_EQUIVALENCE_V1,
+        GroupingArm,
+        empty_claim_coverage_root_for,
+    )
+
+    request, genesis, composition, _first, _premises, account = _j2_gallery()
+    assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert any(
+        row.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+        and row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+        for row in account.atom_dispositions
+    )
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+    _assert_cut4_missing_semantics(composition)
+
+    forged_cov = EmptyClaimEvidenceCoverage(
+        relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        empty_na_proposition_id=FPCP_EMPTY_NA_EQUIVALENCE_V1,
+        coverage_account_root=account.coverage_account_root,
+        relevant_claim_count=0,
+        blocking_unknown_count=0,
+        coverage_root=empty_claim_coverage_root_for(
+            relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            empty_na_proposition_id=FPCP_EMPTY_NA_EQUIVALENCE_V1,
+            coverage_account_root=account.coverage_account_root,
+            relevant_claim_count=0,
+            blocking_unknown_count=0,
+        ),
+    )
+    forged_grouping = GroupingArm(
+        disposition=GroupingArmDisposition.EVIDENCED_EMPTY_NA,
+        edges=(),
+        atomic_groups=(),
+        empty_coverage=forged_cov,
+        grouping_evidence_root=forged_cov.coverage_root,
+    )
+    forged_empty = _reseal_account_dispositions(
+        replace(
+            account,
+            grouping=forged_grouping,
+            empty_coverages=account.empty_coverages + (forged_cov,),
+        ),
+        account.atom_dispositions,
+    )
+    empty_violations = _check(request, genesis, composition, forged_empty)
+    assert FpcpCheckViolation.EMPTY_COVERAGE_FORGED in empty_violations
+    assert FpcpCheckViolation.GROUPING_DISPOSITION in empty_violations
+
+    forged_produced = _reseal_account_dispositions(
+        replace(account, outcome=FragmentProgrammeClaimOutcome.PRODUCED),
+        account.atom_dispositions,
+    )
+    assert FpcpCheckViolation.OUTCOME_INCONSISTENT in _check(
+        request, genesis, composition, forged_produced
+    )
+
+    native_request, native_genesis, native_composition = _native_bundle("2023/127")
+    native = _produce(
+        native_request,
+        native_genesis,
+        native_composition,
+        profile_id=_J2_PROFILE,
+    )
+    assert native.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in native.named_residuals
+    }
+    native_produced = _reseal_account_dispositions(
+        replace(native, outcome=FragmentProgrammeClaimOutcome.PRODUCED),
+        native.atom_dispositions,
+    )
+    assert FpcpCheckViolation.OUTCOME_INCONSISTENT in _check(
+        native_request, native_genesis, native_composition, native_produced
+    )
+    _assert_helpers_literal_false(
+        native_request, native_genesis, native_composition.cut2
+    )
+
+
+# ---------------------------------------------------------------------------
+# A2 F9+J2 profile conjunction. Opt-in. Calls the two overlays in order.
+# Does not edit either accepted profile. Digit-leaf stays unadopted.
+# ---------------------------------------------------------------------------
+
+_CONJ_PROFILE = (
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION
+)
+_CONJ_GALLERY: tuple | None = None
+
+
+def _conj_gallery():
+    """F9 gallery under the conjunction profile. Checker-clean."""
+    global _CONJ_GALLERY
+    if _CONJ_GALLERY is not None:
+        return _CONJ_GALLERY
+    request, genesis, composition, first, premises, j2_account = _j2_gallery()
+    account = _produce(request, genesis, composition, profile_id=_CONJ_PROFILE)
+    assert _check(request, genesis, composition, account) == ()
+    _CONJ_GALLERY = (
+        request,
+        genesis,
+        composition,
+        first,
+        premises,
+        j2_account,
+        account,
+    )
+    return _CONJ_GALLERY
+
+
+def _assert_no_f9_or_j2_seals(account) -> None:
+    for row in account.atom_dispositions:
+        assert row.irrelevance_rule_id not in _F9_RULE_IDS
+        assert row.irrelevance_rule_id != _J2_RULE
+        assert row.irrelevance_rule_id != _DIGIT_LEAF_RULE_ID
+        assert row.irrelevance_rule_id != _COMMENCEMENT_LEMMA_RULE_ID
+
+
+def _overlay_orders(request, baseline):
+    """Normative caller versus reverse overlay order on one baseline."""
+    atoms = baseline.coverage_atoms
+    rows = baseline.atom_dispositions
+    occurrences = baseline.temporal_occurrences
+    normative = fpcp_module._apply_f9_then_j2_profile_conjunction(
+        request,
+        atoms,
+        rows,
+        occurrences,
+    )
+    reverse = fpcp_module._apply_f9_premises(
+        request,
+        atoms,
+        fpcp_module._apply_j2_grouping_section_label(
+            request,
+            atoms,
+            rows,
+            occurrences,
+        ),
+        occurrences,
+    )
+    return normative, reverse
+
+
+def test_a2_f9_j2_conjunction_subject_and_profiles_stay_distinct() -> None:
+    """§7 terminals. Accepted profiles and /first stay on their own branches."""
+    request, genesis, composition, first, premises, j2_account, account = (
+        _conj_gallery()
+    )
+    assert account.profile_id == _CONJ_PROFILE
+    assert account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert account.profile_id != (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES
+    )
+    assert account.profile_id != _J2_PROFILE
+    assert "a2_horizon_grouping_v1" not in account.profile_id
+    assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert account.empty_coverages == ()
+    assert account.grouping.disposition is GroupingArmDisposition.WITHHELD_RESIDUAL
+    assert account.grouping.empty_coverage is None
+    assert shared_exact_subject_account_ready(account, ()) is False
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+    _assert_cut4_missing_semantics(composition)
+    assert _check(request, genesis, composition, premises) == ()
+    assert _check(request, genesis, composition, j2_account) == ()
+    assert _check(request, genesis, composition, first) == ()
+    assert fpcp_module._F9_PREMISE_RULE_IDS == _F9_RULE_IDS
+    assert _J2_RULE not in fpcp_module._F9_PREMISE_RULE_IDS
+    for fn in (
+        fpcp_module._apply_f9_premises,
+        fpcp_module._f9_relation_rows,
+        fpcp_module._apply_j2_grouping_section_label,
+        fpcp_module._j2_relation_rows,
+    ):
+        assert "_apply_f9_then_j2_profile_conjunction" not in fn.__code__.co_names
+    assert "_apply_j2_grouping_section_label" not in (
+        fpcp_module._apply_f9_premises.__code__.co_names
+    )
+    assert "_apply_f9_premises" not in (
+        fpcp_module._apply_j2_grouping_section_label.__code__.co_names
+    )
+    caller_names = fpcp_module._apply_f9_then_j2_profile_conjunction.__code__.co_names
+    assert caller_names.index("_apply_f9_premises") < caller_names.index(
+        "_apply_j2_grouping_section_label"
+    )
+
+    normative, _reverse = _overlay_orders(request, first)
+    assert list(account.atom_dispositions) == normative
+
+    num, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    temporal, grouping = _pair(account, num.atom_id)
+    assert temporal.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert temporal.irrelevance_rule_id == FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1
+    assert temporal.residual_id is None
+    assert grouping.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert grouping.irrelevance_rule_id == _J2_RULE
+    assert grouping.residual_id is None
+    assert temporal.witness_root == atom_disposition_witness_root_for(
+        atom_id=num.atom_id,
+        relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+        residual_id=None,
+        consumed_span_start=None,
+        consumed_span_end=None,
+    )
+    assert grouping.witness_root == atom_disposition_witness_root_for(
+        atom_id=num.atom_id,
+        relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=_J2_RULE,
+        residual_id=None,
+        consumed_span_start=None,
+        consumed_span_end=None,
+    )
+    assert _pair(account, num.atom_id)[0] == _pair(premises, num.atom_id)[0]
+    assert _pair(account, num.atom_id)[1] == _pair(j2_account, num.atom_id)[1]
+    _assert_section_label(*_pair(premises, num.atom_id))
+    _assert_j2_grouping_label(*_pair(j2_account, num.atom_id))
+
+    heading, _h_unit, _h_parent = _one_section_local(
+        request, account, "sec_2", "Voimaantulo", "heading"
+    )
+    _assert_heading_support(*_pair(account, heading.atom_id))
+    assert _pair(account, heading.atom_id) == _pair(premises, heading.atom_id)
+    _assert_unknown(*_pair(j2_account, heading.atom_id))
+
+    unsupported, _u_unit, _u_parent = _one_section_local(
+        request, account, "sec_16", "Voimaantulo", "heading"
+    )
+    _assert_unknown(*_pair(account, unsupported.atom_id))
+
+    comm, _c_unit, _c_parent = _one_section_local(
+        request, account, "sec_2", _COMM, "p"
+    )
+    comm_temporal, comm_grouping = _pair(account, comm.atom_id)
+    assert comm_temporal.disposition is (
+        AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
+    )
+    assert comm_temporal.irrelevance_rule_id is None
+    assert comm_grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert comm_grouping.irrelevance_rule_id is None
+    assert _pair(account, comm.atom_id) == _pair(premises, comm.atom_id)
+    assert _pair(account, comm.atom_id) == _pair(j2_account, comm.atom_id)
+
+    empty, _e_unit, _e_parent = _one_section_local(
+        request, account, "sec_33", "   ", "heading"
+    )
+    empty_temporal, empty_grouping = _pair(account, empty.atom_id)
+    assert empty_temporal.irrelevance_rule_id == FPCP_IRREL_EMPTY_CHANNEL_V1
+    assert empty_grouping.irrelevance_rule_id == FPCP_IRREL_EMPTY_CHANNEL_V1
+
+    invented_empty = _forge_relation(
+        account,
+        num.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_EMPTY_CHANNEL_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, invented_empty
+    )
+
+    computed = compute_fragment_programme_claims(
+        request,
+        genesis,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+    )
+    assert computed.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert computed.check_violations == ()
+    _assert_no_f9_or_j2_seals(computed.account)
+
+
+def test_a2_f9_j2_h1_alias_and_else_branch_refused() -> None:
+    """H-CONJ-1 — prefix, suffix, substring, and containment are not this id."""
+    import inspect
+
+    request, genesis, composition, _first, premises, j2_account, account = (
+        _conj_gallery()
+    )
+    prefix = (
+        "fi_fragment_programme_claim_population_v1/a2_f9_j2_profile_conjunction"
+    )
+    suffix = "a2_f9_j2_profile_conjunction_v1"
+    middle = "f9_j2_profile_conjunction"
+    contained = "prefix-" + _CONJ_PROFILE + "-suffix"
+    horizon = "fi_fragment_programme_claim_population_v1/a2_horizon_grouping_v1"
+    assert _CONJ_PROFILE.startswith(prefix) and prefix != _CONJ_PROFILE
+    assert _CONJ_PROFILE.endswith(suffix) and suffix != _CONJ_PROFILE
+    assert middle in _CONJ_PROFILE and middle != _CONJ_PROFILE
+    assert _CONJ_PROFILE in contained and contained != _CONJ_PROFILE
+    for alias in (prefix, suffix, middle, contained, horizon, "not-a-profile"):
+        stored = _produce(request, genesis, composition, profile_id=alias)
+        assert stored.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+        assert _check(request, genesis, composition, stored) == ()
+        _assert_no_f9_or_j2_seals(stored)
+        claimed = replace(account, profile_id=alias)
+        assert FpcpCheckViolation.PROFILE_MISMATCH in _check(
+            request, genesis, composition, claimed
+        )
+
+    for src in (
+        inspect.getsource(produce_fragment_programme_claims),
+        inspect.getsource(check_fragment_programme_claims),
+        inspect.getsource(fpcp_module._apply_f9_then_j2_profile_conjunction),
+    ):
+        assert ".startswith" not in src
+        assert ".endswith" not in src
+    produce_src = inspect.getsource(produce_fragment_programme_claims)
+    assert " in profile_id" not in produce_src
+    else_at = produce_src.index(
+        "else:\n        active_profile = "
+        "FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST"
+    )
+    else_body = produce_src[else_at:].split("\n\n", 1)[0]
+    assert "A2_F9_J2_PROFILE_CONJUNCTION" not in else_body
+    assert "FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST" in else_body
+    check_src = inspect.getsource(check_fragment_programme_claims)
+    assert " in account.profile_id" not in check_src
+
+    assert all(
+        row.irrelevance_rule_id != _J2_RULE for row in premises.atom_dispositions
+    )
+    assert all(
+        row.irrelevance_rule_id not in _F9_RULE_IDS
+        for row in j2_account.atom_dispositions
+    )
+    num, _unit, _parent = _one_section_local(
+        request, premises, "sec_2", "2 §", "num"
+    )
+    forged_on_f9 = _forge_relation(
+        premises,
+        num.atom_id,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_J2_RULE,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged_on_f9
+    )
+    heading, _h_unit, _h_parent = _one_section_local(
+        request, j2_account, "sec_2", "Voimaantulo", "heading"
+    )
+    forged_on_j2 = _forge_relation(
+        j2_account,
+        heading.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged_on_j2
+    )
+
+
+def test_a2_f9_j2_h2_cross_profile_citation_refused() -> None:
+    """H-CONJ-2 — each accepted profile still refuses the other family's ids."""
+    request, genesis, composition, _first, premises, j2_account, _account = (
+        _conj_gallery()
+    )
+    num, _unit, _parent = _one_section_local(
+        request, premises, "sec_2", "2 §", "num"
+    )
+    _temporal, grouping = _pair(premises, num.atom_id)
+    assert grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert grouping.irrelevance_rule_id is None
+    forged_j2 = _forge_relation(
+        premises,
+        num.atom_id,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_J2_RULE,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, forged_j2
+    )
+
+    heading, _h_unit, _h_parent = _one_section_local(
+        request, j2_account, "sec_2", "Voimaantulo", "heading"
+    )
+    _assert_unknown(*_pair(j2_account, heading.atom_id))
+    for rule_id, relation_id in (
+        (FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1, TEMPORAL_APPLICABILITY_POPULATION),
+        (FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1, TEMPORAL_APPLICABILITY_POPULATION),
+        (
+            FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        ),
+    ):
+        forged = _forge_relation(
+            j2_account,
+            heading.atom_id,
+            relation_id,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=rule_id,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+
+def test_a2_f9_j2_h3_cross_relation_copy_refused() -> None:
+    """H-CONJ-3 — a seal stays on the relation its own rule already writes."""
+    request, genesis, composition, _first, premises, j2_account, account = (
+        _conj_gallery()
+    )
+    num, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    assert _pair(premises, num.atom_id)[1].disposition is (
+        AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    )
+    assert _pair(j2_account, num.atom_id)[0].disposition is (
+        AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    )
+    assert _pair(account, num.atom_id)[0] == _pair(premises, num.atom_id)[0]
+    copied_grouping = _forge_relation(
+        account,
+        num.atom_id,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, copied_grouping
+    )
+    copied_temporal = _forge_relation(
+        account,
+        num.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_J2_RULE,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, copied_temporal
+    )
+    heading, _h_unit, _h_parent = _one_section_local(
+        request, account, "sec_2", "Voimaantulo", "heading"
+    )
+    for rule_id, relation_id in (
+        (
+            FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
+            TEMPORAL_APPLICABILITY_POPULATION,
+        ),
+        (
+            FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        ),
+    ):
+        forged = _forge_relation(
+            account,
+            heading.atom_id,
+            relation_id,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=rule_id,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+
+def test_a2_f9_j2_h4_digit_leaf_refused() -> None:
+    """H-CONJ-4 — digit-leaf is not a premise on this profile or the others."""
+    from pathlib import Path
+
+    request, genesis, composition, first, premises, j2_account, account = (
+        _conj_gallery()
+    )
+    root = Path(__file__).resolve().parents[1] / "src" / "lawvm"
+    offenders = [
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if _DIGIT_LEAF_RULE_ID in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
+    num, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    for host, atom_id in (
+        (account, num.atom_id),
+        (premises, num.atom_id),
+        (j2_account, num.atom_id),
+        (first, num.atom_id),
+    ):
+        for relation_id in (
+            TEMPORAL_APPLICABILITY_POPULATION,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        ):
+            forged = _forge_relation(
+                host,
+                atom_id,
+                relation_id,
+                disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                rule_id=_DIGIT_LEAF_RULE_ID,
+            )
+            assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+                request, genesis, composition, forged
+            )
+    lemma = _forge_relation(
+        account,
+        num.atom_id,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=_COMMENCEMENT_LEMMA_RULE_ID,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, lemma
+    )
+
+
+def test_a2_f9_j2_h5_ready_stays_false() -> None:
+    """H-CONJ-5 — ready stays false while the commencement grouping row is unknown."""
+    import inspect
+
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        EmptyClaimEvidenceCoverage,
+        FPCP_EMPTY_NA_EQUIVALENCE_V1,
+        GroupingArm,
+        empty_claim_coverage_root_for,
+    )
+
+    request, genesis, composition, _first, _premises, j2_account, account = (
+        _conj_gallery()
+    )
+    comm, _unit, _parent = _one_section_local(
+        request, account, "sec_2", _COMM, "p"
+    )
+    _comm_temporal, comm_grouping = _pair(account, comm.atom_id)
+    assert comm_grouping.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert shared_exact_subject_account_ready(account, ()) is False
+    heading, _h_unit, _h_parent = _one_section_local(
+        request, j2_account, "sec_2", "Voimaantulo", "heading"
+    )
+    _heading_temporal, heading_grouping = _pair(j2_account, heading.atom_id)
+    assert heading_grouping.disposition is (
+        AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    )
+    assert shared_exact_subject_account_ready(j2_account, ()) is False
+    predicate = inspect.getsource(shared_exact_subject_account_ready)
+    assert "FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST" in predicate
+    assert "FragmentProgrammeClaimOutcome.PRODUCED" in predicate
+    assert "a2_f9_j2_profile_conjunction_v1" not in predicate
+    assert "A2_F9_J2_PROFILE_CONJUNCTION" not in predicate
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+    forged_cov = EmptyClaimEvidenceCoverage(
+        relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        empty_na_proposition_id=FPCP_EMPTY_NA_EQUIVALENCE_V1,
+        coverage_account_root=account.coverage_account_root,
+        relevant_claim_count=0,
+        blocking_unknown_count=0,
+        coverage_root=empty_claim_coverage_root_for(
+            relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            empty_na_proposition_id=FPCP_EMPTY_NA_EQUIVALENCE_V1,
+            coverage_account_root=account.coverage_account_root,
+            relevant_claim_count=0,
+            blocking_unknown_count=0,
+        ),
+    )
+    forged_grouping = GroupingArm(
+        disposition=GroupingArmDisposition.EVIDENCED_EMPTY_NA,
+        edges=(),
+        atomic_groups=(),
+        empty_coverage=forged_cov,
+        grouping_evidence_root=forged_cov.coverage_root,
+    )
+    forged_empty = _reseal_account_dispositions(
+        replace(
+            account,
+            grouping=forged_grouping,
+            empty_coverages=account.empty_coverages + (forged_cov,),
+        ),
+        account.atom_dispositions,
+    )
+    empty_violations = _check(request, genesis, composition, forged_empty)
+    assert FpcpCheckViolation.EMPTY_COVERAGE_FORGED in empty_violations
+    assert FpcpCheckViolation.GROUPING_DISPOSITION in empty_violations
+    forged_produced = _reseal_account_dispositions(
+        replace(account, outcome=FragmentProgrammeClaimOutcome.PRODUCED),
+        account.atom_dispositions,
+    )
+    assert FpcpCheckViolation.OUTCOME_INCONSISTENT in _check(
+        request, genesis, composition, forged_produced
+    )
+
+
+def _residual_atom(account, residual_id: str):
+    rows = [
+        row for row in account.named_residuals if row.residual_id == residual_id
+    ]
+    assert len(rows) == 1 and rows[0].atom_id is not None
+    atom = next(
+        item for item in account.coverage_atoms if item.atom_id == rows[0].atom_id
+    )
+    return rows[0], atom
+
+
+def test_a2_f9_j2_h6_residual_atom_stays_blocking() -> None:
+    """H-CONJ-6 — atom B stays blocking when a neighbor num or heading seals."""
+    request, genesis, composition, first, _premises, _j2_account, account = (
+        _conj_gallery()
+    )
+    assert {row.residual_id for row in account.named_residuals} == {
+        row.residual_id for row in first.named_residuals
+    }
+    num, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    heading, _h_unit, _h_parent = _one_section_local(
+        request, account, "sec_2", "Voimaantulo", "heading"
+    )
+    assert _pair(account, num.atom_id)[1].irrelevance_rule_id == _J2_RULE
+    assert _pair(account, heading.atom_id)[0].irrelevance_rule_id == (
+        FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1
+    )
+    residual, atom = _residual_atom(
+        account,
+        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
+    )
+    assert residual.atom_id not in {num.atom_id, heading.atom_id}
+    temporal, grouping = _pair(account, residual.atom_id)
+    assert temporal.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    assert temporal.disposition is not AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert grouping.irrelevance_rule_id != _J2_RULE
+    assert grouping.irrelevance_rule_id not in _F9_RULE_IDS
+    text = _atom_text(request, atom)
+    assert (
+        fpcp_module._section_label_observation(
+            request, atom, text, account.temporal_occurrences, {}
+        )
+        is None
+    )
+    assert (
+        fpcp_module._grouping_section_label_observation(
+            request, atom, text, account.temporal_occurrences, {}
+        )
+        is None
+    )
+    for rule_id, relation_id in (
+        (_J2_RULE, GENESIS_GROUPING_DEPENDENCY_POPULATION),
+        (
+            FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1,
+            TEMPORAL_APPLICABILITY_POPULATION,
+        ),
+    ):
+        forged = _forge_relation(
+            account,
+            residual.atom_id,
+            relation_id,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            rule_id=rule_id,
+        )
+        assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+            request, genesis, composition, forged
+        )
+
+    native_request, native_genesis, native_composition = _native_bundle("2023/127")
+    native_first = native_composition.fpcp.account
+    native = _produce(
+        native_request,
+        native_genesis,
+        native_composition,
+        profile_id=_CONJ_PROFILE,
+    )
+    assert _check(native_request, native_genesis, native_composition, native) == ()
+    assert native.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert {row.residual_id for row in native.named_residuals} == {
+        row.residual_id for row in native_first.named_residuals
+    }
+    native_residual, native_atom = _residual_atom(
+        native,
+        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
+    )
+    native_temporal, native_grouping = _pair(native, native_residual.atom_id)
+    assert native_temporal.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    assert native_temporal.disposition is not (
+        AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    )
+    assert native_grouping.irrelevance_rule_id != _J2_RULE
+    native_text = _atom_text(native_request, native_atom)
+    assert (
+        fpcp_module._section_label_observation(
+            native_request,
+            native_atom,
+            native_text,
+            native.temporal_occurrences,
+            {},
+        )
+        is None
+    )
+    assert (
+        fpcp_module._grouping_section_label_observation(
+            native_request,
+            native_atom,
+            native_text,
+            native.temporal_occurrences,
+            {},
+        )
+        is None
+    )
+
+
+def test_a2_f9_j2_h7_named_residual_not_dropped() -> None:
+    """H-CONJ-7 — sealing a neighbor does not delete a named residual."""
+    from pathlib import Path
+
+    request, genesis, composition, first, _premises, _j2_account, account = (
+        _conj_gallery()
+    )
+    assert {row.residual_id for row in account.named_residuals} == {
+        row.residual_id for row in first.named_residuals
+    }
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in account.named_residuals
+    }
+    dropped = replace(account, named_residuals=())
+    assert FpcpCheckViolation.RESIDUAL_DROPPED in _check(
+        request, genesis, composition, dropped
+    )
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "src/lawvm/finland/enactment_genesis/fragment_programme_claims.py"
+    ).read_text(encoding="utf-8")
+    assert "ReferencedInstrumentRow" not in source
+
+    native_request, native_genesis, native_composition = _native_bundle("2024/716")
+    native_first = native_composition.fpcp.account
+    native = _produce(
+        native_request,
+        native_genesis,
+        native_composition,
+        profile_id=_CONJ_PROFILE,
+    )
+    assert _check(native_request, native_genesis, native_composition, native) == ()
+    assert native.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert {row.residual_id for row in native.named_residuals} == {
+        row.residual_id for row in native_first.named_residuals
+    }
+    territorial, _atom = _residual_atom(
+        native,
+        RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5,
+    )
+    temporal, grouping = _pair(native, territorial.atom_id)
+    assert temporal.residual_id == (
+        RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5
+    )
+    assert temporal.disposition is not AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert grouping.irrelevance_rule_id != _J2_RULE
+    assert grouping.irrelevance_rule_id not in _F9_RULE_IDS
+    fives = _section_local_atoms(native_request, native, "sec_5", "5 §", "num")
+    if fives:
+        assert territorial.atom_id != fives[0][0].atom_id
+    dropped_native = replace(native, named_residuals=())
+    assert FpcpCheckViolation.RESIDUAL_DROPPED in _check(
+        native_request, native_genesis, native_composition, dropped_native
+    )
+    assert shared_exact_subject_account_ready(native, ()) is False
+
+
+def test_a2_f9_j2_h8_cut4_and_helpers_stay_false() -> None:
+    """H-CONJ-8 — helpers stay false. Cut-4 and native roots stay withheld."""
+    from pathlib import Path
+
+    request, genesis, composition, _first, _premises, _j2_account, account = (
+        _conj_gallery()
+    )
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+    _assert_cut4_missing_semantics(composition)
+    assert account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
+    assert shared_exact_subject_account_ready(account, ()) is False
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "src/lawvm/finland/enactment_genesis/fragment_programme_claims.py"
+    ).read_text(encoding="utf-8")
+    for token in (
+        "_source_owned_temporal_claim_available",
+        "_grouping_dependency_evidence_available",
+        "NativePopulationRootRef",
+        "CheckedFinlandBaseOrigin",
+        "SelectedLegalStateCut",
+        _DIGIT_LEAF_RULE_ID,
+        _COMMENCEMENT_LEMMA_RULE_ID,
+    ):
+        assert token not in source
+    caller = fpcp_module._apply_f9_then_j2_profile_conjunction.__code__.co_names
+    assert "_source_owned_temporal_claim_available" not in caller
+    assert "_grouping_dependency_evidence_available" not in caller
+
+
+def test_a2_f9_j2_h9_native_2023_127_stays_withheld() -> None:
+    """H-CONJ-9 — native 2023/127 stays withheld. This profile does not clear sec_1."""
+    request, genesis, composition = _native_bundle("2023/127")
+    assert composition.fpcp is not None
+    assert composition.fpcp.account.profile_id == (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    )
+    account = _produce(request, genesis, composition, profile_id=_CONJ_PROFILE)
+    assert _check(request, genesis, composition, account) == ()
+    assert account.profile_id == _CONJ_PROFILE
+    assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in account.named_residuals
+    }
+    assert shared_exact_subject_account_ready(account, ()) is False
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+    _assert_cut4_missing_semantics(composition)
+    forged = _reseal_account_dispositions(
+        replace(account, outcome=FragmentProgrammeClaimOutcome.PRODUCED),
+        account.atom_dispositions,
+    )
+    assert FpcpCheckViolation.OUTCOME_INCONSISTENT in _check(
+        request, genesis, composition, forged
+    )
+
+
+def test_a2_f9_j2_h10_reverse_order_has_no_witness() -> None:
+    """H-CONJ-10 — reverse order stores the same rows. The checker expects that."""
+    import inspect
+
+    request, genesis, composition, first, _premises, _j2_account, account = (
+        _conj_gallery()
+    )
+    normative, reverse = _overlay_orders(request, first)
+    assert normative == reverse
+    assert list(account.atom_dispositions) == normative
+    body = inspect.getsource(
+        fpcp_module._apply_f9_then_j2_profile_conjunction
+    ).split('"""', 2)[-1]
+    assert body.count("_apply_f9_premises") == 1
+    assert body.count("_apply_j2_grouping_section_label") == 1
+    assert body.index("_apply_f9_premises") < body.index(
+        "_apply_j2_grouping_section_label"
+    )
+
+    num, _unit, _parent = _one_section_local(
+        request, account, "sec_2", "2 §", "num"
+    )
+    wrong_rule = _forge_relation(
+        account,
+        num.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
+        request, genesis, composition, wrong_rule
+    )
+    comm, _c_unit, _c_parent = _one_section_local(
+        request, account, "sec_2", _COMM, "p"
+    )
+    non_irrel = _forge_relation(
+        account,
+        comm.atom_id,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        disposition=AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+        rule_id=None,
+    )
+    non_irrel_violations = _check(request, genesis, composition, non_irrel)
+    assert FpcpCheckViolation.ATOM_TOTALITY in non_irrel_violations
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA not in non_irrel_violations
+
+    for work_id in ("2023/127", "2024/716"):
+        native_request, _native_genesis, native_composition = _native_bundle(
+            work_id
+        )
+        native_first = native_composition.fpcp.account
+        native_normative, native_reverse = _overlay_orders(
+            native_request, native_first
+        )
+        assert native_normative == native_reverse
+        native = _produce(
+            native_request,
+            _native_genesis,
+            native_composition,
+            profile_id=_CONJ_PROFILE,
+        )
+        assert list(native.atom_dispositions) == native_normative
+        assert _check(
+            native_request, _native_genesis, native_composition, native
+        ) == ()
