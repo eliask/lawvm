@@ -1024,6 +1024,74 @@ def test_native_source_denominator_is_accounted(spans: dict[str, bytes]) -> None
         replace(account, inline_contributions=())
 
 
+def test_j1_writer_span_binding_is_shape_only(spans: dict[str, bytes]) -> None:
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        bind_inline_source_spans,
+    )
+
+    account = _compute(spans[ORIGINAL_ENACTMENT_LOCATOR]).account
+    assert account is not None
+    binding = bind_inline_source_spans(account)
+    assert binding is not None
+    assert [(s.role, s.start, s.end) for s in binding.tail_layout][-1] == (
+        "unconsumed_whitespace", 303, 332
+    )
+    assert binding.contribution.spans[-1].char_start == 602
+    contribution = binding.contribution
+    tail = contribution.spans[-1]
+    adversaries = (
+        replace(account, semantic_digest="wrong"),
+        replace(account, selected_revision_id="wrong"),
+        replace(account, inline_contributions=(replace(
+            contribution, spans=(*contribution.spans[:-1], replace(
+                tail, text=tail.text[:303], char_end=tail.char_start + 303
+            ))
+        ),)),
+    )
+    assert all(bind_inline_source_spans(adverse) is None for adverse in adversaries)
+    for invalid in (
+        (),
+        (replace(contribution, checked=False),),
+        (replace(contribution, spans=(
+            *contribution.spans[:-1], replace(tail, char_start=0)
+        )),),
+    ):
+        with pytest.raises(ValueError, match="checked contribution"):
+            replace(account, inline_contributions=invalid)
+
+
+def test_j1_writer_channels_rebind_to_native_bytes(spans: dict[str, bytes]) -> None:
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        bind_inline_source_spans,
+        rebind_inline_source_condition,
+    )
+    from lawvm.finland.regulated_action_validity import SENTENCE_3
+
+    source = spans[ORIGINAL_ENACTMENT_LOCATOR]
+    account = _compute(source).account
+    assert account is not None
+    binding = bind_inline_source_spans(account)
+    assert binding is not None
+    result = rebind_inline_source_condition(binding, source)
+    assert result is not None and result.provenance is not None
+    consumed = result.provenance.consumed_spans
+    assert [(span.start, span.end, span.text) for span in consumed] == [
+        (161, 303, SENTENCE_3)
+    ]
+    assert not result.provenance.inline_map.atom_c_consumed
+    assert not result.provenance.inline_map.element_text_consumed
+    assert rebind_inline_source_condition(binding, source + b" ") is None
+    host = binding.contribution.spans[0]
+    forged = replace(
+        binding,
+        contribution=replace(
+            binding.contribution,
+            spans=(replace(host, text="X" + host.text[1:]), *binding.contribution.spans[1:]),
+        ),
+    )
+    assert rebind_inline_source_condition(forged, source) is None
+
+
 def test_h_j4_fragment_count_stays_open_when_rows_account(
     spans: dict[str, bytes],
 ) -> None:

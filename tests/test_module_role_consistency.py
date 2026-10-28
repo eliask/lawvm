@@ -1358,49 +1358,10 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "lawvm.finland.native_programme_etp_receive.refuse",
         )
     ),
-    # J4 original-enactment source completeness stays test_only_live.
-    # Source denominator may be SOURCE_DENOMINATOR_ACCOUNTED under the
-    # complete predicate. J4 closure, checked origin, and selected legal
-    # state stay unproduced. J1 stays open.
-    *(
-        FrontierOwnership(
-            module=module,
-            classification="test_only_live",
-            owner="finland/j4-original-enactment-source-completeness",
-            expires_on=date(2026, 12, 31),
-            stop_condition=(
-                "Stop widening original-enactment source-completeness until "
-                "a later mandate authorizes J4 closure or checked origin. "
-                "The source denominator may be SOURCE_DENOMINATOR_ACCOUNTED "
-                "under the complete predicate. J4 closure, checked origin, "
-                "SelectedLegalStateCut, and emission lift stay unproduced. "
-                "J1 stays open."
-            ),
-            banked_artifact=(
-                "tests/test_fi_j4_original_enactment_source_completeness.py"
-            ),
-            parity_or_replacement=(
-                "Observation join over original-source populations only. "
-                "Not whole-work positivity and not a serving handoff."
-            ),
-            deletion_trigger=(
-                "Completeness closure mandate, or deletion of this surface."
-            ),
-        )
-        for module in (
-            "lawvm.finland.original_enactment_source_completeness",
-            "lawvm.finland.original_enactment_source_completeness.absence",
-            "lawvm.finland.original_enactment_source_completeness.account",
-            "lawvm.finland.original_enactment_source_completeness.check",
-            "lawvm.finland.original_enactment_source_completeness.compute",
-            "lawvm.finland.original_enactment_source_completeness.content_families",
-            "lawvm.finland.original_enactment_source_completeness.pins",
-            "lawvm.finland.original_enactment_source_completeness.requirement",
-            "lawvm.finland.original_enactment_source_completeness.selected_read",
-            "lawvm.finland.original_enactment_source_completeness.selection",
-            "lawvm.finland.original_enactment_source_completeness.universe",
-        )
-    ),
+    # Original-enactment source completeness is now imported by the FPCP span
+    # consumer. Its unconsumed frontier rows are retired; import reachability
+    # does not close J4 or activate checked origin, selected state, or emission.
+
 )
 
 # Keep the existing dead-set accounting contract while requiring every new

@@ -1369,7 +1369,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Observation-only Finland enactment-genesis shadow (§14 step 3; BANK).
         "test_fi_enactment_genesis.py",
         "test_fi_enactment_genesis_witnesses.py",
-        # WITHHOLD-honest FPCP producer/checker + refusal handoff (no helper flip).
+        # WITHHOLD-honest FPCP producer/checker + refusal handoff, including
+        # source-span disposition successor qualification (no helper flip).
         "test_fi_fragment_programme_claims.py",
         # J4 original-enactment source-completeness join. Observation account
         # stays OPEN; no checked origin and no selected-legal-state mint.

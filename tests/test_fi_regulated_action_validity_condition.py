@@ -722,7 +722,9 @@ def test_profiles_helpers_and_bound_bytes_stay() -> None:
         source = inspect.getsource(helper)
         assert "return False" in source
         assert "return True" not in source
-    assert set(AtomDispositionKind) == {
+    # Span-disposition successor adds its own rollup. These remain the five
+    # old-profile kinds; RAVC retention alone never emits the new kind.
+    assert set(AtomDispositionKind) - {AtomDispositionKind.RELATION_SPAN_ACCOUNTED} == {
         AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS,
         AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
         AtomDispositionKind.RESIDUAL_UNCONSUMED,

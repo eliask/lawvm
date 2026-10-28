@@ -34,7 +34,9 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
     FPCP_IRREL_EMPTY_CHANNEL_V1,
+    FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1,
     FPCP_IRREL_GROUPING_HEADING_TITLE_TOKEN_V1,
     FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1,
     FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
@@ -58,6 +60,7 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     shared_exact_checked_account_ready,
 )
 import lawvm.finland.enactment_genesis.fragment_programme_claims as fpcp_module
+from lawvm.finland.regulated_action_validity import NATIVE_ATOM_ID
 
 
 def _native_composition(work_id: str):
@@ -143,6 +146,8 @@ def _reseal_account_dispositions(
             c.coverage_root for c in account.empty_coverages
         ),
         outcome=account.outcome,
+        span_disposition_records=account.span_disposition_records,
+        span_supersession=account.span_supersession,
     )
     return replace(
         account,
@@ -1622,18 +1627,26 @@ def test_a2_f9_h4_cross_relation_copy_refused() -> None:
 
 
 def test_a2_f9_h13_digit_leaf_and_commencement_lemma_refused() -> None:
-    """H-F9-13 — digit-leaf and the F8 lemma are not premises."""
+    """H-F9-13 — digit-leaf stays unadopted; lemma is not an F9 premise."""
     from pathlib import Path
 
     request, genesis, composition, _first, premises = _f9_bundle()
     root = Path(__file__).resolve().parents[1] / "src" / "lawvm"
-    offenders = [
+    digit_offenders = [
         str(path.relative_to(root))
         for path in root.rglob("*.py")
         if _DIGIT_LEAF_RULE_ID in path.read_text(encoding="utf-8")
-        or _COMMENCEMENT_LEMMA_RULE_ID in path.read_text(encoding="utf-8")
     ]
-    assert offenders == []
+    assert digit_offenders == []
+    lemma_paths = [
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if _COMMENCEMENT_LEMMA_RULE_ID in path.read_text(encoding="utf-8")
+    ]
+    # Span-disposition successor owns the lemma constant; F9 still refuses it.
+    assert lemma_paths == [
+        "finland/enactment_genesis/fragment_programme_claims.py"
+    ]
     assert "_section_eid_from_unit_eid" not in (
         fpcp_module._full_section_role.__code__.co_names
     )
@@ -1663,7 +1676,10 @@ def test_a2_f9_h13_digit_leaf_and_commencement_lemma_refused() -> None:
     assert FpcpCheckViolation.IRRELEVANCE_LEMMA in _check(
         request, genesis, composition, forged_lemma
     )
-    assert set(AtomDispositionKind) == {
+    # Span successor adds RELATION_SPAN_ACCOUNTED; old profiles keep five kinds.
+    assert set(AtomDispositionKind) - {
+        AtomDispositionKind.RELATION_SPAN_ACCOUNTED
+    } == {
         AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS,
         AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
         AtomDispositionKind.RESIDUAL_UNCONSUMED,
@@ -3453,12 +3469,19 @@ def test_a2_f9_j2_h8_cut4_and_helpers_stay_false() -> None:
         "CheckedFinlandBaseOrigin",
         "SelectedLegalStateCut",
         _DIGIT_LEAF_RULE_ID,
-        _COMMENCEMENT_LEMMA_RULE_ID,
     ):
         assert token not in source
+    # Lemma lives on the span successor only; conjunction caller does not fire it.
+    assert _COMMENCEMENT_LEMMA_RULE_ID in source
     caller = fpcp_module._apply_f9_then_j2_profile_conjunction.__code__.co_names
     assert "_source_owned_temporal_claim_available" not in caller
     assert "_grouping_dependency_evidence_available" not in caller
+    assert "_apply_span_disposition_v1" not in caller
+    assert "_apply_commencement_grouping_lemma" not in caller
+    assert all(
+        row.irrelevance_rule_id != _COMMENCEMENT_LEMMA_RULE_ID
+        for row in account.atom_dispositions
+    )
 
 
 def test_a2_f9_j2_h9_native_2023_127_stays_withheld() -> None:
@@ -4449,3 +4472,770 @@ def test_h_j3_r23_successor_arm_admits_conjunction_firing_set() -> None:
     assert _J3_PROFILE not in inspect.getsource(shared_exact_subject_account_ready)
     assert list(account.atom_dispositions) != []
     assert account.profile_id == _CONJ_PROFILE
+
+
+# ---------------------------------------------------------------------------
+# J1 span_disposition_v1 successor. Explicit branch after F9 then J2.
+# Does not widen shared_exact_checked_account_ready. Old profiles unchanged.
+# ---------------------------------------------------------------------------
+
+_SPAN_PROFILE = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION
+
+
+def _span_native():
+    from tests.test_fi_enactment_genesis_witnesses import (
+        _bss_and_bytes_for_work,
+        _genesis_for_produced_bss,
+    )
+
+    bss, payload, revision_id = _bss_and_bytes_for_work("2023/127")
+    request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
+    composition = compute_finland_body_fragment_composition(
+        request, observation_genesis=genesis
+    )
+    account = produce_fragment_programme_claims(
+        request,
+        genesis,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+        profile_id=_SPAN_PROFILE,
+        source_bytes=payload,
+    )
+    return request, genesis, composition, account, payload
+
+
+def test_j1_span_disposition_profile_branch_and_order() -> None:
+    """Successor is an explicit branch; order is F9 → J2 → spans → lemma."""
+    import inspect
+
+    request, genesis, composition, account, payload = _span_native()
+    assert account.profile_id == _SPAN_PROFILE
+    assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert (
+        check_fragment_programme_claims(
+            request,
+            genesis,
+            account,
+            cut2_account_root=composition.cut2.account.account_root,
+            ordered_contribution_keys=(
+                composition.cut2.account.ordered_contribution_keys
+            ),
+            source_bytes=payload,
+        )
+        == ()
+    )
+    produce_src = inspect.getsource(produce_fragment_programme_claims)
+    assert "FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION" in produce_src
+    assert "_apply_span_disposition_v1" in produce_src
+    span_at = produce_src.index("SPAN_DISPOSITION")
+    else_at = produce_src.index(
+        "else:\n        active_profile = "
+        "FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST"
+    )
+    assert span_at < else_at
+    # Alias / unknown ids still store as /first (H-PROFILE negative).
+    stored = _produce(
+        request,
+        genesis,
+        composition,
+        profile_id="fi_fragment_programme_claim_population_v1/span_disposition",
+    )
+    assert stored.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in stored.named_residuals
+    }
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_j1_span_layout_only_trailing_and_ravc_join() -> None:
+    """[303,332) is layout_only both relations; sentence-3 uses landed RAVC."""
+    from lawvm.finland.regulated_action_validity import (
+        NATIVE_ATOM_ID,
+        RETAINED_REGULATED_ACTION_CONDITION,
+        SENTENCE_3,
+    )
+
+    request, genesis, composition, account, payload = _span_native()
+    trailing = [
+        row
+        for row in account.span_disposition_records
+        if row.start == 303 and row.end == 332
+    ]
+    assert len(trailing) == 2
+    assert {row.relation_id for row in trailing} == {
+        TEMPORAL_APPLICABILITY_POPULATION,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+    }
+    assert all(row.conclusion == "layout_only" for row in trailing)
+    assert all(row.blocks_relation is False for row in trailing)
+    assert all(
+        row.conclusion != "remaining_residual" for row in trailing
+    )
+    s3_temporal = next(
+        row
+        for row in account.span_disposition_records
+        if row.start == 161
+        and row.end == 303
+        and row.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+    )
+    assert s3_temporal.conclusion == "retained_regulated_action_condition"
+    assert s3_temporal.retained_classification == RETAINED_REGULATED_ACTION_CONDITION
+    assert s3_temporal.grammar_id == "fi.regulated_action_validity_condition.v1"
+    s3_grouping = next(
+        row
+        for row in account.span_disposition_records
+        if row.start == 161
+        and row.end == 303
+        and row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+    )
+    assert s3_grouping.conclusion == "no_fragment_member_edge"
+    assert s3_grouping.retained_classification is None
+    temporal, _grouping = _pair(account, NATIVE_ATOM_ID)
+    assert temporal.retained_classification == RETAINED_REGULATED_ACTION_CONDITION
+    assert temporal.residual_id is None
+    # H-CUE: cue string stays out of this module.
+    source = (
+        __import__("pathlib").Path(fpcp_module.__file__).read_text(encoding="utf-8")
+    )
+    assert "voimassaoloaika" not in source
+    assert SENTENCE_3
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_j1_span_supersession_and_old_profiles_keep_residual() -> None:
+    """§7 drops expiry residual only on span profile with recomputed record."""
+    from lawvm.finland.regulated_action_validity import NATIVE_ATOM_ID
+
+    request, genesis, composition, account, payload = _span_native()
+    assert account.span_supersession is not None
+    assert account.span_supersession.superseded_residual_id == (
+        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    )
+    assert account.span_supersession.start == 161
+    assert account.span_supersession.end == 303
+    assert account.span_supersession.atom_id == NATIVE_ATOM_ID
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 not in {
+        row.residual_id for row in account.named_residuals
+    }
+    temporal, grouping = _pair(account, NATIVE_ATOM_ID)
+    assert temporal.residual_id is None
+    assert temporal.disposition is AtomDispositionKind.RELATION_SPAN_ACCOUNTED
+    # Grouping row is not cleared by §7 alone (H-SUP-GROUP); rollup may still
+    # account the channel when every span is non-blocking.
+    assert grouping.disposition is AtomDispositionKind.RELATION_SPAN_ACCOUNTED
+    assert grouping.irrelevance_rule_id is None
+
+    first = _produce(request, genesis, composition)
+    conj = _produce(
+        request,
+        genesis,
+        composition,
+        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION,
+    )
+    for old in (first, conj):
+        assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+            row.residual_id for row in old.named_residuals
+        }
+        assert old.span_supersession is None
+        assert old.span_disposition_records == ()
+        dropped = replace(old, named_residuals=())
+        assert FpcpCheckViolation.RESIDUAL_DROPPED in _check(
+            request, genesis, composition, dropped
+        )
+    # H-SUP-WIDE: forged whole-tail supersession is ignored; residual required.
+    wide = replace(
+        account,
+        span_supersession=replace(account.span_supersession, start=0, end=332),
+        named_residuals=(),
+    )
+    wide = replace(
+        wide,
+        account_root=fragment_programme_claim_account_root_for(
+            profile_id=wide.profile_id,
+            work_id=wide.work_id,
+            bound_bss_claim_root=wide.bound_bss_claim_root,
+            bound_bss_source_set_root=wide.bound_bss_source_set_root,
+            int_p_bank_root=wide.int_p_bank_root,
+            cut2_account_root=wide.cut2_account_root,
+            ordered_contribution_keys=wide.ordered_contribution_keys,
+            occurrence_evidence_roots=tuple(
+                o.occurrence_evidence_root for o in wide.temporal_occurrences
+            ),
+            member_summary_roots=tuple(
+                b.summary_evidence_root for b in wide.member_bundles
+            ),
+            attachment_evidence_root=(
+                None
+                if wide.act_level_attachment is None
+                else wide.act_level_attachment.attachment_evidence_root
+            ),
+            grouping_disposition=wide.grouping.disposition,
+            grouping_evidence_root=wide.grouping.grouping_evidence_root,
+            residual_roots=(),
+            coverage_account_root=wide.coverage_account_root,
+            empty_coverage_roots=tuple(
+                c.coverage_root for c in wide.empty_coverages
+            ),
+            outcome=wide.outcome,
+            span_disposition_records=wide.span_disposition_records,
+            span_supersession=wide.span_supersession,
+        ),
+    )
+    wide_violations = check_fragment_programme_claims(
+        request,
+        genesis,
+        wide,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+        source_bytes=payload,
+    )
+    assert FpcpCheckViolation.ATOM_TOTALITY in wide_violations
+    assert FpcpCheckViolation.RESIDUAL_DROPPED in wide_violations
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_j1_span_commencement_lemma_or_honest_withhold() -> None:
+    """§8 seals one grouping row; helpers and readiness stay false."""
+    request, genesis, composition, account, payload = _span_native()
+    lemma_rows = [
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id
+        == FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1
+    ]
+    assert len(lemma_rows) == 1
+    row = lemma_rows[0]
+    assert row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+    assert row.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    temporal, _grouping = _pair(account, row.atom_id)
+    assert temporal.disposition is (
+        AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
+    )
+    assert temporal.irrelevance_rule_id is None
+    # H-LEMMA-OTHER: lemma on a non-commencement atom refuses.
+    forged = _forge_relation(
+        account,
+        next(
+            atom.atom_id
+            for atom in account.coverage_atoms
+            if atom.section_eid == "sec_1"
+            and atom.channel is CoverageChannel.ELEMENT_TEXT
+        ),
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        rule_id=FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1,
+    )
+    assert FpcpCheckViolation.IRRELEVANCE_LEMMA in check_fragment_programme_claims(
+        request,
+        genesis,
+        forged,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+        source_bytes=payload,
+    )
+    # H-READY / H-HELPER: incomplete account stays false.
+    assert (
+        shared_exact_checked_account_ready(
+            account,
+            (),
+            request,
+            genesis,
+            cut2_account_root=composition.cut2.account.account_root,
+            ordered_contribution_keys=(
+                composition.cut2.account.ordered_contribution_keys
+            ),
+        )
+        is False
+    )
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+    # Span profile is not the J3 readiness conjunct.
+    import inspect
+
+    predicate = inspect.getsource(shared_exact_checked_account_ready)
+    assert "SPAN_DISPOSITION" not in predicate
+    assert "span_disposition_v1" not in predicate
+
+
+def test_j1_span_hostiles_fail_closed_and_no_second_parser() -> None:
+    """Reachable §12 hostiles: missing writer, flat projection, second parser."""
+    import inspect
+
+    request, genesis, composition, _account, payload = _span_native()
+    # Fail closed without writer contribution / bad bytes: residual stays.
+    withheld = produce_fragment_programme_claims(
+        request,
+        genesis,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+        profile_id=_SPAN_PROFILE,
+        source_bytes=payload + b" ",
+    )
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in withheld.named_residuals
+    }
+    assert withheld.span_supersession is None
+    assert check_fragment_programme_claims(
+        request,
+        genesis,
+        withheld,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+        source_bytes=payload + b" ",
+    ) == ()
+    # H-RAVC-SECOND / H-SPAN-RIVAL: withdrawn names and second parser absent.
+    source = inspect.getsource(fpcp_module)
+    assert "project_inline_preserved_paragraph" not in source
+    assert "ParagraphSourceSpan" not in source
+    assert "check_regulated_action_validity_condition" in source
+    # H-716 territorial residual is outside supersession set.
+    request_716, genesis_716, composition_716 = _native_bundle("2024/716")
+    span_716 = produce_fragment_programme_claims(
+        request_716,
+        genesis_716,
+        cut2_account_root=composition_716.cut2.account.account_root,
+        ordered_contribution_keys=(
+            composition_716.cut2.account.ordered_contribution_keys
+        ),
+        profile_id=_SPAN_PROFILE,
+    )
+    assert RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5 in {
+        row.residual_id for row in span_716.named_residuals
+    }
+    dropped_716 = replace(span_716, named_residuals=())
+    assert FpcpCheckViolation.RESIDUAL_DROPPED in _check(
+        request_716, genesis_716, composition_716, dropped_716
+    )
+
+
+# Span profile contract panel, consolidated from the standalone profile tests.
+
+@pytest.fixture(scope="module")
+def span_profile_native():
+    request, genesis, composition = _native_composition("2023/127")
+    cut2 = composition.cut2.account
+    kwargs = dict(
+        cut2_account_root=cut2.account_root,
+        ordered_contribution_keys=cut2.ordered_contribution_keys,
+    )
+    result = fpcp_module.compute_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
+        **kwargs,
+    )
+    return request, genesis, composition, kwargs, result
+
+
+def _span_profile_check(span_profile_native, account):
+    request, genesis, _composition, kwargs, _result = span_profile_native
+    return fpcp_module.check_fragment_programme_claims(request, genesis, account, **kwargs)
+
+
+def _span_profile_reseal(account):
+    return replace(account, account_root=fpcp_module._recomputed_account_root(account))
+
+
+def _assert_span_profile_lemma_carriers(request, genesis, kwargs, account):
+    """Every sealed lemma row has its whole-channel grouping conclusion."""
+    rule_id = FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1
+    sealed = [row for row in account.atom_dispositions if row.irrelevance_rule_id == rule_id]
+    records = [
+        record for record in account.span_disposition_records
+        if record.conclusion == "admitted_fixed_date_commencement_grouping_row"
+    ]
+    assert len(sealed) == len(records) == 1
+    row, = sealed
+    record, = records
+    atom = next(atom for atom in account.coverage_atoms if atom.atom_id == row.atom_id)
+    assert row.disposition is AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+    assert record.atom_id == row.atom_id
+    assert record.relation_id == row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+    assert record.grammar_id == rule_id
+    assert record.terminal is fpcp_module.SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED
+    assert (record.start, record.end) == (0, atom.text_length)
+    assert not record.blocks_relation
+    assert record.retained_classification is None
+    # The lemma changes no temporal row, including on the territorial control.
+    conjunction = produce_fragment_programme_claims(
+        request, genesis,
+        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION,
+        **kwargs,
+    )
+    temporal = next(
+        item for item in account.atom_dispositions
+        if item.atom_id == row.atom_id and item.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+    )
+    assert temporal == next(
+        item for item in conjunction.atom_dispositions
+        if item.atom_id == row.atom_id and item.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+    )
+    forged = _span_profile_reseal(replace(
+        account,
+        span_disposition_records=tuple(item for item in account.span_disposition_records if item != record),
+    ))
+    violations = check_fragment_programme_claims(request, genesis, forged, **kwargs)
+    assert FpcpCheckViolation.ATOM_TOTALITY in violations
+    assert FpcpCheckViolation.ACCOUNT_ROOT not in violations
+
+
+@pytest.mark.parametrize("foreign_first", [False, True])
+def test_j1_span_profile_supersession_preserves_other_atom_residual(span_profile_native, foreign_first):
+    """Synthetic second revision at the public FPCP waist, in both orders."""
+    from lawvm.finland.enactment_genesis.request import revision_syntax_binding_root_for
+
+    request, genesis, _composition, kwargs, _result = span_profile_native
+    original = request.revision_syntax_bindings[0]
+    foreign_revision = "rev:span-hostile-second-source"
+    foreign = replace(
+        original,
+        revision_id=foreign_revision,
+        binding_root=revision_syntax_binding_root_for(
+            revision_id=foreign_revision,
+            owned_bytes_digest=original.owned_bytes_digest,
+            parser_freeze_policy_id=original.parser_freeze_policy_id,
+            admission_root=original.admission.admission_root,
+            syntax_root=original.syntax.syntax_root,
+        ),
+    )
+    bindings = request.revision_syntax_bindings
+    hostile = replace(request, revision_syntax_bindings=(foreign,) + bindings if foreign_first else bindings + (foreign,))
+    result = compute_fragment_programme_claims(hostile, genesis, profile_id=_SPAN_PROFILE, **kwargs)
+    assert result.check_violations == ()
+    account = result.account
+    assert account.span_supersession is not None
+    assert account.span_supersession.atom_id == NATIVE_ATOM_ID
+    foreign_row, = [
+        row for row in account.atom_dispositions
+        if row.atom_id.startswith(foreign_revision + "|")
+        and row.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    ]
+    assert foreign_row.disposition is AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE
+    residual, = account.named_residuals
+    assert residual.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    assert residual.atom_id == foreign_row.atom_id
+    assert residual.relation_id == foreign_row.relation_id
+    forged = _span_profile_reseal(replace(account, named_residuals=()))
+    violations = check_fragment_programme_claims(hostile, genesis, forged, **kwargs)
+    assert FpcpCheckViolation.RESIDUAL_DROPPED in violations
+    assert FpcpCheckViolation.ACCOUNT_ROOT not in violations
+
+
+def test_j1_span_profile_native_successor_accounts_three_channels_and_one_lemma(span_profile_native):
+    request, genesis, _composition, kwargs, result = span_profile_native
+    account = result.account
+    assert result.check_violations == ()
+    assert account.profile_id == fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION
+    assert account.outcome is fpcp_module.FragmentProgrammeClaimOutcome.WITHHELD
+    _assert_span_profile_lemma_carriers(request, genesis, kwargs, account)
+    assert not account.named_residuals
+    assert account.span_supersession is not None
+    assert (account.span_supersession.start, account.span_supersession.end) == (161, 303)
+    assert account.span_supersession.atom_id == NATIVE_ATOM_ID
+    rows = [row for row in account.atom_dispositions if row.disposition.value == "relation_span_accounted"]
+    assert len(rows) == 6  # host, term, tail, independently on both relations
+    assert len({row.atom_id for row in rows}) == 3
+    lemmas = [
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id == fpcp_module.FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1
+    ]
+    assert len(lemmas) == 1
+    assert lemmas[0].relation_id == fpcp_module.GENESIS_GROUPING_DEPENDENCY_POPULATION
+    assert not fpcp_module.shared_exact_checked_account_ready(account, (), request, genesis, **kwargs)
+    for relation in (fpcp_module.TEMPORAL_APPLICABILITY_POPULATION, fpcp_module.GENESIS_GROUPING_DEPENDENCY_POPULATION):
+        tail = sorted(
+            (
+                row
+                for row in account.span_disposition_records
+                if row.atom_id == NATIVE_ATOM_ID and row.relation_id == relation
+            ),
+            key=lambda row: row.start,
+        )
+        assert [(row.start, row.end) for row in tail] == [
+            (0, 24),
+            (24, 25),
+            (25, 160),
+            (160, 161),
+            (161, 303),
+            (303, 332),
+        ]
+        assert tail[-1].role == "layout_whitespace"
+        assert tail[-1].conclusion == "layout_only"
+        assert not tail[-1].blocks_relation
+        assert fpcp_module._blocking_disposition_count(account, relation) > 0
+    retained = [row for row in account.span_disposition_records if row.retained_classification is not None]
+    assert len(retained) == 1
+    assert retained[0].relation_id == fpcp_module.TEMPORAL_APPLICABILITY_POPULATION
+    assert (retained[0].start, retained[0].end) == (161, 303)
+
+
+@pytest.mark.parametrize(
+    "mutation", ["gap", "overlap", "tail_residual", "wrong_conclusion", "wide_supersession", "omit_supersession"]
+)
+def test_j1_span_profile_resealed_span_forgery_rejected(span_profile_native, mutation):
+    account = span_profile_native[-1].account
+    records = list(account.span_disposition_records)
+    index = next(i for i, row in enumerate(records) if row.atom_id == NATIVE_ATOM_ID and row.start == 303)
+    if mutation == "gap":
+        records.pop(index)
+    elif mutation == "overlap":
+        records[index] = replace(records[index], start=302)
+    elif mutation == "tail_residual":
+        records[index] = replace(
+            records[index],
+            conclusion="remaining_residual",
+            terminal=fpcp_module.SpanDispositionTerminal.REMAINING_RESIDUAL,
+            blocks_relation=True,
+        )
+    elif mutation == "wrong_conclusion":
+        records[index] = replace(records[index], conclusion="retained_regulated_action_condition")
+    elif mutation == "wide_supersession":
+        account = replace(account, span_supersession=replace(account.span_supersession, start=0, end=332))
+    else:
+        account = replace(account, span_supersession=None)
+    forged = _span_profile_reseal(replace(account, span_disposition_records=tuple(records)))
+    violations = _span_profile_check(span_profile_native, forged)
+    assert fpcp_module.FpcpCheckViolation.ATOM_TOTALITY in violations
+    if mutation in {"wide_supersession", "omit_supersession"}:
+        assert fpcp_module.FpcpCheckViolation.RESIDUAL_DROPPED in violations
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
+        fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL,
+        fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION,
+        fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+    ],
+)
+def test_j1_span_profile_old_profiles_keep_residual_and_reject_span_authority(span_profile_native, profile):
+    request, genesis, _composition, kwargs, result = span_profile_native
+    old = fpcp_module.produce_fragment_programme_claims(request, genesis, profile_id=profile, **kwargs)
+    assert _span_profile_check(span_profile_native, old) == ()
+    assert old.span_disposition_records == () and old.span_supersession is None
+    assert all(
+        row.disposition is not fpcp_module.AtomDispositionKind.RELATION_SPAN_ACCOUNTED
+        for row in old.atom_dispositions
+    )
+    assert fpcp_module.RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {row.residual_id for row in old.named_residuals}
+    forged = _span_profile_reseal(replace(old, named_residuals=(), span_supersession=result.account.span_supersession))
+    assert fpcp_module.FpcpCheckViolation.RESIDUAL_DROPPED in _span_profile_check(span_profile_native, forged)
+    # The new enum is an explicit successor crosswalk, not old-profile authority.
+    rows = list(old.atom_dispositions)
+    index = next(i for i, row in enumerate(rows) if row.atom_id == NATIVE_ATOM_ID)
+    rows[index] = replace(
+        rows[index], disposition=fpcp_module.AtomDispositionKind.RELATION_SPAN_ACCOUNTED
+    )
+    foreign_kind = _reseal_account_dispositions(old, tuple(rows))
+    assert fpcp_module.FpcpCheckViolation.ATOM_TOTALITY in _span_profile_check(span_profile_native, foreign_kind)
+    # Even an empty span domain must leave the old root preimage unchanged.
+    assert (
+        fpcp_module._recomputed_account_root(
+            replace(
+                old,
+                span_disposition_records=result.account.span_disposition_records,
+                span_supersession=result.account.span_supersession,
+            )
+        )
+        == old.account_root
+    )
+
+
+def test_j1_span_profile_missing_writer_fails_closed_through_compute(span_profile_native, monkeypatch):
+    request, genesis, _composition, kwargs, _result = span_profile_native
+    monkeypatch.setattr(fpcp_module, "_completeness_account_for_span_inputs", lambda _raw: None)
+    result = fpcp_module.compute_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
+        **kwargs,
+    )
+    assert result.check_violations == ()
+    _assert_span_profile_lemma_carriers(request, genesis, kwargs, result.account)
+    assert result.account.span_supersession is None
+    assert fpcp_module.RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in result.account.named_residuals
+    }
+    assert result.account.outcome is fpcp_module.FragmentProgrammeClaimOutcome.WITHHELD
+
+
+def test_j1_span_profile_span_disposition_missing_recomputed_supersession_requires_residual(span_profile_native, monkeypatch):
+    request, genesis, _composition, kwargs, original = span_profile_native
+    monkeypatch.setattr(fpcp_module, "_recompute_sentence3_supersession", lambda **_kwargs: None)
+    result = fpcp_module.compute_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
+        **kwargs,
+    )
+    assert result.check_violations == ()
+    assert result.account.span_supersession is None
+    assert fpcp_module.RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in result.account.named_residuals
+    }
+    # A stored span_profile_native record cannot replace the missing checker recomputation.
+    forged = _span_profile_reseal(replace(
+        result.account,
+        named_residuals=(),
+        span_supersession=original.account.span_supersession,
+    ))
+    violations = _span_profile_check(span_profile_native, forged)
+    assert fpcp_module.FpcpCheckViolation.ATOM_TOTALITY in violations
+    assert fpcp_module.FpcpCheckViolation.RESIDUAL_DROPPED in violations
+    assert fpcp_module.FpcpCheckViolation.ACCOUNT_ROOT not in violations
+
+
+def test_j1_span_profile_span_disposition_missing_host_never_certifies_the_tail(span_profile_native, monkeypatch):
+    request, genesis, _composition, kwargs, original = span_profile_native
+    host_id = next(
+        row.atom_id for row in original.account.span_disposition_records
+        if row.role == "inline_definition_host"
+    )
+    reconstruct = fpcp_module.reconstruct_coverage_atoms
+    monkeypatch.setattr(
+        fpcp_module,
+        "reconstruct_coverage_atoms",
+        lambda request: tuple(atom for atom in reconstruct(request) if atom.atom_id != host_id),
+    )
+    result = fpcp_module.compute_fragment_programme_claims(
+        request, genesis,
+        profile_id=fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
+        **kwargs,
+    )
+    assert result.check_violations == ()
+    assert result.account.span_supersession is None
+    assert all(
+        row.disposition is not fpcp_module.AtomDispositionKind.RELATION_SPAN_ACCOUNTED
+        for row in result.account.atom_dispositions
+    )
+    assert fpcp_module.RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in result.account.named_residuals
+    }
+
+
+def test_j1_span_profile_unchecked_families_have_honest_records(span_profile_native):
+    account = span_profile_native[-1].account
+    records = {
+        (row.atom_id, row.relation_id): row
+        for row in account.span_disposition_records
+        if row.role == "remaining_residual"
+    }
+    blocking = [row for row in account.atom_dispositions if row.disposition in fpcp_module._BLOCKING_ATOM_DISPOSITIONS]
+    assert blocking
+    for row in blocking:
+        record = records[(row.atom_id, row.relation_id)]
+        assert record.conclusion == "remaining_residual"
+        assert record.grammar_id == ""
+        assert record.retained_classification is None
+        assert record.blocks_relation
+
+
+@pytest.mark.parametrize("seam", ["bind_inline_source_spans", "rebind_inline_source_condition", "channel_rebind"])
+def test_j1_span_profile_failed_writer_or_byte_rebind_never_seals_atoms(span_profile_native, monkeypatch, seam):
+    request, genesis, _composition, kwargs, _result = span_profile_native
+    if seam == "channel_rebind":
+        atom_text = fpcp_module._atom_text
+        monkeypatch.setattr(
+            fpcp_module, "_atom_text",
+            lambda request, atom: atom_text(request, atom) + (" " if atom.atom_id == NATIVE_ATOM_ID else ""),
+        )
+    else:
+        monkeypatch.setattr(fpcp_module, seam, lambda *_args: None)
+    result = fpcp_module.compute_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
+        **kwargs,
+    )
+    assert result.check_violations == ()
+    _assert_span_profile_lemma_carriers(request, genesis, kwargs, result.account)
+    assert result.account.span_supersession is None
+    assert all(row.disposition.value != "relation_span_accounted" for row in result.account.atom_dispositions)
+    assert fpcp_module.RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in result.account.named_residuals
+    }
+
+
+@pytest.mark.parametrize("scope", ["host", "tail", "temporal", "heading", "signature"])
+def test_j1_span_profile_lemma_citation_on_other_row_rejected(span_profile_native, scope):
+    request, _genesis, _composition, _kwargs, result = span_profile_native
+    account = result.account
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    if scope in {"host", "tail"}:
+        role = "inline_definition_host" if scope == "host" else "regulated_action_condition"
+        target = next(record.atom_id for record in account.span_disposition_records if record.role == role)
+        relation = fpcp_module.GENESIS_GROUPING_DEPENDENCY_POPULATION
+    elif scope == "temporal":
+        target = next(
+            row.atom_id
+            for row in account.atom_dispositions
+            if row.irrelevance_rule_id == fpcp_module.FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1
+        )
+        relation = fpcp_module.TEMPORAL_APPLICABILITY_POPULATION
+    else:
+        target = next(
+            atom.atom_id
+            for atom in account.coverage_atoms
+            if fpcp_module._atom_text(request, atom).strip() == ("Voimaantulo" if scope == "heading" else "Helsingissä 26.1.2023")
+        )
+        relation = fpcp_module.GENESIS_GROUPING_DEPENDENCY_POPULATION
+    changed = []
+    for row in account.atom_dispositions:
+        if row.atom_id == target and row.relation_id == relation:
+            row = replace(
+                row,
+                disposition=fpcp_module.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                irrelevance_rule_id=fpcp_module.FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1,
+                residual_id=None,
+                consumed_span_start=None,
+                consumed_span_end=None,
+            )
+            row = replace(
+                row,
+                witness_root=fpcp_module.atom_disposition_witness_root_for(
+                    atom_id=row.atom_id,
+                    relation_id=row.relation_id,
+                    disposition=row.disposition,
+                    irrelevance_rule_id=row.irrelevance_rule_id,
+                    residual_id=None,
+                    consumed_span_start=None,
+                    consumed_span_end=None,
+                ),
+            )
+        changed.append(row)
+    assert atoms[target].text_length > 0
+    forged = replace(
+        account,
+        atom_dispositions=tuple(changed),
+        coverage_account_root=fpcp_module.coverage_account_root_for(
+            atom_roots=tuple(atom.atom_root for atom in account.coverage_atoms),
+            disposition_witness_roots=tuple(row.witness_root for row in changed),
+        ),
+    )
+    assert fpcp_module.FpcpCheckViolation.IRRELEVANCE_LEMMA in _span_profile_check(span_profile_native, _span_profile_reseal(forged))
+
+
+def test_j1_span_profile_territorial_adverse_remains_required():
+    request, genesis, composition = _native_composition("2024/716")
+    kwargs = dict(
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+    )
+    result = fpcp_module.compute_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
+        **kwargs,
+    )
+    assert result.check_violations == ()
+    _assert_span_profile_lemma_carriers(request, genesis, kwargs, result.account)
+    assert result.account.span_supersession is None
+    assert fpcp_module.RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5 in {
+        row.residual_id for row in result.account.named_residuals
+    }
+    forged = _span_profile_reseal(replace(result.account, named_residuals=()))
+    assert fpcp_module.FpcpCheckViolation.RESIDUAL_DROPPED in fpcp_module.check_fragment_programme_claims(
+        request, genesis, forged, **kwargs
+    )
